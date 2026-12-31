@@ -9,6 +9,7 @@ from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.funding import entry
+from votli.cex.interest import observation
 from votli.cex.prints import report, trade
 from votli.cex.runtime import UnsupportedError
 
@@ -308,3 +309,8 @@ async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
             )
         )
     return report(req, result)
+
+
+async def interest(symbol: str) -> Row:
+    item = api.row(await api.get(api.OPEN_INTEREST, symbol=symbol), symbol)
+    return observation(symbol, item.get('symbol'), item.get('openInterest'), item.get('time'))

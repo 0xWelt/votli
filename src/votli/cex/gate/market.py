@@ -8,6 +8,7 @@ from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.funding import entry
 from votli.cex.gate.client import PREFIX, get
+from votli.cex.interest import observation
 from votli.cex.prints import report, trade
 from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
@@ -170,3 +171,21 @@ async def trades(req: m.GetRecentTrades) -> Row:
             )
         )
     return report(req, result)
+
+
+async def interest(symbol: str) -> Row:
+    item = one(
+        rows(
+            await get(
+                Call(PREFIX + 'contract_stats', {'contract': symbol, 'interval': '5m', 'limit': 1})
+            )
+        )
+    )
+    return observation(
+        symbol,
+        item.get('contract', symbol),
+        item.get('open_interest'),
+        str(item.get('time')) + '000',
+        interval='5m',
+        quoteValue=item.get('open_interest_usd'),
+    )

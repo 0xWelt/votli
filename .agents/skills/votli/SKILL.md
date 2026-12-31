@@ -85,6 +85,10 @@ Use `market get-order-book --symbol SYMBOL --limit 5` for a single public snapsh
 
 Use `market get-recent-trades --symbol SYMBOL --limit 20` within `recentTradesLimit`. Rows are newest first in exchange milliseconds. `takerSide` is the aggressor, and sizes use `quantityUnit`. Public trade IDs never prove that an account filled an order. Use private order and fill queries for that.
 
+## Open interest
+
+For derivatives, `market get-open-interest --symbol SYMBOL` returns a market total. Read `quantityUnit`, `scope` and `interval` before comparing venues. Native scope leaves counting conventions unspecified. Bybit reports both sides plus single-side values when provided. Gate returns the most recent five-minute observation. `receivedAt` is local time, never a substitute for a missing venue timestamp.
+
 ## Inspect and reconcile
 
 | Module | Operations | Check |

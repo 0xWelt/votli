@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.funding import entry
+from votli.cex.interest import observation
 from votli.cex.okx import client as api
 from votli.cex.prints import report, trade
 
@@ -85,4 +86,18 @@ async def trades(req: m.GetRecentTrades) -> Row:
             )
             for i in data
         ],
+    )
+
+
+async def interest(symbol: str) -> Row:
+    item = api.one(await api.get(api.OPEN_INTEREST, instType='SWAP', instId=symbol))
+    if item.get('instType') != 'SWAP':
+        raise ValueError('Expected OKX swap open interest')
+    return observation(
+        symbol,
+        item.get('instId'),
+        item.get('oi'),
+        item.get('ts'),
+        baseAmount=item.get('oiCcy'),
+        usdValue=item.get('oiUsd'),
     )

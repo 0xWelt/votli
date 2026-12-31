@@ -8,6 +8,7 @@ from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.funding import entry
+from votli.cex.interest import observation
 from votli.cex.prints import report, trade
 from votli.cex.rest import Call, fields, one, row, rows, text
 from votli.cex.runtime import UnsupportedError
@@ -163,3 +164,11 @@ async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
             for i in rows(await get(call))
         ],
     )
+
+
+async def interest(symbol: str) -> Row:
+    data = row(
+        await get(Call(PREFIX + 'market/open-interest', {'productType': PRODUCT, 'symbol': symbol}))
+    )
+    item = one(rows(data.get('openInterestList')))
+    return observation(symbol, item.get('symbol'), item.get('size'), data.get('ts'))

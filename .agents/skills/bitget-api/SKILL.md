@@ -22,3 +22,5 @@ One-way uses the actual buy or sell side without tradeSide and uses reduceOnly Y
 Use `step0` on spot and `scale0` for unmerged [Classic futures depth](https://www.bitget.com/docs/catalog/classic-contract-market/classic-contract-market). Check `bookDepths` to avoid a silent default.
 
 Classic `/api/v2/spot/market/fills` and `/api/v2/mix/market/fills` are public market prints. Do not use them as order receipts.
+
+[Classic open interest](https://www.bitget.com/docs/catalog/classic-contract-market/classic-contract-market) is quoted in the base asset.

@@ -26,3 +26,5 @@ Use BOTH for one-way orders and LONG or SHORT for hedge mode. Never send a reduc
 Depth and bookTicker are different. Spot depth has a sequence but no exchange timestamp. Check `bookDepths` for USDⓈ-M.
 
 For spot and [USDⓈ-M trades](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Recent-Trades-List), `isBuyerMaker=true` means the taker sold.
+
+[Open interest](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Open-Interest) is an unsigned public read with a transaction time.

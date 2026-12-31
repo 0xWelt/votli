@@ -113,6 +113,7 @@ class Market(Module['Perpetual']):
     get_recent_trades = Operation(m.GetRecentTrades)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
+    get_open_interest = Operation(m.GetOpenInterest)
     get_mark_price = Operation(m.GetMarkPrice)
     get_index_price = Operation(m.GetIndexPrice)
 
@@ -190,6 +191,10 @@ class Perpetual(CEX):
 
     @staticmethod
     async def _funding(symbol: str, limit: int | None) -> list[Row]:
+        raise NotImplementedError
+
+    @staticmethod
+    async def _interest(symbol: str) -> Row:
         raise NotImplementedError
 
     @staticmethod
@@ -282,6 +287,14 @@ class Perpetual(CEX):
         from votli.cex.prices import reference_price
 
         spec = await self._instrument(request.symbol)
+        if isinstance(request, m.GetOpenInterest):
+            return {
+                'action': request.operation,
+                'instId': request.symbol,
+                'baseUnit': spec.base,
+                'quoteUnit': spec.quote,
+                'data': [await self._interest(request.symbol)],
+            }
         if isinstance(request, m.GetRecentTrades):
             return await self._trades(request) | {'baseUnit': spec.base, 'quoteUnit': spec.quote}
         if isinstance(request, m.GetOrderBook):
