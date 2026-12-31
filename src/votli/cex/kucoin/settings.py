@@ -11,6 +11,7 @@ from votli.cex.settings import Settings, leverage, state
 
 
 if TYPE_CHECKING:
+    from votli import models as m
     from votli.cex.common import Row
 
 
@@ -88,6 +89,21 @@ class NativeSettings(Settings):
 
     async def margin_info(self, symbol: str) -> Row:
         return {'marginMode': await margin(self.api, symbol)}
+
+    async def set_margin(self, symbol: str, desired: Row) -> Ack:
+        params: Row = {'symbol': symbol, 'marginMode': text(desired['marginMode']).upper()}
+        ack, data = await self.change('v2/position/changeMarginMode', params)
+        if ack.status == 'accepted' and any(row(data).get(k) != v for k, v in params.items()):
+            return Ack()
+        return ack
+
+    async def set_leverage(self, req: m.SetLeverage, target: Row) -> Ack:
+        ack, data = await self.change(
+            'v2/changeCrossUserLeverage', {'symbol': req.symbol, 'leverage': target['long']}
+        )
+        if ack.status == 'accepted' and data is not True:
+            return Ack()
+        return ack
 
     async def leverage(self, symbol: str, margin_mode: str) -> Row:
         selected = await mode(self.api)

@@ -265,6 +265,12 @@ def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) ->
     return name != 'algo_client_id' or caps.algo_client_lookup
 
 
+def leverage_sides(caps: m.Capabilities) -> tuple[str, ...]:
+    if caps.leverage_write_modes == ('cross',) or caps.isolated_hedge_leverage == 'shared':
+        return ('both',)
+    return ('long', 'short', 'both')
+
+
 def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
     if name == 'base' and caps.catalog_base_required:
@@ -296,8 +302,14 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         }.get(name, hint)
     if model is m.SetPositionMode and name == 'position_mode':
         hint = '目标持仓模式，影响范围由 --scope 和交易所决定'
-    if name == 'position_side' and model is m.SetLeverage:
-        hint = '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage'
+    if model is m.SetLeverage:
+        hint = {
+            'margin_mode': '选择已生效的保证金模式，不会自动切换',
+            'position_mode': '按当前持仓模式核对设置范围',
+            'position_side': '多空共用同一设置'
+            if leverage_sides(caps) == ('both',)
+            else '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage',
+        }.get(name, hint)
     if name == 'order' and model is m.PlaceBatchAlgoOrders:
         hint = f'tp|sl TRIGGER QUANTITY [LIMIT]，2 至 {caps.algo_batch_limit} 笔'
     elif name == 'order' and model is m.AmendBatchOrders:
@@ -361,6 +373,8 @@ def register(
         choices = {
             (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
             (m.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
+            (m.SetLeverage, 'margin_mode'): caps.leverage_write_modes,
+            (m.SetLeverage, 'position_side'): leverage_sides(caps),
             (m.CancelAllOrders, 'order_kind'): caps.cancel_all_kinds,
             (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
             (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,

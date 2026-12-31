@@ -6,7 +6,7 @@ import pytest
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_kucoin import MARGIN, MODE, POS, SYM, F, good
+from tests.test_kucoin import MARGIN, MODE, POS, SPEC, SYM, F, good
 
 
 GET = F + 'account get-leverage --symbol XBTUSDTM --margin-mode '
@@ -89,3 +89,78 @@ def test_conflicting_evidence(api: Wire, kind: str, replies: list[object]) -> No
     api.reply(*map(good, replies))
     assert run(GET + kind, '') == 1
     assert all(c[0] == 'GET' for c in api.calls)
+
+
+SET_MODE = F + 'account set-margin-mode --symbol XBTUSDTM --margin-mode isolated'
+SET_LEVEL = F + 'account set-leverage --symbol XBTUSDTM --margin-mode cross --leverage 6'
+NEW = MULTIPLE | {'leverage': '6'}
+
+
+def test_setting_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(F + 'capabilities', '') == 0
+    assert json.loads(capsys.readouterr().out)['venues']['kucoin']['leverageWriteModes'] == [
+        'cross'
+    ]
+    assert run(SET_MODE, '') == 0
+    assert json.loads(capsys.readouterr().out)['scope'] == 'symbol'
+    assert run(SET_LEVEL, '') == 0
+    assert json.loads(capsys.readouterr().out)['positionSide'] == 'both'
+    assert run(SET_MODE + ' --scope account') == 3
+    assert run(SET_LEVEL.replace('cross', 'isolated')) == 3
+    assert run(SET_LEVEL + ' --position-side long') == 3
+    assert not api.calls
+
+
+@pytest.mark.parametrize(
+    'case', ['changed', 'unchanged', 'rejected', 'stale', 'timeout', 'bad_echo', 'read_error']
+)
+@pytest.mark.parametrize('level', [True, False])
+def test_setting(api: Wire, case: str, level: bool, capsys: pytest.CaptureFixture[str]) -> None:
+    current = [MODE, MARGIN, MULTIPLE] if level else [MARGIN]
+    new = [MODE, MARGIN, NEW] if level else [ISOLATED]
+    ack = good(True if level else ISOLATED)
+    params = {'symbol': SYM, 'leverage': '6'} if level else ISOLATED
+    route = '/api/v2/changeCrossUserLeverage' if level else '/api/v2/position/changeMarginMode'
+    api.reply(good(SPEC), *map(good, new if case == 'unchanged' else current))
+    if case != 'unchanged':
+        api.reply(
+            {
+                'timeout': TimeoutError(),
+                'bad_echo': good(1 if level else MARGIN),
+                'rejected': {'code': '400100'},
+            }.get(case, ack)
+        )
+        if case == 'read_error':
+            api.reply(TimeoutError())
+        elif case in ('stale', 'changed'):
+            api.reply(*map(good, new if case == 'changed' else current))
+    success = case in ('changed', 'unchanged')
+    assert run(SET_LEVEL if level else SET_MODE) == (
+        0 if success else 4 if case == 'rejected' else 6
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert out['verified'] is success
+    assert not api.queue
+    writes = [i for i, c in enumerate(api.calls) if c[0] == 'POST']
+    if case == 'unchanged':
+        assert not writes
+    else:
+        assert len(writes) == 1
+        assert api.calls[writes[0]][1].endswith(route)
+        assert api.body(writes[0]) == params
+
+
+def test_no_automatic_switch(api: Wire) -> None:
+    api.reply(*map(good, [SPEC, MODE, ISOLATED]))
+    assert run(SET_LEVEL) == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+def test_set_leverage_help(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as done:
+        run(F + 'account set-leverage --help', '')
+    assert done.value.code == 0
+    help_text = capsys.readouterr().out
+    assert '--margin-mode <cross>' in help_text
+    assert '--position-side <both>' in help_text
+    assert 'isolated' not in help_text
