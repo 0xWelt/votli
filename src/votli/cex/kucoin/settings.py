@@ -1,13 +1,14 @@
 """Read the native KuCoin position and margin modes before a write."""
 
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from votli.cex.common import number, positive
 from votli.cex.kucoin import read
 from votli.cex.kucoin.client import Client, rejection
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, decimal_string, row, text
-from votli.cex.settings import Settings, leverage, state
+from votli.cex.rest import Call, decimal_string, identifier, one, row, text
+from votli.cex.settings import Settings, isolated_state, leverage, state
 
 
 if TYPE_CHECKING:
@@ -62,6 +63,8 @@ def isolated_leverage(selected: str, items: list[Row]) -> Row:
 
 
 class NativeSettings(Settings):
+    margin_field = 'posMargin'
+    position_id: str | None = None
     position_product = 'Classic futures'
 
     def __init__(self) -> None:
@@ -76,6 +79,65 @@ class NativeSettings(Settings):
         if status != 200 or code != '200000':
             return (Ack() if reply.get('data') else rejection(status, code)), None
         return Ack('accepted', code='200000'), reply.get('data')
+
+    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+        if (
+            await mode(self.api) != req.position_mode
+            or await margin(self.api, req.symbol) != 'isolated'
+        ):
+            raise ValueError('Expected matching KuCoin isolated margin')
+        side = 'BOTH' if req.one_way else req.position_side.upper()
+        items = await read.positions(self.api, req.symbol)
+        if req.one_way and len(items) != 1:
+            raise ValueError('Ambiguous KuCoin net position')
+        item = one([i for i in items if i.get('positionSide') == side])
+        self.check_position(req, item)
+        if req.direction == 'reduce' and self.position_id is None:
+            limit = await self.api.get(
+                '/api/v1/margin/maxWithdrawMargin', symbol=req.symbol, positionSide=side
+            )
+            if positive(req.amount) > number(decimal_string(limit)):
+                raise ValueError('Insufficient removable margin')
+        self.position_id = identifier(text(item.get('id')))
+        return isolated_state(
+            decimal_string(item.get('currentQty')).removeprefix('-'),
+            decimal_string(item.get('posMargin')),
+        )
+
+    def check_position(self, req: m.AdjustIsolatedMargin, item: Row) -> None:
+        target = identifier(text(item.get('id')))
+        qty = decimal_string(item.get('currentQty'))
+        side = 'BOTH' if req.one_way else req.position_side.upper()
+        if (
+            item.get('symbol') != req.symbol
+            or item.get('isOpen') is not True
+            or item.get('crossMode') is not False
+            or item.get('marginMode', 'ISOLATED') != 'ISOLATED'
+            or item.get('positionSide', side) != side
+            or (self.position_id is not None and self.position_id != target)
+            or (req.one_way and qty.startswith('-') != (req.position_side == 'short'))
+            or positive(qty.removeprefix('-')) % 1
+        ):
+            raise ValueError('Unexpected KuCoin position')
+
+    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+        if self.position_id is None:
+            raise ValueError('Unverified KuCoin position')
+        payload: Row = {
+            'symbol': req.symbol,
+            'positionSide': 'BOTH' if req.one_way else req.position_side.upper(),
+        }
+        if req.direction == 'add':
+            payload.update(margin=positive(req.amount), bizNo=uuid4().hex)
+            ack, raw = await self.change('v1/position/margin/deposit-margin', payload)
+            if ack.status == 'accepted':
+                self.check_position(req, row(raw))
+        else:
+            payload['withdrawAmount'] = req.amount
+            ack, raw = await self.change('v1/margin/withdrawMargin', payload)
+            if ack.status == 'accepted' and positive(decimal_string(raw)) != positive(req.amount):
+                return Ack()
+        return ack
 
     async def set_position(self, _symbol: str, desired: Row) -> Ack:
         value = '1' if desired['positionMode'] == 'hedge' else '0'

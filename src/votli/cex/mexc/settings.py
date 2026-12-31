@@ -2,15 +2,17 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.common import number
+from votli.cex.common import number, positive
 from votli.cex.mexc import read
 from votli.cex.mexc.client import Client, rejection
 from votli.cex.orders import Ack
 from votli.cex.rest import decimal_string, one, row, rows
-from votli.cex.settings import Settings, order_margin, state
+from votli.cex.runtime import order_id
+from votli.cex.settings import Settings, isolated_state, order_margin, state
 
 
 if TYPE_CHECKING:
+    from votli import models as m
     from votli.cex.common import Row
 
 
@@ -37,6 +39,8 @@ def current(items: list[Row], side: int, margin: int) -> int:
 
 
 class NativeSettings(Settings):
+    margin_field = 'im'
+    position_id: int | None = None
     position_product = 'MEXC futures'
     position_warning = ' Requires no active orders, plans or open positions across the product.'
 
@@ -54,6 +58,39 @@ class NativeSettings(Settings):
         ):
             return Ack()
         return Ack('accepted', code='0')
+
+    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+        if await active_mode(self.api) != req.position_mode:
+            raise ValueError('MEXC position mode mismatch')
+        items = await read.positions(self.api, req.symbol)
+        direction = 1 if req.position_side == 'long' else 2
+        if req.one_way and len(items) != 1:
+            raise ValueError('Ambiguous MEXC net position')
+        pos = one(
+            [i for i in items if i.get('positionType') == direction and i.get('openType') == 1]
+        )
+        if (
+            any(type(pos.get(k)) is not int for k in ('state', 'positionType', 'openType'))
+            or pos.get('state') != 1
+        ):
+            raise ValueError('Inactive MEXC isolated position')
+        target = int(order_id(decimal_string(pos.get('positionId'))))
+        if self.position_id is not None and target != self.position_id:
+            raise ValueError('MEXC position changed')
+        self.position_id = target
+        return isolated_state(decimal_string(pos.get('holdVol')), decimal_string(pos.get('im')))
+
+    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+        if self.position_id is None:
+            raise ValueError('Unverified MEXC position')
+        return await self.change(
+            'change_margin',
+            {
+                'positionId': self.position_id,
+                'amount': positive(req.amount),
+                'type': 'ADD' if req.direction == 'add' else 'SUB',
+            },
+        )
 
     async def set_position(self, _symbol: str, desired: Row) -> Ack:
         return await self.change(

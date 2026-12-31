@@ -48,6 +48,7 @@ class KuCoin(Derivative):
                 m.GetMarginMode,
                 m.SetMarginMode,
                 m.GetLeverage,
+                m.AdjustIsolatedMargin,
                 m.SetLeverage,
                 m.GetMaxOrderSize,
                 m.GetPositions,

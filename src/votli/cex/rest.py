@@ -66,6 +66,16 @@ def credential(venue: str) -> tuple[str, ...]:
     return keys
 
 
+def json_body(value: object) -> str:
+    """Encode native numeric margin fields exactly, without a float round trip."""
+    if isinstance(value, Decimal):
+        return decimal_string(value)
+    if isinstance(value, dict) and any(isinstance(v, Decimal) for v in value.values()):
+        pairs = (json.dumps(k) + ':' + json_body(v) for k, v in row(value).items())
+        return '{' + ','.join(pairs) + '}'
+    return json.dumps(value, ensure_ascii=True, separators=(',', ':'), allow_nan=False)
+
+
 @dataclass(frozen=True)
 class Call:
     path: str
@@ -77,13 +87,7 @@ class Call:
         self, origin: str, sign: Callable[[str, str, str, bytes], dict[str, str]] | None = None
     ) -> tuple[int, object]:
         query = urlencode(self.query)
-        body = (
-            b''
-            if self.payload is None
-            else json.dumps(
-                self.payload, ensure_ascii=True, separators=(',', ':'), allow_nan=False
-            ).encode()
-        )
+        body = b'' if self.payload is None else json_body(self.payload).encode()
         headers = {'Accept': 'application/json'}
         if body:
             headers['Content-Type'] = 'application/json'

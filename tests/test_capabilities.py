@@ -67,6 +67,7 @@ SUPPORTED = {
     },
     'kucoin': NATIVE_SWAPS
     | {
+        'adjust_isolated_margin',
         'set_leverage',
         'set_margin_mode',
         'set_position_mode',
@@ -90,6 +91,7 @@ SUPPORTED = {
     },
     'mexc': NATIVE_SWAPS
     | {
+        'adjust_isolated_margin',
         'set_position_mode',
         'get_margin_mode',
         'cancel_all_orders',

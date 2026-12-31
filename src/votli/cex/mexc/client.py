@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 from votli import transport
 from votli.cex.orders import Ack
-from votli.cex.rest import credential, invalid, row, unique
+from votli.cex.rest import credential, invalid, json_body, row, unique
 from votli.cex.runtime import RejectedError
 
 
@@ -106,9 +106,7 @@ class Client:
     ) -> tuple[int, object]:
         stamp = str(time.time_ns() // 1_000_000)
         query = urlencode(sorted(params.items()))
-        body = (
-            '' if payload is None else json.dumps(payload, separators=(',', ':'), allow_nan=False)
-        )
+        body = '' if payload is None else json_body(payload)
         url = ORIGIN + PRIVATE + path + ('?' + query if query else '')
         headers = {
             'ApiKey': self.key,
