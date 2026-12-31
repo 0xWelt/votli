@@ -525,3 +525,111 @@ def test_no_cancel_userref_or_group(api: Wire) -> None:
     api.reply(SPEC, good({OID: ORDER, OTHER_TX: ORDER | {'group_id': 'other'}}))
     assert run(CANCEL + ' ' + OTHER_TX) == 1
     assert len(api.calls) == 2
+
+
+GROUP = 'GABCDE-12345-123456'
+CHILD = 'OABCDE-12345-123458'
+PROTECTED = (
+    P
+    + 'trade place-order --symbol XBTUSD --side buy --order-type limit --unit base --quantity 1 --price 100 --sl 90 --sl-limit 89'
+)
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        (good({'group_id': GROUP, 'order_ids': [OTHER_TX, OID, CHILD]}), 0),
+        (good({'group_id': GROUP, 'order_ids': [OTHER_TX, OID, OID]}), 6),
+        (good({'group_id': GROUP, 'order_ids': [OTHER_TX, OID]}), 6),
+        (good({'group_id': GROUP, 'order_ids': [GROUP, OID, CHILD]}), 6),
+        (good({'order_ids': [OTHER_TX, OID, CHILD]}), 6),
+        ({'error': ['EOrder:Insufficient funds']}, 4),
+        (TimeoutError(), 6),
+    ],
+)
+def test_bracket_receipt(
+    api: Wire, reply: object, code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    login()
+    api.reply(SPEC, reply)
+    assert run(PROTECTED + ' --tp 110 --post-only') == code
+    result = json.loads(capsys.readouterr().out)
+    assert result['protectionVerified'] is False
+    assert result['ordId'] is None
+    assert result['lookup'].endswith('--client-id ' + CID)
+    if code == 0:
+        assert result['groupId'] == GROUP
+        assert result['groupOrderIds'] == [OTHER_TX, OID, CHILD]
+    else:
+        assert 'groupId' not in result
+    assert len(api.calls) == 2
+    assert api.calls[-1][1].endswith('/AddGroup')
+    body = json.loads(api.calls[-1][3])
+    assert body['group_type'] == 'bracket'
+    entry = body['primary_order']
+    assert entry['cl_ord_id'] == CID
+    assert entry['oflags'] == 'post'
+    tp, sl = body['orders']
+    assert len({CID, tp['cl_ord_id'], sl['cl_ord_id']}) == 3
+    assert tp['ordertype'] == 'take-profit'
+    assert tp['price'] == '110'
+    assert 'price2' not in tp
+    assert sl['ordertype'] == 'stop-loss-limit'
+    assert sl['price'] == '90'
+    assert sl['price2'] == '89'
+    for child in (tp, sl):
+        assert child['type'] == 'sell'
+        assert child['volume'] == entry['volume']
+        assert child['pair'] == entry['pair']
+        assert child['trigger'] == 'last'
+        assert not {'oflags', 'leverage', 'userref'} & child.keys()
+    verify(api)
+
+
+def test_oto_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(BUY + ' --sl 90') == 3
+    assert run(PROTECTED + ' --time-in-force ioc') == 3
+    assert not api.calls
+    capsys.readouterr()
+    login()
+    api.reply(
+        SPEC,
+        good({KEY: {'c': ['100.1', '1']}}),
+        good({'group_id': GROUP, 'order_ids': [OTHER_TX, OID]}),
+    )
+    assert run(BUY.replace('quote', 'base').replace('side buy', 'side sell') + ' --tp 90') == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt['groupId'] == GROUP
+    assert api.body()['group_type'] == 'oto'
+    assert json.loads(api.calls[-1][3])['orders'][0]['type'] == 'buy'
+    verify(api)
+
+
+def test_group_role_and_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    login()
+    template = ORDER | {
+        'group_role': 'template',
+        'group_id': GROUP,
+        'descr': {
+            'pair': SYM,
+            'leverage': 'none',
+            'type': 'sell',
+            'ordertype': 'stop-loss-limit',
+            'price': '90',
+            'price2': '89',
+        },
+    }
+    api.reply(SPEC, good({OID: template}))
+    assert run(P + 'trade get-order --symbol XBTUSD --order-id ' + OID, '') == 0
+    item = json.loads(capsys.readouterr().out)['data'][0]
+    assert item['state'] == 'template'
+    assert item['group_id'] == GROUP
+    assert item['triggerPrice'] == '90'
+    assert item['limitPrice'] == '89'
+    for cmd in (CANCEL, AMEND + ' --price 105'):
+        api.reply(SPEC, good({OID: RESTING | {'group_role': 'primary', 'group_id': GROUP}}))
+        assert run(cmd) == 3
+    assert all(
+        '/Add' not in url and '/Amend' not in url and '/Cancel' not in url
+        for _, url, _, _ in api.calls
+    )

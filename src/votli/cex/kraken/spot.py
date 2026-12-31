@@ -1,14 +1,16 @@
-"""Kraken REST spot by AssetPairs altname, without margin or order groups."""
+"""Kraken REST spot by AssetPairs altname, including cash OTO and bracket groups."""
 
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from votli.cex.common import Row, positive
 from votli.cex.kraken import market, read
 from votli.cex.kraken.client import Client
 from votli.cex.orders import Ack, Leg
 from votli.cex.rest import identifier, row, rows, text
+from votli.cex.runtime import UnsupportedError
 from votli.cex.spot import models as s
-from votli.cex.spot.base import Spot, supported
+from votli.cex.spot.base import GroupAck, Spot, supported
 
 
 if TYPE_CHECKING:
@@ -43,6 +45,10 @@ class KrakenSpot(Spot):
     name = 'kraken'
     validate_id = staticmethod(read.txid)
     capabilities = supported(
+        attached='market-or-limit',
+        attached_buy=('base',),
+        attached_sell=('base',),
+        attached_tif=('gtc', 'fok'),
         fill_history=True,
         order_history=True,
         amend='partial',
@@ -152,9 +158,41 @@ class KrakenSpot(Spot):
                 data['oflags'] = 'post'
             else:
                 data['timeinforce'] = req.tif.upper()
-        return data
+        if not req.attached:
+            return data
+        exits: list[Row] = []
+        for kind, trigger, limit in (
+            ('take-profit', req.tp, req.tp_limit),
+            ('stop-loss', req.sl, req.sl_limit),
+        ):
+            if trigger is None:
+                continue
+            exits.append(
+                {
+                    'pair': req.symbol,
+                    'type': 'sell' if req.side == 'buy' else 'buy',
+                    'volume': req.quantity,
+                    'ordertype': kind if limit is None else kind + '-limit',
+                    'trigger': 'last',
+                    'price': trigger,
+                    'cl_ord_id': uuid4().hex,
+                    **({'price2': limit} if limit is not None else {}),
+                }
+            )
+        if len({client, *(leg['cl_ord_id'] for leg in exits)}) != len(exits) + 1:
+            raise ValueError('Duplicate Kraken client order ID')
+        return {
+            'group_type': 'oto' if len(exits) == 1 else 'bracket',
+            'primary_order': data,
+            'orders': exits,
+        }
 
-    async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
+    async def place(self, req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
+        if req.attached:
+            status, reply = await self.api.request('AddGroup', **payload)
+            if status != 200 or reply.get('error') != []:
+                return failure(status, reply.get('error'))
+            return group_result(row(reply.get('result')), 3 if req.tp and req.sl else 2)
         status, reply = await self.api.request('AddOrder', **payload)
         if status == 200 and reply.get('error') == []:
             ids = row(reply.get('result')).get('txid')
@@ -162,6 +200,15 @@ class KrakenSpot(Spot):
                 return Ack('accepted', read.txid(text(ids[0])))
             return Ack()
         return failure(status, reply.get('error'))
+
+    async def active(self, symbol: str, oid: str) -> Row:
+        current = await super().active(symbol, oid)
+        if any(current.get(key) for key in ('group_role', 'group_type', 'group_id')):
+            raise UnsupportedError(
+                'A group edit or cancellation can affect other orders',
+                capability='group_management',
+            )
+        return current
 
     def limit_terms(self, current: Row) -> tuple[str, bool]:
         if current.get('orderType') != 'limit':
@@ -236,3 +283,15 @@ def submission(leg: Leg, item: Row, symbol: str) -> Ack:
     if item.get('error'):
         return Ack() if item.get('txid') else failure(200, [item['error']])
     return Ack('accepted', read.txid(text(item.get('txid'))))
+
+
+def group_result(reply: Row, expected: int) -> Ack:
+    group = read.txid(text(reply.get('group_id')))
+    ids = reply.get('order_ids')
+    if not isinstance(ids, list) or len(ids) != expected:
+        return Ack()
+    members = tuple(read.txid(text(oid)) for oid in ids)
+    if len(set(members)) != expected or group in members:
+        return Ack()
+    # Kraken includes templates, and does not promise the parent's position.
+    return GroupAck('accepted', group_id=group, member_ids=members)
