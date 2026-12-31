@@ -462,3 +462,66 @@ def test_amend_volume_only(api: Wire) -> None:
     assert 'limit_price' not in api.body()
     assert 'post_only' not in api.body()
     verify(api)
+
+
+OTHER_TX = '9K6KFS-5H3PL-XBRC7A'
+ADD_BATCH = (
+    P
+    + 'trade place-batch-orders --symbol XBTUSD --side buy --order 99 0.2 --order 98 0.3 --unit base'
+)
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        (good({'orders': [{'txid': OID}, {'txid': OTHER_TX}]}), 0),
+        (good({'orders': [{'txid': OID}, {'error': 'EOrder:Insufficient funds'}]}), 5),
+        (good({'orders': [{'txid': OID}, {'txid': OID}]}), 6),
+        (good({'orders': [{'txid': OID}]}), 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_kraken_batch(
+    api: Wire,
+    monkeypatch: pytest.MonkeyPatch,
+    reply: object,
+    code: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    login()
+    ids = iter([CID, 'b' * 32])
+    monkeypatch.setattr(KrakenSpot, 'new_id', staticmethod(lambda: next(ids)))
+    api.reply(SPEC, reply)
+    assert run(ADD_BATCH) == code
+    report = json.loads(capsys.readouterr().out)
+    if code == 0:
+        assert report['results'][1]['lookup'].endswith('--order-id ' + OTHER_TX)
+    assert len(api.calls) == 2
+    assert api.calls[-1][1].endswith('/AddOrderBatch')
+    body = json.loads(api.calls[-1][3])
+    assert body['pair'] == SYM
+    assert [i['volume'] for i in body['orders']] == ['0.2', '0.3']
+    assert all('pair' not in i for i in body['orders'])
+    verify(api)
+
+
+@pytest.mark.parametrize(('count', 'code'), [(2, 0), (1, 6), (True, 6), (3, 6)])
+def test_kraken_cancel_batch(api: Wire, count: int, code: int) -> None:
+    login()
+    api.reply(SPEC, good({OID: ORDER, OTHER_TX: ORDER}), good({'count': count}))
+    assert run(CANCEL + ' ' + OTHER_TX) == code
+    assert len(api.calls) == 3
+    assert api.body(1)['txid'] == OID + ',' + OTHER_TX
+    assert api.body()['orders'] == [OID, OTHER_TX]
+    assert api.calls[-1][1].endswith('/CancelOrderBatch')
+    verify(api)
+
+
+def test_no_cancel_userref_or_group(api: Wire) -> None:
+    login()
+    with pytest.raises(SystemExit):
+        run(CANCEL + ' 42')
+    assert not api.calls
+    api.reply(SPEC, good({OID: ORDER, OTHER_TX: ORDER | {'group_id': 'other'}}))
+    assert run(CANCEL + ' ' + OTHER_TX) == 1
+    assert len(api.calls) == 2

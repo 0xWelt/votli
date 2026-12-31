@@ -117,12 +117,16 @@ class Capabilities(m.Capabilities):
     limit_order: bool = True
     post_only: bool = True
     time_in_force: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok')
-    cancel_limit: int = 1
+    cancel_limit: int | None = 1
     recent_limit: int = 50
     amend_reduction_only: bool = False
 
     def check_batch(self, request: Batch) -> None:
-        if isinstance(request, CancelOrder) and len(request.order_ids) > self.cancel_limit:
+        if (
+            isinstance(request, CancelOrder)
+            and self.cancel_limit is not None
+            and len(request.order_ids) > self.cancel_limit
+        ):
             raise UnsupportedError('Too many cash cancellation IDs', capability='cancel_limit')
         if isinstance(request, PlaceBatchOrders):
             if self.batch_limit is not None and len(request.order) > self.batch_limit:

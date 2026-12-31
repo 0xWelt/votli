@@ -104,11 +104,9 @@ async def prepare(venue: Spot, req: s.Batch) -> tuple[list[Leg], list[Row]]:
     elif isinstance(req, s.AmendBatchOrders):
         return await amendments(venue, req, spec)
     else:
+        if req.submit:
+            await venue.check_cancellations(req)
         for oid in req.order_ids:
-            if req.submit:
-                if bodies and venue.batch_read_delay:
-                    await asyncio.sleep(venue.batch_read_delay)
-                await venue.active(req.symbol, oid)
             legs.append(Leg(order_id=oid))
             bodies.append(venue.cancel_payload(req.symbol, oid))
     return legs, bodies

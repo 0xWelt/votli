@@ -6,8 +6,9 @@ from uuid import uuid4
 from votli.cex.coinbase import market, read
 from votli.cex.coinbase.client import Client, public
 from votli.cex.common import Row, positive
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.rest import identifier, one, row, rows, text
+from votli.cex.spot import batch
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
 
@@ -29,11 +30,13 @@ def configuration(req: s.PlaceOrder) -> Row:
 
 class CoinbaseSpot(Spot):
     name = 'coinbase'
+    batch_read_delay = 0.06
     separator = '-'
     validate_id = staticmethod(identifier)
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        cancel_limit=None,
         amend='both',
         recent_trades_limit=100,
         book_limit=100,
@@ -171,14 +174,45 @@ class CoinbaseSpot(Spot):
             return Ack('rejected', code='edit_failed')
         return Ack()
 
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], _bodies: list[Row]) -> list[Ack]:
+        if not isinstance(req, s.CancelOrder):
+            return []
+        status, reply = await self.api.post(
+            'orders/batch_cancel', {'order_ids': list(req.order_ids)}
+        )
+        results: dict[str, Ack] = {}
+        if status != 200:
+            return []
+        for entry in rows(reply.get('results')):
+            oid = identifier(text(entry.get('order_id')))
+            if oid in results or entry.get('product_id', req.symbol) != req.symbol:
+                return []
+            results[oid] = cancellation(entry, oid)
+        return batch.identify(legs, results)
+
     async def cancel(self, symbol: str, oid: str) -> Ack:
         status, reply = await self.api.post('orders/batch_cancel', {'order_ids': [oid]})
         result = one(rows(reply.get('results')))
         if (
-            status == 200
-            and result.get('order_id') == oid
-            and result.get('product_id', symbol) == symbol
-            and result.get('success') is True
+            status != 200
+            or result.get('order_id') != oid
+            or result.get('product_id', symbol) != symbol
         ):
-            return Ack('accepted', oid)
-        return Ack()
+            return Ack()
+        return cancellation(result, oid)
+
+
+def cancellation(entry: Row, oid: str) -> Ack:
+    if entry.get('success') is True and entry.get('failure_reason') in (
+        None,
+        '',
+        'UNKNOWN_CANCEL_FAILURE_REASON',
+    ):
+        return Ack('accepted', oid)
+    if entry.get('success') is False and entry.get('failure_reason') not in (
+        None,
+        '',
+        'UNKNOWN_CANCEL_FAILURE_REASON',
+    ):
+        return Ack('rejected', code='cancel_failed')
+    return Ack()
