@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.base import Derivative
-from votli.cex.htx import market, read
+from votli.cex.htx import history, market, read
 from votli.cex.htx.client import Client
 from votli.cex.htx.read import NativeSettings
 from votli.cex.htx.trade import HTXOrders
@@ -42,6 +42,7 @@ class HTX(Derivative):
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
+                m.GetFillHistory,
                 m.PlaceOrder,
                 m.CancelOrder,
             }
@@ -105,6 +106,8 @@ class HTX(Derivative):
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
+        elif isinstance(args, m.GetFillHistory):
+            data = await history.fills(Client(), args)
         else:
             data = await read.query(Client(), args)
         emit(venue='htx', action=args.operation, instId=getattr(args, 'symbol', None), **data)

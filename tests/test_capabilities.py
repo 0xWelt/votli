@@ -42,7 +42,8 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
     'get_positions',
 }
 SUPPORTED = {
-    'htx': NATIVE_SWAPS | {'get_open_algo_orders', 'get_position_mode', 'get_leverage'},
+    'htx': NATIVE_SWAPS
+    | {'get_fill_history', 'get_open_algo_orders', 'get_position_mode', 'get_leverage'},
     'kucoin': NATIVE_SWAPS
     | {
         'get_fill_history',
