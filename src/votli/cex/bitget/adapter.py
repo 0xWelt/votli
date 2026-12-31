@@ -5,6 +5,7 @@ from votli.cex.base import CEX
 from votli.cex.bitget import market, read
 from votli.cex.bitget.cancel import NativeCancel
 from votli.cex.bitget.client import Client
+from votli.cex.bitget.close import NativeClose
 from votli.cex.bitget.settings import NativeSettings
 from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.bitget.trigger import NativeTrigger
@@ -15,6 +16,7 @@ from votli.cex.runtime import emit
 class Bitget(CEX):
     name = 'bitget'
     settings = NativeSettings
+    closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = m.Capabilities(
@@ -51,6 +53,7 @@ class Bitget(CEX):
                 m.GetFills,
                 m.GetFillHistory,
                 m.PlaceOrder,
+                m.ClosePosition,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.AmendOrder,
@@ -68,6 +71,7 @@ class Bitget(CEX):
         position_modes=('hedge', 'one-way'),
         market_order=True,
         limit_order=True,
+        close_position_method='flash-close',
         cancel_all_kinds=('ordinary', 'trigger'),
         position_limit_protection=True,
         attached_limit_protection=True,

@@ -1,0 +1,69 @@
+from typing import TYPE_CHECKING
+
+from votli.cex.bybit import read
+from votli.cex.bybit.client import ORIGIN
+from votli.cex.bybit.settings import NativeSettings
+from votli.cex.bybit.trade import receipt, rejected
+from votli.cex.close import Close
+from votli.cex.common import number
+from votli.cex.orders import Ack, Leg
+from votli.cex.rest import Call, one, row
+
+
+if TYPE_CHECKING:
+    from decimal import Decimal
+
+    from votli import models as m
+
+
+class NativeClose(Close):
+    warning = ' Uses Bybit closeOnTrigger. The venue may reduce or cancel other orders. Verify the market size ceiling.'
+
+    def __init__(self, req: m.ClosePosition):
+        super().__init__(req)
+        self.index = 0 if req.one_way else 1 if self.side == 'long' else 2
+        self.payload = {
+            'category': 'linear',
+            'symbol': self.symbol,
+            'side': 'Sell' if self.side == 'long' else 'Buy',
+            'positionIdx': self.index,
+            'qty': '0',
+            'orderType': 'Market',
+            'reduceOnly': True,
+            'closeOnTrigger': True,
+            'orderLinkId': self.client_id,
+        }
+
+    async def authorize(self) -> None:
+        self.settings = NativeSettings()
+        if (await read.permissions(self.settings.api))['canTrade'] is not True:
+            raise ValueError('Missing Bybit order permission')
+        if await self.settings.margin_mode() != self.req.margin_mode:
+            raise ValueError('Bybit margin mode mismatch')
+
+    async def position(self) -> Decimal:
+        entries = await read.positions(self.settings.api, self.symbol)
+        expected = (0,) if self.req.one_way else (1, 2)
+        if any(
+            type(i.get('positionIdx')) is not int or i.get('positionIdx') not in expected
+            for i in entries
+        ):
+            raise ValueError('Bybit mode mismatch')
+        item = one([i for i in entries if i['positionIdx'] == self.index])
+        size = number(item.get('size'))
+        if size and (
+            item.get('side') != ('Buy' if self.side == 'long' else 'Sell')
+            or item.get('positionStatus') != 'Normal'
+        ):
+            raise ValueError('Unexpected Bybit position')
+        return size
+
+    async def send(self) -> Ack:
+        status, raw = await Call('/v5/order/create', method='POST', payload=self.payload).send(
+            ORIGIN, self.settings.api.sign
+        )
+        data = row(raw)
+        code = data.get('retCode')
+        if status != 200 or type(code) is not int or code != 0:
+            return rejected(code) if status < 500 else Ack()
+        return receipt(Leg(client_id=self.client_id), row(data.get('result')), code, self.symbol)

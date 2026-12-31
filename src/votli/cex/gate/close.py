@@ -1,0 +1,66 @@
+from typing import TYPE_CHECKING
+
+from votli.cex.close import Close
+from votli.cex.common import net_size
+from votli.cex.gate import read
+from votli.cex.gate.client import ORIGIN, PREFIX, Client
+from votli.cex.gate.trade import reject
+from votli.cex.orders import Ack
+from votli.cex.rest import Call, one, row
+
+
+if TYPE_CHECKING:
+    from decimal import Decimal
+
+    from votli import models as m
+
+
+class NativeClose(Close):
+    def __init__(self, req: m.ClosePosition):
+        super().__init__(req)
+        self.client_id = 't-' + str(self.client_id)[:24]
+        self.payload = {
+            'contract': self.symbol,
+            'size': '0',
+            'price': '0',
+            'tif': 'ioc',
+            'text': self.client_id,
+        }
+        if req.one_way:
+            self.payload['close'] = True
+        else:
+            self.payload.update(auto_size='close_' + self.side, reduce_only=True)
+
+    async def authorize(self) -> None:
+        self.api = Client()
+        account = await read.account(self.api)
+        if account.get('position_mode') != (
+            'single' if self.req.one_way else 'dual'
+        ) or account.get('in_dual_mode', not self.req.one_way) is not (not self.req.one_way):
+            raise ValueError('Gate position mode mismatch')
+
+    async def position(self) -> Decimal:
+        items = await read.positions(self.api, self.symbol, one_way=self.req.one_way)
+        mode = 'single' if self.req.one_way else 'dual_' + self.side
+        pos = one([p for p in items if p.get('mode') == mode])
+        if pos.get('pos_margin_mode') != self.req.margin_mode:
+            raise ValueError('Gate margin mode mismatch')
+        return net_size(pos.get('size'), self.side)
+
+    async def send(self) -> Ack:
+        status, raw = await Call(PREFIX + 'orders', method='POST', payload=self.payload).send(
+            ORIGIN, self.api.sign
+        )
+        data = row(raw)
+        if status not in (200, 201):
+            return reject(data.get('label')) if status < 500 else Ack()
+        if (
+            data.get('label')
+            or data.get('text') != self.client_id
+            or data.get('contract') != self.symbol
+            or data.get('status') not in ('open', 'finished')
+        ):
+            return Ack()
+        if data.get('is_close' if self.req.one_way else 'is_reduce_only') is not True:
+            return Ack()
+        return Ack('accepted', read.order_id(data))

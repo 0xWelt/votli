@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'close_position': '按指定持仓方向原生市价全平，不指定数量',
     'cancel_all_orders': '按指定产品代码及订单类别原生全撤，可能包括保护单',
     'place_trigger_order': '预览独立的价格触发开仓或平仓，明确触发方向及成交方式',
     'get_position_mode': '查询当前持仓模式及原生作用范围',
