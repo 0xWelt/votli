@@ -60,3 +60,5 @@ Use [keep priority](https://developers.binance.com/docs/binance-spot-api-docs/re
 [Cancel all open orders](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#cancel-all-open-orders-on-a-symbol-trade) includes linked lists. Always specify one spot symbol. Reconcile nested order reports and query the same symbol again.
 
 [Contingent lists](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) activate only on complete fills. For a buy use [OPO or OPOCO](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/opo.md) with exchange-sized exits. For a sell use OTO or OTOCO with the original base volume. Confirm filters and available funds again on activation. PENDING_NEW does not confirm protection.
+
+[Independent OCO](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) uses above and below orders on the same side and size. The take-profit limit price must also clear the last trade in the trigger direction. Check both group members.

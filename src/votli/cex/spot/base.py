@@ -617,7 +617,14 @@ class Spot(CEX):
             status=ack.status,
             code=ack.code,
             **(
-                {'groupId': ack.group_id, 'groupOrderIds': ack.member_ids}
+                {
+                    'groupId': ack.group_id,
+                    'groupOrderIds': ack.member_ids,
+                    'groupLookups': [
+                        f'vt --venue {self.name} --product spot trade get-order --symbol {req.symbol} --order-id {member}'
+                        for member in ack.member_ids
+                    ],
+                }
                 if isinstance(ack, GroupAck)
                 else {}
             ),

@@ -35,6 +35,8 @@ class BinanceSpot(Spot):
     name = 'binance'
     _fees = staticmethod(fees)
     capabilities = supported(
+        exits=('market', 'limit'),
+        oco=True,
         attached='market-or-limit',
         recent_trades_limit=1000,
         book_limit=5000,
@@ -207,12 +209,55 @@ class BinanceSpot(Spot):
 
     async def preflight(self, req: SingleWrite, plan: Row) -> None:
         await super().preflight(req, plan)
+        if (
+            isinstance(req, s.PlaceAlgoOrder)
+            and req.tp_limit
+            and req.sl
+            and (req.check or req.submit)
+        ):
+            s.check_levels(
+                req.tp_limit if req.side == 'sell' else None,
+                req.tp_limit if req.side == 'buy' else None,
+                plan['referenceLastPrice'],
+            )
         if isinstance(req, s.PlaceOrder) and req.attached:
             plan.update(
                 orderList=spot_lists.endpoint(req).path.rsplit('/', 1)[1].upper(),
                 exitSize='net_received' if req.side == 'buy' else 'same_base_quantity',
                 warning='Exits wait for a full fill. Recheck funds, fees, filters and activation.',
             )
+
+    algo_payload = staticmethod(spot_lists.independent)
+
+    async def place_algo(self, req: s.PlaceAlgoOrder, payload: Row, client: str) -> Ack:
+        paired = len(req.legs()) == 2
+        response = await api.request(
+            api.SPOT_OCO if paired else api.SPOT_PLACE, self.auth, **payload
+        )
+        data = api.row(response.data)
+        if response.status != 200 or 'code' in data:
+            return reject(response, data)
+        if paired:
+            return spot_lists.receipt(req, payload, data)
+        if (
+            data.get('symbol') != req.symbol
+            or data.get('clientOrderId') != client
+            or data.get('orderListId') != -1
+            or data.get('side') != payload['side']
+            or data.get('status') not in ('NEW', 'PARTIALLY_FILLED', 'FILLED')
+            or data.get('type') != payload['type']
+            or positive(data.get('origQty')) != positive(req.quantity)
+            or positive(data.get('stopPrice')) != positive(payload['stop_price'])
+            or (
+                'price' in payload
+                and (
+                    positive(data.get('price')) != positive(payload['price'])
+                    or data.get('timeInForce') != 'GTC'
+                )
+            )
+        ):
+            return Ack()
+        return Ack('accepted', order_id(str(data.get('orderId'))))
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         if req.attached:

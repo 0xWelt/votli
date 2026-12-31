@@ -633,3 +633,60 @@ def test_group_role_and_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> 
         '/Add' not in url and '/Amend' not in url and '/Cancel' not in url
         for _, url, _, _ in api.calls
     )
+
+
+CASH_EXIT = (
+    P
+    + 'trade place-algo-order --symbol XBTUSD --side sell --quantity 0.1 --unit base --tp 110 --tp-limit 109'
+)
+
+
+@pytest.mark.parametrize('pair', [False, True])
+@pytest.mark.parametrize('case', ['accepted', 'timeout', 'rejected'])
+def test_cash_exits(api: Wire, pair: bool, case: str, capsys: pytest.CaptureFixture[str]) -> None:
+    login()
+    reply = good({'group_id': GROUP, 'order_ids': [OID, CHILD]} if pair else {'txid': [OID]})
+    api.reply(
+        SPEC,
+        good({KEY: {'c': ['100', '1']}}),
+        {
+            'accepted': reply,
+            'timeout': TimeoutError(),
+            'rejected': {'error': ['EOrder:Insufficient funds']},
+        }[case],
+    )
+    assert (
+        run(CASH_EXIT + (' --sl 90' if pair else ''))
+        == {'accepted': 0, 'timeout': 6, 'rejected': 4}[case]
+    )
+    assert len(api.calls) == 3
+    verify(api)
+    body = json.loads(api.calls[-1][3])
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt['protectionVerified'] is False
+    if pair:
+        assert api.calls[-1][1].endswith('/AddGroup')
+        assert body['group_type'] == 'oco'
+        assert 'primary_order' not in body
+        profit, loss = body['orders']
+        assert loss['type'] == 'sell'
+        assert loss['volume'] == '0.1'
+        assert loss['ordertype'] == 'stop-loss'
+        assert loss['price'] == '90'
+        assert loss['cl_ord_id'] != CID
+        if case == 'accepted':
+            assert receipt['groupId'] == GROUP
+            assert receipt['groupOrderIds'] == [OID, CHILD]
+            assert receipt['groupLookups'] == [
+                f'vt {P}trade get-order --symbol XBTUSD --order-id {i}' for i in (OID, CHILD)
+            ]
+            assert receipt['ordId'] is None
+    else:
+        assert api.calls[-1][1].endswith('/AddOrder')
+        profit = body
+    assert profit['type'] == 'sell'
+    assert profit['price'] == '110'
+    assert profit['price2'] == '109'
+    assert profit['cl_ord_id'] == CID
+    assert profit['volume'] == '0.1'
+    assert profit['ordertype'] == 'take-profit-limit'

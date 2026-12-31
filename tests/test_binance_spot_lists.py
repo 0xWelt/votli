@@ -183,3 +183,88 @@ def test_full_fill_activation_and_readback(api: Wire, capsys: pytest.CaptureFixt
     assert current['state'] == 'pending'
     assert current['stopPrice'] == '90'
     assert 'sz' not in current
+
+
+EXIT = fx.prefix(V) + 'trade place-algo-order --symbol BTCUSDT --unit base --quantity 0.5 --side '
+
+
+@pytest.mark.parametrize('buy', [True, False])
+@pytest.mark.parametrize('case', ['one', 'pair', 'wrong', 'timeout'])
+def test_independent_exits(
+    api: Wire, buy: bool, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    market = fx.catalog(V, SPEC)
+    side = 'buy' if buy else 'sell'
+    profit, loss, limit = ('90', '110', '111') if buy else ('110', '90', '89')
+    cmd = EXIT + side + f' --tp {profit}'
+    base = {'symbol': 'BTCUSDT', 'side': side.upper(), 'origQty': '0.5', 'status': 'NEW'}
+    tp = base | {
+        'orderId': 123,
+        'type': 'TAKE_PROFIT',
+        'stopPrice': profit,
+        'clientOrderId': CLIENT,
+    }
+    sl = base | {
+        'orderId': 124,
+        'type': 'STOP_LOSS_LIMIT',
+        'stopPrice': loss,
+        'price': limit,
+        'timeInForce': 'GTC',
+        'clientOrderId': 'tp1',
+    }
+    reply: object = tp | {'orderListId': -1}
+    if case != 'one':
+        cmd += f' --sl {loss} --sl-limit {limit}'
+        reply = {
+            'orderListId': 21,
+            'listClientOrderId': 'list1',
+            'listStatusType': 'EXEC_STARTED',
+            'listOrderStatus': 'EXECUTING',
+            'symbol': 'BTCUSDT',
+            'contingencyType': 'OCO',
+            'orders': [tp, sl],
+            'orderReports': [
+                sl | {'orderListId': 21},
+                tp | {'orderListId': 99 if case == 'wrong' else 21},
+            ],
+        }
+    api.login()
+    api.reply(market, fx.tick(V), TimeoutError() if case == 'timeout' else reply)
+    assert run(cmd) == (6 if case in ('wrong', 'timeout') else 0)
+    out = json.loads(capsys.readouterr().out)
+    assert [c[0] for c in api.calls] == ['GET', 'GET', 'POST']
+    params = api.params()
+    assert params['quantity'] == ['0.5']
+    assert params['side'] == [side.upper()]
+    assert out['protectionVerified'] is False
+    if case == 'one':
+        assert out['ordId'] == '123'
+        assert params['stopPrice'] == [profit]
+        assert 'price' not in params
+    else:
+        assert '/orderList/oco?' in api.calls[-1][1]
+        assert params['belowType' if buy else 'aboveType'] == ['TAKE_PROFIT']
+        assert params['abovePrice' if buy else 'belowPrice'] == [limit]
+        assert params['aboveStopPrice' if buy else 'belowStopPrice'] == [loss]
+        if case == 'pair':
+            assert out['groupId'] == '21'
+            assert out['groupOrderIds'] == ['123', '124']
+            assert out['ordId'] is None
+            assert len(out['groupLookups']) == 2
+        else:
+            assert out['lookup'].endswith('--client-id ' + CLIENT)
+
+
+def test_oco_rules(api: Wire) -> None:
+    cmd = EXIT + 'sell --tp 110 --tp-limit 99 --sl 90 --sl-limit 89'
+    enabled = SPEC | {'orderTypes': ['LIMIT', 'STOP_LOSS_LIMIT', 'TAKE_PROFIT_LIMIT']}
+    api.reply(
+        fx.catalog(V, enabled | {'ocoAllowed': False}),
+        fx.catalog(V, SPEC),
+        fx.catalog(V, enabled),
+        fx.tick(V),
+    )
+    assert run(cmd) == 3
+    assert run(cmd) == 3
+    assert run(cmd) == 1
+    assert all(c[0] == 'GET' for c in api.calls)
