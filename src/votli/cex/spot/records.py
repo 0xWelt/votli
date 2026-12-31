@@ -135,6 +135,7 @@ class History:
     """Freeze a seven-day UTC window and require distinct, scoped rows."""
 
     kind: str
+    selector = 'instId'
 
     def __init__(self, symbol: str, source: str, timestamp: str) -> None:
         self.symbol = symbol
@@ -152,7 +153,7 @@ class History:
         key = self._key(record)
         stamp = epoch_ms(record.get(self.timestamp))
         if (
-            record.get('instId') != self.symbol
+            record.get(self.selector) != self.symbol
             or key in self.data
             or not self.start <= stamp < self.end
         ):
@@ -200,7 +201,7 @@ class History:
         return {
             'kind': self.kind,
             'source': self.source,
-            'instId': self.symbol,
+            self.selector: self.symbol,
             'windowField': self.timestamp,
             'startMs': self.start,
             'endMs': self.end,
@@ -239,3 +240,32 @@ class OrderHistory(History):
         if record.get('quantityUnit') == 'base' and done > size:
             raise ValueError('Executed more than the original spot order')
         return text(record['ordId']), ''
+
+
+class Ledger(History):
+    """Native account changes for one currency, never an inferred pair PnL."""
+
+    kind = 'bills'
+    selector = 'asset'
+
+    @staticmethod
+    def _key(record: Row) -> tuple[str, str]:
+        return identifier(text(record['billId'])), ''
+
+    def entry(
+        self, item: Row, *, asset: str, key: str, value: str, kind: str, extra: str = ''
+    ) -> None:
+        currency = text(item.get(asset)).upper()
+        text(item.get(kind))
+        raw = text(item.get(value))
+        number(raw[1:] if raw.startswith(('-', '+')) else raw)
+        self.add(
+            fields(item, f'{self.timestamp} {asset} {value} {kind} {extra}')
+            | {
+                'billId': reference(item, key),
+                'asset': currency,
+            }
+        )
+
+    def summary(self, scope: str, warning: str) -> Row:
+        return self.report() | {'scope': scope, 'symbolCoverageVerified': False, 'warning': warning}

@@ -40,3 +40,5 @@ Use `USDC-FUTURES`, `marginCoin=USDC` and `PERP` symbols together. Check [contra
 [Classic cash fills](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Fills) page by `idLessThan` using the trade ID. Preserve the native fee breakdown and timestamps. Check `createdMs` for the archive window.
 
 Follow [spot order history](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-History-Orders) with normal-order filtering and the order ID cursor. Its market sell size documentation differs from [order detail](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Order-Info). Verify the unit by ID.
+
+Use a [billing cursor](https://www.bitget.com/legacy-docs/classic/spot/account/Get-Account-Bills) based on bill ID. Interpret quantity with the business type. Account changes include events outside trading.

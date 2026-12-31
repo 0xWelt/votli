@@ -48,3 +48,5 @@ Use [instrument metadata](https://bybit-exchange.github.io/docs/v5/market/instru
 V5 [option instruments](https://bybit-exchange.github.io/docs/v5/market/instrument) expose a premium grid in `tickSizeStep`. Preserve the underlying amount in [base units](https://www.bybit.com/en/help-center/article/FAQ-Options-Trading). Require [OptionsTrade](https://bybit-exchange.github.io/docs/v5/user/apikey-info) and a unique [orderLinkId](https://bybit-exchange.github.io/docs/v5/order/create-order). Query [fee rates](https://bybit-exchange.github.io/docs/v5/account/fee-rate) by `baseCoin`.
 
 Use [order history](https://bybit-exchange.github.io/docs/v5/order/order-list) with `category=spot` and `orderFilter=Order`. Exclude leveraged orders and follow the cursor to exhaustion. Check real-time status separately.
+
+For [unified account transactions](https://bybit-exchange.github.io/docs/v5/account/transaction-log), filter category and currency on every page. A positive fee is an expense. Spot category alone cannot establish cash funding.

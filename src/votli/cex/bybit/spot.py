@@ -76,6 +76,7 @@ class BybitSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        bills=True,
         recent_trades_limit=60,
         book_limit=1000,
         intervals=market.INTERVALS,
@@ -175,6 +176,45 @@ class BybitSpot(Spot):
         if isinstance(req, m.GetOrder) and not data:
             data = records.scoped(spot(await self.api.get('order/history', **params)), req.symbol)
         return [normalize(item, req.symbol) for item in data]
+
+    async def bills(self, asset: str) -> Row:
+        path = 'account/transaction-log'
+        archive = records.Ledger(asset, '/v5/' + path, 'transactionTime')
+        query: Row = {
+            'accountType': 'UNIFIED',
+            'category': 'spot',
+            'currency': asset,
+            'startTime': archive.start,
+            'endTime': archive.end - 1,
+            'limit': 50,
+        }
+        seen: set[str] = set()
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            if cursor:
+                query['cursor'] = cursor
+            result = await self.api.get(path, **query)
+            items = rows(result.get('list'))
+            if len(items) > 50:
+                raise ValueError('Oversized Bybit transaction page')
+            return items, next_cursor(result, seen) or None
+
+        async for items in records.pages(page):
+            for item in items:
+                if item.get('category') != 'spot':
+                    raise ValueError('Unexpected Bybit transaction category')
+                archive.entry(
+                    item,
+                    asset='currency',
+                    key='id',
+                    value='change',
+                    kind='type',
+                    extra='category symbol side cashFlow cashBalance fee feeRate tradeId orderId qty bonusChange',
+                )
+        return archive.summary(
+            'UNIFIED/spot',
+            'Only spot-category changes. Positive fees represent expenses. Confirm funding mode on the order.',
+        )
 
     async def order_history(self, symbol: str) -> Row:
         path = 'order/history'

@@ -19,6 +19,11 @@ class GetBalance(m.Request):
     asset: str | None = Field(default=None, pattern=r'^[A-Za-z0-9\u3400-\u9fff]{1,32}$')
 
 
+class GetBills(m.Request):
+    asset: str = Field(pattern=r'^[A-Za-z0-9\u3400-\u9fff]{1,32}$')
+    export_dir: str | None = None
+
+
 class GetOpenOrders(m.Recent):
     pass
 

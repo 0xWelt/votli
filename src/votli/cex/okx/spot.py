@@ -48,6 +48,7 @@ class OKXSpot(Spot):
         limit=300,
         fill_history=True,
         order_history=True,
+        bills=True,
         buy=('base', 'quote'),
         sell=('base', 'quote'),
     )
@@ -117,6 +118,44 @@ class OKXSpot(Spot):
         if any(i.get('tdMode') != 'cash' for i in items):
             raise ValueError('Not an OKX cash order')
         return [normalize(i, req.symbol) for i in items]
+
+    async def bills(self, asset: str) -> Row:
+        archive = records.Ledger(asset, api.SPOT_BILLS, 'ts')
+        query = {
+            'instType': 'SPOT',
+            'ccy': asset,
+            'begin': str(archive.start),
+            'end': str(archive.end - 1),
+            'limit': '100',
+        }
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            if cursor:
+                query['after'] = cursor
+            items = await api.get(api.SPOT_BILLS, self.auth, **query)
+            if len(items) > 100:
+                raise ValueError('Oversized OKX bills page')
+            for item in items:
+                current = order_id(text(item.get('billId')))
+                if item.get('instType') != 'SPOT' or (cursor and int(current) >= int(cursor)):
+                    raise ValueError('Unexpected OKX spot bill')
+                cursor = current
+            return items, cursor if len(items) == 100 else None
+
+        async for items in records.pages(page):
+            for item in items:
+                archive.entry(
+                    item,
+                    asset='ccy',
+                    key='billId',
+                    value='balChg',
+                    kind='type',
+                    extra='subType instType instId sz px bal fee ordId tradeId mgnMode',
+                )
+        return archive.summary(
+            'SPOT',
+            'Only instrument-scoped spot changes in the requested currency. Check balance changes separately from order amounts.',
+        )
 
     async def order_history(self, symbol: str) -> Row:
         archive = records.OrderHistory(symbol, api.ORDER_HISTORY, 'cTime')
