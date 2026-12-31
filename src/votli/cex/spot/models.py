@@ -160,23 +160,37 @@ class PlaceAlgoOrder(m.Symbol, m.Write, CashProtection):
 
 class PlaceBatchOrders(m.Symbol, m.Write, m.LimitPolicy):
     side: Literal['buy', 'sell']
-    order: tuple[tuple[m.Amount, m.Amount], ...] = Field(min_length=2)
+    order: tuple[tuple[m.Amount, ...], ...] = Field(min_length=2)
     unit: Literal['base']
 
     def rows(self) -> tuple[PlaceOrder, ...]:
-        return tuple(
-            PlaceOrder(
-                symbol=self.symbol,
-                side=self.side,
-                order_type='limit',
-                price=p,
-                quantity=q,
-                unit=self.unit,
-                post_only=self.post_only,
-                time_in_force=self.time_in_force,
+        result: list[PlaceOrder] = []
+        for values in self.order:
+            if len(values) not in (2, 4, 6):
+                raise ValueError('Expected PRICE QUANTITY [TP SL [TP_LIMIT SL_LIMIT]]')
+            prices = [value if value != '-' else None for value in values[2:]]
+            if prices and not any(prices[:2]):
+                raise ValueError('An exit row needs at least one trigger')
+            if len(prices) == 4 and not any(prices[2:]):
+                raise ValueError('Specify a limit or omit both execution columns')
+            tp, sl, tp_limit, sl_limit = prices + [None] * (4 - len(prices))
+            result.append(
+                PlaceOrder(
+                    symbol=self.symbol,
+                    side=self.side,
+                    order_type='limit',
+                    price=values[0],
+                    quantity=values[1],
+                    unit=self.unit,
+                    post_only=self.post_only,
+                    time_in_force=self.time_in_force,
+                    tp=tp,
+                    sl=sl,
+                    tp_limit=tp_limit,
+                    sl_limit=sl_limit,
+                )
             )
-            for p, q in self.order
-        )
+        return tuple(result)
 
 
 class AmendBatchOrders(m.Symbol, m.Write):
@@ -310,6 +324,10 @@ class Capabilities(m.Capabilities):
             if request.time_in_force and request.time_in_force not in self.batch_time_in_force:
                 raise UnsupportedError('Unsupported batch policy', capability='batch_time_in_force')
             for order in request.rows():
+                if order.attached and not self.batch_protection:
+                    raise UnsupportedError(
+                        'No native attachments for this batch', capability='batch_protection'
+                    )
                 self.check(order)
         if isinstance(request, AmendBatchOrders):
             if len(request.order) > self.amend_batch_limit:

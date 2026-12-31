@@ -421,3 +421,63 @@ def test_bitget_new_references(bitget: Wire, case: str, capsys: pytest.CaptureFi
 def test_replacement_needs_full_terms(bitget: Wire) -> None:
     assert run(batch('bitget', 'amend')) == 3
     assert not bitget.calls
+
+
+@pytest.mark.parametrize('partial', [False, True])
+def test_protection_stays_on_each_parent(
+    okx: Wire, partial: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cmd = batch('okx').replace('99 0.2', '99 0.2 112 88') + ' - 91 - 90'
+    okx.login()
+    answer = fx.okx(
+        ok_row('cid1', '123'), ok_row('cid2', '', '51000') if partial else ok_row('cid2', '456')
+    )
+    if partial:
+        answer['code'] = '2'
+    okx.reply(fx.product('okx'), answer)
+    assert run(cmd) == (5 if partial else 0)
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt['protectionVerified'] is False
+    assert receipt['events'][0]['attachedByRow'] == [True, True]
+    first, second = json.loads(okx.calls[-1][3])
+    assert first['attachAlgoOrds'][0]['tpOrdPx'] == '-1'
+    assert second['attachAlgoOrds'] == [
+        {'slTriggerPx': '91', 'slTriggerPxType': 'last', 'slOrdPx': '90'}
+    ]
+    assert len(okx.calls) == 2
+
+
+def test_mixed_cash_attachments(desk: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    v = desk.venue
+    desk.login()
+    desk.reply(fx.product(v), batch_answer(v, 'place', 'ok'))
+    assert run(batch(v) + ' 110 88 109 87') == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['events'][0]['attachedByRow'] == [False, True]
+    assert len(desk.calls) == 2
+    body = json.loads(desk.calls[-1][3])
+    if v == 'gate':
+        assert 'stop_profit' not in body[0]
+        assert body[1]['stop_loss'] == {'trigger_price': '88', 'order_price': '87'}
+    else:
+        assert 'takeProfit' not in body['request'][0]
+        assert body['request'][1]['tpLimitPrice'] == '109'
+        assert body['request'][1]['slOrderType'] == 'Limit'
+
+
+@pytest.mark.parametrize(
+    'suffix', ['110', '- -', '110 90 - -', '110 - 110 89', '90 110', '110 90 101']
+)
+def test_bad_attachment_blocks_whole_batch(okx: Wire, suffix: str) -> None:
+    with pytest.raises(SystemExit):
+        run(batch('okx') + ' ' + suffix)
+    assert not okx.calls
+
+
+def test_missing_native_terms(okx: Wire) -> None:
+    assert run(batch('bitget') + ' 110 90 110 89') == 3
+    assert run(batch('gate') + ' 110 90') == 3
+    assert not okx.calls
+    okx.reply(fx.product('okx'))
+    assert run(batch('okx') + ' 110 90 110.001 89') == 1
+    assert len(okx.calls) == 1

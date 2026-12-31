@@ -116,6 +116,7 @@ class Features(TypedDict, total=False):
     attached_sell: tuple[s.Unit, ...]
     amend: Literal['partial', 'both', 'reduce']
     replaces: bool
+    batch_protection: bool
     batch_limit: int
     amend_batch_limit: int
     cancel_limit: int | None
@@ -187,6 +188,7 @@ def supported(
         attached_market_sell_units=features.get('attached_sell', ()),
         amend_replaces_order=features.get('replaces', False),
         batch_limit=features.get('batch_limit', 0),
+        batch_protection=features.get('batch_protection', False),
         amend_batch_limit=features.get('amend_batch_limit', 0),
         cancel_limit=features.get('cancel_limit', 1),
         cancel_all_kinds=features.get('cancel_all_kinds', ()),
@@ -702,6 +704,12 @@ class Spot(CEX):
                 event = export_history(event, request.export_dir)
             if isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder)):
                 event['quantityUnit'] = request.unit
+            if isinstance(request, s.PlaceBatchOrders):
+                requested = [i.attached for i in request.rows()]
+                if event.get('status') == 'preview':
+                    event['attachedByRow'] = requested
+                elif any(requested):
+                    event['protectionVerified'] = False
             events.append(deepcopy(event))
             if self.sink:
                 self.sink(deepcopy(event))
