@@ -167,6 +167,8 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
     if not caps.supports(model):
         return '不支持此操作'
     if isinstance(caps, s.Capabilities):
+        if action == 'amend_order' and caps.amend_replaces_order:
+            return '交易所原生撤单换单，原单可能已撤而新单失败，需核对两单'
         return {
             'place_order': '现货买卖，显式指定基础币或计价币数量',
             'get_balance': '查询现货账户资产',

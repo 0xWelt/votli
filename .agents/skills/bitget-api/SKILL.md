@@ -42,3 +42,5 @@ Use `USDC-FUTURES`, `marginCoin=USDC` and `PERP` symbols together. Check [contra
 Follow [spot order history](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-History-Orders) with normal-order filtering and the order ID cursor. Its market sell size documentation differs from [order detail](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Order-Info). Verify the unit by ID.
 
 Use a [billing cursor](https://www.bitget.com/legacy-docs/classic/spot/account/Get-Account-Bills) based on bill ID. Interpret quantity with the business type. Account changes include events outside trading.
+
+[Native replacement](https://www.bitget.com/legacy-docs/classic/spot/trade/Cancel-Replace-Order) needs a fresh client reference. A failure can leave the old order canceled. [Concurrent fills](https://www.bitget.com/zh-CN/support/articles/12560603777727) reduce what can be rebooked. Reconcile both IDs.

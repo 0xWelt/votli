@@ -8,8 +8,10 @@ from urllib.parse import urlsplit
 import pytest
 
 from votli import create_exchange
+from votli.cex.bitget.spot import BitgetSpot
 
 from tests import spot_fixtures as fx
+from tests import test_kucoin as ku
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -141,9 +143,14 @@ def test_off_grid(api: Wire) -> None:
     assert len(api.calls) == 1
 
 
-def test_no_replace(monkeypatch: pytest.MonkeyPatch) -> None:
-    api = Wire(monkeypatch, 'bitget', fx.ORIGINS['bitget'])
-    assert run(command('bitget') + ' --price 100') == 3
+def test_no_emulation(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = Wire(monkeypatch, 'mexc', 'api.mexc.com')
+    assert (
+        run(
+            '--venue mexc --product spot trade amend-order --symbol BTCUSDT --order-id A1 --price 100'
+        )
+        == 3
+    )
     assert not api.calls
 
 
@@ -245,3 +252,103 @@ def test_gate_patch(monkeypatch: pytest.MonkeyPatch, changes: Row) -> None:
         'amount': '0.3',
         'action_mode': 'FULL',
     }
+
+
+@pytest.mark.parametrize('venue', ['kucoin', 'bitget'])
+@pytest.mark.parametrize(
+    'case', ['success', 'timeout', 'missing', 'unchanged', 'wrong_client', 'partial']
+)
+def test_native_replacement(
+    monkeypatch: pytest.MonkeyPatch, venue: str, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if venue == 'kucoin':
+        api = Wire(monkeypatch, venue, 'api.kucoin.com')
+        api.login()
+        api.reply(
+            ku.good(ku.SPOT),
+            ku.good(ku.SO | {'price': '100', 'tradeType': 'TRADE', 'dealSize': '0.1'}),
+        )
+        data = {
+            'newOrderId': 'A1' if case == 'unchanged' else 'A2',
+            'clientOid': 'other' if case == 'wrong_client' else 'ABC123',
+        }
+        reply = (
+            ku.good({} if case == 'missing' else data) if case != 'partial' else {'code': '500000'}
+        )
+        old, new = 'A1', 'A2'
+        args = ku.S + 'trade amend-order --symbol BTC-USDT --order-id A1'
+    else:
+        monkeypatch.setattr(BitgetSpot, 'new_id', staticmethod(lambda: 'clientnew'))
+        api = Wire(monkeypatch, venue, fx.ORIGINS[venue])
+        api.login()
+        api.reply(
+            fx.product(venue),
+            fx.listing(
+                venue, fx.record(venue) | {'force': 'gtc', 'baseVolume': '0.1'}, detail=True
+            ),
+        )
+        data = {
+            'orderId': '123' if case == 'unchanged' else '456',
+            'success': 'failure' if case == 'partial' else 'success',
+            'clientOid': 'other' if case == 'wrong_client' else 'clientnew',
+        }
+        reply = fx.bitget({} if case == 'missing' else data)
+        old, new = '123', '456'
+        args = command('bitget')
+    api.reply(TimeoutError() if case == 'timeout' else reply)
+    assert run(args + ' --unit base --quantity 0.3 --price 101') == (0 if case == 'success' else 6)
+    report = json.loads(capsys.readouterr().out)
+    assert report['events'][0]['amendReplacesOrder'] is True
+    assert report['originalLookup'].endswith('--order-id ' + old)
+    if case == 'success':
+        assert report['lookup'].endswith('--order-id ' + new)
+        assert report['ordId'] == new
+    else:
+        assert report['status'] == 'unknown'
+        assert report['ordId'] is None
+        assert '--client-id ' in report['lookup']
+    assert [m for m, *_ in api.calls] == ['GET', 'GET', 'POST']
+    if venue == 'kucoin':
+        assert urlsplit(api.calls[-1][1]).path == '/api/v1/hf/orders/alter'
+        assert api.body() == {
+            'symbol': 'BTC-USDT',
+            'orderId': 'A1',
+            'newSize': '0.3',
+            'newPrice': '101',
+        }
+    else:
+        assert urlsplit(api.calls[-1][1]).path == '/api/v2/spot/trade/cancel-replace-order'
+        assert api.body() == {
+            'symbol': 'BTCUSDT',
+            'orderId': '123',
+            'newClientOid': 'clientnew',
+            'size': '0.3',
+            'price': '101',
+        }
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [{'force': 'post_only'}, {'presetStopLossPrice': '88'}, {'presetTakeProfitPrice': '120'}],
+)
+def test_replacement_cannot_drop_terms(monkeypatch: pytest.MonkeyPatch, changes: Row) -> None:
+    api = Wire(monkeypatch, 'bitget', fx.ORIGINS['bitget'])
+    api.login()
+    api.reply(
+        fx.product('bitget'),
+        fx.listing('bitget', fx.record('bitget') | {'force': 'gtc'} | changes, detail=True),
+    )
+    assert run(command('bitget') + ' --unit base --quantity 0.3 --price 101') == 1
+    assert len(api.calls) == 2
+
+
+def test_replace_preview(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'kucoin', 'api.kucoin.com')
+    assert run(ku.S + 'trade amend-order --symbol BTC-USDT --order-id A1 --price 101', '') == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan['amendReplacesOrder'] is True
+    assert 'canceled' in plan['warning']
+    assert 'newSize' not in plan['amendment']
+    assert not api.calls
