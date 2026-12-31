@@ -55,6 +55,7 @@ class KuCoin(Derivative):
                 m.GetBills,
                 m.GetPositionHistory,
                 m.PlaceOrder,
+                m.PlaceBatchOrders,
                 m.CancelOrder,
                 m.CancelAlgoOrder,
             }
@@ -78,6 +79,8 @@ class KuCoin(Derivative):
         position_limit_protection=True,
         attached_trigger_types=('last', 'mark'),
         cancel_limit=1,
+        batch_limit=20,
+        batch_time_in_force=('gtc', 'ioc'),
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=200,
         funding_history_limit=90,

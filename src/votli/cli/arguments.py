@@ -201,6 +201,7 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
         return False
     flags: dict[tuple[type[m.Request], str], bool] = {
         (m.PlaceTriggerOrder, 'leverage'): caps.entry_leverage_required,
+        (m.PlaceBatchOrders, 'leverage'): caps.entry_leverage_required,
         (m.PlaceTriggerOrder, 'validity_hours'): bool(caps.trigger_validity_hours),
         (m.GetAlgoOrder, 'algo_type'): bool(caps.algo_lookup_types),
         (m.CancelAlgoOrder, 'algo_type'): bool(caps.algo_lookup_types),
@@ -263,8 +264,12 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         hint = '须显式指定 one-way，不会切换账户模式'
     if name == 'margin_mode' and len(caps.order_margin_modes) == 1:
         hint = caps.order_margin_modes[0] + '，使用该产品原生保证金账户，不切换模式'
-    if model in (m.PlaceOrder, m.PlaceTriggerOrder) and name == 'leverage':
-        hint = '开仓必填正整数杠杆，平仓省略'
+    if name == 'leverage' and model in (m.PlaceOrder, m.PlaceTriggerOrder, m.PlaceBatchOrders):
+        hint = (
+            '整批开仓使用相同的正整数杠杆'
+            if model is m.PlaceBatchOrders
+            else '开仓必填正整数杠杆，平仓省略'
+        )
     if model is s.PlaceOrder and name == 'unit':
         hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
     if model is m.PlaceTrailingStop and name == 'trigger_type':
@@ -315,6 +320,12 @@ def register(
             ...
             if field.is_required()
             or (name == 'self_trade_prevention' and caps.batch_stp_modes)
+            or (
+                model is m.PlaceBatchOrders
+                and name == 'leverage'
+                and caps.entry_leverage_required
+                and caps.supports(model)
+            )
             or (name == 'validity_hours' and caps.trigger_validity_hours and caps.supports(model))
             or (
                 model is m.PlaceTrailingStop
@@ -339,6 +350,7 @@ def register(
         hint = field_help(model, name, caps)
         choices = {
             (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
+            (m.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
             (m.CancelAllOrders, 'order_kind'): caps.cancel_all_kinds,
             (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
             (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,

@@ -536,6 +536,7 @@ SelfTradePrevention = Literal['none', 'cancel-both', 'cancel-maker', 'cancel-tak
 
 
 class PlaceBatchOrders(Directional, LimitPolicy):
+    leverage: Amount | None = None
     self_trade_prevention: SelfTradePrevention | None = None
     action: ClassVar = 'batch'
     side: Literal['buy', 'sell']
@@ -761,6 +762,9 @@ class Capabilities(Model):
     algo_batch_limit: int = Field(default=0, ge=0)
     amend_batch_limit: int = Field(default=0, ge=0)
     batch_limit: int = Field(default=0, ge=0)
+    batch_time_in_force: tuple[TimeInForce, ...] = Field(
+        default_factory=lambda data: data['time_in_force'] if data['batch_limit'] else ()
+    )
     batch_stp_modes: tuple[SelfTradePrevention, ...] = ()
     batch_account: Literal['market-maker'] | None = None
     close_position_method: (
@@ -926,10 +930,16 @@ class Capabilities(Model):
         if request.post_only:
             _need(self.post_only, 'post_only')
         if request.time_in_force is not None:
-            _need(request.time_in_force in self.time_in_force, 'time_in_force')
+            policies = (
+                self.batch_time_in_force
+                if isinstance(request, PlaceBatchOrders)
+                else self.time_in_force
+            )
+            _need(request.time_in_force in policies, 'time_in_force')
         if isinstance(request, PlaceOrder):
             self._check_order(request)
         elif isinstance(request, PlaceBatchOrders):
+            self._entry_leverage(request)
             _need(len(request.order) <= self.batch_limit, 'batch_limit')
             if self.batch_stp_modes and request.self_trade_prevention is None:
                 raise ValueError('Choose the native self-trade prevention mode')
@@ -948,12 +958,15 @@ class Capabilities(Model):
         elif by_side:
             _need(self.isolated_hedge_leverage in ('shared', 'both-or-side'), 'shared_leverage')
 
-    def _check_order(self, request: PlaceOrder) -> None:
-        if self.entry_leverage_required and request.action == 'open':
+    def _entry_leverage(self, request: PlaceOrder | PlaceBatchOrders) -> None:
+        if self.entry_leverage_required and request.action in ('open', 'batch'):
             if request.leverage is None or positive(request.leverage) % 1:
                 raise ValueError('Opening this contract requires an explicit whole leverage')
         elif request.leverage is not None:
             _need(False, 'entry_leverage')
+
+    def _check_order(self, request: PlaceOrder) -> None:
+        self._entry_leverage(request)
         if request.reduce_only:
             _need(
                 self.reduce_only and (request.one_way or self.hedge_reduce_only_via is not None),
