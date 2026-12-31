@@ -120,3 +120,66 @@ def test_empty_and_restricted(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Non
         == 3
     )
     assert len(api.calls) == 1
+
+
+BILLS = '--venue htx account get-bills --symbol BTC-USDT'
+BILL = {
+    'id': '30',
+    'type': '31',
+    'amount': '-5.01',
+    'contract_code': SYM,
+    'margin_mode': 'cross',
+    'created_time': str(START),
+    'currency': 'USDT',
+    'private': 'omit',
+}
+
+
+def test_bills(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    left = [BILL, BILL | {'id': '31', 'type': '7', 'created_time': str(MID)}]
+    right = [BILL | {'id': '32', 'type': '4', 'amount': '7.45', 'created_time': str(MS)}]
+    api.reply(v5(left + right), v5(left), v5(right))
+    assert run(BILLS + ' --export-dir .', '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['kind'] == 'bills'
+    assert report['scope'] == 'contract'
+    assert report['count'] == 3
+    assert (report['startMs'], report['endMs']) == (START, MS + 1)
+    contents = Path(report['file']).read_text()
+    assert 'private' not in contents
+    data = json.loads(contents)['data']
+    assert [(r['type'], r['category'], r['amount']) for r in data] == [
+        ('4', 'position_close', '7.45'),
+        ('7', 'fee', '-5.01'),
+        ('31', 'funding', '-5.01'),
+    ]
+    assert len(api.calls) == 3
+    for i, (method, url, *_) in enumerate(api.calls):
+        assert method == 'GET'
+        assert '/v5/account/bills?' in url
+        assert api.params(i)['contract_code'] == [SYM]
+        assert 'type' not in api.params(i)
+
+
+def test_bill_kinds(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(v5([BILL | {'type': '16'}, BILL | {'type': '432', 'id': '45'}]))
+    assert run(BILLS, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert [r['category'] for r in result['data']] == ['settlement', 'other']
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'type': 'invalid'},
+        {'id': ''},
+        {'contract_code': ''},
+        {'margin_mode': 'invalid'},
+        {'amount': 'nan'},
+        {'currency': 'BTC'},
+    ],
+)
+def test_bill_mismatch(api: Wire, change: dict[str, object]) -> None:
+    api.reply(v5([BILL | change]))
+    assert run(BILLS + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))
