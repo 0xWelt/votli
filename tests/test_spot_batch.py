@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import create_exchange
+from votli import SPOT_VENUES, create_exchange
 from votli.cex.okx.spot import OKXSpot
 
 from tests import spot_fixtures as fx
@@ -145,3 +145,95 @@ def test_bad_batch(okx: Wire, cmd: str) -> None:
 def test_no_split(okx: Wire) -> None:
     assert run(batch('okx') + ' --order 97 0.1' * 19) == 3
     assert not okx.calls
+
+
+@pytest.fixture(params=['bybit', 'gate'])
+def desk(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Wire:
+    v = request.param
+    ids = iter(['t-cid1', 't-cid2'])
+    monkeypatch.setattr(SPOT_VENUES[v], 'new_id', staticmethod(lambda: next(ids)))
+    return Wire(monkeypatch, v, fx.ORIGINS[v])
+
+
+def batch_item(venue: str, op: str, i: int) -> Row:
+    oid = ['123', '456'][i]
+    if venue == 'bybit':
+        return {
+            'symbol': 'BTCUSDT',
+            'category': 'spot',
+            'orderLinkId': 't-cid' + str(i + 1),
+            'orderId': oid,
+        }
+    item: Row = {'id': oid, 'currency_pair': 'BTC_USDT', 'succeeded': True}
+    if op != 'cancel':
+        item.update(
+            account='spot',
+            price=['99', '98'][i],
+            amount=['0.2', '0.4' if op == 'amend' else '0.3'][i],
+            text='t-cid' + str(i + 1),
+            side='buy',
+        )
+    return item
+
+
+def batch_answer(v: str, op: str, case: str) -> object:
+    if case == 'timeout':
+        return TimeoutError()
+    data = [batch_item(v, op, i) for i in range(2)]
+    if case == 'duplicate':
+        data[1] = data[0]
+    if case == 'mismatch':
+        data[1].update(account='unified', category='linear')
+    if v == 'bybit':
+        extra = [{'code': 0}, {'code': 10001 if case == 'partial' else 0}]
+        return fx.bybit({'list': data}) | {'retExtInfo': {'list': extra}}
+    if case == 'partial':
+        data[1].update(succeeded=False, label='INVALID_ARGUMENT')
+    return data[::-1]
+
+
+@pytest.mark.parametrize('op', ['place', 'amend', 'cancel'])
+@pytest.mark.parametrize('case', ['ok', 'duplicate', 'timeout', 'mismatch', 'partial'])
+def test_cash_batch_identity(
+    desk: Wire, op: str, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    v = desk.venue
+    desk.login()
+    desk.reply(fx.product(v))
+    if op != 'place':
+        for oid in ('123', '456'):
+            item = fx.record(v) | {'orderId': oid, 'id': oid, 'timeInForce': 'GTC'}
+            desk.reply(fx.listing(v, item, detail=True))
+    desk.reply(batch_answer(v, op, case))
+    assert run(batch(v, op)) == {'ok': 0, 'partial': 5}.get(case, 6)
+    result = json.loads(capsys.readouterr().out)
+    assert len(result['results']) == 2
+    assert len([m for m, *_ in desk.calls if m != 'GET']) == 1
+    if case == 'ok':
+        assert [i['ordId'] for i in result['results']] == ['123', '456']
+    path = urlsplit(desk.calls[-1][1]).path
+    if v == 'bybit':
+        assert path == '/v5/order/' + ('create' if op == 'place' else op) + '-batch'
+        payload = desk.body()
+        assert payload['category'] == 'spot'
+        assert all('category' not in i for i in json.loads(desk.calls[-1][3])['request'])
+    else:
+        assert path == '/api/v4/spot/' + ('' if op == 'place' else op + '_') + 'batch_orders'
+        body = json.loads(desk.calls[-1][3])
+        assert all(i['account'] == 'spot' and i['currency_pair'] == 'BTC_USDT' for i in body)
+        if op == 'amend':
+            assert body[0]['order_id'] == '123'
+            assert body[1]['amount'] == '0.4'
+        if op == 'cancel':
+            assert [i['id'] for i in body] == ['123', '456']
+
+
+def test_batch_caps(desk: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    v = desk.venue
+    assert run(fx.prefix(v) + 'capabilities', '') == 0
+    data = json.loads(capsys.readouterr().out)['venues'][v]
+    assert data['batchLimit'] == 10
+    assert data['amendBatchLimit'] == (5 if v == 'gate' else 10)
+    assert data['cancelLimit'] == (20 if v == 'gate' else 10)
+    assert run(batch(v) + ' --order 97 0.5' * 9) == 3
+    assert not desk.calls

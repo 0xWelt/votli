@@ -117,11 +117,9 @@ def rejected(code: object) -> Ack:
     return Ack(code=str(code) if type(code) is int else None)
 
 
-def receipt(leg: Leg, result: Row, code: object, symbol: str) -> Ack:
-    if (
-        result.get('category', category(symbol)) != category(symbol)
-        or result.get('symbol', symbol) != symbol
-    ):
+def receipt(leg: Leg, result: Row, code: object, symbol: str, *, product: str | None = None) -> Ack:
+    expected = product or category(symbol)
+    if result.get('category', expected) != expected or result.get('symbol', symbol) != symbol:
         return Ack()
     if (leg.order_id and result.get('orderId') != leg.order_id) or (
         leg.client_id and result.get('orderLinkId') != leg.client_id

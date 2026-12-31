@@ -10,7 +10,7 @@ from votli.cex.common import Row, number, positive
 from votli.cex.gate.client import ORIGIN, Client, client_id
 from votli.cex.gate.fees import fees
 from votli.cex.gate.trade import reject
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.prices import epoch_ms
 from votli.cex.prints import report, trade
 from votli.cex.rest import Call, decimal_string, fields, one, row, rows, text
@@ -63,6 +63,9 @@ class GateSpot(Spot):
         fill_history=True,
         order_history=True,
         amend='partial',
+        batch_limit=10,
+        amend_batch_limit=5,
+        cancel_limit=20,
         bills=True,
         recent_trades_limit=100,
         book_limit=100,
@@ -370,6 +373,36 @@ class GateSpot(Spot):
             return Ack()
         return Ack('accepted', req.order_id)
 
+    def cancel_payload(self, symbol: str, oid: str) -> Row:
+        return {'currency_pair': symbol, 'account': 'spot', 'id': oid}
+
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+        if isinstance(req, s.PlaceBatchOrders):
+            path = 'batch_orders'
+        elif isinstance(req, s.AmendBatchOrders):
+            path = 'amend_batch_orders'
+            bodies = [
+                body | {'order_id': leg.order_id} for leg, body in zip(legs, bodies, strict=True)
+            ]
+        else:
+            path = 'cancel_batch_orders'
+        status, raw = await Call(PREFIX + path, method='POST', payload=bodies).send(
+            ORIGIN, self.api.sign
+        )
+        if status != 200:
+            return []
+        items = rows(raw)
+        if len(items) != len(legs):
+            return []
+        key = 'text' if isinstance(req, s.PlaceBatchOrders) else 'id'
+        matched = {text(item.get(key)): item for item in items}
+        if len(matched) != len(items):
+            return []
+        return [
+            batch_result(leg, payload, matched[text(leg.client_id or leg.order_id)], req.symbol)
+            for leg, payload in zip(legs, bodies, strict=True)
+        ]
+
     async def cancel(self, symbol: str, oid: str) -> Ack:
         status, raw = await Call(
             PREFIX + 'orders/' + oid, {'account': 'spot', 'currency_pair': symbol}, method='DELETE'
@@ -422,3 +455,24 @@ def normalize(item: Row, symbol: str) -> Row:
         unit='quote' if item.get('type') == 'market' and item.get('side') == 'buy' else 'base',
         extra='type price time_in_force filled_total avg_deal_price finish_as create_time_ms update_time_ms',
     )
+
+
+def batch_result(leg: Leg, payload: Row, item: Row, symbol: str) -> Ack:
+    if (
+        item.get('currency_pair') != symbol
+        or item.get('account', 'spot') != 'spot'
+        or (leg.order_id and leg.order_id != item.get('id'))
+        or (leg.client_id and leg.client_id != item.get('text'))
+    ):
+        return Ack()
+    if item.get('succeeded') is False:
+        return reject(item.get('label'))
+    if item.get('succeeded') is not True or item.get('label'):
+        return Ack()
+    if any(
+        positive(item.get(k)) != positive(payload[k]) for k in ('amount', 'price') if k in payload
+    ):
+        return Ack()
+    if 'side' in payload and payload['side'] != item.get('side'):
+        return Ack()
+    return Ack('accepted', order_id(text(item.get('id'))))
