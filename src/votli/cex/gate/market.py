@@ -1,0 +1,58 @@
+"""Direct USDT futures. Quantity is in contracts, including decimal contracts."""
+
+import re
+
+from votli import models as m
+from votli.cex.common import Row, number, positive
+from votli.cex.gate.client import PREFIX, get
+from votli.cex.rest import Call, fields, one, row, rows
+from votli.cex.runtime import UnsupportedError
+
+
+def normalize(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,32}_USDT', symbol):
+        raise ValueError('Expected a native Gate USDT perpetual contract')
+    return symbol
+
+
+async def instrument(symbol: str) -> m.Instrument:
+    data = row(await get(Call(PREFIX + 'contracts/' + symbol)))
+    if (
+        data.get('name') != symbol
+        or data.get('type') != 'direct'
+        or data.get('status') != 'trading'
+        or data.get('in_delisting') is not False
+    ):
+        raise UnsupportedError('Expected a trading USDT perpetual', capability='instrument')
+    minimum = positive(data.get('order_size_min'))
+    fractional = data.get('enable_decimal')
+    if type(fractional) is not bool or (not fractional and minimum % 1):
+        raise ValueError('Inconsistent decimal contract rules')
+    maximum = positive(data.get('order_size_max'))
+    market_max = number(data.get('market_order_size_max', '0')) or maximum
+    return m.Instrument(
+        venue='gate',
+        symbol=symbol,
+        base=symbol[:-5],
+        quantity_unit=m.QuantityUnit.CONTRACT,
+        contract_size=positive(data.get('quanto_multiplier')),
+        price_tick=positive(data.get('order_price_round')),
+        step=minimum,
+        minimum=minimum,
+        limit_max=maximum,
+        market_step=minimum,
+        market_min=minimum,
+        market_max=market_max,
+    )
+
+
+async def ticker(symbol: str) -> Row:
+    data = one(rows(await get(Call(PREFIX + 'tickers', {'contract': symbol}))))
+    if data.get('contract') != symbol:
+        raise ValueError('Gate ticker mismatch')
+    positive(data.get('last'))
+    positive(data.get('mark_price'))
+    return fields(data, 'contract index_price funding_rate highest_bid lowest_ask') | {
+        'lastPrice': data['last'],
+        'markPrice': data['mark_price'],
+    }

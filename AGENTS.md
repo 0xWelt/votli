@@ -4,7 +4,7 @@ Development never authorizes account access or live trading. Use a temporary HOM
 
 ## Architecture
 
-[OKX](src/votli/cex/okx/adapter.py), [Binance](src/votli/cex/binance/adapter.py), [Bybit](src/votli/cex/bybit/adapter.py) and [Bitget](src/votli/cex/bitget/adapter.py) inherit [CEX](src/votli/cex/base.py). Use one async context per exchange, created with `OKX()`, `Binance()` or `create_exchange(name)`. Each owns one aiohttp pool and composes three modules.
+[OKX](src/votli/cex/okx/adapter.py), [Binance](src/votli/cex/binance/adapter.py), [Bybit](src/votli/cex/bybit/adapter.py), [Bitget](src/votli/cex/bitget/adapter.py) and [Gate](src/votli/cex/gate/adapter.py) inherit [CEX](src/votli/cex/base.py). Use one async context per exchange, created with `OKX()`, `Binance()` or `create_exchange(name)`. Each owns one aiohttp pool and composes three modules.
 
 | Module | Responsibility |
 | --- | --- |
