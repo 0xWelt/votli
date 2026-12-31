@@ -20,7 +20,7 @@ ORDER = (
     'presetStopLossPrice planStatus planType rangeRate callbackRatio triggerPrice triggerType executePrice executeOrderId cTime uTime'
 )
 POSITION = (
-    'symbol posMode marginMode marginCoin holdSide total available locked leverage '
+    'symbol posMode marginMode marginCoin marginSize holdSide total available locked leverage '
     'openPriceAvg markPrice liquidationPrice unrealizedPL achievedProfits'
 )
 FILL = 'symbol tradeId orderId price baseVolume quoteVolume side profit tradeSide posSide cTime'

@@ -129,6 +129,16 @@ Account settings require separate explicit approval of the scope and target. Pre
 
 Use `account get-position-mode` to inspect the venue. For a separately authorized switch preview `account set-position-mode --position-mode hedge|one-way --scope SCOPE`. Read `positionModeScope`. Bybit needs a symbol. OKX and Binance use account scope without a symbol. Binance can affect both USD-M and COIN-M. Gate and Bitget use product scope. Bitget requires `--symbol` solely to query the current setting, marked by `positionModeReference`. Switching affects every USDT-FUTURES contract. Check for blocking positions and orders. Never clear them as a side effect. After a change, verify the actual mode before preparing another order.
 
+## Adjust isolated margin
+
+Use `account adjust-isolated-margin` for one existing isolated USDT perpetual position. Specify `--direction add|reduce`, a positive `--amount` in USDT, the position side and the actual position mode. Confirm the exact adjustment separately. Reducing collateral can increase liquidation risk. The command never changes margin mode, leverage settings or transfers funds between accounts.
+
+```sh
+vt --venue okx account adjust-isolated-margin --symbol BTC-USDT-SWAP --position-side long --direction add --amount 1
+```
+
+The adapter verifies an unchanged position size and the expected change in the reported margin field. Bybit uses `positionIM` and accepts at most four decimal places. Concurrent changes can prevent confirmation. If unknown, inspect the position and ledger before any further action. Never repeat a relative adjustment automatically.
+
 ## Margin modes
 
 Read `marginModeScope`. Use `account get-margin-mode --symbol SYMBOL` for a symbol or omit the symbol for account scope. OKX selects margin per order and reports active position modes only. A position list is not a persistent default. For Binance, Bitget and Gate preview `account set-margin-mode --symbol SYMBOL --margin-mode cross|isolated`. Bybit requires `--scope account` without a symbol. It affects the entire unified account. Portfolio margin and Gate split positions are outside the supported scope. Never change leverage or remove orders to make a mode switch succeed. Get separate authorization and verify the result.

@@ -112,6 +112,7 @@ def position(raw: Row) -> Row:
         'avgPx': raw['entryPrice'],
         'markPx': raw['markPrice'],
         'upl': amount(raw.get('unRealizedProfit')),
+        **({'isolatedWallet': amount(raw['isolatedWallet'])} if 'isolatedWallet' in raw else {}),
     }
 
 

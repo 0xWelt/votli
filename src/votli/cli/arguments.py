@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'adjust_isolated_margin': '为指定方向逐仓仓位增加或减少保证金，只输入正数',
     'place_batch_algo_orders': '原生批量只减仓策略单，各单独立，不互撤',
     'amend_batch_orders': '原生批量改单，重复 --order ID PRICE TOTAL，保留原值用 -',
     'place_trailing_stop': '原生追踪止损，只用于平仓。回撤比例与价差二选一',
@@ -74,6 +75,8 @@ COMMANDS = {
 HELP = {
     'time_in_force': '限价单有效期，默认 gtc，与 --post-only 互斥',
     'reduce_only': '要求只减仓，须显式选择平仓方向。双向模式的原生规则见 capabilities',
+    'direction': 'add 追加，reduce 减少',
+    'amount': '逐仓保证金变动的正数金额，单位为结算资产',
     'callback_pct': '回撤百分数，1 表示 1%',
     'callback_distance': '回撤价差，使用原生价格单位',
     'activation_price': '启动跟踪的价格',

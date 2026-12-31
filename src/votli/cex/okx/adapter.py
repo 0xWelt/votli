@@ -395,6 +395,7 @@ class OKX(Perpetual):
                 m.SetPositionMode,
                 m.GetMarginMode,
                 m.GetLeverage,
+                m.AdjustIsolatedMargin,
                 m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,

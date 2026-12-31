@@ -132,6 +132,7 @@ class Market(Module['Perpetual']):
 
 
 class Account(Module):
+    adjust_isolated_margin = Operation(m.AdjustIsolatedMargin)
     get_position_mode = Operation(m.GetPositionMode)
     set_position_mode = Operation(m.SetPositionMode)
     get_margin_mode = Operation(m.GetMarginMode)

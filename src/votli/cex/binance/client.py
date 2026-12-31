@@ -72,6 +72,7 @@ CANCEL = Endpoint(TRADE, 'cancel_order', '/fapi/v1/order', 'DELETE')
 CANCEL_BATCH = Endpoint(TRADE, 'cancel_multiple_orders', '/fapi/v1/batchOrders', 'DELETE')
 CANCEL_ALGO = Endpoint(TRADE, 'cancel_algo_order', '/fapi/v1/algoOrder', 'DELETE')
 SET_LEVERAGE = Endpoint(ACCOUNT, 'set_leverage', '/fapi/v1/leverage', 'POST')
+ADJUST_MARGIN = Endpoint(ACCOUNT, 'adjust_isolated_margin', '/fapi/v1/positionMargin', 'POST')
 SET_MARGIN = Endpoint(ACCOUNT, 'set_margin_mode', '/fapi/v1/marginType', 'POST')
 SET_POSITION_MODE = Endpoint(ACCOUNT, 'set_position_mode', '/fapi/v1/positionSide/dual', 'POST')
 CANCEL_ALL = Endpoint(TRADE, 'cancel_all_open_orders', '/fapi/v1/allOpenOrders', 'DELETE')
@@ -84,6 +85,7 @@ WRITES = (
     CANCEL_ALL,
     CANCEL_ALL_ALGOS,
     SET_POSITION_MODE,
+    ADJUST_MARGIN,
     SET_MARGIN,
     SET_LEVERAGE,
     PLACE,
@@ -176,6 +178,7 @@ REQUIRED = {
     CANCEL_ALL: {'symbol'},
     CANCEL_ALL_ALGOS: {'symbol'},
     SET_POSITION_MODE: {'dual_side_position'},
+    ADJUST_MARGIN: {'symbol', 'position_side', 'amount', 'type'},
     SET_MARGIN: {'symbol', 'margin_type'},
     SET_LEVERAGE: {'symbol', 'leverage'},
     PLACE: {'symbol', 'side', 'type', 'position_side', 'quantity', 'new_client_order_id'},
@@ -247,7 +250,10 @@ async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params:
     try:
         response = await transport.send(endpoint.method, url, headers)
         data = json.loads(
-            response.content, object_pairs_hook=unique, parse_constant=invalid_constant
+            response.content,
+            object_pairs_hook=unique,
+            parse_constant=invalid_constant,
+            parse_float=str if endpoint == ADJUST_MARGIN else float,
         )
         if auth:
             body = json.dumps(data, ensure_ascii=False)

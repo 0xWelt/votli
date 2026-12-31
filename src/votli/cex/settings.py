@@ -44,7 +44,23 @@ def state(position_mode: str, margin_mode: str, buy: object, sell: object) -> Ro
     }
 
 
+def isolated_state(size: object, value: object) -> Row:
+    return {
+        'size': format(positive(size).normalize(), 'f'),
+        'margin': format(positive(value).normalize(), 'f'),
+    }
+
+
 class Settings:
+    margin_precision: ClassVar[int | None] = None
+    margin_field: ClassVar[str] = 'margin'
+
+    async def collateral(self, req: m.AdjustIsolatedMargin, /) -> Row:
+        raise NotImplementedError
+
+    async def adjust(self, req: m.AdjustIsolatedMargin, /) -> Ack:
+        raise NotImplementedError
+
     position_product: ClassVar[str] = ''
     position_warning: ClassVar[str] = ''
     scope: ClassVar[str] = 'symbol'
@@ -261,7 +277,49 @@ async def position_setting(venue: Perpetual, req: m.GetPositionMode | m.SetPosit
     )
 
 
+async def adjust_isolated(venue: Perpetual, req: m.AdjustIsolatedMargin) -> int:
+    amount = positive(req.amount)
+    places = venue.settings.margin_precision
+    if places is not None and amount.scaleb(places) % 1:
+        raise ValueError(f'At most {places} decimal places for margin adjustments')
+    if req.submit or req.check:
+        spec = await venue.market.get_instrument(req.symbol)
+        if spec.settle != 'USDT':
+            raise ValueError('Expected a USDT-settled position')
+    plan: Row = {
+        'venue': venue.name,
+        'action': req.operation,
+        'symbol': req.symbol,
+        'positionMode': req.position_mode,
+        'positionSide': req.position_side,
+        'marginMode': 'isolated',
+        'direction': req.direction,
+        'amount': req.amount,
+        'currency': 'USDT',
+        'marginField': venue.settings.margin_field,
+        'productChecked': req.submit or req.check,
+        'lookup': f'vt --venue {venue.name} account get-positions --symbol {req.symbol}',
+        'warning': 'Reducing isolated margin can increase liquidation risk. Verify collateral and position size. Never automatically repeat an adjustment.',
+    }
+    if not req.submit:
+        emit(**plan, status='preview')
+        return 0
+    require_terminal()
+    api = venue.settings()
+
+    def target(current: Row) -> Row:
+        balance = positive(current['margin'])
+        updated = balance + amount if req.direction == 'add' else balance - amount
+        if updated <= 0:
+            raise ValueError('Reduction must leave positive position margin')
+        return isolated_state(current['size'], format(updated, 'f'))
+
+    return await change(plan, lambda: api.collateral(req), target, lambda _: api.adjust(req))
+
+
 async def setting(venue: Perpetual, request: m.SettingRequest) -> int:
+    if isinstance(request, m.AdjustIsolatedMargin):
+        return await adjust_isolated(venue, request)
     if isinstance(request, (m.GetPositionMode, m.SetPositionMode)):
         return await position_setting(venue, request)
     if isinstance(request, (m.GetMarginMode, m.SetMarginMode)):

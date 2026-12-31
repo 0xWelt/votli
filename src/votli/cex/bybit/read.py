@@ -25,7 +25,7 @@ BILL = 'symbol type currency cashFlow change funding fee transactionTime tradeId
 CLOSED = (
     'symbol side orderId avgEntryPrice avgExitPrice closedSize closedPnl createdTime updatedTime'
 )
-POSITION = 'symbol positionIdx side size avgPrice markPrice liqPrice unrealisedPnl leverage positionStatus isReduceOnly takeProfit stopLoss trailingStop updatedTime'
+POSITION = 'symbol positionIdx side size avgPrice markPrice liqPrice unrealisedPnl leverage positionStatus isReduceOnly takeProfit stopLoss trailingStop positionIM updatedTime'
 
 
 async def permissions(api: Client) -> Row:

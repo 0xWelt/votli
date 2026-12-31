@@ -157,6 +157,7 @@ class Binance(Perpetual):
                 m.GetMarginMode,
                 m.SetMarginMode,
                 m.GetLeverage,
+                m.AdjustIsolatedMargin,
                 m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
