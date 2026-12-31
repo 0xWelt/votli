@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.htx import history, market, read
+from votli.cex.htx.actions import NativeCancel, NativeClose
 from votli.cex.htx.client import Client
 from votli.cex.htx.read import NativeSettings
 from votli.cex.htx.trade import HTXOrders
@@ -21,6 +22,8 @@ if TYPE_CHECKING:
 class HTX(Derivative):
     name = 'htx'
     settings = NativeSettings
+    cancellation = NativeCancel
+    closing = NativeClose
     trigger = NativeTrigger
     trailing = NativeTrailing
     capabilities = m.Capabilities(
@@ -52,8 +55,10 @@ class HTX(Derivative):
                 m.GetFillHistory,
                 m.GetBills,
                 m.PlaceOrder,
+                m.ClosePosition,
                 m.PlaceBatchOrders,
                 m.CancelOrder,
+                m.CancelAllOrders,
                 m.CancelAlgoOrder,
             }
         ),
@@ -69,6 +74,8 @@ class HTX(Derivative):
         attached_protection=True,
         attached_trigger_types=('last', 'mark'),
         cancel_limit=1,
+        cancel_all_kinds=('ordinary',),
+        close_position_method='close-position',
         batch_limit=None,
         batch_protection=True,
         trigger_filter=True,
