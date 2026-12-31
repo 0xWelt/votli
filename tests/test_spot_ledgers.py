@@ -15,6 +15,8 @@ from votli import create_exchange
 from votli.cex.spot import records
 
 from tests import spot_fixtures as fx
+from tests import test_htx as ht
+from tests import test_kucoin as ku
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -202,3 +204,107 @@ def test_ledger_scope(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(SystemExit):
             run(fx.prefix('okx') + 'account get-bills' + args, '')
     assert not api.calls
+
+
+def ku_entry(n: int) -> Row:
+    return {
+        'currency': 'USDT',
+        'accountType': 'TRADE_HF',
+        'direction': 'out',
+        'id': str(n),
+        'createdAt': str(START + n),
+        'bizType': 'TRADE_EXCHANGE',
+        'amount': '1.5',
+        'fee': '0.01',
+        'context': 'sensitive',
+    }
+
+
+def test_kucoin_ledger(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = Wire(monkeypatch, 'kucoin', 'api.kucoin.com')
+    api.login()
+    api.reply(ku.good([ku_entry(i) for i in range(101, 1, -1)]), ku.good([ku_entry(1)]))
+    assert run(command('kucoin'), '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 101
+    assert result['scope'] == 'TRADE_HF'
+    assert result['data'][0]['direction'] == 'out'
+    assert result['data'][0]['amount'] == '1.5'
+    assert 'sensitive' not in str(result)
+    assert api.params(1)['lastId'] == ['2']
+    assert api.params(1)['currency'] == ['USDT']
+    assert urlsplit(api.calls[1][1]).path == '/api/v1/hf/accounts/ledgers'
+
+
+HTX = {
+    'account-id': 404,
+    'currency': 'usdt',
+    'transact-time': START,
+    'transact-type': 'transact-fee',
+    'record-id': 4321,
+    'transact-amt': '-0.00000011',
+    'user-id': 'sensitive',
+}
+
+
+def test_htx_hourly(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = Wire(monkeypatch, 'htx', 'api.huobi.pro')
+    api.login()
+    api.reply(
+        ht.ok([ht.ACCOUNT]),
+        ht.ok([HTX]) | {'next-id': 4322},
+        ht.ok([HTX | {'record-id': 4322}]),
+        *[ht.ok([]) for _ in range(166)],
+        ht.ok([HTX | {'record-id': 9999, 'transact-time': END - 1}]),
+    )
+    assert run(command('htx'), '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 3
+    assert result['asset'] == 'USDT'
+    assert result['data'][0]['billId'] == '9999'
+    assert result['data'][0]['transact-amt'] == '-0.00000011'
+    assert 'sensitive' not in str(result)
+    assert 'account-id' not in str(result)
+    assert len(api.calls) == 170
+    assert api.params(1)['start-time'] == [str(START)]
+    assert api.params(2)['start-time'] == [str(START)]
+    assert api.params(2)['from-id'] == ['4322']
+    assert api.params(3)['start-time'] == [str(START + 3_600_000)]
+    assert 'from-id' not in api.params(3)
+    assert api.params()['end-time'] == [str(END - 1)]
+    assert api.params()['currency'] == ['usdt']
+    assert api.params()['account-id'] == ['404']
+    assert urlsplit(api.calls[1][1]).path == '/v1/account/history'
+
+
+@pytest.mark.parametrize(
+    'update',
+    [
+        {'account-id': 405},
+        {'transact-time': START + 3_600_000},
+        {'record-id': None},
+        {'currency': 'btc'},
+        {},
+    ],
+)
+def test_htx_incomplete(monkeypatch: pytest.MonkeyPatch, update: Row) -> None:
+    api = Wire(monkeypatch, 'htx', 'api.huobi.pro')
+    api.login()
+    api.reply(
+        ht.ok([ht.ACCOUNT]),
+        ht.ok([HTX | update]) | {'next-id': 4322},
+        ht.ok([]) | {'next-id': 4322},
+    )
+    assert run(command('htx') + ' --export-dir .', '') == 1
+    assert not list(Path().glob('*.json'))
+
+
+@pytest.mark.parametrize(
+    'update', [{'direction': 'bad'}, {'accountType': 'MARGIN'}, {'id': 'abc'}, {'currency': 'btc'}]
+)
+def test_ku_wrong_ledger(monkeypatch: pytest.MonkeyPatch, update: Row) -> None:
+    api = Wire(monkeypatch, 'kucoin', 'api.kucoin.com')
+    api.login()
+    api.reply(ku.good([ku_entry(1) | update]))
+    assert run(command('kucoin') + ' --export-dir .', '') == 1
+    assert not list(Path().glob('*.json'))

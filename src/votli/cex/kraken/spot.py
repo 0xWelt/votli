@@ -45,6 +45,7 @@ class KrakenSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        bills=True,
         recent_trades_limit=1000,
         book_limit=500,
         intervals=market.INTERVALS,
@@ -113,6 +114,9 @@ class KrakenSpot(Spot):
 
     async def balance(self, asset: str | None) -> list[Row]:
         return await read.balances(self.api, asset)
+
+    async def bills(self, asset: str) -> Row:
+        return await read.bills(self.api, asset)
 
     async def order_history(self, symbol: str) -> Row:
         if symbol not in self.keys:

@@ -364,3 +364,58 @@ def test_invalid_closed_history(
     assert run(CLOSED_HISTORY + ' --export-dir .', '') == 1
     assert not list(Path().glob('*.json'))
     verify(api)
+
+
+USD = good({'ZUSD': {'aclass': 'currency', 'altname': 'USD'}})
+LEDGER = {
+    'asset': 'ZUSD',
+    'aclass': 'currency',
+    'time': 1_800_000_000.0012,
+    'type': 'trade',
+    'amount': '-24.5000',
+    'fee': '0.0490',
+    'account_id': 'sensitive',
+}
+
+
+def test_ledger(
+    api: Wire, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    login()
+    end = 1_800_000_000_123
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    api.reply(
+        USD,
+        good({'ledger': {'L1': LEDGER}, 'cursor': {'next': 'abc+/'}}),
+        good({'ledger': {'L2': LEDGER | {'time': end / 1000}}}),
+    )
+    assert run(P + 'account get-bills --asset USD', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 1
+    assert result['asset'] == 'USD'
+    assert result['scope'] == 'default wallet'
+    entry = result['data'][0]
+    assert entry['nativeAsset'] == 'ZUSD'
+    assert entry['fee'] == '0.0490'
+    assert entry['amount'] == '-24.5000'
+    assert entry['eventMs'] == 1_800_000_000_001
+    assert 'sensitive' not in str(result)
+    assert api.params(0)['asset'] == ['USD']
+    assert api.body(1)['asset'] == 'ZUSD'
+    assert api.body(2)['cursor'] == 'abc+/'
+    verify(api)
+
+
+@pytest.mark.parametrize(
+    'update', [{'asset': 'ZGBP'}, {'asset': 'ZUSD.S'}, {'aclass': 'tokenized_asset'}]
+)
+def test_foreign_ledger(api: Wire, monkeypatch: pytest.MonkeyPatch, update: dict[str, str]) -> None:
+    login()
+    end = 1_800_000_000_123
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    api.reply(USD, good({'ledger': {'L1': LEDGER | update}}))
+    assert run(P + 'account get-bills --asset USD --export-dir .', '') == 1
+    assert not list(Path().glob('*.json'))
+    verify(api)

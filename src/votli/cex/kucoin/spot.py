@@ -55,6 +55,7 @@ class KuCoinSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        bills=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=market.CASH,
@@ -114,6 +115,54 @@ class KuCoinSpot(Spot):
             for i in items
             if i.get('type') == 'trade' and (not asset or i.get('currency') == asset.upper())
         ]
+
+    async def bills(self, asset: str) -> Row:
+        path = '/api/v1/hf/accounts/ledgers'
+        archive = records.Ledger(asset, path, 'createdAt')
+        query: Row = {
+            'currency': asset,
+            'startAt': archive.start,
+            'endAt': archive.end - 1,
+            'limit': 100,
+        }
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            if cursor:
+                query['lastId'] = cursor
+            entries = rows(await self.api.get(path, **query))
+            if len(entries) > 100:
+                raise ValueError('Oversized KuCoin ledger page')
+            for item in entries:
+                current = records.reference(item, 'id')
+                if (
+                    not current.isascii()
+                    or not current.isdigit()
+                    or int(current) <= 0
+                    or (cursor and int(current) >= int(cursor))
+                ):
+                    raise ValueError('Invalid KuCoin ledger cursor')
+                cursor = current
+            return entries, cursor if len(entries) == 100 else None
+
+        async for entries in records.pages(page):
+            for item in entries:
+                if item.get('accountType') != 'TRADE_HF' or item.get('direction') not in (
+                    'in',
+                    'out',
+                ):
+                    raise ValueError('Unexpected KuCoin ledger scope')
+                archive.entry(
+                    item,
+                    asset='currency',
+                    key='id',
+                    value='amount',
+                    kind='bizType',
+                    extra='direction fee tax balance',
+                )
+        return archive.summary(
+            'TRADE_HF',
+            'HF account only. Read amount with direction. The oldest events may be clipped to seven days.',
+        )
 
     async def order_history(self, symbol: str) -> Row:
         path = ORDERS + '/done'

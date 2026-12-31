@@ -4,7 +4,7 @@ from votli import models as m
 from votli.cex.common import Row, number, positive
 from votli.cex.fees import rates, schedule
 from votli.cex.htx import market
-from votli.cex.htx.client import Client, public
+from votli.cex.htx.client import Client, envelope, public
 from votli.cex.orders import Ack
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import decimal_string, one, row, rows, text
@@ -106,6 +106,7 @@ class HTXSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        bills=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=market.INTERVALS,
@@ -194,6 +195,59 @@ class HTXSpot(Spot):
                     raise ValueError('Duplicate HTX balance')
                 account_row[key] = format(number(entry.get('balance')), 'f')
         return list(result.values())
+
+    async def bills(self, asset: str) -> Row:
+        account = await self.account_id()
+        archive = records.Ledger(asset, '/v1/account/history', 'transact-time')
+        hour = 3_600_000
+        calls = 0
+        for start in range(archive.start, archive.end, hour):
+            query: Row = {
+                'account-id': account,
+                'currency': asset.lower(),
+                'start-time': start,
+                'end-time': start + hour - 1,
+                'sort': 'asc',
+                'size': 500,
+            }
+            cursor = None
+            seen = set()
+            while True:
+                if calls >= 256:
+                    raise ValueError('Incomplete HTX account history')
+                if calls:
+                    await records.sleep(0.42)
+                calls += 1
+                if cursor is not None:
+                    query['from-id'] = cursor
+                reply = envelope(*await self.api.request(archive.source, **query), v5=False)
+                entries = rows(reply.get('data'))
+                if len(entries) > 500:
+                    raise ValueError('Oversized HTX account page')
+                for item in entries:
+                    stamp = epoch_ms(item.get('transact-time'))
+                    if (
+                        not start <= stamp < start + hour
+                        or decimal_string(item.get('account-id')) != account
+                    ):
+                        raise ValueError('Unexpected HTX account history scope')
+                    archive.entry(
+                        item,
+                        asset='currency',
+                        key='record-id',
+                        value='transact-amt',
+                        kind='transact-type',
+                        extra='avail-balance acct-balance',
+                    )
+                if reply.get('next-id') is None:
+                    break
+                cursor = order_id(decimal_string(reply['next-id']))
+                if cursor in seen:
+                    raise ValueError('Repeated HTX ledger cursor')
+                seen.add(cursor)
+        return archive.summary(
+            'spot/account', 'Working spot account only. Rebates can cover multiple trades.'
+        )
 
     async def order_history(self, symbol: str) -> Row:
         account = await self.account_id()
