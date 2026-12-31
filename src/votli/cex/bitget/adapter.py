@@ -63,6 +63,8 @@ class Bitget(CEX):
         market_order=True,
         limit_order=True,
         post_only=True,
+        reduce_only=True,
+        hedge_reduce_only_via='trade-side',
         time_in_force=('gtc', 'ioc', 'fok'),
         attached_protection=True,
         batch_protection=True,

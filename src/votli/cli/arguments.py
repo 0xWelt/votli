@@ -60,6 +60,7 @@ COMMANDS = {
 }
 HELP = {
     'time_in_force': '限价单有效期，默认 gtc，与 --post-only 互斥',
+    'reduce_only': '要求只减仓，须显式选择平仓方向。双向模式的原生规则见 capabilities',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
@@ -101,6 +102,7 @@ def normalize(args: list[str]) -> list[str]:
                 fail('选项重复，请只指定一次')
             seen.add(flag)
             if flag in {
+                '--reduce-only',
                 '--post-only',
                 '--submit',
                 '--check',

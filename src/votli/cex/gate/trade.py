@@ -270,6 +270,10 @@ class GateOrders(Orders):
             or data.get('label')
         ):
             return []
+        if isinstance(req, m.PlaceOrder) and req.action == 'close':
+            size = signed(data.get('size'))
+            if data.get('is_reduce_only') is not True or size != signed(order(req, leg)['size']):
+                raise ValueError('Unconfirmed Gate reduction')
         if not isinstance(req, m.PlaceAlgoOrder):
             read.scoped(data, self.symbol, algo=self.algo)
             if data.get('status') not in ('open', 'finished'):

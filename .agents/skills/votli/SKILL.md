@@ -26,6 +26,8 @@ In either position mode, verify the preview's `effect` for each single order.
 | Open short | sell | short |
 | Close short | buy | short |
 
+For a sized `trade place-order` close, pass `--reduce-only` with the closing side from the table. It asserts intent and never reverses an opening side. Inspect `reduceOnlyRequested` and `reduceOnlyVia`. One-way closes use the native flag. Hedge mode uses the closing position side on OKX and Binance, `tradeSide=close` on Bitget, and a native flag on Bybit and Gate. A receipt with only an ID does not confirm execution. Check the actual order and remaining position. Batches and ladders are entry-only.
+
 ## Position mode
 
 Check `positionModes` on the adapter and the actual position mode before an order. Hedge is the default. Use `--position-mode one-way` explicitly on order, amendment and cancellation commands for a net account. Keep `--position-side long` or `short` as the intended exposure and use the same buy/sell table in either mode. Votli does not switch modes to place an order. Closes are reduction-only. An opposing net position blocks an opening order. Net positions can change before a resting order executes, so verify fills, direction and protection again.

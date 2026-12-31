@@ -101,7 +101,7 @@ def test_net_orders(monkeypatch: pytest.MonkeyPatch, venue: str, operation: str)
             [gt.TICKER],
             gt.ACCOUNT | {'position_mode': 'single', 'in_dual_mode': False},
             gt.POS | {'mode': 'single', 'size': '2' if wrong else '-2'},
-            gt.ORDER,
+            gt.ORDER | {'is_reduce_only': closing, 'size': '1.5' if closing else '-1.5'},
         )
         cmd = gt.OPEN
     assert run(cmd.replace('sell', side) + NET) == (1 if wrong else 0)

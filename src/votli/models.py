@@ -277,6 +277,7 @@ class LimitPolicy(Model):
 
 
 class PlaceOrder(Single, LimitPolicy):
+    reduce_only: bool = False
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     price: Amount | None = None
@@ -386,6 +387,8 @@ class Capabilities(Model):
     isolated_hedge_leverage: Literal['shared', 'per-side', 'both-or-side'] | None = None
     market_order: bool = False
     limit_order: bool = False
+    reduce_only: bool = False
+    hedge_reduce_only_via: Literal['position-side', 'trade-side', 'flag'] | None = None
     time_in_force: tuple[TimeInForce, ...] = ()
     post_only: bool = False
     attached_protection: bool = False
@@ -456,6 +459,11 @@ class Capabilities(Model):
             _need(self.isolated_hedge_leverage in ('shared', 'both-or-side'), 'shared_leverage')
 
     def _check_order(self, request: PlaceOrder) -> None:
+        if request.reduce_only:
+            _need(
+                self.reduce_only and (request.one_way or self.hedge_reduce_only_via is not None),
+                'reduce_only',
+            )
         if request.order_type == 'market':
             _need(self.market_order, 'market_order')
         else:
