@@ -7,6 +7,7 @@ from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.mexc import market, read
 from votli.cex.mexc.batch import STP, NativeBatch
+from votli.cex.mexc.cancel import NativeCancel
 from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
@@ -24,6 +25,7 @@ class MEXC(Derivative):
     quote_currency = 'USDT'
     settings = NativeSettings
     trigger = NativeTrigger
+    cancellation = NativeCancel
     trailing = NativeTrailing
     capabilities = m.Capabilities(
         operations=frozenset(
@@ -57,6 +59,7 @@ class MEXC(Derivative):
                 m.PlaceOrder,
                 m.PlaceBatchOrders,
                 m.CancelOrder,
+                m.CancelAllOrders,
                 m.CancelAlgoOrder,
                 m.PlaceAlgoOrder,
                 m.AmendAlgoOrder,
@@ -84,6 +87,7 @@ class MEXC(Derivative):
         trigger_validity_hours=tuple(CYCLES),
         attached_trigger_types=('last', 'mark'),
         cancel_limit=50,
+        cancel_all_kinds=('ordinary', 'tp-sl'),
         batch_limit=50,
         batch_stp_modes=tuple(STP),
         batch_account='market-maker',

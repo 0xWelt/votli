@@ -96,7 +96,7 @@ HELP = {
     'asset': '选择账户资产，如 BTC',
     'unit': '原生数量单位，详见 vt capabilities',
     'side': 'buy 买入，sell 卖出',
-    'order_kind': '必选。按合约全撤普通单、策略单、独立触发单或所有类型，以 cancelAllKinds 为准',
+    'order_kind': '必选。按合约全撤普通单、策略单、独立触发单、止盈止损或所有类型，以 cancelAllKinds 为准',
     'order_type': 'limit 需指定 --price，market 不带价格',
     'position_mode': '订单要求的当前账户模式，默认 hedge。one-way 不会自动切换账户',
     'leverage': '目标杠杆倍数，使用正十进制数',
@@ -339,6 +339,7 @@ def register(
         hint = field_help(model, name, caps)
         choices = {
             (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
+            (m.CancelAllOrders, 'order_kind'): caps.cancel_all_kinds,
             (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
             (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,
             (m.PlaceTriggerOrder, 'validity_hours'): caps.trigger_validity_hours,
