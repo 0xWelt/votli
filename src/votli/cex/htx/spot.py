@@ -106,6 +106,8 @@ class HTXSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        cancel_all_kinds=('all',),
+        cancel_all_limit=100,
         batch_limit=10,
         cancel_limit=50,
         bills=True,
@@ -379,6 +381,35 @@ class HTXSpot(Spot):
             else:
                 return []
         return batch.identify(legs, results)
+
+    async def cancel_pair(self, req: m.CancelAllOrders, observed: set[str]) -> str:
+        status, reply = await self.api.request(
+            PATH + 'batchCancelOpenOrders',
+            {
+                'symbol': req.symbol.lower(),
+                'account-id': text(self.spot_id),
+                'size': 100,
+            },
+        )
+        if status != 200 or reply.get('status') != 'ok':
+            return 'unknown'
+        data = row(reply.get('data'))
+        accepted, failed, cursor = (
+            data.get('success-count'),
+            data.get('failed-count'),
+            data.get('next-id'),
+        )
+        if (
+            type(accepted) is not int
+            or type(failed) is not int
+            or type(cursor) is not int
+            or accepted <= 0
+            or failed < 0
+            or not len(observed) <= accepted + failed <= 100
+            or cursor < -1
+        ):
+            return 'unknown'
+        return 'partial' if failed or cursor != -1 else 'accepted'
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         self.normalize(symbol)

@@ -398,6 +398,18 @@ class Spot(CEX):
         elif isinstance(req, s.AmendOrder):
             plan['current'] = await self.check_change(spec, req)
 
+    async def cancellation_ids(self, req: m.CancelAllOrders) -> tuple[list[str], bool]:
+        limit = 50
+        entries = await self.orders(s.GetOpenOrders(symbol=req.symbol, limit=limit))
+        if len(entries) > limit or any(
+            item.get('instId') != req.symbol
+            or item.get('state') not in ('live', 'partially_filled', 'pending')
+            for item in entries
+        ):
+            raise ValueError('Unexpected cash cancellation scope')
+        ids = [self.validate_id(text(item.get('ordId'))) for item in entries]
+        return ids, len(ids) == limit
+
     def cancellation(self, req: m.CancelAllOrders) -> CashCancel:
         self.authorize()
         return CashCancel(self, req)

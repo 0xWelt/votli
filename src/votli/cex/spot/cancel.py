@@ -3,8 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
-from votli.cex.rest import rows, text
-from votli.cex.spot import models as s
+from votli.cex.rest import rows
 from votli.cex.spot import records
 
 
@@ -23,17 +22,9 @@ class CashCancel(CancelAll):
         self.observed: set[str] = set()
 
     async def pending(self) -> tuple[list[str], bool]:
-        limit = 50
-        entries = await self.venue.orders(s.GetOpenOrders(symbol=self.symbol, limit=limit))
-        if len(entries) > limit or any(
-            item.get('instId') != self.symbol
-            or item.get('state') not in ('live', 'partially_filled', 'pending')
-            for item in entries
-        ):
-            raise ValueError('Unexpected cash cancellation scope')
-        ids = [self.venue.validate_id(text(item.get('ordId'))) for item in entries]
+        ids, capped = await self.venue.cancellation_ids(self.req)
         self.observed = set(ids)
-        return ids, len(ids) == limit
+        return ids, capped
 
     async def send(self) -> str:
         return await self.venue.cancel_pair(self.req, self.observed)
