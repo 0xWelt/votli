@@ -31,11 +31,13 @@ def ordinary(
     item: Row = {
         'instId': args.symbol,
         'tdMode': args.margin_mode,
-        'posSide': args.position_side,
+        'posSide': 'net' if args.one_way else args.position_side,
         'side': args.side,
         'sz': native_number(size),
         'ordType': 'market' if price is None else 'limit',
     }
+    if args.one_way and args.action == 'close':
+        item['reduceOnly'] = True
     if price is not None:
         item.update(
             px=native_number(price), timeInForce='GTC', selfTradePreventionMode='EXPIRE_TAKER'
@@ -55,9 +57,10 @@ def protect(args: m.PlaceAlgoOrder) -> Row:
     return {
         'instId': args.symbol,
         'tdMode': args.margin_mode,
-        'posSide': args.position_side,
+        'posSide': 'net' if args.one_way else args.position_side,
         'side': side(args.position_side, opening=False),
         'sz': native_number(args.quantity),
+        **({'reduceOnly': True} if args.one_way else {}),
         'ordType': 'conditional',
         'nativeType': 'TAKE_PROFIT_MARKET' if tp else 'STOP_MARKET',
         leg + 'TriggerPx': native_number(args.tp if tp else args.sl),

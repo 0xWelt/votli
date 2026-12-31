@@ -95,7 +95,7 @@ def target(args: m.AlgoWrite, terms: Row) -> Row:
     result: Row = {
         'instId': args.symbol,
         'tdMode': args.margin_mode,
-        'posSide': args.position_side,
+        'posSide': 'net' if args.one_way else args.position_side,
         'side': 'buy' if args.position_side == 'short' else 'sell',
         'reduceOnly': True,
         'sz': args.quantity,
@@ -145,7 +145,7 @@ async def check_prices(item: Row) -> None:
             if abs(time.time_ns() // 1_000_000 - positive(row.get('ts'))) > 10000:
                 raise ValueError('策略参考行情已过期')
             refs[kind] = positive(row.get('markPx' if kind == 'mark' else 'last'))
-        above = (leg == 'tp') == (item['posSide'] == 'long')
+        above = (leg == 'tp') == (item['side'] == 'sell')
         trigger = positive(item[leg + 'TriggerPx'])
         if (above and trigger <= refs[kind]) or (not above and trigger >= refs[kind]):
             raise ValueError(f'{leg} 触发价已越过 {kind} 行情')
@@ -156,7 +156,15 @@ async def existing(args: m.AmendAlgoOrder | m.CancelAlgoOrder, auth: okx.Auth) -
     if (
         old.get('state') != 'live'
         or old['ordType'] not in ('conditional', 'oco')
-        or (old.get('side'), old.get('posSide')) not in (('buy', 'short'), ('sell', 'long'))
+        or not (
+            (
+                old.get('posSide') == 'net'
+                and old.get('reduceOnly') == 'true'
+                and old.get('side') in ('buy', 'sell')
+            )
+            if args.one_way
+            else (old.get('side'), old.get('posSide')) in (('buy', 'short'), ('sell', 'long'))
+        )
         or old.get('tdMode') not in ('cross', 'isolated')
     ):
         raise ValueError('仅允许操作待触发的平仓止盈止损或 OCO')
@@ -200,7 +208,7 @@ async def check_capacity(
         if (
             r.get('tdMode') not in ('isolated', 'cross')
             or r.get('side') not in ('buy', 'sell')
-            or r.get('posSide') not in ('long', 'short')
+            or r.get('posSide') not in (('net',) if args.one_way else ('long', 'short'))
         ):
             raise ValueError('策略方向不明确')
         if any(r[k] != item[k] for k in ('tdMode', 'posSide', 'side')):

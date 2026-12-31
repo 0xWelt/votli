@@ -42,7 +42,7 @@ def capabilities(venue: str | None) -> None:
         scope='adapter',
         defaultVenue=DEFAULT_VENUE,
         product='usdt_perpetual',
-        orderPositionMode='hedge',
+        defaultPositionMode='hedge',
         accountChecked=False,
         instrumentChecked=False,
         venues={

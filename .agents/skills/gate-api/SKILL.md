@@ -1,6 +1,6 @@
 ---
 name: gate-api
-description: Use for Gate API v4 USDT perpetual contract rules, dual-mode positions and order reconciliation.
+description: Use for Gate API v4 USDT perpetual contract rules, single or dual positions and order reconciliation.
 ---
 
 # Gate futures
@@ -9,4 +9,6 @@ Follow the [Votli skill](../votli/SKILL.md). Inspect `vt --venue gate capabiliti
 
 [Gate futures](https://www.gate.com/docs/developers/apiv4/en/futures/) · [Authentication](https://www.gate.com/docs/developers/apiv4/en/#authentication)
 
-For orders require dual mode. A positive signed size buys and a negative signed size sells. In dual mode the reduce-only flag determines which side is reduced. Preserve the requested closing quantity. Never switch to automatic close-all. Fixed entry protection and a standalone plan-close trigger are distinct. Check the trigger rule, basis, contract amount and expiry. Do not infer an OCO pair. When amending a limit order, a new total at or below filled size would cancel the remainder. Stop in that case.
+Verify single or dual mode before sending. A positive signed size buys and a negative signed size sells. In dual mode the reduce-only flag determines which side is reduced. Preserve the requested closing quantity. Never switch to automatic close-all. Fixed entry protection and a standalone plan-close trigger are distinct. Check the trigger rule, basis, contract amount and expiry. Do not infer an OCO pair. When amending a limit order, a new total at or below filled size would cancel the remainder. Stop in that case.
+
+Preserve signed size and reduce-only semantics in single mode. Split positions are unsupported.

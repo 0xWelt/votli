@@ -457,3 +457,52 @@ def test_other_markets_rejected(
     r = submit(exchange, capsys, LIMIT.replace(SYMBOL, 'EXAMPLEUSDT'), 3, sent=False)
     assert not r['supported']
     wire.credentials.assert_not_called()
+
+
+@pytest.mark.parametrize('opening', [True, False])
+def test_one_way(exchange: Exchange, capsys: pytest.CaptureFixture[str], *, opening: bool) -> None:
+    exchange.respond(
+        INFO, CONFIG | {'dualSidePosition': False}, MARGIN, [POSITION | {'positionSide': 'BOTH'}]
+    )
+    if not opening:
+        exchange.respond([], [], [POSITION | {'positionSide': 'BOTH'}])
+    exchange.respond(INFO, (ACK if opening else FILL) | {'positionSide': 'BOTH'})
+    res = submit(exchange, capsys, (LIMIT if opening else CLOSE) + ' --position-mode one-way')
+    assert res['positionMode'] == 'one-way'
+    assert exchange.calls[-1][2]['positionSide'] == 'BOTH'
+    assert exchange.calls[-1][2].get('reduceOnly') == (None if opening else 'true')
+
+
+def test_net_entry_does_not_offset(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    exchange.respond(
+        INFO,
+        CONFIG | {'dualSidePosition': False},
+        MARGIN,
+        [POSITION | {'positionSide': 'BOTH', 'positionAmt': '0.007'}],
+    )
+    submit(exchange, capsys, LIMIT + ' --position-mode one-way', 1, sent=False)
+
+
+@pytest.mark.parametrize('acknowledged', [True, False])
+def test_net_stop(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str], *, acknowledged: bool
+) -> None:
+    price = quote(markPrice='92000')
+    pos = POSITION | {'positionSide': 'BOTH'}
+    ack = STOP | {'positionSide': 'BOTH', 'reduceOnly': acknowledged}
+    exchange.respond(
+        INFO,
+        price,
+        CONFIG | {'dualSidePosition': False},
+        MARGIN,
+        [pos],
+        [],
+        [],
+        [pos],
+        INFO,
+        price,
+        ack,
+    )
+    submit(exchange, capsys, PROTECT + ' --position-mode one-way', 0 if acknowledged else 6)
+    assert exchange.calls[-1][2]['reduceOnly'] == 'true'
+    assert exchange.calls[-1][2]['positionSide'] == 'BOTH'

@@ -173,7 +173,16 @@ def check_item(item: Row, terms: Row, action: str, mark: object = None) -> None:
         raise UnsupportedError('Binance 未列出市价单能力')
     control = terms.get('positionControlSide', 'NONE')
     if opening and (
-        control == 'BOTH' or ('posSide' in item and control == str(item['posSide']).upper())
+        control == 'BOTH'
+        or (
+            'posSide' in item
+            and control
+            == (
+                ('LONG' if item.get('side') == 'buy' else 'SHORT')
+                if item['posSide'] == 'net'
+                else str(item['posSide']).upper()
+            )
+        )
     ):
         raise UnsupportedError('当前方向受交易所开仓限制')
     size = item.get('newSz', item.get('sz'))
@@ -206,7 +215,7 @@ async def trigger_reference(symbol: str, item: Row) -> Row:
     data = await quote(symbol, api.MARK if mark else api.PRICE)
     current = data.get('markPrice' if mark else 'price')
     trigger = positive(item[leg + 'TriggerPx'])
-    above = (item['posSide'] == 'long') == tp
+    above = (item['side'] == 'sell') == tp
     if (above and trigger <= positive(current)) or (not above and trigger >= positive(current)):
         raise ValueError('Binance 行情已触及或越过触发价')
     return {'triggerReference': current, 'quoteTime': data['time']}

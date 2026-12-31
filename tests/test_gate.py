@@ -180,6 +180,8 @@ def test_scoped_reads(
     api: Wire, capsys: pytest.CaptureFixture[str], cmd: str, path: str, reply: object
 ) -> None:
     api.login()
+    if cmd == 'account get-positions':
+        api.reply(ACCOUNT)
     api.reply(reply)
     assert run(PREFIX + cmd + SUFFIX, '') == 0
     assert urlsplit(api.calls[-1][1]).path == ROUTE + path

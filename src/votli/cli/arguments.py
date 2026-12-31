@@ -58,6 +58,7 @@ HELP = {
     'unit': '原生数量单位，详见 vt capabilities',
     'side': 'buy 买入，sell 卖出',
     'order_type': 'limit 需指定 --price，market 不带价格',
+    'position_mode': '订单要求的当前账户模式，默认 hedge。one-way 不会自动切换账户',
     'position_side': 'long 或 short，平仓指持仓方向',
     'margin_mode': 'cross 或 isolated',
     'tp_pct': '止盈幅度百分数，1 至 10 档',

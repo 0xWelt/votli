@@ -176,6 +176,12 @@ class GetAlgoOrder(Symbol):
 
 
 class Write(Symbol):
+    position_mode: Literal['hedge', 'one-way'] = 'hedge'
+
+    @property
+    def one_way(self) -> bool:
+        return self.position_mode == 'one-way'
+
     submit: bool = False
     check: bool = False
 
@@ -329,6 +335,7 @@ class Capabilities(Model):
     candle_intervals: tuple[str, ...] = ()
     candle_limit: int = Field(default=0, ge=0)
     funding_history_limit: int = Field(default=0, ge=0)
+    position_modes: tuple[Literal['hedge', 'one-way'], ...] = ()
     market_order: bool = False
     limit_order: bool = False
     attached_protection: bool = False

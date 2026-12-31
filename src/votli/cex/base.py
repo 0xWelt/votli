@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, ClassVar, Self, overload
 from votli import models as m
 from votli import transport
 from votli.cex.common import Row, export_history, side
-from votli.cex.runtime import capture, order_id
+from votli.cex.runtime import UnsupportedError, capture, order_id
 
 
 if TYPE_CHECKING:
@@ -281,6 +281,11 @@ class CEX(ABC):
         except ValueError as exc:
             raise InvalidRequestError(str(exc)) from None
         self.capabilities.check(request)
+        if (
+            isinstance(request, m.Write)
+            and request.position_mode not in self.capabilities.position_modes
+        ):
+            raise UnsupportedError('Unsupported position mode', capability='position_mode')
         if isinstance(request, m.GetInstrument):
             with self.scope(), localcontext(prec=80):
                 spec = await self._instrument(request.symbol)
@@ -297,6 +302,10 @@ class CEX(ABC):
                 event['quantityUnit'] = self.capabilities.native_unit.value
             if 'action' in event:
                 event['action'] = request.operation
+            if isinstance(request, m.Write) and request.one_way:
+                event['positionMode'] = request.position_mode
+                if isinstance(preview := event.get('cancelPreview'), str):
+                    event['cancelPreview'] = preview + ' --position-mode one-way'
             if isinstance(request, m.PlaceOrder):
                 event['effect'] = request.action
             if isinstance(request, m.Archive):

@@ -180,7 +180,9 @@ def test_permission_unknown(
     assert run(BIN + 'account get-permissions', '') == 0
     data = json.loads(capsys.readouterr().out)
     assert data['perm'] == 'unknown'
-    assert not data['supported']
+    assert data['posMode'] == 'net_mode'
+    assert data['supported']
+    assert data['canTrade'] is None
 
 
 def test_no_unsupported_fallback(wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:

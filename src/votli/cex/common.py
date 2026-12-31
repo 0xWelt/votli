@@ -76,3 +76,14 @@ def export_history(report: Row, directory: str | None) -> Row:
     ) as file:
         json.dump(report, file)
     return {key: value for key, value in report.items() if key != 'data'} | {'file': file.name}
+
+
+def net_size(raw: object, direction: str) -> Decimal:
+    """The caller retains the intended long/short side even with one net position."""
+    if not isinstance(raw, str) or direction not in ('long', 'short'):
+        raise ValueError('Expected a signed position and direction')
+    negative = raw.startswith('-')
+    size = number(raw.removeprefix('-'))
+    if size and negative != (direction == 'short'):
+        raise ValueError('Net position conflicts with the requested direction')
+    return size

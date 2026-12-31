@@ -64,7 +64,7 @@ async def check_account() -> int:
         authenticated=True,
         posMode=mode,
         perm=perm,
-        supported=hedge is True,
+        supported=True,
         canTrade=config.get('canTrade') if isinstance(config.get('canTrade'), bool) else None,
     )
     return 0
@@ -163,6 +163,7 @@ class Binance(CEX):
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=1000,
         candle_limit=1500,
+        position_modes=('hedge', 'one-way'),
         market_order=True,
         partial_amend=True,
         limit_order=True,

@@ -16,10 +16,14 @@ def ordinary(item: Row, *, batch: bool = False) -> Row:
         'symbol': item['instId'],
         'side': str(item['side']).upper(),
         'type': str(item['ordType']).upper(),
-        'positionSide' if batch else 'position_side': str(item['posSide']).upper(),
+        'positionSide' if batch else 'position_side': 'BOTH'
+        if item['posSide'] == 'net'
+        else str(item['posSide']).upper(),
         'quantity': item['sz'],
         'newClientOrderId' if batch else 'new_client_order_id': item['clOrdId'],
     }
+    if item.get('reduceOnly') is True and item['posSide'] == 'net':
+        result['reduceOnly' if batch else 'reduce_only'] = 'true'
     if item['ordType'] == 'limit':
         result['price'] = item['px']
         result['timeInForce' if batch else 'time_in_force'] = item['timeInForce']
@@ -67,9 +71,10 @@ def single(action: str, item: Row) -> tuple[api.Endpoint, Row]:
         source = {'last': 'CONTRACT_PRICE', 'mark': 'MARK_PRICE'}[str(item[leg + 'TriggerPxType'])]
         return api.PROTECT, {
             'algo_type': 'CONDITIONAL',
+            **({'reduce_only': 'true'} if item['posSide'] == 'net' else {}),
             'symbol': symbol,
             'side': str(item['side']).upper(),
-            'position_side': str(item['posSide']).upper(),
+            'position_side': 'BOTH' if item['posSide'] == 'net' else str(item['posSide']).upper(),
             'type': item['nativeType'],
             'quantity': item['sz'],
             'trigger_price': item[leg + 'TriggerPx'],

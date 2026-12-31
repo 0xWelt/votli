@@ -46,6 +46,7 @@ class Gate(CEX):
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
         candle_limit=2000,
+        position_modes=('hedge', 'one-way'),
         market_order=True,
         partial_amend=True,
         limit_order=True,

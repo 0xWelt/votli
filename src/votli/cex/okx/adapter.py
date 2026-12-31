@@ -52,7 +52,7 @@ async def check_account() -> int:
         authenticated=True,
         perm=account_permissions(config.get('perm')),
         posMode=mode if mode in ('long_short_mode', 'net_mode') else 'unknown',
-        supported=mode == 'long_short_mode',
+        supported=mode in ('long_short_mode', 'net_mode'),
     )
     return 0
 
@@ -163,6 +163,19 @@ async def product(symbol: str, action: str) -> Row:
     return product_terms(symbol, row, action=action)
 
 
+async def verify_mode(args: m.WriteRequest, auth: okx.Auth) -> Row:
+    config = okx.one(await okx.get(okx.CONFIG, auth))
+    if config.get('posMode') != ('net_mode' if args.one_way else 'long_short_mode'):
+        raise ValueError('账户持仓模式不符，未修改账户模式')
+    if (
+        args.one_way
+        and isinstance(args, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceLadder))
+        and args.action != 'close'
+    ):
+        await queries.check_entry(args.symbol, auth, args.position_side, args.margin_mode)
+    return config
+
+
 async def preflight(args: m.WriteRequest, items: list[Row], terms: Row) -> okx.Auth:
     auth = credentials('实盘')
     symbol = args.symbol
@@ -184,9 +197,7 @@ async def preflight(args: m.WriteRequest, items: list[Row], terms: Row) -> okx.A
     ) and fresh != await product(symbol, args.action):
         raise ValueError('盘前规格发生变化')
     terms.update(fresh)
-    config = okx.one(await okx.get(okx.CONFIG, auth))
-    if config.get('posMode') != 'long_short_mode':
-        raise ValueError('仅支持双向持仓 long_short_mode')
+    config = await verify_mode(args, auth)
     if isinstance(args, m.AlgoWrite):
         old = None
         if isinstance(args, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
@@ -199,13 +210,15 @@ async def preflight(args: m.WriteRequest, items: list[Row], terms: Row) -> okx.A
     elif isinstance(args, m.PlaceOrder) and args.action == 'close':
         (await queries.check_close(symbol, auth, items[0]))
     elif isinstance(args, m.AmendOrder):
-        snapshot = await queries.amend_snapshot(symbol, auth, items[0], fresh)
+        snapshot = await queries.amend_snapshot(symbol, auth, items[0], fresh, one_way=args.one_way)
         emit(
             current=snapshot,
             change=items[0],
             warning='保持原附带保护。新张数为含已成交部分的总量。',
         )
-        if snapshot != (await queries.amend_snapshot(symbol, auth, items[0], fresh)):
+        if snapshot != (
+            await queries.amend_snapshot(symbol, auth, items[0], fresh, one_way=args.one_way)
+        ):
             raise ValueError('订单状态变化，请重新核实')
     elif isinstance(args, m.PlaceOrder) and args.action == 'open' and (args.order_type == 'market'):
         (await check_market_open(args, config, items[0], fresh))
@@ -386,6 +399,7 @@ class OKX(CEX):
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=400,
         candle_limit=300,
+        position_modes=('hedge', 'one-way'),
         market_order=True,
         limit_order=True,
         algo_client_lookup=True,

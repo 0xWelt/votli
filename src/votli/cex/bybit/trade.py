@@ -15,8 +15,8 @@ def basis(value: str | None) -> str:
     return 'MarkPrice' if value == 'mark' else 'LastPrice'
 
 
-def index(position: str) -> int:
-    return 1 if position == 'long' else 2
+def index(req: m.Directional) -> int:
+    return 0 if req.one_way else 1 if req.position_side == 'long' else 2
 
 
 def direction(req: m.PlaceAlgoOrder) -> int:
@@ -27,7 +27,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     data: Row = {
         'symbol': req.symbol,
         'side': req.side.title(),
-        'positionIdx': index(req.position_side),
+        'positionIdx': index(req),
         'orderType': 'Limit' if leg.price else 'Market',
         'qty': leg.quantity,
         'orderLinkId': leg.client_id,
@@ -45,7 +45,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
 
 
 def stop(req: m.PlaceAlgoOrder, leg: Leg) -> tuple[str, Row]:
-    data: Row = {'symbol': req.symbol, 'positionIdx': index(req.position_side)}
+    data: Row = {'symbol': req.symbol, 'positionIdx': index(req)}
     if leg.tp and leg.sl:
         data.update(
             tpslMode='Partial',
@@ -163,13 +163,18 @@ class BybitOrders(Orders):
                 [
                     i
                     for i in positions
-                    if type(i.get('positionIdx')) is int
-                    and i.get('positionIdx') == index(req.position_side)
+                    if type(i.get('positionIdx')) is int and i.get('positionIdx') == index(req)
                 ]
             )
             if match.get('positionStatus') != 'Normal':
                 raise ValueError('Position status unavailable')
             if req.action in ('open', 'batch'):
+                if (
+                    req.one_way
+                    and number(match.get('size'))
+                    and match.get('side') != ('Buy' if req.position_side == 'long' else 'Sell')
+                ):
+                    raise ValueError('Opposite Bybit net position')
                 if match.get('isReduceOnly') is not False:
                     raise ValueError('No new exposure permitted')
             elif match.get('side') != (
@@ -186,8 +191,10 @@ class BybitOrders(Orders):
             current = await read.detail(
                 self.api, self.symbol, algo=self.algo, order_id=leg.order_id
             )
-            if current.get('positionIdx') not in (1, 2):
-                raise UnsupportedError('Hedge mode required', capability='hedge_mode')
+            if type(current.get('positionIdx')) is not int or current.get('positionIdx') not in (
+                (0,) if req.one_way else (1, 2)
+            ):
+                raise UnsupportedError('Bybit position mode mismatch', capability='position_mode')
             if self.algo:
                 if (
                     current.get('orderStatus') != 'Untriggered'
@@ -199,7 +206,7 @@ class BybitOrders(Orders):
                     or current.get('orderType') != 'Market'
                     or current.get('side') != side(req.position_side, opening=False).title()
                     or current.get('triggerDirection') != direction(req)
-                    or current.get('positionIdx') != index(req.position_side)
+                    or current.get('positionIdx') != index(req)
                 ):
                     raise UnsupportedError(
                         'Only an individual closing stop can be amended',
@@ -210,6 +217,14 @@ class BybitOrders(Orders):
             elif isinstance(req, m.AmendOrder):
                 if current.get('orderType') != 'Limit' or current.get('reduceOnly') is not False:
                     raise UnsupportedError('Expected a limit entry', capability='amend_order')
+                if req.one_way:
+                    pos = one(await read.positions(self.api, self.symbol))
+                    if (
+                        type(pos.get('positionIdx')) is not int
+                        or pos.get('positionIdx') != 0
+                        or (number(pos.get('size')) and pos.get('side') != current.get('side'))
+                    ):
+                        raise ValueError('Bybit net position mismatch')
                 if leg.quantity and positive(leg.quantity) <= number(current.get('cumExecQty')):
                     raise ValueError('New quantity must exceed fills')
 
