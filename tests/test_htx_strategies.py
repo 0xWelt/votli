@@ -187,3 +187,73 @@ def test_unverified_position_stop(
         == 'vt ' + LOOKUP.replace('--algo-id 45', '--algo-client-id 98') + ' --algo-type sl'
     )
     assert len(api.calls) == 6
+
+
+TRIGGER = (
+    P
+    + 'trade place-trigger-order'
+    + SIZE
+    + ' --order-type limit --price 115 --trigger-price 110 --trigger-type last --trigger-direction up'
+)
+BUY = TRIGGER + ' --side buy'
+SELL = TRIGGER + ' --side sell --reduce-only'
+
+
+def test_trigger_discovery(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(P + 'capabilities', '') == 0
+    caps = json.loads(capsys.readouterr().out)['venues']['htx']
+    assert caps['triggerOrderTypes'] == ['limit']
+    assert caps['triggerPriceTypes'] == ['last']
+    assert caps['triggerCloseModes'] == ['hedge']
+    with pytest.raises(SystemExit) as exc:
+        run(P + 'trade place-trigger-order --help', '')
+    assert exc.value.code == 0
+    usage = ' '.join(capsys.readouterr().out.split())
+    assert '--trigger-type <last>' in usage
+    assert '--order-type <limit>' in usage
+    assert run(BUY, '') == 0
+    assert 'infers' in json.loads(capsys.readouterr().out)['warning']
+    for cmd in [
+        BUY.replace('last', 'mark'),
+        BUY.replace('limit --price 115', 'market'),
+        SELL + ' --position-mode one-way',
+    ]:
+        assert run(cmd) == 3
+    assert not api.calls
+
+
+@pytest.mark.parametrize('cmd', [BUY, SELL])
+def test_trigger_request(api: Wire, cmd: str, capsys: pytest.CaptureFixture[str]) -> None:
+    prices = [ok([SPEC]), TICK, ok([BAR])]
+    api.reply(*prices, v5(MODE), *([v5([LONG])] if cmd == SELL else []), *prices, v5([ACCEPTED]))
+    assert run(cmd) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['lookup'] == 'vt ' + LOOKUP + ' --trigger'
+    assert sum(c[0] == 'POST' for c in api.calls) == 1
+    assert '/v5/algo/order?' in api.calls[-1][1]
+    assert api.body() == {
+        'contract_code': SYM,
+        'side': 'buy' if cmd == BUY else 'sell',
+        'margin_mode': 'cross',
+        'position_side': 'long',
+        'type': 'trigger',
+        'algo_client_order_id': '98',
+        'volume': '2',
+        'price': '115',
+        'trigger_price': '110',
+        'trigger_price_type': 'last',
+    }
+
+
+def test_trigger_moved(api: Wire) -> None:
+    api.reply(
+        ok([SPEC]),
+        TICK,
+        ok([BAR]),
+        v5(MODE),
+        ok([SPEC]),
+        TICK | {'tick': {'close': 112}},
+        ok([BAR]),
+    )
+    assert run(BUY) == 1
+    assert all(c[0] == 'GET' for c in api.calls)
