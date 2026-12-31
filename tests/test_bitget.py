@@ -362,3 +362,19 @@ def test_no_implicit_gtc_replacement(ready: Wire, force: str | None) -> None:
     ready.reply(reply(ORDER | {'force': force}))
     assert run(AMEND) == 3
     assert all(c[0] == 'GET' for c in ready.calls)
+
+
+@pytest.mark.parametrize('attached', [True, False])
+def test_limit_stops(ready: Wire, *, attached: bool) -> None:
+    if not attached:
+        ready.reply(reply([POS]))
+    ready.reply(reply({'orderId': '123', 'clientOid': 'cl1'}))
+    cmd = OPEN + ' --tp 90000 --sl 110000 --sl-limit 110500' if attached else STOP
+    assert run(cmd + ' --tp-limit 89900') == 0
+    body = ready.body()
+    if attached:
+        assert body['presetStopSurplusExecutePrice'] == '89900'
+        assert body['presetStopLossExecutePrice'] == '110500'
+    else:
+        assert body['executePrice'] == '89900'
+        assert body['triggerType'] == 'mark_price'

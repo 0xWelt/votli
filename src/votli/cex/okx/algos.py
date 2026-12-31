@@ -87,7 +87,11 @@ async def detail(symbol: str, auth: okx.Auth, **by: str) -> Row:
 def target(args: m.AlgoWrite, terms: Row) -> Row:
     if isinstance(args, m.CancelAlgoOrder):
         return {'instId': args.symbol, 'algoId': args.algo_id}
-    check_size(args.quantity, terms, market=True, protected=True)
+    check_size(
+        args.quantity, terms, market=not args.limit_only, protected=True, limit_only=args.limit_only
+    )
+    if args.has_limits:
+        check_size(args.quantity, terms)
     if args.tp is None and args.sl is None:
         raise ValueError('至少指定 --tp 或 --sl')
     if args.tp is not None and args.sl is not None:
@@ -111,8 +115,15 @@ def target(args: m.AlgoWrite, terms: Row) -> Row:
         if isinstance(args, m.AmendAlgoOrder) and source is None:
             raise ValueError(f'改单须明确指定 --{leg}-type，避免意外改变触发依据')
         price(px, terms)
+        limit = args.tp_limit if leg == 'tp' else args.sl_limit
+        if limit is not None:
+            price(limit, terms)
         result.update(
-            {leg + 'TriggerPx': px, leg + 'TriggerPxType': source or 'last', leg + 'OrdPx': '-1'}
+            {
+                leg + 'TriggerPx': px,
+                leg + 'TriggerPxType': source or 'last',
+                leg + 'OrdPx': limit if limit is not None else '-1',
+            }
         )
     return result
 

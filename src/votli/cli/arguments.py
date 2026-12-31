@@ -75,6 +75,8 @@ HELP = {
     'leverage': '目标杠杆倍数，使用正十进制数',
     'position_side': 'long 或 short，平仓指持仓方向',
     'margin_mode': 'cross 或 isolated',
+    'tp_limit': '止盈触发后的限价，默认市价',
+    'sl_limit': '止损触发后的限价，默认市价',
     'tp_pct': '止盈幅度百分数，1 至 10 档',
     'sl_pct': '止损幅度百分数',
     'tp_quantities': '分档数量，合计须等于总量',
@@ -156,13 +158,23 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
         return False
     if name == 'trigger' and model in (m.GetOpenAlgoOrders, m.GetAlgoOrder):
         return caps.trigger_filter
+    if name in ('tp_limit', 'sl_limit'):
+        return (
+            caps.attached_limit_protection
+            if model is m.PlaceOrder
+            else model is m.PlaceAlgoOrder and caps.position_limit_protection
+        )
     if model is m.PlaceOrder:
-        if name in ('tp', 'sl'):
-            return caps.attached_protection
-        if name in ('tp_pct', 'sl_pct', 'trigger_type'):
-            return caps.dynamic_protection
-        if name == 'tp_quantities':
-            return caps.split_take_profit
+        return {
+            'tp_type': bool(caps.attached_trigger_types),
+            'sl_type': bool(caps.attached_trigger_types),
+            'tp': caps.attached_protection,
+            'sl': caps.attached_protection,
+            'tp_pct': caps.dynamic_protection,
+            'sl_pct': caps.dynamic_protection,
+            'trigger_type': caps.dynamic_protection,
+            'tp_quantities': caps.split_take_profit,
+        }.get(name, True)
     return name != 'algo_client_id' or caps.algo_client_lookup
 
 

@@ -161,3 +161,34 @@ def test_reduction(
     assert data['reduceOnlyVia'] == ('flag' if mode == 'one-way' else hedge_via)
     wire.credentials.assert_not_called()
     wire.connect.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ('venue', 'options'),
+    [
+        ('binance', '--tp 110 --tp-limit 109'),
+        ('gate', '--tp 110 --tp-limit 109'),
+        ('bitget', '--tp 110 --tp-type mark'),
+        ('gate', '--tp 110 --tp-type mark'),
+    ],
+)
+def test_no_fallback(venue: str, options: str, wire: Mock) -> None:
+    assert run(command(venue) + '--quantity 1 --order-type market ' + options) == 3
+    wire.connect.assert_not_called()
+    wire.credentials.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'options',
+    [
+        '--tp-limit 98',
+        '--sl 95 --tp-type last',
+        '--tp 120 --tp-limit 0',
+        '--tp-pct 10 --trigger-type last --tp-limit 100',
+    ],
+)
+def test_orphan_limit(options: str, wire: Mock) -> None:
+    with pytest.raises(SystemExit):
+        run(command('okx') + '--quantity 1 --order-type market ' + options)
+    wire.connect.assert_not_called()
+    wire.credentials.assert_not_called()

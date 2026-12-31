@@ -46,8 +46,8 @@ def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
         'initial': {
             'contract': req.symbol,
             'amount': ('-' if long else '') + text(leg.quantity),
-            'price': '0',
-            'tif': 'ioc',
+            'price': req.tp_limit or req.sl_limit or '0',
+            'tif': 'gtc' if req.has_limits else 'ioc',
             'reduce_only': True,
         },
         'trigger': {

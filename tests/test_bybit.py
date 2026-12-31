@@ -387,3 +387,30 @@ def test_public_check(api: Wire) -> None:
     api.reply(page(PRODUCT), page(TICKER))
     assert run(OPEN.replace('0.002', '0.0021'), '--check') != 0
     assert all('X-BAPI-API-KEY' not in c[2] for c in api.calls)
+
+
+@pytest.mark.parametrize('kind', ['attached', 'paired', 'single'])
+def test_limit_stops(ready: Wire, kind: str, capsys: pytest.CaptureFixture[str]) -> None:
+    account(ready)
+    cmd = OPEN + ' --tp 90000' if kind == 'attached' else STOP
+    if kind != 'single':
+        cmd += ' --sl 110000 --sl-type last'
+    ready.reply(reply({}) if kind == 'paired' else accepted())
+    assert run(cmd + ' --tp-type mark --tp-limit 90500') == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['protectionScope'] == ('attached' if kind == 'attached' else 'position')
+    assert data['protectionVerified'] is False
+    body = ready.body()
+    if kind == 'single':
+        assert body['orderType'] == 'Limit'
+        assert body['price'] == '90500'
+        assert body['reduceOnly'] is True
+        assert body['triggerBy'] == 'MarkPrice'
+    else:
+        assert body['tpslMode'] == 'Partial'
+        assert body['tpOrderType'] == 'Limit'
+        assert body['tpLimitPrice'] == '90500'
+        assert body['slOrderType'] == 'Market'
+        assert body['tpTriggerBy'] == 'MarkPrice'
+        assert body['slTriggerBy'] == 'LastPrice'
+    assert sum(c[0] == 'POST' for c in ready.calls) == 1

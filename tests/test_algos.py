@@ -366,3 +366,49 @@ def test_pre_market_missing_transition_metadata(wire: Mock, mode: str) -> None:
         mode,
     ) == (1 if mode else 0)
     wire.credentials.assert_not_called()
+
+
+def test_position_limit_stop(wire: Mock) -> None:
+    wire.http.getresponse.side_effect = [*checks(wire), reply(ACK)]
+    assert run(OCO + ' --tp-limit 91') == 0
+    payload = json.loads(posts(wire)[0].kwargs['body'])
+    assert payload['tpOrdPx'] == '91'
+    assert payload['slOrdPx'] == '-1'
+    assert payload['ordType'] == 'oco'
+
+
+def test_attached_limit_stop(wire: Mock) -> None:
+    wire.http.getresponse.side_effect = [
+        reply(PRODUCT),
+        wire.config,
+        price_reply(),
+        price_reply(),
+        reply({'ordId': '123', 'clOrdId': CLIENT_ID, 'sCode': '0'}),
+    ]
+    assert (
+        run(
+            'trade place-order --symbol '
+            + BASE
+            + ' --side sell --order-type market --tp 90 --tp-type mark --sl 110 --sl-type last --sl-limit 111'
+        )
+        == 0
+    )
+    legs = json.loads(posts(wire)[0].kwargs['body'])['attachAlgoOrds']
+    assert legs == [
+        {
+            'tpTriggerPx': '90',
+            'tpTriggerPxType': 'mark',
+            'tpOrdPx': '-1',
+            'slTriggerPx': '110',
+            'slTriggerPxType': 'last',
+            'slOrdPx': '111',
+        }
+    ]
+
+
+def test_limit_only_does_not_use_market_max(wire: Mock) -> None:
+    product = PRODUCT | {'maxMktSz': '1'}
+    wire.http.getresponse.side_effect = [reply(product), reply(product)]
+    assert run(OCO + ' --tp-limit 91 --sl-limit 111', '--check') == 0
+    assert run(OCO + ' --tp-limit 91', '--check') == 1
+    assert not posts(wire)
