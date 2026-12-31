@@ -768,7 +768,7 @@ class Capabilities(Model):
     batch_stp_modes: tuple[SelfTradePrevention, ...] = ()
     batch_account: Literal['market-maker'] | None = None
     close_position_method: (
-        Literal['close-position', 'zero-quantity', 'auto-size', 'flash-close'] | None
+        Literal['close-position', 'zero-quantity', 'auto-size', 'flash-close', 'close-order'] | None
     ) = None
     cancel_all_limit: int | None = Field(default=None, gt=0)
     cancel_all_kinds: tuple[CancelKind, ...] = ()

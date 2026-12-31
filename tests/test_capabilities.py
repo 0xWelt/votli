@@ -57,6 +57,8 @@ SUPPORTED = {
     },
     'kucoin': NATIVE_SWAPS
     | {
+        'close_position',
+        'cancel_all_orders',
         'place_batch_orders',
         'place_trigger_order',
         'place_algo_order',
