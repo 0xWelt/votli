@@ -62,6 +62,7 @@ async def send(method: str, url: str, headers: dict[str, str], body: bytes = b''
         'okx': {'openapi.okx.com'},
         'binance': {'api.binance.com', 'fapi.binance.com'},
         'bybit': {'api.bybit.com'},
+        'gate': {'api.gateio.ws'},
         'bitget': {'api.bitget.com'},
     }
     if target.scheme != 'https' or target.host not in hosts[pool.venue] or target.port != 443:

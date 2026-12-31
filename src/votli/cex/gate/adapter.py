@@ -1,0 +1,54 @@
+"""Native Gate USDT perpetual adapter."""
+
+from votli import models as m
+from votli.cex.base import CEX
+from votli.cex.gate import market, read
+from votli.cex.gate.client import Client, client_id
+from votli.cex.runtime import UnsupportedError, emit
+
+
+class Gate(CEX):
+    name = 'gate'
+    capabilities = m.Capabilities(
+        native_unit=m.QuantityUnit.CONTRACT,
+        operations=frozenset(
+            {
+                m.GetInstrument,
+                m.GetTicker,
+                m.GetPermissions,
+                m.GetBalance,
+                m.GetPositions,
+                m.GetPositionHistory,
+                m.GetBills,
+                m.GetOrder,
+                m.GetOpenOrders,
+                m.GetAlgoOrder,
+                m.GetOpenAlgoOrders,
+                m.GetFills,
+                m.GetFillHistory,
+            }
+        ),
+        algo_client_lookup=False,
+    )
+    normalize_symbol = staticmethod(market.normalize)
+    validate_client_id = staticmethod(client_id)
+    _instrument = staticmethod(market.instrument)
+
+    @staticmethod
+    async def _permissions() -> int:
+        emit(venue='gate', **await read.permissions(Client()))
+        return 0
+
+    @staticmethod
+    async def _read(args: m.ReadRequest) -> int:
+        if isinstance(args, m.GetTicker):
+            await market.instrument(args.symbol)
+            result = {'data': [await market.ticker(args.symbol)]}
+        else:
+            result = await read.query(Client(), args)
+        emit(venue='gate', action=args.action, instId=getattr(args, 'symbol', None), **result)
+        return 0
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        raise UnsupportedError(args.operation)

@@ -69,6 +69,7 @@ FIELDS = {
     'okx': ('api_key', 'secret_key', 'passphrase'),
     'binance': ('api_key', 'secret_key'),
     'bybit': ('api_key', 'secret_key'),
+    'gate': ('api_key', 'secret_key'),
     'bitget': ('api_key', 'secret_key', 'passphrase'),
 }
 type Sections = dict[str, dict[str, str]]
