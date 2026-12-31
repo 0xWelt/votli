@@ -37,6 +37,7 @@ class Gate(CEX):
             }
         ),
         market_order=True,
+        partial_amend=True,
         limit_order=True,
         attached_protection=True,
         batch_protection=True,

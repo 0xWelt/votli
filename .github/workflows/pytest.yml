@@ -53,17 +53,26 @@ jobs:
           smoke() (
             cd "$RUNNER_TEMP"
             vt --version
-            "$UV_TOOL_DIR/votli/bin/python" -c "from votli import Binance, CEX, OKX; assert issubclass(OKX, CEX) and issubclass(Binance, CEX)"
-            vt capabilities | jq -e '.ok and (.venues.okx.nativeUnit == "contract") and (.venues.binance.nativeUnit == "base")'
-            vt --venue binance capabilities | jq -e '.ok and (.venues | keys == ["binance"])'
-            vt --venue okx trade place-order --help > /dev/null
+            "$UV_TOOL_DIR/votli/bin/python" -c 'from votli import VENUES, CEX, OKX, Binance, Bybit, Bitget, Gate; assert all(issubclass(cls, CEX) and VENUES[cls.name] is cls for cls in (OKX, Binance, Bybit, Bitget, Gate))'
+            vt capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "gate", "okx"])'
+            for venue in okx binance bybit bitget gate; do
+              case "$venue" in
+                okx) symbol=BTC-USDT-SWAP; unit=contract ;;
+                gate) symbol=BTC_USDT; unit=contract ;;
+                *) symbol=BTCUSDT; unit=base ;;
+              esac
+              vt --venue "$venue" capabilities | jq -e --arg v "$venue" --arg u "$unit" \
+                '.ok and (.venues | keys == [$v]) and .venues[$v].nativeUnit == $u and .venues[$v].commands.trade["place-order"].supported'
+              vt --venue "$venue" trade place-order --symbol "$symbol" --side buy --position-side short \
+                --margin-mode cross --unit "$unit" --quantity 1 --order-type market | \
+                jq -e --arg v "$venue" --arg u "$unit" '.ok and .status == "preview" and .venue == $v and .quantityUnit == $u'
+            done
             mkdir -p "$RUNNER_TEMP/isolated-home"
             HOME="$RUNNER_TEMP/isolated-home" vt skill install
             test -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"
             test "$(readlink "$RUNNER_TEMP/isolated-home/.agents/skills/votli")" = "$(vt --skill-path)"
             diff -r "$RUNNER_TEMP/isolated-home/.agents/skills/votli/" "$root/.agents/skills/votli/"
             test ! -e .agents
-            vt --venue binance trade place-order --symbol BTCUSDT --side buy --position-side short --margin-mode cross --unit base --quantity 0.001 --order-type market
           )
           uv tool install --python 3.14 dist/*.whl
           smoke

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import aiohttp
 import pytest
 
+from votli import VENUES
 from votli.transport import send, session
 
 
@@ -38,3 +39,30 @@ def test_origin(origin: str) -> None:
                 await send('GET', origin, {})
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize('venue', list(VENUES))
+def test_reject_cross_venue_hosts(venue: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    hosts = {
+        'okx': 'openapi.okx.com',
+        'binance': 'fapi.binance.com',
+        'bybit': 'api.bybit.com',
+        'bitget': 'api.bitget.com',
+        'gate': 'api.gateio.ws',
+    }
+    assert hosts.keys() == VENUES.keys()
+    connect = AsyncMock(side_effect=aiohttp.ServerDisconnectedError())
+    monkeypatch.setattr(aiohttp.TCPConnector, 'connect', connect)
+
+    async def check() -> None:
+        async with session(venue):
+            for other, host in hosts.items():
+                if other != venue:
+                    with pytest.raises(ValueError, match='Invalid venue origin'):
+                        await send('POST', f'https://{host}/', {'KEY': 'fake-key'})
+            connect.assert_not_called()
+            with pytest.raises(ValueError, match='transport failed'):
+                await send('GET', f'https://{hosts[venue]}/', {})
+
+    asyncio.run(check())
+    connect.assert_awaited_once()
