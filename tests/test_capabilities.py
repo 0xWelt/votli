@@ -44,6 +44,8 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
 SUPPORTED = {
     'htx': NATIVE_SWAPS
     | {
+        'cancel_algo_order',
+        'get_algo_order',
         'get_bills',
         'get_fill_history',
         'get_open_algo_orders',

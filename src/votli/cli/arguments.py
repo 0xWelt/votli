@@ -85,6 +85,7 @@ HELP = {
     'full_position': '明确按整个仓位跟踪，数量随仓位变化',
     'trigger_price': '条件单触发价，须与委托价格分开指定',
     'trigger_direction': 'up 上穿，down 下穿',
+    'algo_type': '选择止盈、止损或原生双保护类型。与 --trigger、--trailing 互斥',
     'trailing': '使用追踪止损专用接口核对原生策略 ID',
     'trigger': '选择独立触发单，查询和撤销时须匹配原策略类型',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
@@ -197,6 +198,8 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     flags: dict[tuple[type[m.Request], str], bool] = {
         (m.PlaceTriggerOrder, 'leverage'): caps.entry_leverage_required,
         (m.PlaceTriggerOrder, 'validity_hours'): bool(caps.trigger_validity_hours),
+        (m.GetAlgoOrder, 'algo_type'): bool(caps.algo_lookup_types),
+        (m.CancelAlgoOrder, 'algo_type'): bool(caps.algo_lookup_types),
         (m.GetBalance, 'asset'): caps.balance_asset_required,
         (m.GetOrder, 'client_id'): caps.order_client_lookup,
         (m.PlaceOrder, 'reduce_only'): caps.reduce_only,

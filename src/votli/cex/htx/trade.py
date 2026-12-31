@@ -7,7 +7,7 @@ from votli.cex.common import Row, number, positive
 from votli.cex.htx import market, read
 from votli.cex.htx.client import Client
 from votli.cex.orders import Ack, Leg, Orders
-from votli.cex.rest import decimal_string, one, row
+from votli.cex.rest import decimal_string, one, row, rows
 from votli.cex.runtime import UnsupportedError, order_id
 
 
@@ -76,6 +76,8 @@ class HTXOrders(Orders):
         plan = super().preview(terms)
         if isinstance(self.req, m.PlaceOrder):
             plan.update(nativeOrder=payload(self.req, self.items[0]), orderCeilingChecked=False)
+        if isinstance(self.req, m.CancelAlgoOrder):
+            plan['scope'] = read.kind(self.req)
         return plan
 
     async def prepare(self) -> None:
@@ -87,6 +89,20 @@ class HTXOrders(Orders):
             if req.one_way or req.action == 'close':
                 await check_position(self.api, req)
             self.data = payload(req, self.items[0])
+        elif isinstance(req, m.CancelAlgoOrder):
+            strategy = await read.strategy(self.api, req)
+            if strategy.get('state') != 'active' or strategy.get('position_side') not in (
+                ('both',) if req.one_way else ('long', 'short')
+            ):
+                raise ValueError('Expected an active HTX strategy in the selected position mode')
+            self.lookup_suffix = (
+                ' --trailing'
+                if req.trailing
+                else ' --trigger'
+                if req.trigger
+                else f' --algo-type {req.algo_type}'
+            )
+            self.data = {'contract_code': req.symbol, 'algo_id': req.algo_id}
         elif isinstance(req, m.CancelOrder):
             oid = req.order_ids[0]
             item = await read.detail(self.api, req.symbol, oid)
@@ -98,7 +114,23 @@ class HTXOrders(Orders):
         else:
             raise UnsupportedError(req.operation)
 
+    async def cancel_strategy(self, algo_id: str) -> Ack:
+        status, reply = await self.api.request('/v5/algo/cancel_orders', [self.data])
+        if status != 200 or type(reply.get('code')) is not int or reply.get('code') != 200:
+            return Ack()
+        item = one(rows(reply.get('data')))
+        if (
+            type(item.get('code')) is not int
+            or item.get('code') != 200
+            or str(item.get('algo_id')) != algo_id
+            or item.get('contract_code', self.symbol) != self.symbol
+        ):
+            return Ack()
+        return Ack('accepted', algo_id, '200')
+
     async def send(self) -> list[Ack]:
+        if isinstance(self.req, m.CancelAlgoOrder):
+            return [await self.cancel_strategy(self.req.algo_id)]
         cancel = isinstance(self.req, m.CancelOrder)
         path = '/v5/trade/cancel_order' if cancel else '/v5/trade/order'
         status, reply = await self.api.request(path, self.data)
