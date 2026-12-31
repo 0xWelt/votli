@@ -43,6 +43,7 @@ class KrakenSpot(Spot):
     name = 'kraken'
     validate_id = staticmethod(read.txid)
     capabilities = supported(
+        fill_history=True,
         recent_trades_limit=1000,
         book_limit=500,
         intervals=market.INTERVALS,
@@ -111,6 +112,11 @@ class KrakenSpot(Spot):
 
     async def balance(self, asset: str | None) -> list[Row]:
         return await read.balances(self.api, asset)
+
+    async def fill_history(self, symbol: str) -> Row:
+        if symbol not in self.keys:
+            await self.instrument(symbol)
+        return await read.fill_history(self.api, symbol, self.keys[symbol])
 
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         if req.symbol not in self.keys:

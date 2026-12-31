@@ -9,7 +9,8 @@ from votli.cex.common import Row, number
 from votli.cex.fees import rate, rates, schedule
 from votli.cex.kraken import market
 from votli.cex.kraken.client import Client
-from votli.cex.rest import one, row, text
+from votli.cex.prices import epoch_ms
+from votli.cex.rest import decimal_string, one, row, text
 from votli.cex.spot import records
 
 
@@ -110,23 +111,7 @@ async def orders(
                 await api.get('TradesHistory', type='no position', pair=req.symbol, limit=req.limit)
             ).get('trades')
         )
-        items = [row(i) | {'id': tid} for tid, i in data.items()]
-        if any(i.get('pair') not in (key, req.symbol) or number(i.get('margin')) for i in items):
-            raise ValueError('Unexpected spot fill')
-        return [
-            records.fill(
-                i,
-                req.symbol,
-                trade='id',
-                order_key='ordertxid',
-                price='price',
-                qty='vol',
-                side=text(i.get('type')),
-                validate=txid,
-                extra='time cost fee maker trade_id',
-            )
-            for i in items
-        ]
+        return [fill(row(i) | {'id': tid}, req.symbol, key) for tid, i in data.items()]
     active = row((await api.get('OpenOrders')).get('open'))
     data = []
     for oid, value in active.items():
@@ -135,3 +120,57 @@ async def orders(
         if desc.get('pair') in (req.symbol, key) and desc.get('leverage') == 'none':
             data.append(parse(item, req.symbol, key, oid))
     return data[: req.limit]
+
+
+def fill(item: Row, symbol: str, key: str) -> Row:
+    if item.get('pair') not in (key, symbol) or number(item.get('margin')):
+        raise ValueError('Unexpected spot fill')
+    return records.fill(
+        item,
+        symbol,
+        trade='id',
+        order_key='ordertxid',
+        price='price',
+        qty='vol',
+        side=text(item.get('type')),
+        validate=txid,
+        extra='time cost fee maker trade_id',
+    )
+
+
+async def fill_history(api: Client, symbol: str, key: str) -> Row:
+    archive = records.FillHistory(symbol, '/0/private/TradesHistory', 'tradeTimeMs')
+    # The native start is exclusive, the end inclusive, both in whole seconds.
+    start = archive.start // 1000 - 1
+    end = (archive.end + 999) // 1000
+    params: Row = {
+        'pair': symbol,
+        'type': 'no position',
+        'start': start,
+        'end': end,
+        'limit': 100,
+        'consolidate_taker': False,
+        'with_cursor': True,
+    }
+
+    async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+        result = await api.get('TradesHistory', **(params | ({'cursor': cursor} if cursor else {})))
+        trades = row(result.get('trades'))
+        if len(trades) > 100:
+            raise ValueError('Oversized Kraken trade page')
+        meta = result.get('cursor')
+        token = row(meta).get('next') if meta is not None else None
+        return [row(item) | {'id': tid} for tid, item in trades.items()], text(
+            token
+        ) if token not in (None, '') else None
+
+    async for items in records.pages(page, delay=2.1):
+        for item in items:
+            record = fill(item, symbol, key)
+            seconds = number(decimal_string(item.get('time')))
+            if not start < seconds <= end:
+                raise ValueError('Out-of-window Kraken fill')
+            stamp = epoch_ms(int(seconds * 1000))
+            if archive.start <= stamp < archive.end:
+                archive.add(record | {'tradeTimeMs': stamp})
+    return archive.report()

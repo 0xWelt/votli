@@ -1,6 +1,9 @@
 """Coinbase Advanced Trade signatures and order identity with ephemeral test keys."""
 
 import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import jwt
@@ -10,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from votli import UnsupportedError, create_exchange, envfile
 from votli.cex.coinbase.spot import CoinbaseSpot
+from votli.cex.spot import records
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -257,7 +261,7 @@ def test_private(
         SPEC,
         {'fee_tier': {'maker_fee_rate': '0.004', 'taker_fee_rate': '0.005'}},
         {'orders': [ORDER]},
-        {'fills': [TICK | {'trade_type': 'FILL', 'order_id': OID}]},
+        {'fills': [TICK | {'trade_type': 'FILL', 'order_id': OID, 'size_in_quote': False}]},
     )
     for cmd in (
         'account get-balance',
@@ -276,3 +280,81 @@ def test_invalid_key(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert not api.calls
     result = capsys.readouterr()
     assert 'fake-' not in result.out + result.err
+
+
+CASH_FILL = TICK | {
+    'trade_type': 'FILL',
+    'order_id': OID,
+    'size_in_quote': False,
+    'trade_time': TIME,
+    'commission': '0.02',
+    'user_id': 'sensitive',
+}
+FILL_HISTORY = S + 'trade get-fill-history --symbol BTC-USD'
+
+
+def test_fill_history(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    end = 1767225601013
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    api.reply(
+        {'fills': [CASH_FILL, CASH_FILL | {'trade_type': 'REVERSAL'}], 'cursor': 'a+/:='},
+        {
+            'fills': [
+                CASH_FILL
+                | {
+                    'trade_id': '12',
+                    'trade_time': '2025-12-25T00:00:01.013Z',
+                    'size_in_quote': True,
+                },
+                CASH_FILL | {'trade_id': '13', 'trade_time': '2026-01-01T00:00:01.013Z'},
+            ],
+            'cursor': '',
+        },
+    )
+    assert run(FILL_HISTORY, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 2
+    assert report['excluded'] == 1
+    assert report['quantityUnit'] is None
+    assert [(i['tradeId'], i['quantityUnit'], i['tradeTimeMs']) for i in report['data']] == [
+        ('11', 'base', end - 1),
+        ('12', 'quote', report['startMs']),
+    ]
+    assert 'sensitive' not in str(report)
+    assert api.params(0)['start_sequence_timestamp'] == ['2025-12-25T00:00:01.012Z']
+    assert api.params(1)['cursor'] == ['a+/:=']
+    verify(api, key)
+
+
+@pytest.mark.parametrize(
+    'update',
+    [
+        {'size_in_quote': 'false'},
+        {'product_id': 'ETH-USD'},
+        {'product_type': 'FUTURE'},
+        {'trade_time': None},
+        {},
+    ],
+)
+def test_incomplete_fill_history(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    monkeypatch: pytest.MonkeyPatch,
+    update: dict[str, object],
+) -> None:
+    end = 1767225601013
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    api.reply(
+        {'fills': [CASH_FILL | update], 'cursor': 'repeat'}, {'fills': [], 'cursor': 'repeat'}
+    )
+    assert run(FILL_HISTORY + ' --export-dir .', '') == 1
+    assert len(api.calls) == (1 if update else 2)
+    assert not list(Path().glob('*.json'))
+    verify(api, key)

@@ -1,9 +1,11 @@
 """Advanced Trade cash account scope, paged identity checks and order records."""
 
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.coinbase.client import Client
+from votli.cex.coinbase import market
+from votli.cex.coinbase.client import PATH, Client
 from votli.cex.common import Row, number
 from votli.cex.fees import rates, schedule
 from votli.cex.rest import fields, identifier, one, row, rows, text
@@ -134,18 +136,75 @@ async def orders(api: Client, req: m.GetOrder | s.GetOpenOrders | m.GetFills) ->
         return [order(i, req.symbol) for i in rows(response.get('orders'))]
     page = await api.get(HISTORY + 'fills', product_ids=req.symbol, limit=req.limit)
     data = records.scoped(rows(page.get('fills')), req.symbol, 'product_id')
-    return [
-        records.fill(
-            i,
-            req.symbol,
-            trade='trade_id',
-            order_key='order_id',
-            price='price',
-            qty='size',
-            side=text(i.get('side')),
-            validate=identifier,
-            extra='commission trade_time liquidity_indicator size_in_quote',
-        )
-        for i in data
-        if i.get('trade_type') == 'FILL'
-    ]
+    return [fill(i, req.symbol) for i in data if i.get('trade_type') == 'FILL']
+
+
+def fill(item: Row, symbol: str) -> Row:
+    if item.get('product_type', 'SPOT') != 'SPOT':
+        raise ValueError('Expected a Coinbase cash fill')
+    quote = item.get('size_in_quote')
+    if type(quote) is not bool:
+        raise ValueError('Unexpected Coinbase fill unit')
+    data = records.fill(
+        item,
+        symbol,
+        trade='trade_id',
+        order_key='order_id',
+        price='price',
+        qty='size',
+        side=text(item.get('side')),
+        validate=identifier,
+        extra='commission trade_time sequence_timestamp liquidity_indicator size_in_quote entry_id',
+    )
+    if quote:
+        data['quantityUnit'] = 'quote'
+    return data
+
+
+def timestamp(ms: int) -> str:
+    instant = datetime.fromtimestamp(ms // 1000, UTC) + timedelta(milliseconds=ms % 1000)
+    return instant.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+
+async def fill_history(api: Client, symbol: str) -> Row:
+    path = HISTORY + 'fills'
+    archive = records.FillHistory(symbol, PATH + path, 'tradeTimeMs')
+    params: Row = {
+        'product_ids': symbol,
+        'start_sequence_timestamp': timestamp(archive.start - 1),
+        'end_sequence_timestamp': timestamp(archive.end),
+        'limit': 100,
+    }
+
+    async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+        query = params | ({'cursor': cursor} if cursor else {})
+        result = await api.get(path, **query)
+        items = records.scoped(rows(result.get('fills')), symbol, 'product_id')
+        if len(items) > 100:
+            raise ValueError('Oversized Coinbase fills page')
+        token = result.get('cursor')
+        if 'has_next' in result and type(result['has_next']) is not bool:
+            raise ValueError('Unexpected Coinbase page metadata')
+        if result.get('has_next') is False:
+            return items, None
+        if token in ('', None):
+            if result.get('has_next') is True or len(items) == 100:
+                raise ValueError('Unconfirmed final Coinbase fill page')
+            return items, None
+        return items, text(token)
+
+    excluded = 0
+    async for items in records.pages(page):
+        for item in items:
+            if text(item.get('trade_type')) != 'FILL':
+                excluded += 1
+                continue
+            stamp = market.milliseconds(item.get('trade_time'))
+            if stamp in (archive.start - 1, archive.end):
+                continue
+            archive.add(fill(item, symbol) | {'tradeTimeMs': stamp})
+    units = {text(i['quantityUnit']) for i in archive.data.values()}
+    return archive.report() | {
+        'quantityUnit': next(iter(units)) if len(units) == 1 else None,
+        'excluded': excluded,
+    }

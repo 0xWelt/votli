@@ -4,12 +4,16 @@ import base64
 import hashlib
 import hmac
 import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import pytest
 
 from votli import envfile
 from votli.cex.kraken.spot import KrakenSpot
+from votli.cex.spot import records
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -218,4 +222,73 @@ def test_reads(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
             assert data == [{'maker': '0.0025', 'taker': '0.004'}]
         if 'balance' in op:
             assert data == [{'asset': 'BTC', 'balance': '0.1'}]
+    verify(api)
+
+
+FILL_HISTORY = P + 'trade get-fill-history --symbol XBTUSD'
+
+
+def test_fill_history(
+    api: Wire,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    login()
+    end = 1_800_000_000_123
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    start = end - 7 * 86_400_000
+    api.reply(
+        SPEC,
+        good(
+            {
+                'count': 0,
+                'trades': {
+                    'T1': TRADE | {'time': 1_800_000_000.1229, 'private': 'sensitive'},
+                    'T2': TRADE | {'time': 1_800_000_000.123},
+                },
+                'cursor': {'next': 'opaque+/'},
+            }
+        ),
+        good(
+            {
+                'trades': {
+                    'T3': TRADE | {'time': start / 1000, 'pair': SYM},
+                    'T4': TRADE | {'time': (start - 1) / 1000},
+                },
+                'cursor': {'next': None},
+            }
+        ),
+    )
+    assert run(FILL_HISTORY, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [(i['tradeId'], i['tradeTimeMs']) for i in report['data']] == [
+        ('T1', end - 1),
+        ('T3', start),
+    ]
+    assert 'sensitive' not in str(report)
+    assert api.body(1)['start'] == start // 1000 - 1
+    assert api.body(1)['type'] == 'no position'
+    assert api.body(1)['consolidate_taker'] is False
+    assert api.body(2)['cursor'] == 'opaque+/'
+    verify(api)
+
+
+@pytest.mark.parametrize('update', [{'margin': '1'}, {'pair': 'XETHZUSD'}, {'time': 0}, {}])
+def test_incomplete_fill_history(
+    api: Wire,
+    monkeypatch: pytest.MonkeyPatch,
+    update: dict[str, object],
+) -> None:
+    login()
+    end = 1_800_000_000_123
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    page = good(
+        {'trades': {'T1': TRADE | {'time': 1_800_000_000.1229} | update}, 'cursor': {'next': 'dup'}}
+    )
+    api.reply(SPEC, page, page)
+    assert run(FILL_HISTORY + ' --export-dir .', '') == 1
+    assert len(api.calls) == (2 if update else 3)
+    assert not list(Path().glob('*.json'))
     verify(api)
