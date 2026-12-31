@@ -26,12 +26,47 @@ class InvalidRequestError(ValueError):
     """A command-level validation failure before any requests are sent."""
 
 
-class Module:
-    def __init__(self, exchange: CEX):
+Registry = dict[str, dict[str, type[m.Request]]]
+OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
+
+
+class CEX(ABC):
+    """A session belongs to one exchange. Opening it performs no account lookup."""
+
+    name: ClassVar[str]
+    capabilities: ClassVar[m.Capabilities]
+    product: ClassVar[str] = 'usdt_perpetual'
+    operations: ClassVar[Registry] = OPERATIONS
+
+    def __init__(self, *, sink: Callable[[Row], None] | None = None):
+        self.sink = sink
+        self.pool: transport.Pool | None = None
+
+    async def __aenter__(self) -> Self:
+        if self.pool is not None:
+            raise RuntimeError('Already open')
+        self.pool = transport.Pool(self.name)
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        if self.pool is not None:
+            await self.pool.session.close()
+            self.pool = None
+
+    def scope(self) -> Token[transport.Pool]:
+        if self.pool is None:
+            raise RuntimeError('Open the exchange with async with')
+        return transport.bind(self.pool)
+
+    @abstractmethod
+    async def execute(self, request: m.Request) -> m.Result: ...
+
+
+class Module[T: CEX = CEX]:
+    _registry: ClassVar[Registry] = OPERATIONS
+
+    def __init__(self, exchange: T):
         self._exchange = exchange
-
-
-OPERATIONS: dict[str, dict[str, type[m.Request]]] = {'market': {'get_instrument': m.GetInstrument}}
 
 
 class Operation[**P]:
@@ -44,7 +79,7 @@ class Operation[**P]:
 
     def __set_name__(self, owner: type[Module], name: str) -> None:
         self.name = name
-        OPERATIONS.setdefault(owner.__name__.lower(), {})[name] = self.model
+        owner._registry.setdefault(owner.__name__.lower(), {})[name] = self.model
 
     @overload
     def __get__(self, module: None, owner: type[Module]) -> Self: ...
@@ -66,7 +101,7 @@ class Operation[**P]:
         return call
 
 
-class Market(Module):
+class Market(Module['Perpetual']):
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_candles = Operation(m.GetCandles)
@@ -116,11 +151,7 @@ class Trade(Module):
     get_fill_history = Operation(m.GetFillHistory)
 
 
-class CEX(ABC):
-    """A session belongs to one exchange. Opening it performs no account lookup."""
-
-    name: ClassVar[str]
-    capabilities: ClassVar[m.Capabilities]
+class Perpetual(CEX):
     settings: ClassVar[type[Settings]]
     cancellation: ClassVar[type[CancelAll]]
     closing: ClassVar[type[Close]]
@@ -128,27 +159,10 @@ class CEX(ABC):
     validate_order_id = staticmethod(order_id)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
-        self.sink = sink
-        self.pool: transport.Pool | None = None
+        super().__init__(sink=sink)
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
-
-    async def __aenter__(self) -> Self:
-        if self.pool is not None:
-            raise RuntimeError('Already open')
-        self.pool = transport.Pool(self.name)
-        return self
-
-    async def __aexit__(self, *_exc: object) -> None:
-        if self.pool is not None:
-            await self.pool.session.close()
-            self.pool = None
-
-    def scope(self) -> Token[transport.Pool]:
-        if self.pool is None:
-            raise RuntimeError('Open the exchange with async with')
-        return transport.bind(self.pool)
 
     @staticmethod
     @abstractmethod

@@ -1,0 +1,224 @@
+"""Binance Spot REST, isolated from USD-M endpoints and symbol rules."""
+
+from urllib.parse import parse_qsl
+
+from votli import models as m
+from votli.cex.binance import client as api
+from votli.cex.binance import market
+from votli.cex.binance.fields import STATES, client_id
+from votli.cex.candles import arrays
+from votli.cex.common import Row, positive
+from votli.cex.orders import Ack
+from votli.cex.rest import credential, fields, rows, text
+from votli.cex.runtime import order_id
+from votli.cex.spot import models as s
+from votli.cex.spot import records
+from votli.cex.spot.base import Spot, supported
+from votli.envfile import BinanceAuth
+
+
+def reject(response: api.Reply, body: Row) -> Ack:
+    code = body.get('code')
+    if (
+        response.status in (400, 401, 403)
+        and type(code) is int
+        and code in {-1013, -1021, -1022, -1100, -1102, -1111, -1121, -2015, -2011}
+        and 'orderId' not in body
+    ):
+        return Ack('rejected', code=str(code))
+    return Ack()
+
+
+class BinanceSpot(Spot):
+    name = 'binance'
+    capabilities = supported(
+        intervals=market.INTERVALS, limit=1000, buy=('base', 'quote'), sell=('base', 'quote')
+    )
+    validate_client = staticmethod(client_id)
+    auth: BinanceAuth
+
+    def authorize(self) -> None:
+        self.auth = BinanceAuth(*credential('binance'))
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        params = {'symbol': symbol} if symbol else {'permissions': 'SPOT'}
+        return rows(api.row(await api.get(api.SPOT_INFO, None, **params)).get('symbols'))
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        if entry.get('status') != 'TRADING' or entry.get('isSpotTradingAllowed') is not True:
+            raise ValueError('Not a spot symbol')
+        filters = rows(entry.get('filters'))
+        by_type = {text(i.get('filterType')): i for i in filters}
+        if (
+            len(by_type) != len(filters)
+            or 'PRICE_FILTER' not in by_type
+            or 'LOT_SIZE' not in by_type
+        ):
+            raise ValueError('Incomplete Binance spot filters')
+        price = by_type['PRICE_FILTER']
+        lot = by_type['LOT_SIZE']
+        mkt = by_type.get('MARKET_LOT_SIZE', {})
+        notion = by_type.get('NOTIONAL', by_type.get('MIN_NOTIONAL', {}))
+        low = s.optional(notion.get('minNotional'))
+        high = s.optional(notion.get('maxNotional'))
+        types = entry.get('orderTypes')
+        if not isinstance(types, list) or not types:
+            raise ValueError('Missing spot order types')
+        return s.Instrument(
+            **cls.pair(entry, 'symbol', 'baseAsset', 'quoteAsset'),
+            price_tick=positive(price.get('tickSize')),
+            price_min=s.optional(price.get('minPrice')),
+            price_max=s.optional(price.get('maxPrice')),
+            step=positive(lot.get('stepSize')),
+            minimum=positive(lot.get('minQty')),
+            limit_max=positive(lot.get('maxQty')),
+            market_max=s.optional(mkt.get('maxQty')) or positive(lot.get('maxQty')),
+            market_min=s.optional(mkt.get('minQty')),
+            market_step=s.optional(mkt.get('stepSize')),
+            quote_step=s.precision(entry.get('quoteAssetPrecision')),
+            market_quote=entry.get('quoteOrderQtyMarketAllowed') is True,
+            min_notional=low,
+            max_notional=high,
+            market_min_notional=low
+            if notion.get('applyMinToMarket', notion.get('applyToMarket')) is True
+            else None,
+            market_max_notional=high if notion.get('applyMaxToMarket') is True else None,
+            order_types=tuple(text(t) for t in types),
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        return fields(
+            api.row(await api.get(api.SPOT_TICKER, symbol=symbol), symbol),
+            'lastPrice bidPrice askPrice closeTime',
+        )
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        return arrays(
+            await api.get(
+                api.SPOT_BARS,
+                symbol=req.symbol,
+                interval=market.INTERVALS[req.interval],
+                limit=req.limit,
+            ),
+            quote_at=7,
+        )
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        account = api.row(
+            await api.get(
+                api.SPOT_ACCOUNT, self.auth, omit_zero_balances='false' if asset else 'true'
+            )
+        )
+        if account.get('accountType') != 'SPOT':
+            raise ValueError('Wrong Binance account')
+        return [
+            fields(i, 'asset free locked')
+            for i in rows(account.get('balances'))
+            if not asset or i.get('asset') == asset
+        ]
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        if isinstance(req, m.GetFills):
+            trades = api.rows(
+                await api.get(api.SPOT_FILLS, self.auth, symbol=req.symbol, limit=req.limit),
+                req.symbol,
+            )
+            if any(type(t.get('isBuyer')) is not bool for t in trades):
+                raise ValueError('Unknown spot fill side')
+            return [
+                records.fill(
+                    i,
+                    req.symbol,
+                    trade='id',
+                    price='price',
+                    qty='qty',
+                    side='buy' if i['isBuyer'] else 'sell',
+                    extra='commission commissionAsset time quoteQty',
+                )
+                for i in trades
+            ]
+        if isinstance(req, m.GetOrder):
+            ref = (
+                {'order_id': req.order_id}
+                if req.order_id
+                else {'orig_client_order_id': req.client_id}
+            )
+            items = [
+                api.row(
+                    await api.get(api.SPOT_ORDER, self.auth, symbol=req.symbol, **ref), req.symbol
+                )
+            ]
+        else:
+            items = api.rows(
+                await api.get(api.SPOT_OPEN, self.auth, symbol=req.symbol), req.symbol
+            )[: req.limit]
+        result = []
+        for i in items:
+            quoted = i.get('type') == 'MARKET' and bool(s.optional(i.get('origQuoteOrderQty')))
+            result.append(
+                records.order(
+                    i,
+                    req.symbol,
+                    client='clientOrderId',
+                    status='status',
+                    quantity='origQuoteOrderQty' if quoted else 'origQty',
+                    filled='executedQty',
+                    states=STATES,
+                    extra='price type timeInForce origQuoteOrderQty cummulativeQuoteQty',
+                    unit='quote' if quoted else 'base',
+                )
+            )
+        return result
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        result: Row = {
+            'symbol': req.symbol,
+            'side': req.side.upper(),
+            'new_client_order_id': client,
+            'new_order_resp_type': 'RESULT',
+            'type': 'LIMIT_MAKER' if req.post_only else req.order_type.upper(),
+            'quantity' if req.unit == 'base' else 'quote_order_qty': req.quantity,
+        }
+        if req.order_type == 'limit':
+            result['price'] = req.price
+            if not req.post_only:
+                result['time_in_force'] = req.tif.upper()
+        return result
+
+    @staticmethod
+    def preview_order(payload: Row) -> Row:
+        return dict(parse_qsl(api.encode(payload)))
+
+    async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
+        response = await api.request(api.SPOT_PLACE, self.auth, **payload)
+        raw = api.row(response.data)
+        if response.status != 200 or 'code' in raw:
+            return reject(response, raw)
+        if (
+            raw.get('symbol') != req.symbol
+            or raw.get('clientOrderId') != client
+            or raw.get('type') != payload['type']
+            or raw.get('side') != payload['side']
+            or raw.get('status') not in STATES
+            or raw.get('status') == 'REJECTED'
+            or positive(raw.get('origQty' if req.unit == 'base' else 'origQuoteOrderQty'))
+            != positive(req.quantity)
+            or (req.price is not None and positive(raw.get('price')) != positive(req.price))
+            or ('time_in_force' in payload and raw.get('timeInForce') != payload['time_in_force'])
+        ):
+            return Ack()
+        return Ack('accepted', order_id(str(raw.get('orderId'))))
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        response = await api.request(api.SPOT_CANCEL, self.auth, symbol=symbol, order_id=oid)
+        raw = api.row(response.data)
+        if response.status != 200 or 'code' in raw:
+            return reject(response, raw)
+        if (
+            raw.get('symbol') != symbol
+            or str(raw.get('orderId')) != oid
+            or raw.get('status') != 'CANCELED'
+        ):
+            return Ack()
+        return Ack('accepted', oid)

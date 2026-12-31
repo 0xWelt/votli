@@ -1,7 +1,7 @@
 """Bybit unified linear USDT perpetual adapter."""
 
 from votli import models as m
-from votli.cex.base import CEX
+from votli.cex.base import Perpetual
 from votli.cex.bybit import market, read
 from votli.cex.bybit.cancel import NativeCancel
 from votli.cex.bybit.client import Client
@@ -13,7 +13,7 @@ from votli.cex.rest import identifier
 from votli.cex.runtime import emit
 
 
-class Bybit(CEX):
+class Bybit(Perpetual):
     name = 'bybit'
     settings = NativeSettings
     closing = NativeClose

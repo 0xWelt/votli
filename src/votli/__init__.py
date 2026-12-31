@@ -1,12 +1,25 @@
 """Votli public exchange API."""
 
-from votli.cex.base import CEX
+from typing import TYPE_CHECKING, Literal, overload
+
+from votli.cex.base import CEX, Perpetual
 from votli.cex.binance.adapter import Binance
+from votli.cex.binance.spot import BinanceSpot
 from votli.cex.bitget.adapter import Bitget
+from votli.cex.bitget.spot import BitgetSpot
 from votli.cex.bybit.adapter import Bybit
+from votli.cex.bybit.spot import BybitSpot
 from votli.cex.gate.adapter import Gate
+from votli.cex.gate.spot import GateSpot
 from votli.cex.okx.adapter import OKX
+from votli.cex.okx.spot import OKXSpot
 from votli.cex.runtime import UnsupportedError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from votli.cex.spot.base import Spot
 
 
 __version__ = '0.1.0'
@@ -21,10 +34,28 @@ __all__ = [
     'create_exchange',
 ]
 
-VENUES: dict[str, type[CEX]] = {venue.name: venue for venue in (OKX, Binance, Bybit, Bitget, Gate)}
+VENUES: dict[str, type[Perpetual]] = {
+    venue.name: venue for venue in (OKX, Binance, Bybit, Bitget, Gate)
+}
 
 
-def create_exchange(name: str) -> CEX:
-    if name not in VENUES:
-        raise UnsupportedError('Unknown venue')
-    return VENUES[name]()
+SPOT_VENUES: dict[str, type[Spot]] = {
+    venue.name: venue for venue in (OKXSpot, BinanceSpot, BybitSpot, BitgetSpot, GateSpot)
+}
+PRODUCTS: Mapping[str, Mapping[str, type[CEX]]] = {'usdt_perpetual': VENUES, 'spot': SPOT_VENUES}
+
+
+@overload
+def create_exchange(name: str, *, product: Literal['spot']) -> Spot: ...
+
+
+@overload
+def create_exchange(
+    name: str, *, product: Literal['usdt_perpetual'] = 'usdt_perpetual'
+) -> Perpetual: ...
+
+
+def create_exchange(name: str, *, product: str = 'usdt_perpetual') -> CEX:
+    if product not in PRODUCTS or name not in PRODUCTS[product]:
+        raise UnsupportedError('Unknown venue or product')
+    return PRODUCTS[product][name]()

@@ -1,0 +1,203 @@
+"""Gate API v4 regular currency pairs, account=spot. No margin or auto-borrow."""
+
+from urllib.parse import quote
+from uuid import uuid4
+
+from votli import models as m
+from votli.cex.candles import candle
+from votli.cex.common import Row, positive
+from votli.cex.gate.client import ORIGIN, Client, client_id
+from votli.cex.gate.trade import reject
+from votli.cex.orders import Ack
+from votli.cex.rest import Call, fields, one, row, rows, text
+from votli.cex.runtime import RejectedError, order_id
+from votli.cex.spot import models as s
+from votli.cex.spot import records
+from votli.cex.spot.base import Spot, supported
+
+
+PREFIX = '/api/v4/spot/'
+INTERVALS = {v: v for v in ('1m', '5m', '15m', '30m', '1h', '4h', '8h', '1d', '7d')}
+STATES = {'open': 'live', 'closed': 'filled', 'cancelled': 'canceled'}
+
+
+async def get(path: str, query: Row, auth: Client | None = None) -> object:
+    status, raw = await Call(PREFIX + path, query).send(ORIGIN, auth.sign if auth else None)
+    if status != 200 or (isinstance(raw, dict) and 'label' in raw):
+        raise RejectedError('Gate spot read failed')
+    return raw
+
+
+def bar(item: object) -> Row:
+    if not isinstance(item, list) or len(item) != 8 or item[7] not in ('true', 'false'):
+        raise ValueError('Incomplete Gate spot candle')
+    stamp, quote, close, high, low, opening, base, finished = item
+    return candle([text(stamp) + '000', opening, high, low, close, base, quote]) | {
+        'closed': finished == 'true'
+    }
+
+
+class GateSpot(Spot):
+    name = 'gate'
+    fill_warning = 'Gate spot trade history can include other funding accounts. Match the order ID before attributing a cash fill.'
+    separator = '_'
+    capabilities = supported(intervals=INTERVALS, limit=1000, buy=('quote',), sell=('base',))
+    validate_client = staticmethod(client_id)
+    api: Client
+
+    @staticmethod
+    def new_id() -> str:
+        return 't-' + uuid4().hex[:24]
+
+    def authorize(self) -> None:
+        self.api = Client()
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        if symbol:
+            return [row(await get('currency_pairs/' + quote(symbol, safe=''), {}))]
+        return rows(await get('currency_pairs', {}))
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        sides = {'buyable': ('buy',), 'sellable': ('sell',), 'tradable': ('buy', 'sell')}.get(
+            str(entry.get('trade_status'))
+        )
+        if not sides or entry.get('type') != 'normal' or entry.get('trade_quote'):
+            raise ValueError('Not an active regular Gate pair')
+        step = s.precision(entry.get('amount_precision'))
+        low = s.optional(entry.get('min_quote_amount'))
+        return s.Instrument(
+            **cls.pair(entry, 'id', 'base', 'quote'),
+            price_tick=s.precision(entry.get('precision')),
+            step=step,
+            minimum=s.optional(entry.get('min_base_amount')) or step,
+            limit_max=s.optional(entry.get('max_base_amount')),
+            min_notional=low,
+            max_notional=s.optional(entry.get('max_quote_amount')),
+            market_min_notional=low,
+            market_max=s.optional(entry.get('market_order_max_stock')),
+            market_max_notional=s.optional(entry.get('market_order_max_money')),
+            sides=sides,
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        item = one(
+            records.scoped(
+                rows(await get('tickers', {'currency_pair': symbol})), symbol, 'currency_pair'
+            )
+        )
+        return fields(item, 'highest_bid lowest_ask') | {'lastPrice': item.get('last')}
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        data = await get(
+            'candlesticks',
+            {'currency_pair': req.symbol, 'interval': req.interval, 'limit': req.limit},
+        )
+        if not isinstance(data, list) or len(data) > req.limit:
+            raise ValueError('Expected Gate candle list')
+        return [bar(i) for i in data]
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        items = rows(await get('accounts', {'currency': asset} if asset else {}, self.api))
+        return [fields(i, 'available locked') | {'asset': i.get('currency')} for i in items]
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        params: Row = {'currency_pair': req.symbol, 'account': 'spot'}
+        if isinstance(req, m.GetOrder):
+            path = 'orders/' + text(req.order_id or req.client_id)
+            items = [row(await get(path, params, self.api))]
+        else:
+            params['limit'] = req.limit
+            if isinstance(req, m.GetFills):
+                # Gate deprecated account filtering for spot executions.
+                params.pop('account')
+            path = 'my_trades' if isinstance(req, m.GetFills) else 'orders'
+            if isinstance(req, s.GetOpenOrders):
+                params['status'] = 'open'
+            items = rows(await get(path, params, self.api))
+        records.scoped(items, req.symbol, 'currency_pair')
+        if not isinstance(req, m.GetFills) and any(i.get('account') != 'spot' for i in items):
+            raise ValueError('Not a Gate cash record')
+        if isinstance(req, m.GetFills):
+            return [
+                records.fill(
+                    i,
+                    req.symbol,
+                    trade='id',
+                    price='price',
+                    qty='amount',
+                    side=text(i.get('side')),
+                    order_key='order_id',
+                    extra='fee fee_currency create_time_ms account trade_quote',
+                )
+                for i in items
+            ]
+        return [
+            records.order(
+                i,
+                req.symbol,
+                client='text',
+                status='status',
+                quantity='amount',
+                filled='filled_amount',
+                key='id',
+                states=STATES,
+                unit='quote' if i.get('type') == 'market' and i.get('side') == 'buy' else 'base',
+                extra='type price time_in_force filled_total avg_deal_price finish_as',
+            )
+            for i in items
+        ]
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        data: Row = {
+            'currency_pair': req.symbol,
+            'text': client,
+            'type': req.order_type,
+            'side': req.side,
+            'amount': req.quantity,
+            'account': 'spot',
+            'time_in_force': 'ioc'
+            if req.order_type == 'market'
+            else 'poc'
+            if req.post_only
+            else req.tif,
+        }
+        if req.price is not None:
+            data['price'] = req.price
+        return data
+
+    async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
+        status, raw = await Call(PREFIX + 'orders', method='POST', payload=payload).send(
+            ORIGIN, self.api.sign
+        )
+        data = row(raw)
+        if status not in (200, 201) or data.get('label'):
+            return reject(data.get('label')) if 400 <= status < 500 else Ack()
+        if (
+            any(
+                data.get(k) != payload[k]
+                for k in ('currency_pair', 'account', 'side', 'type', 'time_in_force')
+            )
+            or data.get('text') != client
+            or data.get('status') not in STATES
+            or positive(data.get('amount')) != positive(req.quantity)
+            or (req.price is not None and positive(data.get('price')) != positive(req.price))
+        ):
+            return Ack()
+        return Ack('accepted', order_id(text(data.get('id'))))
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        status, raw = await Call(
+            PREFIX + 'orders/' + oid, {'account': 'spot', 'currency_pair': symbol}, method='DELETE'
+        ).send(ORIGIN, self.api.sign)
+        data = row(raw)
+        if status != 200 or data.get('label'):
+            return reject(data.get('label')) if 400 <= status < 500 else Ack()
+        if (
+            data.get('id') != oid
+            or data.get('currency_pair') != symbol
+            or data.get('account') != 'spot'
+            or data.get('status') != 'cancelled'
+        ):
+            return Ack()
+        return Ack('accepted', oid)

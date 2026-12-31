@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from votli import CEX, VENUES, envfile
+from votli import CEX, PRODUCTS, VENUES, envfile
 from votli import models as m
 from votli.cex.base import OPERATIONS, InvalidRequestError
 from votli.cex.runtime import (
@@ -27,17 +27,32 @@ if TYPE_CHECKING:
     from types import SimpleNamespace
 
 
-def select(argv: list[str], response: Response) -> tuple[CEX, list[str]]:
-    name = DEFAULT_VENUE
-    explicit = bool(argv) and argv[0].partition('=')[0] == '--venue'
-    if explicit:
-        _, sep, value = argv[0].partition('=')
-        if not sep and len(argv) < 2:
-            fail('--venue 需要交易所名称')
-        name = value if sep else argv[1]
+def global_options(argv: list[str]) -> tuple[dict[str, str], list[str]]:
+    options: dict[str, str] = {}
+    while argv and argv[0].partition('=')[0] in ('--venue', '--product'):
+        flag, sep, value = argv[0].partition('=')
+        if flag in options or (not sep and len(argv) < 2):
+            fail('Specify the venue and product once before the command')
+        options[flag] = value if sep else argv[1]
         argv = argv[1:] if sep else argv[2:]
-    if name not in VENUES or any(v.partition('=')[0] == '--venue' for v in argv):
-        fail('请在命令前只指定一次 --venue，并使用支持的交易所名称')
+    if any(v.partition('=')[0] in ('--venue', '--product') for v in argv):
+        fail('Place venue and product before the command')
+    if '--product' in options and argv and argv[0] in ('login', 'logout', 'status', 'skill'):
+        fail('Credentials and skills are not product-specific')
+    if (
+        options.get('--product', 'usdt_perpetual') not in PRODUCTS
+        or options.get('--venue', DEFAULT_VENUE) not in VENUES
+    ):
+        fail('Invalid venue or product')
+    return options, argv
+
+
+def select(argv: list[str], response: Response) -> tuple[CEX, list[str]]:
+    options, argv = global_options(argv)
+    name = options.get('--venue', DEFAULT_VENUE)
+    product = options.get('--product', 'usdt_perpetual')
+    explicit = '--venue' in options
+    response.product = product
     response.venue = name
     if argv and argv[0] in ('capabilities', 'status', 'login', 'logout', 'skill'):
         response.action = argv[0]
@@ -47,7 +62,7 @@ def select(argv: list[str], response: Response) -> tuple[CEX, list[str]]:
         verb = argv[1].replace('-', '_')
         if verb in OPERATIONS[argv[0]] and argv[1] == verb.replace('_', '-'):
             response.action = verb
-    return VENUES[name](sink=response.record), argv
+    return PRODUCTS[product][name](sink=response.record), argv
 
 
 def skill_path() -> Path:
@@ -117,7 +132,7 @@ def local(args: SimpleNamespace, response: Response) -> int:
     if args.action in ('login', 'logout', 'status'):
         return authentication(response, args.action)
     if args.action == 'capabilities':
-        capabilities(response.venue)
+        capabilities(response.venue, response.product)
     elif args.action == 'skill_path':
         sys.stdout.write(str(skill_path()) + '\n')
     elif args.action == 'skill':
@@ -136,8 +151,12 @@ def local(args: SimpleNamespace, response: Response) -> int:
 
 def main() -> int:
     response = Response()
+    write = False
     try:
         venue, argv = select(sys.argv[1:], response)
+        if argv and response.action:
+            model = OPERATIONS.get(argv[0], {}).get(response.action)
+            write = model is not None and issubclass(model, m.Write)
         args = arguments(venue, argv)
         if isinstance(args, m.Request):
             response.action = args.operation
@@ -157,7 +176,7 @@ def main() -> int:
         response.capability = exc.capability or response.action
         message = f'不支持：{exc}'
         response.result.update(
-            status='not_sent' if isinstance(args, m.Write) else 'unsupported',
+            status='not_sent' if write else 'unsupported',
             supported=False,
             warning=message,
         )

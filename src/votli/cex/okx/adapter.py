@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from votli import envfile
 from votli import models as m
-from votli.cex.base import CEX
+from votli.cex.base import Perpetual
 from votli.cex.common import Row, identify, positive, references
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
@@ -371,7 +371,7 @@ async def trade(args: m.WriteRequest) -> int:
     return (await submit(args, items, terms)) if args.submit else 0
 
 
-class OKX(CEX):
+class OKX(Perpetual):
     name = 'okx'
     settings = NativeSettings
     closing = NativeClose

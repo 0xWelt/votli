@@ -4,10 +4,12 @@ from typing import TYPE_CHECKING
 
 from pydantic.alias_generators import to_camel
 
-from votli import VENUES
+from votli import PRODUCTS
 from votli import models as m
 from votli.cex.base import OPERATIONS
 from votli.cex.runtime import emit
+from votli.cex.spot import models as s
+from votli.cex.spot.base import OPERATIONS as SPOT
 
 
 if TYPE_CHECKING:
@@ -21,7 +23,12 @@ def describe(caps: m.Capabilities) -> Row:
     commands: dict[str, dict[str, Row]] = {}
     for module, operations in OPERATIONS.items():
         commands[module] = {}
-        for action, model in operations.items():
+        for action, default_model in operations.items():
+            model = (
+                SPOT.get(module, {}).get(action, default_model)
+                if isinstance(caps, s.Capabilities)
+                else default_model
+            )
             access = 'public_read' if module == 'market' else 'private_read'
             commands[module][action.replace('_', '-')] = {
                 'action': action,
@@ -29,6 +36,26 @@ def describe(caps: m.Capabilities) -> Row:
                 'supported': caps.supports(model),
             }
 
+    if isinstance(caps, s.Capabilities):
+        names = {
+            'market_order',
+            'limit_order',
+            'time_in_force',
+            'post_only',
+            'market_buy_units',
+            'market_sell_units',
+            'limit_units',
+            'candle_intervals',
+            'candle_limit',
+            'cancel_limit',
+            'recent_limit',
+        }
+        return {
+            'unitRequiredForQuantity': True,
+            'scope': 'cash',
+            'commands': commands,
+            **{to_camel(k): v for k, v in caps.model_dump(mode='json', include=names).items()},
+        }
     return {
         **{to_camel(k): v for k, v in caps.model_dump(mode='json').items()},
         'unitRequiredForQuantity': caps.native_unit.requires_explicit,
@@ -36,18 +63,18 @@ def describe(caps: m.Capabilities) -> Row:
     }
 
 
-def capabilities(venue: str | None) -> None:
+def capabilities(venue: str | None, product: str = 'usdt_perpetual') -> None:
     emit(
         action='capabilities',
         scope='adapter',
         defaultVenue=DEFAULT_VENUE,
-        product='usdt_perpetual',
-        defaultPositionMode='hedge',
+        product=product,
+        **({'defaultPositionMode': 'hedge'} if product == 'usdt_perpetual' else {}),
         accountChecked=False,
         instrumentChecked=False,
         venues={
             name: describe(adapter.capabilities)
-            for name, adapter in VENUES.items()
+            for name, adapter in PRODUCTS[product].items()
             if venue is None or name == venue
         },
     )

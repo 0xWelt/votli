@@ -1,11 +1,17 @@
 ---
 name: okx-api
-description: Use for OKX USDT swap quotes, authorized reads, order previews, explicitly approved actions and protection checks.
+description: Use for OKX cash spot and USDT perpetual orders, market rules, authorized account queries and receipt checks.
 ---
 
 # OKX API
 
-Follow the [Votli workflow](../votli/SKILL.md). Confirm all terms first. Specify `--unit contract` for quantities. ANTUSDT and ANTHROPICUSDT mean ANTHROPIC-USDT-SWAP only. Reject legacy ANT, XANT and spot instruments. Use full IDs such as MINIMAX-USDT-SWAP and ZHIPU-USDT-SWAP. Check current contract identity, trading state, increments and transition flags. Do not infer capabilities from an asset name.
+## Cash spot
+
+Use `--venue okx --product spot` with cash pairs like `BTC-USDT`. Check `tdMode=cash`, `tgtCcy` on market orders and `banAmend=true`. Perpetual aliases never select spot. [Spot order fields](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order)
+
+## USDT perpetuals
+
+Follow the [Votli workflow](../votli/SKILL.md). Confirm all terms first. Specify `--unit contract` for quantities. ANTUSDT and ANTHROPICUSDT mean ANTHROPIC-USDT-SWAP only. Reject legacy ANT, XANT and spot instruments on the swap path. Use full IDs such as MINIMAX-USDT-SWAP and ZHIPU-USDT-SWAP. Check current contract identity, trading state, increments and transition flags. Do not infer capabilities from an asset name.
 
 - Preview a ladder with `vt --venue okx trade place-ladder --symbol BTC-USDT-SWAP --start 98 --end 100 --unit contract --quantity 0.005 --count 3 --lot 0.001 --side buy --position-side long --margin-mode isolated --tp 110 --sl 90`. Use `--check` for public rules. Check both size limits for market protection.
 - Market percentage protection uses the actual average fill and last price. Confirm each tier and the stop. Preserve full trigger precision and check execution, protectionStatus and algo IDs after full fill. Never assume protection for partial fills.

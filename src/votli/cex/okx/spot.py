@@ -1,0 +1,149 @@
+"""OKX cash spot. Always send the requested target currency on market orders."""
+
+from votli import models as m
+from votli.cex.common import Row, positive
+from votli.cex.okx import client as api
+from votli.cex.okx import market
+from votli.cex.orders import Ack
+from votli.cex.rest import credential, fields, one, rows, text
+from votli.cex.runtime import client_id
+from votli.cex.spot import models as s
+from votli.cex.spot import records
+from votli.cex.spot.base import Spot, supported
+
+
+STATES = {
+    'live': 'live',
+    'partially_filled': 'partially_filled',
+    'filled': 'filled',
+    'canceled': 'canceled',
+    'mmp_canceled': 'canceled',
+}
+
+
+class OKXSpot(Spot):
+    name = 'okx'
+    separator = '-'
+    capabilities = supported(
+        intervals=market.INTERVALS, limit=300, buy=('base', 'quote'), sell=('base', 'quote')
+    )
+    validate_client = staticmethod(client_id)
+    auth: api.Auth
+
+    def authorize(self) -> None:
+        self.auth = api.Auth(*credential('okx'))
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        return await api.get(
+            api.INSTRUMENTS, None, instType='SPOT', **({'instId': symbol} if symbol else {})
+        )
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        if entry.get('instType') != 'SPOT' or entry.get('state') != 'live':
+            raise ValueError('Not a live OKX spot pair')
+        # maxMktSz and maxLmtAmt are value ceilings. Never use them as a base size.
+        usdt = entry.get('quoteCcy') == 'USDT'
+        return s.Instrument(
+            **cls.pair(entry, 'instId', 'baseCcy', 'quoteCcy'),
+            price_tick=positive(entry.get('tickSz')),
+            step=positive(entry.get('lotSz')),
+            minimum=positive(entry.get('minSz')),
+            limit_max=s.optional(entry.get('maxLmtSz')),
+            market_max_notional=s.optional(entry.get('maxMktSz')) if usdt else None,
+            max_notional=s.optional(entry.get('maxLmtAmt')) if usdt else None,
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        tick = one(records.scoped(await api.get(api.TICKER, instId=symbol), symbol, 'instId'))
+        if tick.get('instType') != 'SPOT':
+            raise ValueError('Expected OKX spot ticker')
+        return fields(tick, 'bidPx askPx ts') | {'lastPrice': tick.get('last')}
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        return await market.candles(req.symbol, req.interval, req.limit)
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        account = one(await api.get(api.BALANCE, self.auth, **({'ccy': asset} if asset else {})))
+        return [
+            fields(i, 'availBal cashBal frozenBal') | {'asset': i.get('ccy')}
+            for i in rows(account.get('details'))
+        ]
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        if isinstance(req, m.GetOrder):
+            ref = {'ordId': req.order_id} if req.order_id else {'clOrdId': text(req.client_id)}
+            items = await api.get(api.ORDER, self.auth, instId=req.symbol, **ref)
+        else:
+            path = api.FILLS if isinstance(req, m.GetFills) else api.PENDING
+            items = await api.get(
+                path, self.auth, instId=req.symbol, instType='SPOT', limit=str(req.limit)
+            )
+        records.scoped(items, req.symbol, 'instId')
+        if any(i.get('instType') != 'SPOT' for i in items):
+            raise ValueError('Not OKX spot')
+        if isinstance(req, m.GetFills):
+            return [
+                records.fill(
+                    i,
+                    req.symbol,
+                    trade='tradeId',
+                    price='fillPx',
+                    qty='fillSz',
+                    side=text(i.get('side')),
+                    order_key='ordId',
+                    extra='ts fee feeCcy',
+                )
+                for i in items
+            ]
+        if any(i.get('tdMode') != 'cash' for i in items):
+            raise ValueError('Not an OKX cash order')
+        return [
+            records.order(
+                i,
+                req.symbol,
+                client='clOrdId',
+                status='state',
+                quantity='sz',
+                filled='accFillSz',
+                states=STATES,
+                extra='px ordType avgPx tgtCcy',
+                key='ordId',
+                unit=order_unit(i),
+            )
+            for i in items
+        ]
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        order: Row = {
+            'instId': req.symbol,
+            'tdMode': 'cash',
+            'clOrdId': client,
+            'side': req.side,
+            'sz': req.quantity,
+        }
+        if req.order_type == 'market':
+            return order | {'ordType': 'market', 'tgtCcy': req.unit + '_ccy', 'banAmend': True}
+        kind = 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif
+        return order | {'ordType': kind, 'px': req.price}
+
+    async def submit(self, path: str, payload: Row) -> Ack:
+        response = await api.post(path, self.auth, [payload], receipt={})
+        entry = one(api.results([payload], response))
+        return Ack(
+            str(entry['status']),
+            text(entry['ordId']) if entry.get('ordId') else None,
+            str(entry.get('sCode', '')),
+        )
+
+    async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
+        return await self.submit(api.ORDER, payload)
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        return await self.submit(api.CANCEL, {'instId': symbol, 'ordId': oid})
+
+
+def order_unit(item: Row) -> str | None:
+    if item.get('ordType') != 'market':
+        return 'base'
+    return {'base_ccy': 'base', 'quote_ccy': 'quote'}.get(str(item.get('tgtCcy')))

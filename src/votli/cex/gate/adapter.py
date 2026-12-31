@@ -1,7 +1,7 @@
 """Native Gate USDT perpetual adapter."""
 
 from votli import models as m
-from votli.cex.base import CEX
+from votli.cex.base import Perpetual
 from votli.cex.gate import market, read
 from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import Client, client_id
@@ -12,7 +12,7 @@ from votli.cex.gate.trigger import NativeTrigger
 from votli.cex.runtime import emit
 
 
-class Gate(CEX):
+class Gate(Perpetual):
     name = 'gate'
     settings = NativeSettings
     closing = NativeClose

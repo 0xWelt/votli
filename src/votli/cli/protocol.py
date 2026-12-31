@@ -26,6 +26,7 @@ class Response:
 
     venue: str | None = None
     action: str | None = None
+    product: str = 'usdt_perpetual'
     submitting: bool = False
     capability: str | None = None
     events: list[Row] = field(default_factory=list)
@@ -76,6 +77,7 @@ class Response:
         output(
             self.result
             | {
+                **({'product': self.product} if self.product == 'spot' else {}),
                 'schemaVersion': 1,
                 'ok': outcome == Exit.OK,
                 'venue': self.result.get('venue', self.venue),

@@ -1,0 +1,151 @@
+"""Cash spot contracts. Units are explicit even when the native venue has a default."""
+
+import re
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import Field
+
+from votli import models as m
+from votli.cex.common import positive
+from votli.cex.rest import text
+from votli.cex.runtime import UnsupportedError
+
+
+Unit = Literal['base', 'quote']
+
+
+class GetBalance(m.Request):
+    asset: str | None = Field(default=None, pattern=r'^[A-Za-z0-9\u3400-\u9fff]{1,32}$')
+
+
+class GetOpenOrders(m.Recent):
+    pass
+
+
+class CancelOrder(m.Symbol, m.Write):
+    order_ids: tuple[str, ...]
+
+
+class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy):
+    side: Literal['buy', 'sell']
+    order_type: Literal['market', 'limit']
+    quantity: m.Amount
+    unit: Unit
+    price: m.Amount | None = None
+
+    def validate_order(self) -> None:
+        positive(self.quantity)
+        if self.order_type == 'market':
+            if self.price is not None or self.post_only or self.time_in_force is not None:
+                raise ValueError('Market orders take no limit price or limit policy')
+        else:
+            positive(self.price)
+            if self.post_only and self.time_in_force is not None:
+                raise ValueError('Choose post-only or time in force')
+
+
+class Capabilities(m.Capabilities):
+    native_unit: m.QuantityUnit = m.QuantityUnit.BASE
+    market_buy_units: tuple[Unit, ...]
+    market_sell_units: tuple[Unit, ...]
+    limit_units: tuple[Unit, ...] = ('base',)
+    market_order: bool = True
+    limit_order: bool = True
+    post_only: bool = True
+    time_in_force: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok')
+    cancel_limit: int = 1
+    recent_limit: int = 50
+
+    def check(self, request: m.Request) -> None:
+        super().check(request)
+        if isinstance(request, CancelOrder) and len(request.order_ids) != 1:
+            raise UnsupportedError('Use one spot order ID', capability='cancel_limit')
+        if isinstance(request, m.Recent) and not 1 <= request.limit <= self.recent_limit:
+            raise UnsupportedError('Spot page size outside range', capability='recent_limit')
+        if not isinstance(request, PlaceOrder):
+            return
+        units = self.market_buy_units if request.side == 'buy' else self.market_sell_units
+        if request.unit not in (self.limit_units if request.order_type == 'limit' else units):
+            raise UnsupportedError(
+                'No native spot size in this unit', capability='spot_quantity_unit'
+            )
+        if not (self.limit_order if request.order_type == 'limit' else self.market_order):
+            raise UnsupportedError('Unsupported spot order type', capability='order_type')
+
+
+def precision(value: object) -> Decimal:
+    if not re.fullmatch(r'(?:[0-9]|1[0-8])', str(value)):
+        raise ValueError('Invalid venue precision')
+    return Decimal(1).scaleb(-int(str(value)))
+
+
+def optional(value: object) -> Decimal | None:
+    if value in (None, ''):
+        return None
+    # Some venues use zero for disabled limits and publish >18 digit ceilings.
+    if not isinstance(value, str) or not re.fullmatch(r'[0-9]{1,32}(?:\.[0-9]{1,18})?', value):
+        raise ValueError('Invalid spot limit')
+    return Decimal(value) or None
+
+
+def asset(value: object) -> str:
+    name = text(value)
+    if not re.fullmatch(r'[A-Za-z0-9\u3400-\u9fff]{1,32}', name):
+        raise ValueError('Invalid spot asset')
+    return name
+
+
+def within(
+    value: Decimal, low: Decimal | None, high: Decimal | None, step: Decimal | None = None
+) -> None:
+    if (low and value < low) or (high and value > high) or (step and value % step):
+        raise ValueError('Quantity, price or amount violates spot rules')
+
+
+class Instrument(m.Model):
+    venue: str
+    product: Literal['spot'] = 'spot'
+    symbol: str
+    base: str
+    quote: str
+    price_tick: Decimal = Field(gt=0)
+    price_min: Decimal | None = None
+    price_max: Decimal | None = None
+    step: Decimal = Field(gt=0)
+    minimum: Decimal = Field(gt=0)
+    limit_max: Decimal | None = None
+    maker_max: Decimal | None = None
+    market_max: Decimal | None = None
+    market_min: Decimal | None = None
+    market_step: Decimal | None = None
+    quote_step: Decimal | None = None
+    min_notional: Decimal | None = None
+    max_notional: Decimal | None = None
+    market_min_notional: Decimal | None = None
+    market_max_notional: Decimal | None = None
+    market_quote: bool = True
+    order_types: tuple[str, ...] = ('LIMIT', 'MARKET', 'LIMIT_MAKER')
+    sides: tuple[str, ...] = ('buy', 'sell')
+
+    def validate_order(self, order: PlaceOrder) -> None:
+        market = order.order_type == 'market'
+        kind = 'LIMIT_MAKER' if order.post_only else order.order_type.upper()
+        if order.side not in self.sides or kind not in self.order_types:
+            raise UnsupportedError('Unsupported spot instrument or side', capability='instrument')
+        qty = positive(order.quantity)
+        if order.unit == 'quote':
+            if not market or not self.market_quote:
+                raise UnsupportedError(
+                    'Quote size unavailable for this pair', capability='market_quote'
+                )
+            within(qty, self.market_min_notional, self.market_max_notional, self.quote_step)
+            return
+        within(qty, self.minimum, None, self.step)
+        if market:
+            within(qty, self.market_min, self.market_max, self.market_step)
+        else:
+            within(qty, None, (self.maker_max if order.post_only else None) or self.limit_max)
+            price = positive(order.price)
+            within(price, self.price_min, self.price_max, self.price_tick)
+            within(price * qty, self.min_notional, self.max_notional)

@@ -1,0 +1,183 @@
+"""Bitget Classic spot. No mix productType, margin fields or implicit market conversions."""
+
+from typing import TYPE_CHECKING
+
+from votli import models as m
+from votli.cex.bitget.client import ORIGIN, Client, get
+from votli.cex.bitget.trade import reject
+from votli.cex.candles import arrays
+from votli.cex.orders import Ack
+from votli.cex.rest import Call, fields, one, row, rows, text
+from votli.cex.runtime import order_id
+from votli.cex.spot import models as s
+from votli.cex.spot import records
+from votli.cex.spot.base import Spot, supported
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
+PREFIX = '/api/v2/spot/'
+INTERVALS = {
+    '1m': '1min',
+    '3m': '3min',
+    '5m': '5min',
+    '15m': '15min',
+    '30m': '30min',
+    '1h': '1h',
+    '4h': '4h',
+    '6h': '6Hutc',
+    '12h': '12Hutc',
+    '1d': '1Dutc',
+    '1w': '1Wutc',
+}
+STATES = {
+    'live': 'live',
+    'new': 'live',
+    'partially_filled': 'partially_filled',
+    'filled': 'filled',
+    'cancelled': 'canceled',
+}
+
+
+class BitgetSpot(Spot):
+    name = 'bitget'
+    capabilities = supported(intervals=INTERVALS, limit=1000, buy=('quote',), sell=('base',))
+    api: Client
+
+    def authorize(self) -> None:
+        self.api = Client()
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        return rows(
+            await get(Call(PREFIX + 'public/symbols', {'symbol': symbol} if symbol else {}))
+        )
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        if entry.get('status') != 'online':
+            raise ValueError('Inactive Bitget spot pair')
+        step = s.precision(entry.get('quantityPrecision'))
+        minimum = (
+            s.optional(entry.get('minTradeUSDT')) if entry.get('quoteCoin') == 'USDT' else None
+        )
+        return s.Instrument(
+            **cls.pair(entry, 'symbol', 'baseCoin', 'quoteCoin'),
+            price_tick=s.precision(entry.get('pricePrecision')),
+            step=step,
+            minimum=step,
+            quote_step=s.precision(entry.get('quotePrecision')),
+            min_notional=minimum,
+            market_min_notional=minimum,
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        item = one(
+            records.scoped(
+                rows(await get(Call(PREFIX + 'market/tickers', {'symbol': symbol}))), symbol
+            )
+        )
+        return fields(item, 'bidPr askPr ts') | {'lastPrice': item.get('lastPr')}
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        return arrays(
+            await get(
+                Call(
+                    PREFIX + 'market/candles',
+                    {
+                        'symbol': req.symbol,
+                        'granularity': INTERVALS[req.interval],
+                        'limit': req.limit,
+                    },
+                )
+            )
+        )
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        items = rows(
+            await get(Call(PREFIX + 'account/assets', {'coin': asset} if asset else {}), self.api)
+        )
+        return [
+            fields(i, 'available frozen locked limitAvailable') | {'asset': text(i.get('coin'))}
+            for i in items
+        ]
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        if isinstance(req, m.GetOrder):
+            params: Row = (
+                {'orderId': req.order_id} if req.order_id else {'clientOid': req.client_id}
+            )
+            path = 'orderInfo'
+        else:
+            params = {'symbol': req.symbol, 'limit': req.limit}
+            path = 'fills' if isinstance(req, m.GetFills) else 'unfilled-orders'
+        items = rows(await get(Call(PREFIX + 'trade/' + path, {**params}), self.api))
+        if any(text(i.get('symbol')).upper() != req.symbol for i in items):
+            raise ValueError('Wrong Bitget spot symbol')
+        if isinstance(req, m.GetFills):
+            return [
+                records.fill(
+                    i,
+                    req.symbol,
+                    trade='tradeId',
+                    price='priceAvg',
+                    qty='size',
+                    side=text(i.get('side')),
+                    extra='amount cTime',
+                )
+                for i in items
+            ]
+        if any(i.get('tpslType', 'normal') != 'normal' for i in items):
+            raise ValueError('Unexpected Bitget strategy order')
+        return [
+            records.order(
+                i,
+                req.symbol,
+                client='clientOid',
+                status='status',
+                quantity='size',
+                filled='baseVolume',
+                states=STATES,
+                unit='quote'
+                if i.get('orderType') == 'market' and i.get('side') == 'buy'
+                else 'base',
+                extra='price priceAvg quoteVolume orderType force',
+            )
+            for i in items
+        ]
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        data: Row = {
+            'symbol': req.symbol,
+            'side': req.side,
+            'orderType': req.order_type,
+            'size': req.quantity,
+            'clientOid': client,
+        }
+        if req.price is not None:
+            data.update(price=req.price, force='post_only' if req.post_only else req.tif)
+        return data
+
+    async def submit(self, path: str, payload: Row) -> Ack:
+        status, raw = await Call(PREFIX + 'trade/' + path, method='POST', payload=payload).send(
+            ORIGIN, self.api.sign
+        )
+        body = row(raw)
+        if status != 200 or body.get('code') != '00000':
+            return reject(body.get('code')) if status < 500 else Ack()
+        result = row(body.get('data'))
+        if (
+            any(result.get(k) != payload[k] for k in ('clientOid', 'orderId') if k in payload)
+            or result.get('symbol', payload['symbol']) != payload['symbol']
+        ):
+            return Ack()
+        return Ack('accepted', order_id(text(result.get('orderId'))), '00000')
+
+    async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
+        return await self.submit('place-order', payload)
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        return await self.submit(
+            'cancel-order', {'symbol': symbol, 'orderId': oid, 'tpslType': 'normal'}
+        )

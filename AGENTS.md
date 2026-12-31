@@ -6,9 +6,11 @@ Development never authorizes account access or live trading. Use a temporary HOM
 
 [OKX](src/votli/cex/okx/adapter.py), [Binance](src/votli/cex/binance/adapter.py), [Bybit](src/votli/cex/bybit/adapter.py), [Bitget](src/votli/cex/bitget/adapter.py) and [Gate](src/votli/cex/gate/adapter.py) inherit [CEX](src/votli/cex/base.py). Use one async context per exchange, created with `OKX()`, `Binance()` or `create_exchange(name)`. Each owns one aiohttp pool and composes three modules.
 
+The default product is `usdt_perpetual`. Use `create_exchange(name, product="spot")` for cash. Both products share the CEX session and operation descriptor. [Spot](src/votli/cex/spot/base.py) has a separate registry, [models](src/votli/cex/spot/models.py) and one `spot.py` in each adapter. Keep official REST paths and private adapters separate by product. Tests must check both cash and perpetual routing in the same process. Every spot receipt lookup includes the product.
+
 | Module | Responsibility |
 | --- | --- |
-| `market` | Public instrument rules and tickers |
+| `market` | Public instrument rules, tickers, candles, and applicable reference prices and funding rates |
 | `account` | Permissions, balance, positions, bills and position history |
 | `trade` | Ordinary and algo orders, fills and their history |
 

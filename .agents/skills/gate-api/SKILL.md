@@ -1,14 +1,20 @@
 ---
 name: gate-api
-description: Use for Gate API v4 USDT perpetual contract rules, single or dual positions and order reconciliation.
+description: Use for Gate v4 cash spot and USDT perpetual orders, market rules, authorized account queries and receipt checks.
 ---
 
-# Gate futures
+# Gate
+
+## Cash spot
+
+Use `--venue gate --product spot` for regular pairs like `BTC_USDT` in the spot account. Market buys take quote, market sells take base. Verify order IDs and account type separately for fills. [Spot v4](https://www.gate.com/docs/developers/apiv4/en/spot/)
+
+## USDT perpetuals
 
 Follow the [Votli skill](../votli/SKILL.md). Inspect `vt --venue gate capabilities`. Use direct USDT perpetual contracts such as BTC_USDT. Gate returns decimal contracts when the decimal size header is set. Check each contract's size increment and multiplier separately. Never assume a quantity is in base currency. Verify futures access and position mode separately from API key write authority.
 
 [Gate futures](https://www.gate.com/docs/developers/apiv4/en/futures/) · [Authentication](https://www.gate.com/docs/developers/apiv4/en/#authentication)
 
-Verify single or dual mode before sending. A positive signed size buys and a negative signed size sells. In dual mode the reduce-only flag determines which side is reduced. Preserve the requested closing quantity. Never switch to automatic close-all. Fixed entry protection and a standalone plan-close trigger are distinct. Check the trigger rule, basis, contract amount and expiry. Do not infer an OCO pair. When amending a limit order, a new total at or below filled size would cancel the remainder. Stop in that case.
+Verify single or dual mode before sending. A positive signed size buys and a negative signed size sells. In dual mode the reduce-only flag determines which side is reduced. Preserve the requested closing quantity. Use a full close only when explicitly authorized for the entire position. Fixed entry protection and a standalone plan-close trigger are distinct. Check the trigger rule, basis, contract amount and expiry. Do not infer an OCO pair. When amending a limit order, a new total at or below filled size would cancel the remainder. Stop in that case.
 
 Preserve signed size and reduce-only semantics in single mode. Split positions are unsupported.

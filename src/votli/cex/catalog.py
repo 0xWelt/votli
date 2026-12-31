@@ -8,12 +8,13 @@ if TYPE_CHECKING:
 
     from votli import models as m
     from votli.cex.common import Row
+    from votli.cex.spot.models import Instrument as SpotInstrument
 
 
-def discover(
-    parse: Callable[[Row], m.Instrument], request: m.GetInstruments, items: list[Row]
+def discover[T: m.Instrument | SpotInstrument](
+    parse: Callable[[Row], T], request: m.GetInstruments, items: list[Row]
 ) -> Row:
-    specs: dict[str, m.Instrument] = {}
+    specs: dict[str, T] = {}
     for item in items:
         try:
             spec = parse(item)
@@ -28,7 +29,7 @@ def discover(
     matches = [
         specs[key].model_dump(mode='json')
         for key in sorted(specs)
-        if (not request.base or specs[key].base == request.base.upper())
+        if (not request.base or specs[key].base.upper() == request.base.upper())
         and (not request.search or request.search.upper() in key)
     ]
     return {
