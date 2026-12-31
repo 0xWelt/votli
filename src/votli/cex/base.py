@@ -62,6 +62,8 @@ class Operation[**P]:
 
 
 class Market(Module):
+    get_funding_rate = Operation(m.GetFundingRate)
+    get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_candles = Operation(m.GetCandles)
     get_mark_price = Operation(m.GetMarkPrice)
     get_index_price = Operation(m.GetIndexPrice)
@@ -147,6 +149,10 @@ class CEX(ABC):
         raise NotImplementedError
 
     @staticmethod
+    async def _funding(symbol: str, limit: int | None) -> list[Row]:
+        raise NotImplementedError
+
+    @staticmethod
     async def _reference(symbol: str, *, index: bool) -> tuple[object, object]:
         raise NotImplementedError
 
@@ -223,6 +229,13 @@ class CEX(ABC):
             from votli.cex.catalog import discover
 
             record(discover(self._parse_instrument, request, await self._instruments()))
+            code = 0
+        elif isinstance(request, (m.GetFundingRate, m.GetFundingRateHistory)):
+            from votli.cex.funding import report
+
+            await self._instrument(request.symbol)
+            limit = request.limit if isinstance(request, m.GetFundingRateHistory) else None
+            record(report(request, await self._funding(request.symbol, limit)))
             code = 0
         elif isinstance(request, m.GetCandles):
             from votli.cex.candles import series

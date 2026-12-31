@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'get_funding_rate': '最新原生资金费率和下一结算时间',
+    'get_funding_rate_history': '最近的资金费率结算记录，按时间升序',
     'get_candles': '原生 K 线，按 UTC 开始时间升序，查询周期和上限见 capabilities',
     'get_mark_price': '查询交易所原生标记价',
     'get_index_price': '查询交易所原生指数价',

@@ -7,6 +7,7 @@ from votli import models as m
 from votli.cex.bybit.client import get, records
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
+from votli.cex.funding import entry
 from votli.cex.rest import Call, fields, one, row
 from votli.cex.runtime import UnsupportedError
 
@@ -135,3 +136,18 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
     if result.get('symbol') != symbol or result.get('category') != 'linear':
         raise ValueError('Bybit candle mismatch')
     return arrays(result.get('list'))
+
+
+async def funding(symbol: str, limit: int | None) -> list[Row]:
+    if limit is None:
+        i = await product('tickers', symbol)
+        return [
+            entry(i.get('fundingRate'), i.get('nextFundingTime'), 'fundingRate', kind='current')
+        ]
+    result = await get(
+        Call('/v5/market/funding/history', {'category': 'linear', 'symbol': symbol, 'limit': limit})
+    )
+    data = records(result)
+    if any(i.get('symbol') != symbol for i in data):
+        raise ValueError('Bybit funding contract mismatch')
+    return [entry(i.get('fundingRate'), i.get('fundingRateTimestamp'), 'fundingRate') for i in data]

@@ -6,6 +6,7 @@ from votli import models as m
 from votli.cex.bitget.client import PREFIX, PRODUCT, get
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
+from votli.cex.funding import entry
 from votli.cex.rest import Call, fields, one, rows, text
 from votli.cex.runtime import UnsupportedError
 
@@ -107,3 +108,20 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
         )
     )
     return arrays(data)
+
+
+async def funding(symbol: str, limit: int | None) -> list[Row]:
+    if limit is None:
+        i = await product('current-fund-rate', symbol)
+        return [entry(i.get('fundingRate'), i.get('nextUpdate'), 'fundingRate', kind='current')]
+    data = rows(
+        await get(
+            Call(
+                PREFIX + 'market/history-fund-rate',
+                {'symbol': symbol, 'productType': PRODUCT, 'pageSize': limit, 'pageNo': 1},
+            )
+        )
+    )
+    if any(i.get('symbol') != symbol for i in data):
+        raise ValueError('Bitget funding contract mismatch')
+    return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in data]

@@ -6,6 +6,7 @@ from votli.cex.binance import client as api
 from votli.cex.binance.fields import milliseconds, token
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
+from votli.cex.funding import entry
 from votli.cex.runtime import UnsupportedError
 
 
@@ -244,3 +245,15 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
         await api.get(api.CANDLES, symbol=symbol, interval=INTERVALS[interval], limit=limit),
         quote_at=7,
     )
+
+
+async def funding(symbol: str, limit: int | None) -> list[Row]:
+    if limit is None:
+        i = api.row(await api.get(api.MARK, symbol=symbol), symbol)
+        return [
+            entry(
+                i.get('lastFundingRate'), i.get('nextFundingTime'), 'lastFundingRate', kind='latest'
+            )
+        ]
+    data = api.rows(await api.get(api.FUNDING, symbol=symbol, limit=limit), symbol)
+    return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in data]
