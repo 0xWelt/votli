@@ -7,9 +7,9 @@ from uuid import uuid4
 from votli import models as m
 from votli.cex.common import Row, number, positive
 from votli.cex.gate import market, read
-from votli.cex.gate.client import ORIGIN, Client, prefix
+from votli.cex.gate.client import DELIVERY, ORIGIN, Client, prefix
 from votli.cex.orders import Ack, Leg, Orders
-from votli.cex.rest import Call, one, row, rows, text
+from votli.cex.rest import Call, decimal_string, one, row, rows, text
 from votli.cex.runtime import UnsupportedError
 
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def signed(value: object) -> Decimal:
-    raw = text(value)
+    raw = decimal_string(value)
     return -number(raw[1:]) if raw.startswith('-') else number(raw)
 
 
@@ -31,6 +31,11 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         'size': ('-' if req.side == 'sell' else '') + text(leg.quantity),
         'reduce_only': req.action == 'close',
     }
+    if prefix(req.symbol) == DELIVERY:
+        quantity = signed(params['size'])
+        if quantity % 1:
+            raise ValueError('Expected whole delivery contracts')
+        params['size'] = int(quantity)
     if leg.tp:
         params['tpsl_tp_trigger_price'] = leg.tp
     if leg.sl:
@@ -217,7 +222,7 @@ class GateOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
 
     async def prepare(self) -> None:
         req = self.req
-        self.api = Client(inverse=self.symbol == 'BTC_USD')
+        self.api = Client(inverse=self.symbol == 'BTC_USD', delivery=self.product == 'usdt_futures')
         mode = await read.account(self.api)
         if mode.get('position_mode') != ('single' if req.one_way else 'dual') or mode.get(
             'in_dual_mode', not req.one_way
@@ -227,6 +232,11 @@ class GateOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
             positions = await read.positions(self.api, self.symbol, one_way=req.one_way)
             expected = 'single' if req.one_way else 'dual_' + req.position_side
             current = one([p for p in positions if p.get('mode') == expected])
+            if self.product == 'usdt_futures':
+                margin = 'isolated' if number(current.get('leverage')) else 'cross'
+                if current.get('pos_margin_mode', margin) != margin:
+                    raise ValueError('Gate delivery margin setting is ambiguous')
+                current = current | {'pos_margin_mode': margin}
             direction(req, current, self.items[0])
         if isinstance(req, m.CancelAlgoOrder) and req.trailing:
             await self.prepare_trail(req)

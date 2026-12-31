@@ -15,3 +15,5 @@ Follow the [Votli workflow](../votli/SKILL.md). Use synthetic keys and intercept
 Check `quoteCurrency`, `settleCurrency`, multiplier, expiry and the exact `USDCM` symbol before using USDC contracts. Select the same balance currency.
 
 For [inverse contracts](https://www.kucoin.com/docs-new/rest/futures-trading/market-data/get-symbol) check `isInverse`, base collateral and a negative multiplier. Expose its absolute value as USD per contract. Preserve the native `XBT` ticker.
+
+For dated contracts check the [native multiplier and maturity](https://www.kucoin.com/docs-new/rest/futures-trading/market-data/get-symbol). Require `expireDate` and `settleDate` to match the encoded quarter and reject a perpetual with the same base.

@@ -1,5 +1,6 @@
 """Anonymous product checks. Never use precision digits as a trading increment."""
 
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -8,6 +9,7 @@ from votli.cex.binance.fields import milliseconds, token
 from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
+from votli.cex.expiry import calendar, expiry
 from votli.cex.funding import entry
 from votli.cex.interest import observation
 from votli.cex.prints import report, trade
@@ -34,6 +36,17 @@ CATEGORIES = {
 }
 
 
+QUARTERLY = ('CURRENT_QUARTER', 'NEXT_QUARTER')
+
+
+def delivery_symbol(symbol: str, *, inverse: bool = False) -> str:
+    quote = 'USD' if inverse else 'USDT'
+    if not re.fullmatch('[A-Z0-9]{1,24}' + quote + '_[0-9]{6}', symbol):
+        raise ValueError('Expected a native Binance delivery symbol')
+    calendar(symbol[-6:])
+    return symbol
+
+
 async def product(symbol: str) -> Row:
     products = await instruments()
     matches = [p for p in products if p.get('symbol') == symbol]
@@ -50,15 +63,21 @@ async def instruments() -> list[Row]:
 def validate_product(symbol: str, p: Row) -> Row:
     underlying = p.get('underlyingType')
     category = p.get('contractType')
-    valid = isinstance(category, str) and underlying in CATEGORIES.get(category, ())
+    pair, _, date = symbol.partition('_')
+    if date:
+        delivery_symbol(symbol)
+        expiry(p.get('deliveryDate'), date)
+        valid = category in QUARTERLY and underlying == 'COIN'
+    else:
+        valid = isinstance(category, str) and underlying in CATEGORIES.get(category, ())
     now = time.time_ns() // 1_000_000
     if (
         not valid
-        or p.get('pair') != symbol
-        or p.get('baseAsset') != symbol[:-4]
-        or symbol[-4:] not in ('USDT', 'USDC')
-        or p.get('marginAsset') != symbol[-4:]
-        or p.get('quoteAsset') != symbol[-4:]
+        or p.get('pair') != pair
+        or p.get('baseAsset') != pair[:-4]
+        or pair[-4:] not in ('USDT', 'USDC')
+        or p.get('marginAsset') != pair[-4:]
+        or p.get('quoteAsset') != pair[-4:]
         or p.get('status') != 'TRADING'
         or not milliseconds(p.get('onboardDate')) <= now < milliseconds(p.get('deliveryDate'))
     ):

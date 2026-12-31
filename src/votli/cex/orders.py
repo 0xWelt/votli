@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from votli import models as m
 from votli.cex.common import Row, positive, side
+from votli.cex.expiry import active
 from votli.cex.products import trade_prefix
 from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit, require_terminal
 
@@ -161,6 +162,7 @@ class Ack:
 
 class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m.WriteRequest](ABC):
     product: ClassVar[str] = 'usdt_perpetual'
+    expires_at: int | None = None
     lookup_suffix: str = ''
     venue: ClassVar[str]
     instrument: ClassVar[Callable[[str], Awaitable[m.Instrument]]]
@@ -263,6 +265,7 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
         return self.check_terms(spec, tick)
 
     def check_terms(self, spec: m.Instrument, tick: Row) -> Row:
+        self.expires_at = spec.expires_at
         last = positive(tick.get('lastPrice'))
         mark = positive(tick.get('markPrice'))
         req = self.req
@@ -345,6 +348,8 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
             require_terminal()
             emit(**self.preview(await self.check()))
             await self.prepare()
+            if self.expires_at is not None:
+                active(self.expires_at)
             require_terminal()
         except (
             ValueError,

@@ -6,6 +6,7 @@ from votli import models as m
 from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, positive
+from votli.cex.expiry import calendar, expiry
 from votli.cex.funding import entry
 from votli.cex.htx.client import public
 from votli.cex.interest import observation
@@ -36,23 +37,48 @@ def normalize(symbol: str) -> str:
     return symbol
 
 
-def parse(item: Row) -> m.Instrument:
-    symbol = normalize(text(item.get('contract_code')))
+DELIVERY_TYPES = ('this_week', 'next_week', 'quarter', 'next_quarter')
+
+
+def delivery_symbol(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,32}-USDT-[0-9]{6}', symbol):
+        raise ValueError('Expected an HTX linear delivery contract')
+    calendar(symbol[-6:])
+    return symbol
+
+
+def delivery_terms(item: Row, symbol: str) -> int:
+    if (
+        item.get('contract_type') not in DELIVERY_TYPES
+        or item.get('delivery_date') != '20' + symbol[-6:]
+    ):
+        raise ValueError('HTX delivery date mismatch')
+    return expiry(item.get('delivery_time'), symbol[-6:])
+
+
+def parse(item: Row, *, dated: bool = False) -> m.Instrument:
+    symbol = (delivery_symbol if dated else normalize)(text(item.get('contract_code')))
     base = text(item.get('symbol'))
     if (
-        symbol != base + '-USDT'
+        (symbol.rsplit('-', 1)[0] if dated else symbol) != base + '-USDT'
         or item.get('trade_partition') != 'USDT'
-        or item.get('business_type') != 'swap'
-        or item.get('contract_type') != 'swap'
+        or item.get('business_type') != ('futures' if dated else 'swap')
         or item.get('contract_status') != 1
-        or item.get('delivery_time')
+        or (
+            dated
+            and (item.get('support_margin_mode') != 'cross' or item.get('pair') != base + '-USDT')
+        )
+        or (not dated and (item.get('contract_type') != 'swap' or item.get('delivery_time')))
     ):
-        raise ValueError('Not a listed HTX USDT perpetual')
+        raise ValueError('Not an eligible HTX linear contract')
     minimum = positive(decimal_string(item.get('min_order_volume')))
     step = precision(item.get('volume_precision'))
     return m.Instrument(
         venue='htx',
         symbol=symbol,
+        product='usdt_futures' if dated else 'usdt_perpetual',
+        trading_status='1' if dated else None,
+        expires_at=delivery_terms(item, symbol) if dated else None,
         base=base,
         quantity_unit=m.QuantityUnit.CONTRACT,
         contract_size=positive(decimal_string(item.get('contract_size'))),
@@ -66,12 +92,17 @@ def parse(item: Row) -> m.Instrument:
     )
 
 
-async def instruments() -> list[Row]:
-    return rows((await public(CONTRACT, business_type='swap')).get('data'))
+async def instruments(*, dated: bool = False) -> list[Row]:
+    return rows((await public(CONTRACT, business_type='futures' if dated else 'swap')).get('data'))
 
 
-async def instrument(symbol: str) -> m.Instrument:
-    spec = parse(one(rows((await public(CONTRACT, contract_code=symbol)).get('data'))))
+async def instrument(symbol: str, *, dated: bool = False) -> m.Instrument:
+    if dated:
+        delivery_symbol(symbol)
+        raw = await public(CONTRACT, business_type='futures', contract_code=symbol)
+    else:
+        raw = await public(CONTRACT, contract_code=symbol)
+    spec = parse(one(rows(raw.get('data'))), dated=dated)
     if spec.symbol != symbol:
         raise ValueError('HTX instrument mismatch')
     return spec
@@ -80,13 +111,29 @@ async def instrument(symbol: str) -> m.Instrument:
 async def quotes(path: str, symbol: str, *, spot: bool = False, **params: object) -> Row:
     if spot:
         return await public('/market/' + path, spot=True, symbol=symbol.lower(), **params)
+    if '-' not in symbol:
+        return await public('/market/' + path, spot=False, symbol=symbol, **params)
     prefix = '/swap-ex/market/' if symbol.endswith('-USD') else MARKET
     return await public(prefix + path, spot=False, contract_code=symbol, **params)
 
 
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    if '-' not in symbol:
+        if index:
+            base = symbol[:-6]
+            item = one(rows((await public('/api/v1/contract_index', symbol=base)).get('data')))
+            if item.get('symbol') != base:
+                raise ValueError('Wrong HTX delivery index')
+            return decimal_string(item.get('index_price')), item.get('index_ts')
+        reply = await public(
+            '/index/market/history/mark_price_kline', symbol=symbol, period='1min', size=1
+        )
+        bar = one(rows(reply.get('data')))
+        return decimal_string(bar.get('close')), str(bar.get('id')) + '000'
     coin = symbol.endswith('-USD')
     if index:
+        if '-USDT-' in symbol:
+            symbol = symbol.rsplit('-', 1)[0]
         route = '/swap-api/v1/swap_index' if coin else '/linear-swap-api/v1/swap_index'
         item = one(rows((await public(route, contract_code=symbol)).get('data')))
         if item.get('contract_code') != symbol:
@@ -161,7 +208,7 @@ async def candles(symbol: str, interval: str, limit: int, *, spot: bool = False)
         'amount' if spot else 'vol',
         'vol' if spot else 'trade_turnover',
     )
-    if not spot and symbol.endswith('-USD'):
+    if not spot and (symbol.endswith('-USD') or '-' not in symbol):
         return [
             candle(
                 [str(i.get('id')) + '000', *[decimal_string(i.get(k)) for k in keys[:5]]],

@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.gate import market, read
 from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import Client, client_id
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from votli.cex.common import Row
 
 
-class Gate(Perpetual):
+class Gate(Derivative):
     name = 'gate'
     inverse = False
     settings = NativeSettings
@@ -124,7 +124,7 @@ class Gate(Perpetual):
 
     @classmethod
     async def _instruments(cls) -> list[Row]:
-        return await market.instruments(inverse=cls.inverse)
+        return await market.instruments(inverse=cls.inverse, delivery=cls.product == 'usdt_futures')
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> m.Instrument:
@@ -132,7 +132,12 @@ class Gate(Perpetual):
 
     @classmethod
     async def _permissions(cls) -> int:
-        emit(venue='gate', **await read.permissions(Client(inverse=cls.inverse)))
+        emit(
+            venue='gate',
+            **await read.permissions(
+                Client(inverse=cls.inverse, delivery=cls.product == 'usdt_futures')
+            ),
+        )
         return 0
 
     @classmethod
@@ -141,7 +146,9 @@ class Gate(Perpetual):
             await market.instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
         else:
-            result = await read.query(Client(inverse=cls.inverse), args)
+            result = await read.query(
+                Client(inverse=cls.inverse, delivery=cls.product == 'usdt_futures'), args
+            )
         emit(venue='gate', action=args.action, instId=getattr(args, 'symbol', None), **result)
         return 0
 
@@ -168,3 +175,56 @@ class GateInverse(Gate):
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await InverseOrders(args).run()
+
+
+class DeliveryOrders(GateOrders):
+    product = 'usdt_futures'
+
+
+class GateFutures(Gate):
+    product = 'usdt_futures'
+    normalize_symbol = staticmethod(market.delivery_symbol)
+    capabilities = m.Capabilities(
+        native_unit=m.QuantityUnit.CONTRACT,
+        operations=frozenset(
+            {
+                m.GetInstrument,
+                m.GetInstruments,
+                m.GetTicker,
+                m.GetOpenInterest,
+                m.GetCandles,
+                m.GetIndexPrice,
+                m.GetMarkPrice,
+                m.GetOrderBook,
+                m.GetRecentTrades,
+                m.GetOrder,
+                m.GetOpenOrders,
+                m.GetOpenAlgoOrders,
+                m.GetFills,
+                m.GetPositions,
+                m.GetBalance,
+                m.GetPermissions,
+                m.PlaceOrder,
+                m.CancelOrder,
+            }
+        ),
+        position_modes=('one-way',),
+        limit_order=True,
+        market_order=True,
+        reduce_only=True,
+        time_in_force=('gtc', 'ioc', 'fok'),
+        post_only=True,
+        cancel_limit=1,
+        candle_intervals=tuple(market.INTERVALS),
+        candle_limit=1000,
+        book_limit=100,
+        recent_trades_limit=100,
+    )
+
+    @classmethod
+    def _parse_instrument(cls, data: Row) -> m.Instrument:
+        return market.delivery_spec(data)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await DeliveryOrders(args).run()

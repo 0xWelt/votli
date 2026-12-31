@@ -1,6 +1,7 @@
 """Bybit V5 unified account. HMAC keys only."""
 
 import hmac
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -46,7 +47,7 @@ async def get(call: Call, client: Client | None = None) -> Row:
 
 
 def category(symbol: str) -> str:
-    return 'inverse' if symbol.endswith('USD') else 'linear'
+    return 'inverse' if re.search('USD(?:[HMUZ][0-9]{2})?$', symbol) else 'linear'
 
 
 def records(result: Row, expected: str = 'linear') -> list[Row]:

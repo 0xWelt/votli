@@ -4,7 +4,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.kucoin import market, read
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import NativeSettings
@@ -17,9 +17,10 @@ if TYPE_CHECKING:
     from votli.cex.common import Row
 
 
-class KuCoin(Perpetual):
+class KuCoin(Derivative):
     name = 'kucoin'
     quote_currency = 'USDT'
+    dated = False
     settings = NativeSettings
     capabilities = m.Capabilities(
         operations=frozenset(
@@ -87,19 +88,19 @@ class KuCoin(Perpetual):
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:
-        return market.normalize(symbol, quote_currency=cls.quote_currency)
+        return market.normalize(symbol, quote_currency=cls.quote_currency, dated=cls.dated)
 
     validate_client_id = staticmethod(client_id)
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
-        return await market.instrument(symbol, quote_currency=cls.quote_currency)
+        return await market.instrument(symbol, quote_currency=cls.quote_currency, dated=cls.dated)
 
     _instruments = staticmethod(market.instruments)
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> m.Instrument:
-        return market.parse(data, quote_currency=cls.quote_currency)
+        return market.parse(data, quote_currency=cls.quote_currency, dated=cls.dated)
 
     _candles = staticmethod(market.candles)
     _trades = staticmethod(market.trades)
@@ -164,3 +165,18 @@ class KuCoinInverse(KuCoin):
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await CoinOrders(args).run()
+
+
+class CoinFuturesOrders(KuCoinOrders):
+    product = 'coin_futures'
+    instrument = staticmethod(partial(market.instrument, quote_currency='USD', dated=True))
+
+
+class KuCoinFutures(KuCoinInverse):
+    product = 'coin_futures'
+    dated = True
+    capabilities = native_contract(KuCoin.capabilities, inverse=True, funding=False)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await CoinFuturesOrders(args).run()

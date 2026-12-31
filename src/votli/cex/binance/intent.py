@@ -128,7 +128,7 @@ def preview(args: m.WriteRequest, items: list[Row], terms: Row) -> Row:
         'venue': 'binance',
         'action': args.action,
         'instId': args.symbol,
-        'sizeUnit': args.symbol[:-4],
+        'sizeUnit': args.symbol.partition('_')[0][:-4],
         'status': 'preview',
         'environment': 'live' if args.submit else 'public' if terms else 'offline',
         'productChecked': bool(terms),

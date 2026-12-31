@@ -4,7 +4,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.bybit import market, read
 from votli.cex.bybit.cancel import NativeCancel
 from votli.cex.bybit.client import Client
@@ -23,9 +23,10 @@ if TYPE_CHECKING:
     from votli.cex.common import Row
 
 
-class Bybit(Perpetual):
+class Bybit(Derivative):
     name = 'bybit'
     quote_currency = 'USDT'
+    dated = False
     settings = NativeSettings
     closing = NativeClose
     cancellation = NativeCancel
@@ -132,14 +133,14 @@ class Bybit(Perpetual):
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:
-        return market.normalize(symbol, quote_currency=cls.quote_currency)
+        return market.normalize(symbol, quote_currency=cls.quote_currency, dated=cls.dated)
 
     validate_order_id = staticmethod(identifier)
     validate_client_id = staticmethod(identifier)
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
-        return await market.instrument(symbol, quote_currency=cls.quote_currency)
+        return await market.instrument(symbol, quote_currency=cls.quote_currency, dated=cls.dated)
 
     @classmethod
     async def _instruments(cls) -> list[Row]:
@@ -149,7 +150,7 @@ class Bybit(Perpetual):
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> m.Instrument:
-        return market.parse_instrument(data, quote_currency=cls.quote_currency)
+        return market.parse_instrument(data, quote_currency=cls.quote_currency, dated=cls.dated)
 
     @staticmethod
     async def _permissions() -> int:
@@ -214,3 +215,33 @@ class BybitInverse(Bybit):
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await CoinOrders(args).run()
+
+
+class CoinFuturesOrders(BybitOrders):
+    product = 'coin_futures'
+    instrument = staticmethod(partial(market.instrument, quote_currency='USD', dated=True))
+
+
+class BybitCoinFutures(BybitInverse):
+    product = 'coin_futures'
+    dated = True
+    capabilities = native_contract(Bybit.capabilities, inverse=True, funding=False)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await CoinFuturesOrders(args).run()
+
+
+class FuturesOrders(BybitOrders):
+    product = 'usdt_futures'
+    instrument = staticmethod(partial(market.instrument, quote_currency='USDT', dated=True))
+
+
+class BybitFutures(Bybit):
+    product = 'usdt_futures'
+    dated = True
+    capabilities = native_contract(Bybit.capabilities, funding=False)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await FuturesOrders(args).run()

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli.cex.fees import rates, schedule
 from votli.cex.okx import client as api
+from votli.cex.okx.order import instrument_type
 from votli.cex.rest import credential, identifier, rows, text
 
 
@@ -12,8 +13,8 @@ if TYPE_CHECKING:
 
 
 async def fees(symbol: str, *, spot: bool) -> Row:
-    kind = 'SPOT' if spot else 'SWAP'
-    params = {'instId': symbol} if spot else {'instFamily': symbol.removesuffix('-SWAP')}
+    kind = 'SPOT' if spot else instrument_type(symbol)
+    params = {'instId': symbol} if spot else {'instFamily': symbol.rsplit('-', 1)[0]}
     item = api.one(await api.get(api.FEES, api.Auth(*credential('okx')), instType=kind, **params))
     if item.get('instType') != kind:
         raise ValueError('Unexpected OKX fee product')

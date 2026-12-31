@@ -4,7 +4,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.bitget import market, read
 from votli.cex.bitget.cancel import NativeCancel
 from votli.cex.bitget.capacity import max_size
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from votli.cex.common import Row
 
 
-class Bitget(Perpetual):
+class Bitget(Derivative):
     name = 'bitget'
     settlement = 'USDT'
     settings = NativeSettings

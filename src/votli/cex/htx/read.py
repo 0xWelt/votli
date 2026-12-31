@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.htx.client import Client
+from votli.cex.htx.market import DELIVERY_TYPES
 from votli.cex.rest import fields, one, recent_limit, row, rows
 from votli.cex.runtime import UnsupportedError, order_id
 from votli.cex.settings import Settings, mode, state
@@ -34,8 +35,11 @@ async def active_mode(api: Client) -> str:
 
 async def scoped(api: Client, path: str, symbol: str, **params: object) -> list[Row]:
     items = rows(await api.get('/v5/' + path, contract_code=symbol, **params))
+    allowed = DELIVERY_TYPES if '-USDT-' in symbol else ('swap',)
     if any(
-        i.get('contract_code') != symbol or i.get('contract_type', 'swap') != 'swap' for i in items
+        i.get('contract_code') != symbol
+        or ('contract_type' in i and i['contract_type'] not in allowed)
+        for i in items
     ):
         raise ValueError('Unexpected HTX contract')
     return items

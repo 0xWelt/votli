@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from votli import envfile
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, read, receipt
 from votli.cex.binance.amend import NativeAmend
@@ -17,6 +17,7 @@ from votli.cex.binance.settings import NativeSettings
 from votli.cex.binance.trailing import NativeTrailing
 from votli.cex.binance.trigger import NativeTrigger
 from votli.cex.common import number, positive, references
+from votli.cex.expiry import active
 from votli.cex.products import native_contract
 from votli.cex.runtime import UnsupportedError, emit, hidden_input, require_terminal
 
@@ -117,6 +118,8 @@ async def trade(args: m.WriteRequest, *, product: str = 'usdt_perpetual') -> int
         emit(**intent.preview(args, items, terms))
         auth = credentials('Binance 实盘')
         prepared, endpoint, params = await preflight.prepare(auth, args, items, terms)
+        if product == 'usdt_futures':
+            active(terms.get('deliveryDate'))
         require_terminal()
     except UnsupportedError:
         raise
@@ -139,7 +142,7 @@ async def trade(args: m.WriteRequest, *, product: str = 'usdt_perpetual') -> int
     return exit_code
 
 
-class Binance(Perpetual):
+class Binance(Derivative):
     name = 'binance'
     settings = NativeSettings
     cancellation = NativeCancel
@@ -265,7 +268,9 @@ class Binance(Perpetual):
             quote=str(data['quoteAsset']),
             settle=str(data['marginAsset']),
             symbol=symbol,
-            base=symbol[:-4],
+            base=str(data['baseAsset']),
+            expires_at=active(data.get('deliveryDate')) if cls.product == 'usdt_futures' else None,
+            trading_status='TRADING' if cls.product == 'usdt_futures' else None,
             quantity_unit=cls.capabilities.native_unit,
             contract_size=None,
             min_notional=positive(t['notional']),
@@ -283,3 +288,9 @@ class BinanceUSDC(Binance):
     product = 'usdc_perpetual'
     capabilities = native_contract(Binance.capabilities)
     settlement = 'USDC'
+
+
+class BinanceFutures(Binance):
+    product = 'usdt_futures'
+    normalize_symbol = staticmethod(market.delivery_symbol)
+    capabilities = native_contract(Binance.capabilities, funding=False)

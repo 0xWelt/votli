@@ -8,7 +8,7 @@ from votli import models as m
 from votli.cex.common import Row, positive
 from votli.cex.okx import client as okx
 from votli.cex.okx import queries
-from votli.cex.okx.order import check_size, price, protection
+from votli.cex.okx.order import check_size, instrument_type, price, protection
 
 
 if TYPE_CHECKING:
@@ -58,7 +58,12 @@ async def pending(symbol: str, auth: okx.Auth, limit: int = 100) -> list[Row]:
     orders: list[Row] = []
     for group in GROUPS:
         rows = await queries.scoped(
-            okx.ALGOS, symbol, auth, instType='SWAP', ordType=group, limit=str(limit)
+            okx.ALGOS,
+            symbol,
+            auth,
+            instType=instrument_type(symbol),
+            ordType=group,
+            limit=str(limit),
         )
         for row in rows:
             if row.get('ordType') not in group.split(','):
@@ -77,7 +82,7 @@ async def detail(symbol: str, auth: okx.Auth, **by: str) -> Row:
     row = okx.one(await okx.get(okx.ALGO, auth, **by))
     if (
         row.get('instId') != symbol
-        or row.get('instType', 'SWAP') != 'SWAP'
+        or row.get('instType', instrument_type(symbol)) != instrument_type(symbol)
         or any(row.get(k) != v for k, v in by.items())
     ):
         raise ValueError('策略标识或合约不匹配')
@@ -150,7 +155,9 @@ async def check_prices(item: Row) -> None:
         if kind not in refs:
             symbol = str(item['instId'])
             if kind == 'mark':
-                row = okx.one(await queries.scoped(okx.MARK, symbol, instType='SWAP'))
+                row = okx.one(
+                    await queries.scoped(okx.MARK, symbol, instType=instrument_type(symbol))
+                )
             else:
                 row = okx.one(await queries.scoped(okx.TICKER, symbol))
             if abs(time.time_ns() // 1_000_000 - positive(row.get('ts'))) > 10000:

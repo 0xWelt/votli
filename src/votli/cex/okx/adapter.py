@@ -4,15 +4,24 @@ from uuid import uuid4
 
 from votli import envfile
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.common import Row, identify, positive, references
+from votli.cex.expiry import active
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
 from votli.cex.okx.amend import NativeAmend
 from votli.cex.okx.capacity import max_size
 from votli.cex.okx.close import NativeClose
 from votli.cex.okx.fees import fees
-from votli.cex.okx.order import instrument, inverse_symbol, product_name, product_terms, protection
+from votli.cex.okx.order import (
+    delivery_symbol,
+    instrument,
+    instrument_type,
+    inverse_symbol,
+    product_name,
+    product_terms,
+    protection,
+)
 from votli.cex.okx.settings import NativeSettings
 from votli.cex.okx.trailing import NativeTrailing
 from votli.cex.okx.trigger import NativeTrigger
@@ -136,6 +145,8 @@ async def query(args: m.ReadRequest) -> int:
             args, [await queries.balance(credentials('只读查询'), args.asset or 'USDT')]
         )
     if isinstance(args, m.GetTicker):
+        if instrument_type(args.symbol) == 'FUTURES':
+            await product(args.symbol, 'close')
         return show_query(args, [okx.one(await queries.scoped(okx.TICKER, args.symbol))])
     if isinstance(args, m.Recent) and not 1 <= args.limit <= 100:
         raise ValueError('查询数量为 1 至 100')
@@ -149,7 +160,9 @@ async def query(args: m.ReadRequest) -> int:
         rows = [(await queries.detail(args.symbol, auth, **by))]
     else:
         path = {'pending': okx.PENDING, 'fills': okx.FILLS}[action]
-        rows = await queries.scoped(path, args.symbol, auth, instType='SWAP', limit=str(args.limit))
+        rows = await queries.scoped(
+            path, args.symbol, auth, instType=instrument_type(args.symbol), limit=str(args.limit)
+        )
     if isinstance(args, m.GetOpenOrders) and not args.ordinary_only:
         return await strategies(args, auth, rows)
     return show_query(args, rows)
@@ -169,7 +182,7 @@ def show_query(args: m.ReadRequest, rows: list[Row]) -> int:
 
 
 async def product(symbol: str, action: str) -> Row:
-    row = okx.one(await okx.get(okx.INSTRUMENTS, instType='SWAP', instId=symbol))
+    row = okx.one(await okx.get(okx.INSTRUMENTS, instType=instrument_type(symbol), instId=symbol))
     return product_terms(symbol, row, action=action)
 
 
@@ -307,6 +320,8 @@ def report(args: m.WriteRequest, rows: list[Row], receipt: Row) -> int:
 async def submit(args: m.WriteRequest, items: list[Row], terms: Row) -> int:
     try:
         auth = await preflight(args, items, terms)
+        if instrument_type(args.symbol) == 'FUTURES':
+            active(terms.get('expTime'))
     except RejectedError, ValueError, KeyboardInterrupt, OSError, EOFError, asyncio.CancelledError:
         emit(status='not_sent', results=references(items, 'not_sent'))
         raise
@@ -376,7 +391,7 @@ async def trade(args: m.WriteRequest) -> int:
     return (await submit(args, items, terms)) if args.submit else 0
 
 
-class OKX(Perpetual):
+class OKX(Derivative):
     name = 'okx'
     settings = NativeSettings
     closing = NativeClose
@@ -500,10 +515,13 @@ class OKX(Perpetual):
 
     @classmethod
     def _spec(cls, symbol: str, t: Row) -> m.Instrument:
-        inverse = cls.product == 'coin_perpetual'
+        inverse = cls.product.startswith('coin_')
+        dated = cls.product == 'coin_futures'
         return m.Instrument(
             venue=cls.name,
             product=cls.product,
+            expires_at=active(t['expTime']) if dated else None,
+            trading_status='live' if dated else None,
             inverse=inverse,
             contract_value_currency='USD' if inverse else None,
             settle=symbol.partition('-')[0] if inverse else 'USDT',
@@ -546,3 +564,13 @@ class OKXInverse(OKX):
     product = 'coin_perpetual'
     normalize_symbol = staticmethod(inverse_symbol)
     capabilities = native_contract(OKX.capabilities, inverse=True)
+
+
+class OKXFutures(OKXInverse):
+    product = 'coin_futures'
+    normalize_symbol = staticmethod(delivery_symbol)
+    capabilities = native_contract(OKX.capabilities, inverse=True, funding=False)
+
+    @staticmethod
+    async def _instruments() -> list[Row]:
+        return await okx.get(okx.INSTRUMENTS, instType='FUTURES')

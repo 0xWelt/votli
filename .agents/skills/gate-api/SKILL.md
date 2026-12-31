@@ -34,3 +34,5 @@ Use [batch_amend_orders](https://www.gate.com/docs/developers/apiv4/en/futures/)
 [Update position margin](https://www.gate.com/docs/developers/apiv4/en/futures/) using the mode-specific endpoint and signed change. Hedge mode also requires dual_side.
 
 The [BTC inverse contract](https://www.gate.com/help/futures/futures/22144) has a USD 1 face value. Use the `btc` settlement path for both public and signed requests. Never infer this face value from the direct contracts’ multiplier.
+
+Use the [delivery endpoints](https://github.com/gateio/gateapi-python/blob/master/docs/DeliveryApi.md) for one-way USDT contracts. Use whole signed quantities. Check `expire_time` in seconds and `in_delisting`. Read [position size](https://github.com/gateio/gateapi-python/blob/master/docs/DeliveryContract.md) as total longs. Do not assume a missing client lookup proves rejection.

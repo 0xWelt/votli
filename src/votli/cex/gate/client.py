@@ -12,10 +12,13 @@ from votli.cex.runtime import RejectedError
 ORIGIN = 'https://api.gateio.ws'
 PREFIX = '/api/v4/futures/usdt/'
 BTC_PREFIX = '/api/v4/futures/btc/'
+DELIVERY = '/api/v4/delivery/usdt/'
 DECIMAL = {'X-Gate-Size-Decimal': '1'}
 
 
 def prefix(symbol: str) -> str:
+    if '_USDT_' in symbol:
+        return DELIVERY
     return BTC_PREFIX if symbol == 'BTC_USD' else PREFIX
 
 
@@ -26,8 +29,8 @@ def client_id(value: str) -> str:
 
 
 class Client:
-    def __init__(self, *, inverse: bool = False) -> None:
-        self.prefix = BTC_PREFIX if inverse else PREFIX
+    def __init__(self, *, inverse: bool = False, delivery: bool = False) -> None:
+        self.prefix = DELIVERY if delivery else BTC_PREFIX if inverse else PREFIX
         self.currency = 'BTC' if inverse else 'USDT'
         self.key, self.secret = credential('gate')
 
@@ -46,7 +49,8 @@ class Client:
 
 
 async def get(call: Call, client: Client | None = None) -> object:
-    status, data = await call.send(ORIGIN, client.sign if client else lambda *_: DECIMAL)
+    headers = {} if call.path.startswith(DELIVERY) else DECIMAL
+    status, data = await call.send(ORIGIN, client.sign if client else lambda *_: headers)
     if status != 200 or (isinstance(data, dict) and 'label' in data):
         raise RejectedError('Gate request rejected')
     return data

@@ -1,4 +1,4 @@
-"""KuCoin linear futures and shared public market data."""
+"""KuCoin derivatives and shared public market data."""
 
 import re
 import time
@@ -7,6 +7,7 @@ from votli import models as m
 from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, positive
+from votli.cex.expiry import expiry
 from votli.cex.funding import entry
 from votli.cex.interest import observation
 from votli.cex.kucoin.client import public
@@ -45,25 +46,29 @@ CASH = {
 }
 
 
-def normalize(symbol: str, *, quote_currency: str = 'USDT') -> str:
-    if not re.fullmatch(r'[A-Z0-9]{1,32}' + re.escape(quote_currency) + 'M', symbol):
-        raise ValueError('Expected a KuCoin perpetual for this currency')
+def normalize(symbol: str, *, quote_currency: str = 'USDT', dated: bool = False) -> str:
+    suffix = 'M[HMUZ][0-9]{2}' if dated else re.escape(quote_currency) + 'M'
+    if not re.fullmatch(r'[A-Z0-9]{1,32}' + suffix, symbol):
+        raise ValueError('Expected a native KuCoin contract for this product')
     return symbol
 
 
-def parse(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument:
-    symbol = normalize(text(item.get('symbol')), quote_currency=quote_currency)
+def parse(item: Row, *, quote_currency: str = 'USDT', dated: bool = False) -> m.Instrument:
+    symbol = normalize(text(item.get('symbol')), quote_currency=quote_currency, dated=dated)
     base = text(item.get('baseCurrency'))
     if (
-        symbol != base + quote_currency + 'M'
+        (symbol[:-4] != base if dated else symbol != base + quote_currency + 'M')
         or item.get('quoteCurrency') != quote_currency
         or item.get('settleCurrency') != (base if quote_currency == 'USD' else quote_currency)
         or item.get('isInverse') is not (quote_currency == 'USD')
         or 'expireDate' not in item
-        or item['expireDate'] is not None
+        or (not dated and item['expireDate'] is not None)
+        or (dated and (quote_currency != 'USD' or item.get('settleDate') != item['expireDate']))
         or item.get('status') != 'Open'
     ):
-        raise ValueError('Unavailable KuCoin perpetual')
+        raise ValueError('Unavailable KuCoin contract')
+    deadline = expiry(item['expireDate'], symbol[-3:]) if dated else None
+    series = 'coin' if quote_currency == 'USD' else quote_currency.lower()
     lot = positive(decimal_string(item.get('lotSize')))
     multiplier = decimal_string(item.get('multiplier'))
     if multiplier.startswith('-') != (quote_currency == 'USD'):
@@ -72,9 +77,9 @@ def parse(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument:
         venue='kucoin',
         quote=quote_currency,
         settle=base if quote_currency == 'USD' else quote_currency,
-        product='coin_perpetual'
-        if quote_currency == 'USD'
-        else quote_currency.lower() + '_perpetual',
+        product=series + ('_futures' if dated else '_perpetual'),
+        expires_at=deadline,
+        trading_status='Open' if dated else None,
         inverse=quote_currency == 'USD',
         contract_value_currency='USD' if quote_currency == 'USD' else None,
         symbol=symbol,
@@ -102,8 +107,10 @@ async def info(symbol: str) -> Row:
     return data
 
 
-async def instrument(symbol: str, *, quote_currency: str = 'USDT') -> m.Instrument:
-    return parse(await info(symbol), quote_currency=quote_currency)
+async def instrument(
+    symbol: str, *, quote_currency: str = 'USDT', dated: bool = False
+) -> m.Instrument:
+    return parse(await info(symbol), quote_currency=quote_currency, dated=dated)
 
 
 async def ticker(symbol: str) -> Row:

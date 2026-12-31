@@ -143,6 +143,26 @@ jobs:
               jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "binance"'
             vt --venue htx --product coin_perpetual trade place-order --symbol BTC-USD --margin-mode native --position-side short --side buy --order-type limit --price 100 --quantity 1 --unit contract | \
               jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "htx"'
+            vt --product coin_futures capabilities | jq -e '.ok and (.venues | keys == ["binance", "bybit", "htx", "kucoin", "okx"])'
+            vt --venue okx --product coin_futures trade place-order --symbol BTC-USD-991225 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_futures" and .venue == "okx"'
+            vt --venue binance --product coin_futures trade place-order --symbol BTCUSD_991225 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_futures" and .venue == "binance"'
+            vt --venue bybit --product coin_futures trade place-order --symbol BTCUSDZ99 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_futures" and .venue == "bybit"'
+            vt --venue kucoin --product coin_futures trade place-order --symbol XBTMZ99 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_futures" and .venue == "kucoin"'
+            vt --venue htx --product coin_futures trade place-order --symbol BTC991225 --margin-mode native --position-side short --side buy --order-type limit --price 100 --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_futures" and .venue == "htx"'
+            vt --product usdt_futures capabilities | jq -e '.ok and (.venues | keys == ["binance", "bybit", "gate", "htx"])'
+            vt --venue binance --product usdt_futures trade place-order --symbol BTCUSDT_991225 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \
+              jq -e '.ok and .status == "preview" and .product == "usdt_futures" and .venue == "binance"'
+            vt --venue bybit --product usdt_futures trade place-order --symbol BTCUSDT-25DEC99 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \
+              jq -e '.ok and .status == "preview" and .product == "usdt_futures" and .venue == "bybit"'
+            vt --venue gate --product usdt_futures trade place-order --symbol BTC_USDT_20991225 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract --position-mode one-way | \
+              jq -e '.ok and .status == "preview" and .product == "usdt_futures" and .venue == "gate"'
+            vt --venue htx --product usdt_futures trade place-order --symbol BTC-USDT-991225 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "usdt_futures" and .venue == "htx"'
             mkdir -p "$RUNNER_TEMP/isolated-home"
             HOME="$RUNNER_TEMP/isolated-home" vt skill install
             test -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"

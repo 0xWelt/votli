@@ -8,6 +8,7 @@ from votli.cex.candles import arrays
 from votli.cex.funding import entry
 from votli.cex.interest import observation
 from votli.cex.okx import client as api
+from votli.cex.okx.order import instrument_type
 from votli.cex.prints import report, trade
 
 
@@ -17,12 +18,12 @@ if TYPE_CHECKING:
 
 
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
-    name = symbol.removesuffix('-SWAP') if index else symbol
+    name = symbol.rsplit('-', 1)[0] if index else symbol
     if index:
         item = api.one(await api.get(api.INDEX, instId=name))
     else:
-        item = api.one(await api.get(api.MARK, instType='SWAP', instId=name))
-        if item.get('instType') != 'SWAP':
+        item = api.one(await api.get(api.MARK, instType=instrument_type(symbol), instId=name))
+        if item.get('instType') != instrument_type(symbol):
             raise ValueError('Unexpected OKX mark price instrument type')
     if item.get('instId') != name:
         raise ValueError('Unexpected OKX price instrument')
@@ -90,9 +91,11 @@ async def trades(req: m.GetRecentTrades) -> Row:
 
 
 async def interest(symbol: str) -> Row:
-    item = api.one(await api.get(api.OPEN_INTEREST, instType='SWAP', instId=symbol))
-    if item.get('instType') != 'SWAP':
-        raise ValueError('Expected OKX swap open interest')
+    item = api.one(
+        await api.get(api.OPEN_INTEREST, instType=instrument_type(symbol), instId=symbol)
+    )
+    if item.get('instType') != instrument_type(symbol):
+        raise ValueError('Unexpected OKX open interest scope')
     return observation(
         symbol,
         item.get('instId'),
