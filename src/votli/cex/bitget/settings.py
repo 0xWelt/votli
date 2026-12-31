@@ -2,10 +2,11 @@
 
 from typing import TYPE_CHECKING
 
+from votli.cex.bitget import read
 from votli.cex.bitget.client import ORIGIN, PREFIX, PRODUCT, Client
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, row
-from votli.cex.settings import Settings, leverage, margin, mode, state
+from votli.cex.rest import Call, one, row
+from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, state
 
 
 if TYPE_CHECKING:
@@ -19,6 +20,37 @@ class NativeSettings(Settings):
 
     def __init__(self) -> None:
         self.api = Client()
+
+    margin_field = 'marginSize'
+
+    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+        positions = await read.positions(self.api, req.symbol)
+        item = one([i for i in positions if i.get('holdSide') == req.position_side])
+        if (
+            item.get('marginCoin') != 'USDT'
+            or item.get('marginMode') != 'isolated'
+            or mode(item.get('posMode'), 'hedge_mode', 'one_way_mode') != req.position_mode
+        ):
+            raise ValueError('Expected an isolated Bitget position')
+        return isolated_state(item.get('total'), item.get('marginSize'))
+
+    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+        body = {
+            'symbol': req.symbol,
+            'marginCoin': 'USDT',
+            'productType': PRODUCT,
+            'holdSide': req.position_side,
+            'amount': req.delta,
+        }
+        status, raw = await Call(PREFIX + 'account/set-margin', method='POST', payload=body).send(
+            ORIGIN, self.api.sign
+        )
+        result = row(raw)
+        if status == 200 and result.get('code') == '00000' and result.get('data') in ('', None):
+            return Ack('accepted', code='00000')
+        if status < 500 and result.get('code') in ('40009', '40014', '40017', '40774'):
+            return Ack('rejected', code=str(result['code']))
+        return Ack()
 
     async def config(self, symbol: str) -> Row:
         item = row(await self.api.get('account/account', symbol=symbol, marginCoin='USDT'))

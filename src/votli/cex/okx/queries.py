@@ -16,7 +16,7 @@ PROTECTION_FIELDS = (
 FIELDS = {
     'ticker': 'last bidPx askPx ts',
     'balance': 'ccy cashBal availBal eq frozenBal',
-    'positions': 'mgnMode posSide pos availPos avgPx markPx upl',
+    'positions': 'mgnMode posSide pos availPos avgPx markPx upl margin',
     'pending': ORDER_FIELDS,
     'detail': ORDER_FIELDS,
     'fills': 'ordId clOrdId tradeId side posSide fillPx fillSz fee feeCcy ts',

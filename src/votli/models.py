@@ -267,8 +267,24 @@ class SetLeverage(PositionedWrite):
     position_side: Literal['long', 'short', 'both'] = 'both'
 
 
+class AdjustIsolatedMargin(PositionedWrite):
+    position_side: Literal['long', 'short']
+    direction: Literal['add', 'reduce']
+    amount: Amount
+
+    @property
+    def delta(self) -> str:
+        return ('-' if self.direction == 'reduce' else '') + format(positive(self.amount), 'f')
+
+
 SettingRequest = (
-    GetPositionMode | SetPositionMode | GetMarginMode | SetMarginMode | GetLeverage | SetLeverage
+    AdjustIsolatedMargin
+    | GetPositionMode
+    | SetPositionMode
+    | GetMarginMode
+    | SetMarginMode
+    | GetLeverage
+    | SetLeverage
 )
 
 

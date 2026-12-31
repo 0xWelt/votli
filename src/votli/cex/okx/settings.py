@@ -3,10 +3,12 @@
 import json
 from typing import TYPE_CHECKING
 
+from votli.cex.common import net_size, positive
 from votli.cex.okx import client as api
+from votli.cex.okx import queries
 from votli.cex.orders import Ack
 from votli.cex.rest import credential, one, rows
-from votli.cex.settings import Settings, leverage, margin, mode, state
+from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, state
 
 
 if TYPE_CHECKING:
@@ -19,6 +21,43 @@ class NativeSettings(Settings):
 
     def __init__(self) -> None:
         self.auth = api.Auth(*credential('okx'))
+
+    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+        if await self.position_mode() != req.position_mode:
+            raise ValueError('OKX position mode mismatch')
+        side = 'net' if req.one_way else req.position_side
+        positions = await queries.scoped(api.POSITIONS, req.symbol, self.auth)
+        item = one(
+            [i for i in positions if i.get('mgnMode') == 'isolated' and i.get('posSide') == side]
+        )
+        if item.get('ccy', 'USDT') not in ('', 'USDT'):
+            raise ValueError('Unexpected OKX margin currency')
+        size = (
+            format(net_size(item.get('pos'), req.position_side), 'f')
+            if req.one_way
+            else item.get('pos')
+        )
+        return isolated_state(size, item.get('margin'))
+
+    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+        body = {
+            'instId': req.symbol,
+            'posSide': 'net' if req.one_way else req.position_side,
+            'amt': str(req.amount),
+            'type': req.direction,
+        }
+        result = await api.transport(
+            api.ADJUST_MARGIN, self.auth, json.dumps(body, separators=(',', ':')).encode()
+        )
+        code = api.code(result.get('code'))
+        if code != '0':
+            return Ack('rejected' if code in ('51000', '50113', '50120') else 'unknown', code=code)
+        item = one(rows(result.get('data')))
+        if any(item.get(k) != body[k] for k in ('instId', 'posSide', 'type')) or positive(
+            item.get('amt')
+        ) != positive(req.amount):
+            return Ack()
+        return Ack('accepted', code=code)
 
     async def position_mode(self) -> str:
         config = api.one(await api.get(api.CONFIG, self.auth))

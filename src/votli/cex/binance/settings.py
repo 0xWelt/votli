@@ -3,9 +3,10 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
+from votli.cex.common import net_size, positive
 from votli.cex.orders import Ack
 from votli.cex.rest import credential, one
-from votli.cex.settings import Settings, leverage, margin, state
+from votli.cex.settings import Settings, isolated_state, leverage, margin, state
 from votli.envfile import BinanceAuth
 
 
@@ -20,6 +21,57 @@ class NativeSettings(Settings):
 
     def __init__(self) -> None:
         self.auth = BinanceAuth(*credential('binance'))
+
+    margin_field = 'isolatedWallet'
+
+    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+        if (
+            await self.position_mode() != req.position_mode
+            or (await self.config(req.symbol)).get('marginType') != 'ISOLATED'
+        ):
+            raise ValueError('Expected Binance isolated position mode')
+        side = 'BOTH' if req.one_way else req.position_side.upper()
+        positions = api.rows(await api.get(api.POSITIONS, self.auth, symbol=req.symbol), req.symbol)
+        target = one([i for i in positions if i.get('positionSide') == side])
+        if target.get('marginAsset') != 'USDT':
+            raise ValueError('Expected a Binance USDT position')
+        size = net_size(target.get('positionAmt'), req.position_side)
+        return isolated_state(format(size, 'f'), target.get('isolatedWallet'))
+
+    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+        kind = 1 if req.direction == 'add' else 2
+        side = 'BOTH' if req.one_way else req.position_side.upper()
+        reply = await api.request(
+            api.ADJUST_MARGIN,
+            self.auth,
+            symbol=req.symbol,
+            amount=req.amount,
+            type=kind,
+            position_side=side,
+        )
+        data = api.row(reply.data)
+        if (
+            reply.status == 200
+            and data.get('code') == 200
+            and type(data.get('type')) is int
+            and data.get('type') == kind
+            and positive(str(data.get('amount'))) == positive(req.amount)
+        ):
+            return Ack('accepted', code='200')
+        if reply.status < 500 and data.get('code') in (
+            -1102,
+            -2015,
+            -4046,
+            -4047,
+            -4048,
+            -4050,
+            -4051,
+            -4052,
+            -4053,
+            -4054,
+        ):
+            return Ack('rejected', code=str(data['code']))
+        return Ack()
 
     async def position_mode(self) -> str:
         config = api.row(await api.get(api.CONFIG, self.auth))

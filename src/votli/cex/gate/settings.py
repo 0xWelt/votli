@@ -2,11 +2,12 @@
 
 from typing import TYPE_CHECKING
 
+from votli.cex.common import net_size, positive
 from votli.cex.gate import read
 from votli.cex.gate.client import ORIGIN, PREFIX, Client
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, row, rows
-from votli.cex.settings import Settings, leverage, margin, mode, state
+from votli.cex.rest import Call, one, row, rows
+from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, state
 
 
 if TYPE_CHECKING:
@@ -19,6 +20,34 @@ class NativeSettings(Settings):
 
     def __init__(self) -> None:
         self.api = Client()
+
+    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+        if await self.position_mode() != req.position_mode:
+            raise ValueError('Gate position mode mismatch')
+        active = await read.positions(self.api, req.symbol, one_way=req.one_way)
+        expected = 'single' if req.one_way else 'dual_' + req.position_side
+        item = one([i for i in active if i.get('mode') == expected])
+        if item.get('pos_margin_mode') != 'isolated':
+            raise ValueError('Expected an isolated Gate position')
+        positive(item.get('leverage'))
+        size = net_size(item.get('size'), req.position_side)
+        return isolated_state(format(size, 'f'), item.get('margin'))
+
+    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+        prefix = '' if req.one_way else 'dual_comp/'
+        params: Row = {'change': req.delta}
+        expected = 'single' if req.one_way else 'dual_' + req.position_side
+        if not req.one_way:
+            params['dual_side'] = expected
+        status, raw = await Call(
+            PREFIX + prefix + 'positions/' + req.symbol + '/margin', params, method='POST'
+        ).send(ORIGIN, self.api.sign)
+        if status == 200:
+            items = rows(raw) if isinstance(raw, list) else [row(raw)]
+            item = one([i for i in items if i.get('mode') == expected])
+            if item.get('contract') == req.symbol and not item.get('label'):
+                return Ack('accepted')
+        return Ack()
 
     async def position_mode(self) -> str:
         return mode((await read.account(self.api)).get('position_mode'), 'dual', 'single')

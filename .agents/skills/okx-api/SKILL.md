@@ -35,3 +35,5 @@ Use [feeGroup](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-fee-
 Use [move_order_stop](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-place-algo-order) with either a fraction in `callbackRatio` or an absolute `callbackSpread`.
 
 [Batch amendments](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-multiple-orders) accept up to 20 order IDs with cancellation on failure disabled.
+
+[Adjust isolated margin](https://www.okx.com/docs-v5/en/#trading-account-rest-api-increase-decrease-margin) by positive amount and add/reduce type. Check the position margin after the write.

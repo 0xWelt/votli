@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING
 from votli.cex.bybit import read
 from votli.cex.bybit.client import ORIGIN, Client
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, row
-from votli.cex.settings import Settings, margin, state
+from votli.cex.rest import Call, one, row
+from votli.cex.settings import Settings, isolated_state, margin, state
 
 
 if TYPE_CHECKING:
@@ -17,6 +17,55 @@ if TYPE_CHECKING:
 class NativeSettings(Settings):
     def __init__(self) -> None:
         self.api = Client()
+
+    margin_field = 'positionIM'
+    margin_precision = 4
+
+    @staticmethod
+    def index(req: m.AdjustIsolatedMargin) -> int:
+        return 0 if req.one_way else 1 if req.position_side == 'long' else 2
+
+    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+        if await self.margin_mode() != 'isolated':
+            raise ValueError('Expected an isolated Bybit account')
+        data = await read.positions(self.api, req.symbol)
+        item = one(
+            [
+                i
+                for i in data
+                if type(i.get('positionIdx')) is int and i.get('positionIdx') == self.index(req)
+            ]
+        )
+        if (
+            item.get('side') != ('Buy' if req.position_side == 'long' else 'Sell')
+            or item.get('positionStatus') != 'Normal'
+        ):
+            raise ValueError('Bybit position mismatch')
+        return isolated_state(item.get('size'), item.get('positionIM'))
+
+    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+        body = {
+            'category': 'linear',
+            'symbol': req.symbol,
+            'positionIdx': self.index(req),
+            'margin': req.delta,
+        }
+        status, raw = await Call('/v5/position/add-margin', method='POST', payload=body).send(
+            ORIGIN, self.api.sign
+        )
+        data = row(raw)
+        code = data.get('retCode')
+        if status == 200 and type(code) is int and code == 0:
+            result = row(data.get('result'))
+            if (
+                result.get('symbol') == req.symbol
+                and type(result.get('positionIdx')) is int
+                and result.get('positionIdx') == self.index(req)
+            ):
+                return Ack('accepted', code='0')
+        if status < 500 and code in (10001, 10002, 10003, 10004, 10005, 110014):
+            return Ack('rejected', code=str(code))
+        return Ack()
 
     async def margin_mode(self) -> str:
         info = await self.api.get('account/info')
