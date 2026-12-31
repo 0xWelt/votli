@@ -48,3 +48,5 @@ Use a [billing cursor](https://www.bitget.com/legacy-docs/classic/spot/account/G
 Use single-symbol [entry batches](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Place-Orders) and [cancellation batches](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Cancel-Orders). For [replacements](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Cancel-Replace-Order), retain both references and check each new client ID, including failed rows.
 
 [Cancellation by symbol](https://www.bitget.com/legacy-docs/classic/spot/trade/Cancel-Symbol-Orders) is asynchronous. Check normal and TP/SL [open orders](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Unfilled-Orders) separately.
+
+Attach spot exits only on a [normal order](https://www.bitget.com/legacy-docs/classic/spot/trade/Place-Order). Pair each preset price with its matching execute price. A separate TP/SL order cannot use these fields.

@@ -52,3 +52,5 @@ Use [finished spot orders](https://www.gate.com/docs/developers/apiv4/en/spot/#l
 Check the native [batch fields](https://www.gate.com/docs/developers/apiv4/en/spot/#batch-place-orders) separately for placement, amendment and cancellation. Each leg must identify the cash account and currency pair. Match results by text or exchange ID.
 
 Always specify both the spot account and one currency pair on [bulk cancellation](https://www.gate.com/docs/developers/apiv4/en/spot/). A missing account can affect margin or unified orders.
+
+For [spot limit orders](https://www.gate.com/announcements/article/51168), use [explicit trigger and execution prices](https://www.gate.com/docs/developers/apiv4/en/spot/) in each requested stop object. Omitting a price is not a verified market instruction.

@@ -48,6 +48,7 @@ def describe(caps: m.Capabilities) -> Row:
             'attached_protection',
             'attached_trigger_types',
             'attached_limit_protection',
+            'attached_limit_required',
             'attached_market_buy_units',
             'attached_market_sell_units',
             'batch_protection',

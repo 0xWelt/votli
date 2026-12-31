@@ -286,8 +286,13 @@ def leverage_sides(caps: m.Capabilities) -> tuple[str, ...]:
 
 def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
-    if model is s.PlaceOrder and name in ('tp_type', 'sl_type'):
-        hint = '现货触发依据，仅支持 last'
+    if (
+        model is s.PlaceOrder
+        and isinstance(caps, s.Capabilities)
+        and caps.attached_limit_required
+        and name in ('tp_limit', 'sl_limit')
+    ):
+        hint = '指定相应触发价时必填，仅支持触发后限价'
     if name == 'base' and caps.catalog_base_required:
         hint = '必填，选择期权标的资产，例如 BTC'
     if name == 'position_mode' and caps.position_modes == ('one-way',):
@@ -301,6 +306,8 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             else '开仓必填正整数杠杆，平仓省略'
         )
     hint = {
+        (s.PlaceOrder, 'tp_type'): '现货止盈触发依据',
+        (s.PlaceOrder, 'sl_type'): '现货止损触发依据',
         (s.AmendOrder, 'quantity'): '新总量，含已成交部分',
         (s.AmendOrder, 'unit'): '修改数量须指定 base',
         (

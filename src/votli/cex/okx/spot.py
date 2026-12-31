@@ -42,7 +42,7 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
-        attached=True,
+        attached='market-or-limit',
         attached_buy=('quote',),
         attached_sell=('base',),
         recent_trades_limit=500,
