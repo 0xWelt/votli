@@ -188,6 +188,16 @@ class PositionedWrite(Write, Symbol):
         return self.position_mode == 'one-way'
 
 
+class GetPositionMode(Request):
+    symbol: str | None = None
+
+
+class SetPositionMode(Write):
+    symbol: str | None = None
+    scope: Literal['symbol', 'product', 'account']
+    position_mode: Literal['hedge', 'one-way']
+
+
 class GetMarginMode(Request):
     symbol: str | None = None
 
@@ -351,6 +361,8 @@ class Capabilities(Model):
 
     native_unit: QuantityUnit
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
+    position_mode_scope: Literal['symbol', 'product', 'account'] | None = None
+    position_mode_reference: bool = False
     margin_mode_scope: Literal['symbol', 'account', 'order'] | None = None
     position_history_kind: (
         Literal['updates', 'closed_pnl', 'position_history', 'position_close'] | None

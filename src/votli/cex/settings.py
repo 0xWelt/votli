@@ -45,8 +45,16 @@ def state(position_mode: str, margin_mode: str, buy: object, sell: object) -> Ro
 
 
 class Settings:
+    position_product: ClassVar[str] = ''
+    position_warning: ClassVar[str] = ''
     scope: ClassVar[str] = 'symbol'
     whole: ClassVar[bool] = False
+
+    async def position_info(self, symbol: str, /) -> Row:
+        raise NotImplementedError
+
+    async def set_position(self, symbol: str, desired: Row, /) -> Ack:
+        raise NotImplementedError
 
     async def margin_info(self, symbol: str, /) -> Row:
         raise NotImplementedError
@@ -206,4 +214,48 @@ async def margin_setting(venue: CEX, req: m.GetMarginMode | m.SetMarginMode) -> 
         lambda: api.margin_info(symbol),
         lambda current: current | {'marginMode': req.margin_mode},
         lambda target: api.set_margin(symbol, target),
+    )
+
+
+async def position_setting(venue: CEX, req: m.GetPositionMode | m.SetPositionMode) -> int:
+    caps = venue.capabilities
+    scope = caps.position_mode_scope
+    if isinstance(req, m.SetPositionMode) and req.scope != scope:
+        raise UnsupportedError(
+            f'Required position scope is {scope}', capability='position_mode_scope'
+        )
+    symbol = scoped_symbol(venue, 'symbol' if caps.position_mode_reference else scope, req.symbol)
+    plan: Row = {'venue': venue.name, 'action': req.operation, 'scope': scope}
+    if scope == 'symbol':
+        plan['symbol'] = symbol
+    if scope == 'product':
+        plan['product'] = venue.settings.position_product
+    if caps.position_mode_reference:
+        plan['lookupSymbol'] = symbol
+    if isinstance(req, m.GetPositionMode):
+        require_terminal()
+        emit(**plan, data=[await venue.settings().position_info(symbol)])
+        return 0
+    warning = 'Changing position mode affects the entire stated scope. Never cancel orders or close positions to permit a switch.'
+    warning += venue.settings.position_warning
+    if caps.position_mode_reference:
+        warning += ' The lookup symbol does not limit the product-wide change.'
+    plan.update(
+        positionMode=req.position_mode,
+        warning=warning,
+        lookup=f'vt --venue {venue.name} account get-position-mode'
+        + (f' --symbol {symbol}' if symbol else ''),
+    )
+    if symbol and (req.check or req.submit):
+        await venue.market.get_instrument(symbol)
+    if not req.submit:
+        emit(**plan, status='preview', productChecked=bool(symbol and req.check))
+        return 0
+    require_terminal()
+    api = venue.settings()
+    return await change(
+        plan,
+        lambda: api.position_info(symbol),
+        lambda current: current | {'positionMode': req.position_mode},
+        lambda target: api.set_position(symbol, target),
     )

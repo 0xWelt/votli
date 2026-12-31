@@ -72,3 +72,18 @@ class NativeSettings(Settings):
         existing = await scoped(api.POSITIONS, symbol, self.auth)
         active = {margin(i.get('mgnMode')) for i in existing}
         return {'marginMode': None, 'activePositionModes': sorted(active), 'selectedPerOrder': True}
+
+    async def position_info(self, _symbol: str) -> Row:
+        return {'positionMode': await self.position_mode()}
+
+    async def set_position(self, _symbol: str, desired: Row) -> Ack:
+        native = 'net_mode' if desired['positionMode'] == 'one-way' else 'long_short_mode'
+        data = await api.transport(
+            api.SET_POSITION_MODE,
+            self.auth,
+            json.dumps({'posMode': native}, separators=(',', ':')).encode(),
+        )
+        code = api.code(data.get('code'))
+        if code == '0' and one(rows(data.get('data'))).get('posMode') == native:
+            return Ack('accepted', code=code)
+        return Ack('rejected' if code in ('51000', '50113', '50120') else 'unknown', code=code)

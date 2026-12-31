@@ -365,6 +365,8 @@ class OKX(CEX):
     name = 'okx'
     settings = NativeSettings
     capabilities = m.Capabilities(
+        position_mode_scope='account',
+        position_mode_reference=False,
         margin_mode_scope='order',
         isolated_hedge_leverage='per-side',
         native_unit=m.QuantityUnit.CONTRACT,
@@ -373,6 +375,8 @@ class OKX(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetPositionMode,
+                m.SetPositionMode,
                 m.GetMarginMode,
                 m.GetLeverage,
                 m.SetLeverage,

@@ -13,6 +13,8 @@ class Gate(CEX):
     name = 'gate'
     settings = NativeSettings
     capabilities = m.Capabilities(
+        position_mode_scope='product',
+        position_mode_reference=False,
         margin_mode_scope='symbol',
         isolated_hedge_leverage='shared',
         native_unit=m.QuantityUnit.CONTRACT,
@@ -21,6 +23,8 @@ class Gate(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetPositionMode,
+                m.SetPositionMode,
                 m.GetMarginMode,
                 m.SetMarginMode,
                 m.GetLeverage,

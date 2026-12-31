@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 
 class NativeSettings(Settings):
+    position_product = PRODUCT
     whole = True
 
     def __init__(self) -> None:
@@ -80,4 +81,25 @@ class NativeSettings(Settings):
                 return Ack('accepted', code='00000')
         if status < 500 and result.get('code') in ('40009', '40014', '40017', '40774'):
             return Ack('rejected', code=str(result['code']))
+        return Ack()
+
+    async def position_info(self, symbol: str) -> Row:
+        data = await self.config(symbol)
+        return {'positionMode': mode(data.get('posMode'), 'hedge_mode', 'one_way_mode')}
+
+    async def set_position(self, _symbol: str, desired: Row) -> Ack:
+        value = 'hedge_mode' if desired['positionMode'] == 'hedge' else 'one_way_mode'
+        params = {'productType': PRODUCT, 'posMode': value}
+        status, raw = await Call(
+            PREFIX + 'account/set-position-mode', method='POST', payload=params
+        ).send(ORIGIN, self.api.sign)
+        data = row(raw)
+        if (
+            status == 200
+            and data.get('code') == '00000'
+            and row(data.get('data')).get('posMode') == value
+        ):
+            return Ack('accepted', code='00000')
+        if status < 500 and data.get('code') in ('40009', '40014', '40017', '40774'):
+            return Ack('rejected', code=str(data['code']))
         return Ack()

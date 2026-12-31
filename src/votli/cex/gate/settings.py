@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 
 class NativeSettings(Settings):
+    position_product = 'futures/usdt'
+
     def __init__(self) -> None:
         self.api = Client()
 
@@ -90,4 +92,19 @@ class NativeSettings(Settings):
                 return Ack('accepted')
         elif status < 500 and row(raw).get('label') in ('READ_ONLY', 'INVALID_PARAM_VALUE'):
             return Ack('rejected', code=str(row(raw)['label']))
+        return Ack()
+
+    async def position_info(self, _symbol: str) -> Row:
+        return {'positionMode': await self.position_mode()}
+
+    async def set_position(self, _symbol: str, desired: Row) -> Ack:
+        value = 'dual' if desired['positionMode'] == 'hedge' else 'single'
+        status, raw = await Call(
+            PREFIX + 'set_position_mode', {'position_mode': value}, method='POST'
+        ).send(ORIGIN, self.api.sign)
+        data = row(raw)
+        if status == 200 and data.get('position_mode') == value and data.get('currency') == 'USDT':
+            return Ack('accepted')
+        if status < 500 and data.get('label') in ('READ_ONLY', 'INVALID_PARAM_VALUE'):
+            return Ack('rejected', code=str(data['label']))
         return Ack()

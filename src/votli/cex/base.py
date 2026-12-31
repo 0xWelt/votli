@@ -80,6 +80,8 @@ class Market(Module):
 
 
 class Account(Module):
+    get_position_mode = Operation(m.GetPositionMode)
+    set_position_mode = Operation(m.SetPositionMode)
     get_margin_mode = Operation(m.GetMarginMode)
     set_margin_mode = Operation(m.SetMarginMode)
     get_leverage = Operation(m.GetLeverage)
@@ -234,6 +236,10 @@ class CEX(ABC):
                 self.validate_client_id(client)
 
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+        if isinstance(request, (m.GetPositionMode, m.SetPositionMode)):
+            from votli.cex.settings import position_setting
+
+            return await position_setting(self, request)
         if isinstance(request, (m.GetMarginMode, m.SetMarginMode)):
             from votli.cex.settings import margin_setting
 
@@ -315,7 +321,15 @@ class CEX(ABC):
         def record(event: Row) -> None:
             if not isinstance(
                 request,
-                (m.GetPermissions, m.SetLeverage, m.GetLeverage, m.GetMarginMode, m.SetMarginMode),
+                (
+                    m.GetPermissions,
+                    m.SetLeverage,
+                    m.GetLeverage,
+                    m.GetMarginMode,
+                    m.SetMarginMode,
+                    m.GetPositionMode,
+                    m.SetPositionMode,
+                ),
             ):
                 event['quantityUnit'] = self.capabilities.native_unit.value
             if 'action' in event:
