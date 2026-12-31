@@ -43,10 +43,30 @@ STATES = {
 }
 
 
+def fill(item: Row, symbol: str) -> Row:
+    if text(item.get('symbol')).upper() != symbol:
+        raise ValueError('Unexpected Bitget fill symbol')
+    data = records.fill(
+        item,
+        symbol,
+        trade='tradeId',
+        price='priceAvg',
+        qty='size',
+        side=text(item.get('side')),
+        extra='amount cTime uTime tradeScope',
+    )
+    if item.get('feeDetail') is not None:
+        data['feeDetail'] = fields(
+            row(item['feeDetail']), 'feeCoin totalFee deduction totalDeductionFee'
+        )
+    return data
+
+
 class BitgetSpot(Spot):
     name = 'bitget'
     _fees = staticmethod(fees)
     capabilities = supported(
+        fill_history=True,
         recent_trades_limit=100,
         book_limit=150,
         intervals=INTERVALS,
@@ -119,6 +139,37 @@ class BitgetSpot(Spot):
             for i in items
         ]
 
+    async def fill_history(self, symbol: str) -> Row:
+        path = PREFIX + 'trade/fills'
+        archive = records.FillHistory(symbol, path, 'createdMs')
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            params: Row = {
+                'symbol': symbol,
+                'startTime': archive.start,
+                'endTime': archive.end - 1,
+                'limit': 100,
+            }
+            if cursor:
+                params['idLessThan'] = cursor
+            items = rows(await get(Call(path, params), self.api))
+            ids = [int(order_id(records.reference(i, 'tradeId'))) for i in items]
+            if (
+                len(items) > 100
+                or len(set(ids)) != len(ids)
+                or (cursor and any(i >= int(cursor) for i in ids))
+            ):
+                raise ValueError('Invalid Bitget trade page')
+            return items, str(min(ids)) if len(items) == 100 else None
+
+        async for items in records.pages(page):
+            for item in items:
+                record = fill(item, symbol)
+                stamp = records.reference(item, 'cTime')
+                record['createdMs'] = stamp + '000' if len(stamp) == 10 else stamp
+                archive.add(record)
+        return archive.report()
+
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         if isinstance(req, m.GetOrder):
             params: Row = (
@@ -132,18 +183,7 @@ class BitgetSpot(Spot):
         if any(text(i.get('symbol')).upper() != req.symbol for i in items):
             raise ValueError('Wrong Bitget spot symbol')
         if isinstance(req, m.GetFills):
-            return [
-                records.fill(
-                    i,
-                    req.symbol,
-                    trade='tradeId',
-                    price='priceAvg',
-                    qty='size',
-                    side=text(i.get('side')),
-                    extra='amount cTime',
-                )
-                for i in items
-            ]
+            return [fill(i, req.symbol) for i in items]
         if any(i.get('tpslType', 'normal') != 'normal' for i in items):
             raise ValueError('Unexpected Bitget strategy order')
         return [

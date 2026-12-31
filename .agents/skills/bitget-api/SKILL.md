@@ -36,3 +36,5 @@ The [Classic execution endpoints](https://www.bitget.com/docs/catalog/classic-co
 [Adjust margin](https://www.bitget.com/docs/catalog/classic-contract-account/classic-contract-account) uses the signed amount with the isolated hold side. Verify marginSize.
 
 Use `USDC-FUTURES`, `marginCoin=USDC` and `PERP` symbols together. Check [contract details](https://www.bitget.com/api-doc/contract/market/Get-All-Symbols-Contracts) and never substitute `USDT-FUTURES`.
+
+[Classic cash fills](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Fills) page by `idLessThan` using the trade ID. Preserve the native fee breakdown and timestamps. Check `createdMs` for the archive window.

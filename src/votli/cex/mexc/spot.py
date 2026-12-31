@@ -28,6 +28,7 @@ class MEXCSpot(Spot):
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)
     capabilities = supported(
+        fill_history=True,
         recent_trades_limit=1000,
         book_limit=5000,
         intervals=INTERVALS,
@@ -105,26 +106,26 @@ class MEXCSpot(Spot):
             if not asset or i.get('asset') == asset.upper()
         ]
 
+    async def fill_history(self, symbol: str) -> Row:
+        archive = records.FillHistory(symbol, SPOT + 'myTrades', 'time')
+
+        async def page(start: int, stop: int) -> list[Row]:
+            data = await self.api.get(
+                'myTrades', symbol=symbol, startTime=start, endTime=stop - 1, limit=1000
+            )
+            return [
+                records.my_trade(i, symbol, validate=identifier)
+                for i in records.scoped(rows(data), symbol)
+            ]
+
+        return await archive.partition(page, width=86_400_000, limit=1000)
+
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         if isinstance(req, m.GetFills):
             data = records.scoped(
                 rows(await self.api.get('myTrades', symbol=req.symbol, limit=req.limit)), req.symbol
             )
-            if any(type(i.get('isBuyer')) is not bool for i in data):
-                raise ValueError('Missing MEXC fill side')
-            return [
-                records.fill(
-                    i,
-                    req.symbol,
-                    trade='id',
-                    price='price',
-                    qty='qty',
-                    side='buy' if i['isBuyer'] else 'sell',
-                    validate=identifier,
-                    extra='commission commissionAsset time',
-                )
-                for i in data
-            ]
+            return [records.my_trade(i, req.symbol, validate=identifier) for i in data]
         if isinstance(req, m.GetOrder):
             params = (
                 {'orderId': req.order_id} if req.order_id else {'origClientOrderId': req.client_id}

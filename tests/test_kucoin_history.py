@@ -149,7 +149,7 @@ def test_unstable_archive(api: Wire, reply: object) -> None:
 
 @pytest.mark.parametrize(
     ('product', 'symbol'),
-    [('spot', 'BTC-USDT'), ('usdc_perpetual', 'XBTUSDCM'), ('coin_perpetual', 'XBTUSDM')],
+    [('usdc_perpetual', 'XBTUSDCM'), ('coin_perpetual', 'XBTUSDM'), ('coin_futures', 'XBTMZ99')],
 )
 def test_no_implicit_history(api: Wire, product: str, symbol: str) -> None:
     assert (

@@ -32,12 +32,28 @@ def status(item: Row) -> str:
     return 'unknown'
 
 
+def fill(item: Row, symbol: str) -> Row:
+    if item.get('symbol') != symbol or item.get('tradeType', 'TRADE') != 'TRADE':
+        raise ValueError('Unexpected KuCoin cash fill')
+    return records.fill(
+        item,
+        symbol,
+        trade='tradeId',
+        price='price',
+        qty='size',
+        side=text(item.get('side')),
+        validate=identifier,
+        extra='fee feeCurrency feeRate funds liquidity createdAt tax taxRate',
+    )
+
+
 class KuCoinSpot(Spot):
     name = 'kucoin'
     separator = '-'
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)
     capabilities = supported(
+        fill_history=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=market.CASH,
@@ -98,22 +114,41 @@ class KuCoinSpot(Spot):
             if i.get('type') == 'trade' and (not asset or i.get('currency') == asset.upper())
         ]
 
+    async def fill_history(self, symbol: str) -> Row:
+        path = '/api/v1/hf/fills'
+        archive = records.FillHistory(symbol, path, 'createdAt')
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            params: Row = {
+                'symbol': symbol,
+                'startAt': archive.start,
+                'endAt': archive.end - 1,
+                'limit': 100,
+            }
+            if cursor:
+                params['lastId'] = cursor
+            data = row(await self.api.get(path, **params))
+            items = rows(data.get('items'))
+            if len(items) > 100:
+                raise ValueError('Oversized KuCoin trade page')
+            if len(items) < 100:
+                return items, None
+            last = identifier(records.reference(data, 'lastId'))
+            if last != records.reference(items[-1], 'id'):
+                raise ValueError('Mismatched KuCoin HF cursor')
+            return items, last
+
+        async for items in records.pages(page):
+            for item in items:
+                archive.add(fill(item, symbol))
+        return archive.report() | {
+            'retentionWarning': 'The venue can clip the oldest fills to its rolling seven-day window.'
+        }
+
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         if isinstance(req, m.GetFills):
             page = row(await self.api.get('/api/v1/hf/fills', symbol=req.symbol, limit=req.limit))
-            return [
-                records.fill(
-                    i,
-                    req.symbol,
-                    trade='tradeId',
-                    price='price',
-                    qty='size',
-                    side=text(i.get('side')),
-                    validate=identifier,
-                    extra='fee feeCurrency liquidity createdAt',
-                )
-                for i in records.scoped(rows(page.get('items')), req.symbol)
-            ]
+            return [fill(i, req.symbol) for i in rows(page.get('items'))]
         if isinstance(req, m.GetOrder):
             key = req.order_id or 'client-order/' + text(req.client_id)
             data = [row(await self.api.get(ORDERS + '/' + key, symbol=req.symbol))]
