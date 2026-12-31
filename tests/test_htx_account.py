@@ -165,3 +165,69 @@ def test_neighboring_expiry(api: Wire) -> None:
     }
     api.reply(ok([DATA[HTX_USDT]]), ok([other]))
     assert run(P + '--product usdt_futures account get-fee-rates --symbol ' + HTX_USDT, '') == 1
+
+
+MAX_QUERY = P + 'account get-max-order-size --symbol BTC-USDT'
+MAX = MAX_QUERY + ' --order-price-type '
+LIMIT = {
+    'contract_code': SYM,
+    'contract_type': 'swap',
+    'business_type': 'swap',
+    'symbol': 'BTC',
+    'pair': SYM,
+    'open_limit': '23.125',
+    'close_limit': 0,
+}
+
+
+@pytest.mark.parametrize('kind', ['limit', 'fok', 'opponent_ioc', 'optimal_20_fok', 'lightning'])
+def test_price_scope(api: Wire, kind: str, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(ok([SPEC]), ok({'order_price_type': kind, 'list': [LIMIT]}))
+    assert run(MAX + kind, '') == 0
+    assert len(api.calls) == 2
+    assert '/linear-swap-api/v1/swap_order_limit?' in api.calls[-1][1]
+    assert api.body() == {'contract_code': SYM, 'order_price_type': kind, 'business_type': 'swap'}
+    verify(api)
+    result = json.loads(capsys.readouterr().out)
+    assert not result['estimate']
+    assert result['quantityUnit'] == 'contract'
+    limits = result['data'][0]
+    assert (limits['maxOpen'], limits['maxClose']) == ('23.125', '0')
+    assert limits['scope'] == 'single_order'
+    assert not limits['remainingCapacityVerified']
+
+
+def test_unsupported_scope(api: Wire) -> None:
+    with pytest.raises(SystemExit):
+        run(MAX_QUERY, '')
+    for suffix in (
+        'limit --leverage 3',
+        'limit --price 123',
+        'limit --margin-mode isolated',
+        'limit --position-side short',
+        'market',
+    ):
+        assert run(MAX + suffix, '') == 3
+    assert (
+        run(
+            '--venue okx account get-max-order-size --symbol BTC-USDT-SWAP --order-price-type limit --margin-mode cross',
+            '',
+        )
+        == 3
+    )
+    assert not api.calls
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'order_price_type': 'fok'},
+        {'list': []},
+        {'list': [LIMIT, LIMIT]},
+        {'list': [LIMIT | {'open_limit': -2}]},
+        {'list': [LIMIT | {'contract_code': 'OTHER'}]},
+    ],
+)
+def test_malformed_limit(api: Wire, change: dict[str, object]) -> None:
+    api.reply(ok([SPEC]), ok({'order_price_type': 'limit', 'list': [LIMIT]} | change))
+    assert run(MAX + 'limit', '') == 1

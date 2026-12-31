@@ -44,6 +44,7 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
 SUPPORTED = {
     'htx': NATIVE_SWAPS
     | {
+        'get_max_order_size',
         'get_fee_rates',
         'get_permissions',
         'get_margin_mode',

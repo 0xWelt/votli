@@ -283,6 +283,7 @@ type Amount = Annotated[str | Decimal, BeforeValidator(decimal_text)]
 
 
 class GetMaxOrderSize(Symbol):
+    order_price_type: str | None = None
     margin_mode: Literal['cross', 'isolated'] | None = None
     position_side: Literal['long', 'short'] | None = None
     price: Amount | None = None
@@ -700,7 +701,10 @@ class Capabilities(Model):
     catalog_base_required: bool = False
     order_client_lookup: bool = True
     entry_leverage_required: bool = False
-    max_size_scope: Literal['margin_mode', 'position_side', 'price_leverage'] | None = None
+    max_size_scope: (
+        Literal['margin_mode', 'position_side', 'price_leverage', 'order_price_type'] | None
+    ) = None
+    max_size_price_types: tuple[str, ...] = ()
     position_mode_scope: Literal['symbol', 'product', 'account'] | None = None
     position_mode_reference: bool = False
     margin_mode_scope: Literal['symbol', 'account', 'order'] | None = None
@@ -877,6 +881,24 @@ class Capabilities(Model):
             raise ValueError('An activation price is required')
 
     def _check_size_query(self, request: GetMaxOrderSize) -> None:
+        if self.max_size_scope == 'order_price_type':
+            if request.order_price_type is None:
+                raise ValueError('Specify a native order price type')
+            _need(request.order_price_type in self.max_size_price_types, 'max_size_price_types')
+            _need(
+                all(
+                    v is None
+                    for v in (
+                        request.margin_mode,
+                        request.position_side,
+                        request.price,
+                        request.leverage,
+                    )
+                ),
+                'max_size_scope',
+            )
+            return
+        _need(request.order_price_type is None, 'max_size_scope')
         if self.max_size_scope == 'price_leverage':
             _need(request.position_side is None and request.margin_mode is None, 'max_size_scope')
             if request.price is None or request.leverage is None:

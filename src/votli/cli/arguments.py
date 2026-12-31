@@ -76,6 +76,7 @@ COMMANDS = {
 }
 HELP = {
     'time_in_force': '限价单有效期，默认 gtc，与 --post-only 互斥',
+    'order_price_type': '选择 maxSizePriceTypes 中的原生报价类型，如 limit。上限不代表剩余可开量',
     'reduce_only': '要求只减仓，须显式选择平仓方向。双向模式的原生规则见 capabilities',
     'direction': 'add 追加，reduce 减少',
     'amount': '逐仓保证金变动的正数金额，单位为结算资产',
@@ -187,6 +188,8 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
             label = '须同时提供新价格和新总量'
         if caps.amend_replaces_order:
             label += '，交易所将撤销原订单并异步重建'
+    elif model is m.GetMaxOrderSize and caps.max_size_scope == 'order_price_type':
+        label = '按报价类型查询单笔开仓和平仓上限'
     elif model is m.PlaceBatchOrders:
         label += (
             '，至少 2 笔，交易所未公布上限'
@@ -228,8 +231,10 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
             'price_match': bool(caps.trailing_price_matches),
         }.get(name, True)
     if model is m.GetMaxOrderSize:
-        return name in ('price', 'symbol', caps.max_size_scope) or (
-            name == 'leverage' and caps.max_size_scope in ('margin_mode', 'price_leverage')
+        return (
+            name in ('symbol', caps.max_size_scope)
+            or (name == 'price' and caps.max_size_scope != 'order_price_type')
+            or (name == 'leverage' and caps.max_size_scope in ('margin_mode', 'price_leverage'))
         )
     if name == 'trigger' and model in (m.GetOpenAlgoOrders, m.GetAlgoOrder):
         return caps.trigger_filter
@@ -323,6 +328,7 @@ def register(
         default = (
             ...
             if field.is_required()
+            or (name == 'order_price_type' and caps.max_size_scope == name)
             or (name == 'self_trade_prevention' and caps.batch_stp_modes)
             or (
                 model is m.PlaceBatchOrders

@@ -46,6 +46,7 @@ class HTX(Derivative):
                 m.GetPositionMode,
                 m.GetMarginMode,
                 m.GetLeverage,
+                m.GetMaxOrderSize,
                 m.GetPositions,
                 m.GetOpenAlgoOrders,
                 m.GetAlgoOrder,
@@ -67,6 +68,8 @@ class HTX(Derivative):
         ),
         native_unit=m.QuantityUnit.CONTRACT,
         position_mode_scope='product',
+        max_size_scope='order_price_type',
+        max_size_price_types=read.PRICE_TYPES,
         margin_mode_scope='order',
         position_modes=('hedge', 'one-way'),
         market_order=True,
@@ -125,6 +128,7 @@ class HTX(Derivative):
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
     _fees = staticmethod(read.fees)
+    _max_size = staticmethod(read.max_size)
 
     async def _market_read(self, request: m.MarketRead) -> Row:
         result = await super()._market_read(request)
