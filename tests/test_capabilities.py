@@ -44,6 +44,8 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
 SUPPORTED = {
     'htx': NATIVE_SWAPS
     | {
+        'adjust_isolated_margin',
+        'set_leverage',
         'set_position_mode',
         'get_max_order_size',
         'get_fee_rates',

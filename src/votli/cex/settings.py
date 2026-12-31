@@ -69,6 +69,7 @@ class Settings:
     position_warning: ClassVar[str] = ''
     scope: ClassVar[str] = 'symbol'
     whole: ClassVar[bool] = False
+    available_leverage: dict[str, set[str]] | None = None
 
     async def position_info(self, symbol: str, /) -> Row:
         raise NotImplementedError
@@ -174,6 +175,9 @@ async def operate(venue: Derivative, req: m.GetLeverage | m.SetLeverage) -> int:
         if current['positionMode'] != req.position_mode or current['marginMode'] != req.margin_mode:
             raise ValueError('Leverage scope mismatch. No mode change requested')
         sides = ('long', 'short') if req.position_side == 'both' else (req.position_side,)
+        allowed = api.available_leverage
+        if allowed is not None and any(s in allowed and value not in allowed[s] for s in sides):
+            raise ValueError('Leverage unavailable for the selected position')
         return current | dict.fromkeys(sides, value)
 
     return await change(
