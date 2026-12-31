@@ -174,7 +174,9 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
             'get_instruments': '搜索现货交易对',
             'get_open_orders': '查询现货普通挂单',
             'get_ticker': '现货行情',
-            'amend_order': '修改普通现货限价单，数量是含成交部分的新总量',
+            'amend_order': '仅支持降低独立限价单总数量，保留排队优先级'
+            if caps.amend_reduction_only
+            else '修改普通现货限价单，数量是含成交部分的新总量',
             'cancel_order': '按订单号撤销一笔普通现货单',
         }.get(action, COMMANDS[action])
     label = COMMANDS[action]
@@ -208,6 +210,9 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     if not caps.supports(model):
         return False
     flags: dict[tuple[type[m.Request], str], bool] = {
+        (s.AmendOrder, 'price'): not (
+            isinstance(caps, s.Capabilities) and caps.amend_reduction_only
+        ),
         (m.PlaceTriggerOrder, 'leverage'): caps.entry_leverage_required,
         (m.PlaceBatchOrders, 'leverage'): caps.entry_leverage_required,
         (m.PlaceTriggerOrder, 'validity_hours'): bool(caps.trigger_validity_hours),

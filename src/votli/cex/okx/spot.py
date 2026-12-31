@@ -248,7 +248,7 @@ class OKXSpot(Spot):
             raise ValueError('Expected an ordinary OKX limit')
         return text(current.get('px')), current.get('ordType') == 'post_only'
 
-    def amendment(self, req: s.AmendOrder) -> Row:
+    def amendment(self, req: s.AmendOrder, _current: Row | None) -> Row:
         body: Row = {'instId': req.symbol, 'ordId': req.order_id, 'cxlOnFail': False}
         if req.price is not None:
             body['newPx'] = req.price

@@ -46,3 +46,5 @@ Use the signed [wallet schedule](https://www.gate.com/docs/developers/apiv4/en/w
 Use [finished spot orders](https://www.gate.com/docs/developers/apiv4/en/spot/#list-orders) with the explicit spot account and a window based on order end. Check finish_as and filled_amount before reporting a complete fill.
 
 [Spot account history](https://www.gate.com/docs/developers/apiv4/en/spot/#query-spot-account-transaction-history) takes seconds and returns millisecond entries. Prefer the account code and keep account changes separate from trade totals.
+
+[Patch a cash limit](https://www.gate.com/docs/developers/apiv4/en/spot/#amend-single-order) with explicit account and currency pair. Keep the new total above cumulative fills and check the returned order. Never use an empty protection object for an ordinary edit.

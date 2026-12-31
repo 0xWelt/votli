@@ -62,6 +62,7 @@ class GateSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        amend='partial',
         bills=True,
         recent_trades_limit=100,
         book_limit=100,
@@ -336,6 +337,38 @@ class GateSpot(Spot):
         ):
             return Ack()
         return Ack('accepted', order_id(text(data.get('id'))))
+
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        if current.get('type') != 'limit' or current.get('time_in_force') not in ('gtc', 'poc'):
+            raise ValueError('Expected an active Gate limit')
+        return text(current.get('price')), current.get('time_in_force') == 'poc'
+
+    def amendment(self, req: s.AmendOrder, _current: Row | None) -> Row:
+        data: Row = {'currency_pair': req.symbol, 'account': 'spot', 'action_mode': 'FULL'}
+        if req.price is not None:
+            data['price'] = req.price
+        if req.quantity is not None:
+            data['amount'] = req.quantity
+        return data
+
+    async def amend(self, req: s.AmendOrder, payload: Row) -> Ack:
+        status, raw = await Call(
+            PREFIX + 'orders/' + req.order_id, method='PATCH', payload=payload
+        ).send(ORIGIN, self.api.sign)
+        data = row(raw)
+        if status != 200 or data.get('label'):
+            return reject(data.get('label')) if 400 <= status < 500 and 'id' not in data else Ack()
+        if (
+            data.get('id') != req.order_id
+            or data.get('currency_pair') != req.symbol
+            or data.get('account') != 'spot'
+            or data.get('type') != 'limit'
+            or data.get('status') not in ('open', 'closed')
+            or (req.quantity is not None and positive(data.get('amount')) != positive(req.quantity))
+            or (req.price is not None and positive(data.get('price')) != positive(req.price))
+        ):
+            return Ack()
+        return Ack('accepted', req.order_id)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         status, raw = await Call(

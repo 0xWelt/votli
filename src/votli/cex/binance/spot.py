@@ -40,6 +40,7 @@ class BinanceSpot(Spot):
         limit=1000,
         fill_history=True,
         order_history=True,
+        amend='reduce',
         buy=('base', 'quote'),
         sell=('base', 'quote'),
     )
@@ -77,6 +78,7 @@ class BinanceSpot(Spot):
         return s.Instrument(
             **cls.pair(entry, 'symbol', 'baseAsset', 'quoteAsset'),
             price_tick=positive(price.get('tickSize')),
+            amend_allowed=entry.get('amendAllowed') is True,
             price_min=s.optional(price.get('minPrice')),
             price_max=s.optional(price.get('maxPrice')),
             step=positive(lot.get('stepSize')),
@@ -235,6 +237,42 @@ class BinanceSpot(Spot):
         ):
             return Ack()
         return Ack('accepted', order_id(str(raw.get('orderId'))))
+
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        if current.get('type') not in ('LIMIT', 'LIMIT_MAKER') or current.get('orderListId') != -1:
+            raise ValueError('Expected one independent Binance limit')
+        return text(current.get('price')), current.get('type') == 'LIMIT_MAKER'
+
+    def amendment(self, req: s.AmendOrder, current: Row | None) -> Row:
+        payload: Row = {
+            'symbol': req.symbol,
+            'order_id': req.order_id,
+            'new_qty': text(req.quantity),
+        }
+        if current is not None:
+            payload['new_client_order_id'] = client_id(text(current.get('clOrdId')))
+        return payload
+
+    async def amend(self, req: s.AmendOrder, payload: Row) -> Ack:
+        response = await api.request(api.SPOT_AMEND, self.auth, **payload)
+        body = api.row(response.data)
+        if 'amendedOrder' not in body:
+            return reject(response, body)
+        if response.status != 200 or 'code' in body or 'listStatus' in body:
+            return Ack()
+        updated = api.row(body['amendedOrder'], req.symbol)
+        client = payload['new_client_order_id']
+        if (
+            str(updated.get('orderId')) != req.order_id
+            or updated.get('clientOrderId') != client
+            or updated.get('origClientOrderId') != client
+            or updated.get('orderListId') != -1
+            or updated.get('status') not in ('NEW', 'PARTIALLY_FILLED', 'FILLED')
+            or positive(updated.get('qty')) != positive(req.quantity)
+            or type(body.get('executionId')) is not int
+        ):
+            return Ack()
+        return Ack('accepted', req.order_id)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         response = await api.request(api.SPOT_CANCEL, self.auth, symbol=symbol, order_id=oid)
