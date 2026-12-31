@@ -37,6 +37,8 @@ Use a single commit per PR and `type(scope): summary` for both titles. Request r
 
 ## Release
 
-Only publish after explicit approval. Review the tagged commit on main and use a stable GitHub Release tagged `vX.Y.Z` matching the package version. Keep local files out of distributions by building from a Git archive. Never publish a working-tree build.
+A stable `__version__` increase in [src/votli/__init__.py](src/votli/__init__.py) on `main` publishes Votli. Treat a version bump as a release decision. Leave the version alone for routine changes. Use one canonical `X.Y.Z` string. The [release workflow](.github/workflows/release.yml) compares the push endpoints without importing the package. Registry edits with the same version do nothing.
 
-The [release workflow](.github/workflows/release.yml) skips private repositories and prereleases. Before the first public release, protect the pypi environment and configure a PyPI Trusted Publisher for 0xWelt/votli, release.yml and environment pypi. Only the isolated publish job gets OIDC permission. Never store a PyPI API token in this repository.
+The read-only build checks the exact commit, tests both installations and builds from a Git archive. The isolated publish job uses PyPI Trusted Publishing for `0xWelt/votli`, `release.yml`, environment `pypi` restricted to the `main` branch. Keep credentials out of the repository. Once PyPI confirms both SHA-256 digests, the workflow creates `vX.Y.Z` and a GitHub Release with generated notes at the tested commit.
+
+To recover a failed release, rerun the original run or dispatch **PyPI release** from `main` with the full SHA of the version bump on main. Matching files are reused. Stop on mismatched or yanked files, conflicting tags, drafts or prereleases. Never move a published tag or rebuild from a different commit to fill a gap.
