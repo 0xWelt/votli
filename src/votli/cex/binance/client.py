@@ -64,6 +64,7 @@ PENDING = Endpoint(TRADE, 'current_all_open_orders', '/fapi/v1/openOrders')
 ALGOS = Endpoint(TRADE, 'current_all_algo_open_orders', '/fapi/v1/openAlgoOrders')
 ORDER = Endpoint(TRADE, 'query_order', '/fapi/v1/order')
 ORDERS = Endpoint(TRADE, 'all_orders', '/fapi/v1/allOrders')
+ALGO_HISTORY = Endpoint(TRADE, 'all_algo_orders', '/fapi/v1/allAlgoOrders')
 ALGO = Endpoint(TRADE, 'query_algo_order', '/fapi/v1/algoOrder')
 FILLS = Endpoint(TRADE, 'account_trade_list', '/fapi/v1/userTrades')
 PLACE = Endpoint(TRADE, 'new_order', '/fapi/v1/order', 'POST')
@@ -242,6 +243,7 @@ READS = (
     ALGOS,
     ORDER,
     ORDERS,
+    ALGO_HISTORY,
     ALGO,
     FILLS,
     KEY,
