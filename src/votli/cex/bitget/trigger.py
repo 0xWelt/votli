@@ -9,6 +9,8 @@ if TYPE_CHECKING:
 
 
 class NativeTrigger(CheckedTrigger[BitgetOrders]):
+    lookup_suffix = ' --trigger'
+
     def __init__(self, req: m.PlaceTriggerOrder):
         super().__init__(req)
         self.orders = BitgetOrders(self.child)

@@ -54,11 +54,7 @@ class Conditional[T: m.PositionedWrite](ABC):
             lookup += f'get-algo-order --symbol {self.symbol} --algo-client-id {self.client_id}'
         else:
             lookup += f'get-open-algo-orders --symbol {self.symbol}'
-        info['lookup'] = (
-            lookup
-            + self.lookup_suffix
-            + (' --trigger' if venue == 'bitget' and isinstance(self, Trigger) else '')
-        )
+        info['lookup'] = lookup + self.lookup_suffix
         emit(**info)
         return receipt_exit(ack.status)
 
@@ -108,6 +104,8 @@ class Conditional[T: m.PositionedWrite](ABC):
 
 
 class Trigger(Conditional[m.PlaceTriggerOrder]):
+    inferred_direction = False
+
     def __init__(self, req: m.PlaceTriggerOrder):
         super().__init__(req)
         self.child = req.underlying()
@@ -139,7 +137,7 @@ class Trigger(Conditional[m.PlaceTriggerOrder]):
             'triggerDirection': req.trigger_direction,
             'warning': 'An accepted trigger does not guarantee a fill. No linked protection is created.',
         }
-        if venue in ('okx', 'bitget'):
+        if self.inferred_direction:
             plan['warning'] = (
                 'The venue infers direction at acceptance. Price can cross in flight. '
                 + str(plan['warning'])

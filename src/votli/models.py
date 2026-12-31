@@ -715,6 +715,21 @@ class Capabilities(Model):
     trigger_filter: bool = False
     trigger_validity_hours: tuple[int, ...] = ()
     trigger_direction: Literal['explicit', 'inferred'] | None = None
+    trigger_order_types: tuple[Literal['market', 'limit'], ...] = Field(
+        default_factory=lambda data: tuple(
+            t
+            for t in ('market', 'limit')
+            if data.get('trigger_direction') and data.get(t + '_order')
+        )
+    )
+    trigger_price_types: tuple[Literal['last', 'mark'], ...] = Field(
+        default_factory=lambda data: ('last', 'mark') if data.get('trigger_direction') else ()
+    )
+    trigger_close_modes: tuple[Literal['hedge', 'one-way'], ...] = Field(
+        default_factory=lambda data: (
+            data.get('position_modes', ()) if data.get('trigger_direction') else ()
+        )
+    )
     reduce_only: bool = False
     hedge_reduce_only_via: Literal['position-side', 'trade-side', 'flag'] | None = None
     time_in_force: tuple[TimeInForce, ...] = ()
@@ -803,6 +818,10 @@ class Capabilities(Model):
 
     def _check_trigger(self, request: PlaceTriggerOrder) -> None:
         _need(self.trigger_direction is not None, 'trigger_direction')
+        _need(request.order_type in self.trigger_order_types, 'trigger_order_types')
+        _need(request.trigger_type in self.trigger_price_types, 'trigger_price_types')
+        if request.action == 'close':
+            _need(request.position_mode in self.trigger_close_modes, 'trigger_close_modes')
         if self.trigger_validity_hours and request.validity_hours is None:
             raise ValueError('Select a native trigger validity in hours')
         if request.validity_hours is not None:

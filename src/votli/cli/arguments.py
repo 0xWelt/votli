@@ -260,10 +260,13 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         hint = '开仓必填正整数杠杆，平仓省略'
     if model is s.PlaceOrder and name == 'unit':
         hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
-    if model is m.PlaceTriggerOrder and name == 'validity_hours' and caps.trigger_validity_hours:
-        hint = '必填，触发委托有效小时数，可选 ' + ', '.join(map(str, caps.trigger_validity_hours))
-    if model is m.PlaceTriggerOrder and name == 'trigger_type':
-        hint = '条件单价格依据，标记价或最新成交价'
+    if model is m.PlaceTriggerOrder:
+        hint = {
+            'validity_hours': '触发委托有效小时数',
+            'trigger_type': '触发参考价',
+            'order_type': '触发后的委托方式',
+            'position_mode': '条件平仓支持的持仓模式为 ' + ', '.join(caps.trigger_close_modes),
+        }.get(name, hint)
     if model is m.SetPositionMode and name == 'position_mode':
         hint = '目标持仓模式，影响范围由 --scope 和交易所决定'
     if name == 'position_side' and model is m.SetLeverage:
@@ -313,9 +316,18 @@ def register(
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
         hint = field_help(model, name, caps)
+        choices = {
+            (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
+            (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,
+            (m.PlaceTriggerOrder, 'validity_hours'): caps.trigger_validity_hours,
+        }.get((model, name))
         # Still parse unsupported inputs so callers get a structured capability error.
         binding = typer.Option(
-            default, '--' + name.replace('_', '-'), help=hint, hidden=not visible(model, name, caps)
+            default,
+            '--' + name.replace('_', '-'),
+            help=hint,
+            hidden=not visible(model, name, caps),
+            metavar='<' + '|'.join(map(str, choices)) + '>' if choices else None,
         )
         params.append(
             Parameter(name, Parameter.KEYWORD_ONLY, default=binding, annotation=annotation)

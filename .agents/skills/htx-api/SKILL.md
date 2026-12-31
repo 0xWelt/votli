@@ -13,6 +13,8 @@ Use the [Votli workflow](../votli/SKILL.md). Intercept private traffic and test 
 
 A standalone [strategy order](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b933812c9) uses `mark` for mark price. The [ordinary order](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19588768fe7) uses `market` for attached stops. Match the strategy client ID and one native ID before reporting acceptance.
 
+A standalone trigger uses the last traded price and a limit child. Verify the trigger direction before sending. HTX infers the direction on acceptance. The strategy endpoint does not document reduce-only on one-way triggers.
+
 A [V5 strategy lookup](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b96340830) needs its family and a unique native or client ID. Verify the contract, side and state before [cancellation](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b935d4997). The ID of a generated ordinary order is a separate reference.
 
 Use [V5 financial records](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b930b8bee) for contract bills. Keep the signed amount, currency and native type. Check the type before combining realized results, settlements, fees or funding.

@@ -347,7 +347,9 @@ class Derivative(CEX):
         if isinstance(request, m.PlaceTrailingStop):
             return await self.trailing(request).run(self.name)
         if isinstance(request, m.PlaceTriggerOrder):
-            return await self.trigger(request).run(self.name)
+            trigger = self.trigger(request)
+            trigger.inferred_direction = self.capabilities.trigger_direction == 'inferred'
+            return await trigger.run(self.name)
         raise TypeError('Unsupported request')
 
     async def _catalog(self, request: m.GetInstruments) -> Row:
