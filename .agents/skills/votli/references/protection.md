@@ -8,6 +8,8 @@ Use `trade place-algo-order` for an independent cash exit. Specify its actual bu
 
 If the intended side is in `bracketSides`, `--bracket LIMIT STOP` places a resting limit linked to a stop. Review its repricing rules and what happens on a partial fill. Do not combine it with explicit trigger legs.
 
+Some cash exits use a separate ID. If `cashAlgoTypes` lists the requested kind, pass it as `--algo-type` for `get-open-algo-orders`, `get-algo-order` and `cancel-algo-order`. Use the strategy ID for cancellation. Reconcile any triggered child separately.
+
 ## Protect an entry
 
 - For fixed prices check `attachedProtection` and `attachedTriggerTypes`. Use `--tp` or `--sl` for trigger levels and `--tp-type` or `--sl-type` for their sources. Verify any shared or fixed basis.
