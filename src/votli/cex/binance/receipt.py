@@ -320,7 +320,7 @@ def report(
         'environment': 'live',
         'action': action,
         'instId': symbol,
-        'sizeUnit': symbol[:-4],
+        'sizeUnit': symbol.partition('_')[0][:-4],
         'status': status,
         'warning': warning,
     }

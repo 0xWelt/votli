@@ -1,13 +1,15 @@
 """USDT linear perpetual contracts on HTX."""
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.htx import market, read
 from votli.cex.htx.client import Client
 from votli.cex.htx.read import NativeSettings
 from votli.cex.htx.trade import HTXOrders
+from votli.cex.products import native_contract
 from votli.cex.runtime import UnsupportedError, emit
 
 
@@ -15,7 +17,7 @@ if TYPE_CHECKING:
     from votli.cex.common import Row
 
 
-class HTX(Perpetual):
+class HTX(Derivative):
     name = 'htx'
     settings = NativeSettings
     capabilities = m.Capabilities(
@@ -68,9 +70,19 @@ class HTX(Perpetual):
 
     normalize_symbol = staticmethod(market.normalize)
     validate_client_id = staticmethod(read.client_id)
-    _instrument = staticmethod(market.instrument)
-    _instruments = staticmethod(market.instruments)
-    _parse_instrument = staticmethod(market.parse)
+
+    @classmethod
+    async def _instrument(cls, symbol: str) -> m.Instrument:
+        return await market.instrument(symbol, dated=cls.product == 'usdt_futures')
+
+    @classmethod
+    async def _instruments(cls) -> list[Row]:
+        return await market.instruments(dated=cls.product == 'usdt_futures')
+
+    @classmethod
+    def _parse_instrument(cls, item: Row) -> m.Instrument:
+        return market.parse(item, dated=cls.product == 'usdt_futures')
+
     _candles = staticmethod(market.candles)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
@@ -88,10 +100,10 @@ class HTX(Perpetual):
     async def _permissions() -> int:
         raise UnsupportedError('get_permissions')
 
-    @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    @classmethod
+    async def _read(cls, args: m.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
-            await market.instrument(args.symbol)
+            await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
         else:
             data = await read.query(Client(), args)
@@ -101,3 +113,18 @@ class HTX(Perpetual):
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await HTXOrders(args).run()
+
+
+class DeliveryOrders(HTXOrders):
+    product = 'usdt_futures'
+    instrument = staticmethod(partial(market.instrument, dated=True))
+
+
+class HTXFutures(HTX):
+    product = 'usdt_futures'
+    normalize_symbol = staticmethod(market.delivery_symbol)
+    capabilities = native_contract(HTX.capabilities, funding=False, margin_modes=('cross',))
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await DeliveryOrders(args).run()

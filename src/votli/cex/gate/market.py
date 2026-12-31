@@ -7,11 +7,12 @@ from votli import models as m
 from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
+from votli.cex.expiry import calendar, expiry
 from votli.cex.funding import entry
-from votli.cex.gate.client import BTC_PREFIX, PREFIX, get, prefix
+from votli.cex.gate.client import BTC_PREFIX, DELIVERY, PREFIX, get, prefix
 from votli.cex.interest import observation
 from votli.cex.prints import report, trade
-from votli.cex.rest import Call, fields, one, row, rows
+from votli.cex.rest import Call, decimal_string, fields, one, row, rows, text
 from votli.cex.runtime import UnsupportedError
 
 
@@ -27,10 +28,52 @@ def normalize(symbol: str) -> str:
     return symbol
 
 
+def delivery_symbol(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,32}_USDT_20[0-9]{6}', symbol):
+        raise ValueError('Expected a dated Gate USDT contract')
+    calendar(symbol[-6:])
+    return symbol
+
+
+def delivery_spec(data: Row) -> m.Instrument:
+    symbol = delivery_symbol(text(data.get('name')))
+    pair = symbol.rsplit('_', 1)[0]
+    if (
+        data.get('underlying') != pair
+        or data.get('type') != 'direct'
+        or data.get('in_delisting') is not False
+    ):
+        raise ValueError('Unavailable Gate delivery contract')
+    deadline = expiry(str(data.get('expire_time')) + '000', symbol[-6:])
+    minimum = positive(decimal_string(data.get('order_size_min')))
+    maximum = positive(decimal_string(data.get('order_size_max')))
+    if minimum % 1 or maximum % 1 or maximum < minimum:
+        raise ValueError('Invalid Gate order size limits')
+    return m.Instrument(
+        venue='gate',
+        product='usdt_futures',
+        symbol=symbol,
+        base=pair[:-5],
+        expires_at=deadline,
+        trading_status='not_delisting',
+        quantity_unit=m.QuantityUnit.CONTRACT,
+        contract_size=positive(data.get('quanto_multiplier')),
+        price_tick=positive(data.get('order_price_round')),
+        step=Decimal(1),
+        minimum=minimum,
+        limit_max=maximum,
+        market_min=minimum,
+        market_step=Decimal(1),
+        market_max=maximum,
+    )
+
+
 async def instrument(symbol: str) -> m.Instrument:
     data = row(await get(Call(prefix(symbol) + 'contracts/' + symbol)))
     if data.get('name') != symbol:
         raise ValueError('Gate instrument mismatch')
+    if prefix(symbol) == DELIVERY:
+        return delivery_spec(data)
     return parse_instrument(data, inverse=symbol == 'BTC_USD')
 
 
@@ -87,7 +130,9 @@ async def ticker(symbol: str) -> Row:
     }
 
 
-async def instruments(*, inverse: bool = False) -> list[Row]:
+async def instruments(*, inverse: bool = False, delivery: bool = False) -> list[Row]:
+    if delivery:
+        return rows(await get(Call(DELIVERY + 'contracts')))
     return rows(await get(Call((BTC_PREFIX if inverse else PREFIX) + 'contracts')))
 
 
@@ -113,6 +158,21 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
             )
         )
     )
+    if prefix(symbol) == DELIVERY:
+        return [
+            candle(
+                [
+                    str(i.get('t')) + '000',
+                    i.get('o'),
+                    i.get('h'),
+                    i.get('l'),
+                    i.get('c'),
+                    decimal_string(i.get('v')),
+                ],
+                quote_at=None,
+            )
+            for i in items
+        ]
     return [
         candle(
             [
@@ -190,6 +250,12 @@ async def trades(req: m.GetRecentTrades) -> Row:
 
 
 async def interest(symbol: str) -> Row:
+    if prefix(symbol) == DELIVERY:
+        product = row(await get(Call(DELIVERY + 'contracts/' + symbol)))
+        delivery_spec(product)
+        return observation(
+            symbol, product.get('name'), product.get('position_size'), None, scope='long_positions'
+        )
     item = one(
         rows(
             await get(

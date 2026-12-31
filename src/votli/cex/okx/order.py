@@ -7,6 +7,8 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from votli.cex.common import Row, positive, side
+from votli.cex.expiry import calendar
+from votli.cex.expiry import expiry as contract_expiry
 
 
 if TYPE_CHECKING:
@@ -34,7 +36,20 @@ def inverse_symbol(symbol: str) -> str:
     return symbol
 
 
+def delivery_symbol(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,24}-USD-[0-9]{6}', symbol):
+        raise ValueError('Expected an OKX inverse delivery contract')
+    calendar(symbol[-6:])
+    return symbol
+
+
+def instrument_type(symbol: str) -> str:
+    return 'SWAP' if symbol.endswith('-SWAP') else 'FUTURES'
+
+
 def product_name(symbol: str) -> str:
+    if instrument_type(symbol) == 'FUTURES':
+        return 'coin_futures'
     return 'coin_perpetual' if symbol.endswith('-USD-SWAP') else 'usdt_perpetual'
 
 
@@ -53,10 +68,11 @@ def product_terms(symbol: str, product: Row, *, action: str = 'open') -> Row:
     ):
         raise ValueError('盘前合约转换或规格变更状态不明确，暂停开仓')
     base = symbol.partition('-')[0]
-    inverse = product_name(symbol) == 'coin_perpetual'
+    inverse = product_name(symbol).startswith('coin_')
+    kind = instrument_type(symbol)
     required = {
         'instId': symbol,
-        'instType': 'SWAP',
+        'instType': kind,
         'ctValCcy': 'USD' if inverse else base,
         'ctType': 'inverse' if inverse else 'linear',
         'settleCcy': base if inverse else 'USDT',
@@ -67,7 +83,12 @@ def product_terms(symbol: str, product: Row, *, action: str = 'open') -> Row:
             raise ValueError(f'合约不可用或不匹配，检查 {key}')
     terms: Row = {'ruleType': rule, 'instCategory': product['instCategory']}
     expiry = product.get('expTime')
-    if expiry != '':
+    if kind == 'FUTURES':
+        delivery_symbol(symbol)
+        if rule != 'normal' or product.get('instFamily') != symbol.rsplit('-', 1)[0]:
+            raise ValueError('Unexpected OKX futures family')
+        terms['expTime'] = str(contract_expiry(expiry, symbol[-6:]))
+    elif expiry != '':
         if (
             not isinstance(expiry, str)
             or not re.fullmatch('[0-9]{13}', expiry)

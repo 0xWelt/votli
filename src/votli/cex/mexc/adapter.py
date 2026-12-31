@@ -4,7 +4,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.mexc import market, read
 from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import NativeSettings
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from votli.cex.common import Row
 
 
-class MEXC(Perpetual):
+class MEXC(Derivative):
     name = 'mexc'
     quote_currency = 'USDT'
     settings = NativeSettings

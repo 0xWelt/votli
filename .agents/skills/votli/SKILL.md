@@ -1,6 +1,6 @@
 ---
 name: votli
-description: Use the vt CLI for supported centralized exchanges, cash spot and perpetual markets, native order previews, authorized account checks and reconciliation of trading receipts.
+description: Use the vt CLI for supported centralized exchanges, cash spot, perpetuals and dated futures, native order previews, authorized account checks and reconciliation of trading receipts.
 ---
 
 # Votli
@@ -49,6 +49,20 @@ Use `vt --product usdc_perpetual capabilities` to select a venue. Keep `--venue 
 Run `vt --product coin_perpetual capabilities` first. Keep `--product coin_perpetual` on each command. Use `--unit contract` and check `contract_size` and `contract_value_currency` on the exact instrument. For these inverse contracts the face value is in USD and the settlement asset is the base coin. Never multiply the face value by a USD price. Check the reported units of turnover and open interest. Use `account get-balance --asset BTC` or the actual settlement coin, including `XBT` on KuCoin.
 
 BTC symbols are OKX `BTC-USD-SWAP`, Binance `BTCUSD_PERP`, Bybit `BTCUSD`, MEXC and Gate `BTC_USD`, KuCoin `XBTUSDM` and HTX `BTC-USD`. Gate currently covers only this inverse contract. For HTX use hedge mode and `--margin-mode native` with a limit price. This uses the current contract account leverage. Give a limit price for each attached trigger. An HTX public check cannot verify the account's order ceiling. No product selection authorizes a margin adjustment or trade.
+
+### Dated futures
+
+Start with `vt --product coin_futures capabilities` or `vt --product usdt_futures capabilities`. Select the exact series from `market get-instruments`. Inspect `market get-instrument --symbol SYMBOL` for the settlement asset, size rules, `expires_at` (UTC milliseconds) and `trading_status`. Recheck with `--check` before any authorized submission. An offline preview does not check expiry. Never roll to another date, substitute a perpetual or request perpetual funding for a dated contract.
+
+- `coin_futures` uses `--unit contract`. OKX and Binance encode a six-digit expiry, Bybit and KuCoin use quarterly month codes. HTX uses the exact dated contract code, hedge mode, `--margin-mode native` and limit orders. Its balances and rates cover the underlying asset. Supply the settlement `--asset` for inverse balances. Verify the exact expiry when inspecting positions, open orders or fills. An HTX page can include other expiries before filtering.
+- `usdt_futures` uses `--unit base` on Binance and Bybit, and `--unit contract` on Gate and HTX. Gate requires `--position-mode one-way`. HTX requires `--margin-mode cross`. Inspect `positionModes` and `orderMarginModes`. Never change an account setting to fit a request.
+
+Keep the product and complete symbol on every query, preview and receipt lookup. In thin markets a last trade and the book can have different timestamps. Report stale or missing prices without substituting other series.
+
+```sh
+vt --venue binance --product usdt_futures market get-instruments --help
+vt --venue okx --product coin_futures market get-instruments --help
+```
 
 ## Confirm perpetual intent
 

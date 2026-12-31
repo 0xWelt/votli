@@ -112,7 +112,7 @@ class Operation[**P]:
         return call
 
 
-class Market(Module['Perpetual']):
+class Market(Module['Derivative']):
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_recent_trades = Operation(m.GetRecentTrades)
@@ -175,7 +175,7 @@ class NativeBatch(Protocol):
     async def run(self) -> int: ...
 
 
-class Perpetual(CEX):
+class Derivative(CEX):
     algo_batch: ClassVar[Callable[[m.PlaceBatchAlgoOrders], NativeBatch]]
     amend_batch: ClassVar[Callable[[m.AmendBatchOrders], NativeBatch]]
     settings: ClassVar[type[Settings]]

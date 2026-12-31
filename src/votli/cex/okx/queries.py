@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from votli.cex.common import Row, net_size, number, positive, remaining
 from votli.cex.okx import client as okx
-from votli.cex.okx.order import check_size, price, protection
+from votli.cex.okx.order import check_size, instrument_type, price, protection
 
 
 ORDER_FIELDS = 'ordId clOrdId side posSide tdMode ordType px sz accFillSz avgPx state uTime'
@@ -90,7 +90,11 @@ def summary(row: Row, action: str) -> Row:
 
 async def scoped(path: str, symbol: str, auth: okx.Auth | None = None, **params: str) -> list[Row]:
     rows = await okx.get(path, auth, instId=symbol, **params)
-    if any(r.get('instId') != symbol or r.get('instType', 'SWAP') != 'SWAP' for r in rows):
+    if any(
+        r.get('instId') != symbol
+        or r.get('instType', instrument_type(symbol)) != instrument_type(symbol)
+        for r in rows
+    ):
         raise ValueError('响应标的与请求不一致')
     return rows
 
@@ -145,7 +149,7 @@ async def reserved(
     symbol: str, auth: okx.Auth, direction: object, margin: object, side: object
 ) -> Decimal:
     frozen = Decimal(0)
-    pending = await scoped(okx.PENDING, symbol, auth, instType='SWAP', limit='100')
+    pending = await scoped(okx.PENDING, symbol, auth, instType=instrument_type(symbol), limit='100')
     if len(pending) >= 100:
         raise ValueError('挂单页已满，无法确认全部冻结量')
     for order in pending:

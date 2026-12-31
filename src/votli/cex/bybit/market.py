@@ -1,4 +1,4 @@
-"""Public linear perpetual contract data."""
+"""Bybit V5 linear and inverse derivatives."""
 
 import re
 import time
@@ -10,6 +10,7 @@ from votli.cex.bybit.client import category as contract_category
 from votli.cex.bybit.client import get, records
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
+from votli.cex.expiry import calendar, expiry
 from votli.cex.funding import entry
 from votli.cex.interest import observation
 from votli.cex.prints import report, trade
@@ -17,8 +18,12 @@ from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
 
 
-def normalize(symbol: str, *, quote_currency: str = 'USDT') -> str:
+def normalize(symbol: str, *, quote_currency: str = 'USDT', dated: bool = False) -> str:
     suffix = 'PERP' if quote_currency == 'USDC' else quote_currency
+    if dated:
+        suffix += '[HMUZ][0-9]{2}' if quote_currency == 'USD' else '-[0-9]{2}[A-Z]{3}[0-9]{2}'
+        if quote_currency == 'USDT':
+            calendar(symbol.partition('-')[2])
     if not re.fullmatch('[A-Z0-9]{1,32}' + suffix, symbol):
         raise ValueError('Expected a native Bybit symbol for this settlement currency')
     return symbol
@@ -33,28 +38,35 @@ async def product(path: str, name: str) -> Row:
     return record
 
 
-async def instrument(symbol: str, *, quote_currency: str = 'USDT') -> m.Instrument:
+async def instrument(
+    symbol: str, *, quote_currency: str = 'USDT', dated: bool = False
+) -> m.Instrument:
     item = await product('instruments-info', symbol)
-    return parse_instrument(item, quote_currency=quote_currency)
+    return parse_instrument(item, quote_currency=quote_currency, dated=dated)
 
 
-def parse_instrument(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument:
-    symbol = normalize(str(item.get('symbol')), quote_currency=quote_currency)
+def parse_instrument(
+    item: Row, *, quote_currency: str = 'USDT', dated: bool = False
+) -> m.Instrument:
+    symbol = normalize(str(item.get('symbol')), quote_currency=quote_currency, dated=dated)
     inverse = quote_currency == 'USD'
-    base = symbol[:-3] if inverse else symbol[:-4]
+    pair = (symbol[:-3] if inverse else symbol.partition('-')[0]) if dated else symbol
+    base = pair[:-3] if inverse else pair[:-4]
+    kind = ('Inverse' if inverse else 'Linear') + ('Futures' if dated else 'Perpetual')
+    series = 'coin' if inverse else quote_currency.lower()
+    code = symbol[-3:] if inverse else symbol.partition('-')[2]
+    deadline = expiry(item.get('deliveryTime'), code) if dated else None
     if (
-        item.get('contractType') != ('InversePerpetual' if inverse else 'LinearPerpetual')
+        item.get('contractType') != kind
         or item.get('status') != 'Trading'
         or item.get('baseCoin') != base
         or item.get('quoteCoin') != quote_currency
         or item.get('settleCoin') != (base if inverse else quote_currency)
         or item.get('isPreListing') is not False
-        or item.get('deliveryTime') != '0'
+        or (not dated and item.get('deliveryTime') != '0')
         or item.get('unifiedMarginTrade') is not True
     ):
-        raise UnsupportedError(
-            'Expected an active unified Bybit perpetual', capability='instrument'
-        )
+        raise UnsupportedError('Expected an active unified Bybit contract', capability='instrument')
     lot = row(item.get('lotSizeFilter'))
     minimum = positive(lot.get('minOrderQty'))
     step = positive(lot.get('qtyStep'))
@@ -62,7 +74,9 @@ def parse_instrument(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument
         venue='bybit',
         quote=quote_currency,
         settle=base if inverse else quote_currency,
-        product='coin_perpetual' if inverse else quote_currency.lower() + '_perpetual',
+        product=series + ('_futures' if dated else '_perpetual'),
+        expires_at=deadline,
+        trading_status='Trading' if dated else None,
         inverse=inverse,
         contract_value_currency='USD' if inverse else None,
         symbol=symbol,

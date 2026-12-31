@@ -1,10 +1,11 @@
-"""Classic coin swaps have a contract-specific margin account and no market price type."""
+"""HTX classic swaps use contract accounts. Coin delivery contracts share a base account."""
 
 import re
 from decimal import Decimal
 
 from votli import models as m
 from votli.cex.common import Row, number, positive
+from votli.cex.expiry import calendar
 from votli.cex.fees import rates, schedule
 from votli.cex.funding import entry
 from votli.cex.htx import market
@@ -13,11 +14,13 @@ from votli.cex.htx.client import Client, envelope, public
 from votli.cex.htx.trade import HTXOrders
 from votli.cex.interest import observation
 from votli.cex.orders import Ack, Orders
+from votli.cex.products import native_contract
 from votli.cex.rest import decimal_string, fields, one, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError, emit, order_id
 
 
 PREFIX = '/swap-api/v1/swap_'
+DELIVERY = '/api/v1/contract_'
 ORDER = 'contract_code order_id order_id_str client_order_id direction offset volume price lever_rate status order_price_type trade_volume trade_avg_price created_at tp_trigger_price sl_trigger_price trigger_price order_price'
 POSITION = 'contract_code direction volume available frozen cost_open cost_hold profit_unreal lever_rate position_margin last_price'
 FILL = 'order_id_str trade_volume trade_price trade_turnover fee_asset trade_fee contract_code direction offset create_date role match_id'
@@ -29,14 +32,35 @@ def normalize(symbol: str) -> str:
     return symbol
 
 
-def parse(item: Row) -> m.Instrument:
-    name = normalize(text(item.get('contract_code')))
+def delivery_symbol(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,24}[0-9]{6}', symbol):
+        raise ValueError('Expected an HTX coin delivery contract')
+    calendar(symbol[-6:])
+    return symbol
+
+
+def family(symbol: str) -> str:
+    return PREFIX if symbol.endswith('-USD') else DELIVERY
+
+
+def account_key(symbol: str) -> dict[str, str]:
+    if family(symbol) == DELIVERY:
+        return {'symbol': delivery_symbol(symbol)[:-6]}
+    return {'contract_code': symbol}
+
+
+def parse(item: Row, *, dated: bool = False) -> m.Instrument:
+    name = (delivery_symbol if dated else normalize)(text(item.get('contract_code')))
     base = text(item.get('symbol'))
-    if name != base + '-USD' or item.get('contract_status') != 1 or item.get('delivery_time') != '':
-        raise ValueError('Unavailable HTX coin swap')
+    if item.get('contract_status') != 1 or (
+        name[:-6] != base if dated else name != base + '-USD' or item.get('delivery_time') != ''
+    ):
+        raise ValueError('Unavailable HTX coin contract')
     return m.Instrument(
         venue='htx',
-        product='coin_perpetual',
+        product='coin_futures' if dated else 'coin_perpetual',
+        trading_status='1' if dated else None,
+        expires_at=market.delivery_terms(item, name) if dated else None,
         symbol=name,
         base=base,
         quote='USD',
@@ -62,9 +86,29 @@ def scoped(items: object, symbol: str) -> list[Row]:
     return data
 
 
+def account(items: object, symbol: str) -> Row:
+    item = one(rows(items))
+    if any(item.get(k) != v for k, v in account_key(symbol).items()):
+        raise ValueError('Unexpected HTX account')
+    return item
+
+
+def select(items: object, symbol: str) -> list[Row]:
+    if family(symbol) == PREFIX:
+        return scoped(items, symbol)
+    records = rows(items)
+    if any(
+        i.get('symbol') != symbol[:-6]
+        or delivery_symbol(text(i.get('contract_code')))[:-6] != symbol[:-6]
+        for i in records
+    ):
+        raise ValueError('Unexpected HTX delivery family')
+    return [i for i in records if i['contract_code'] == symbol]
+
+
 async def instrument(symbol: str) -> m.Instrument:
-    raw = await public(PREFIX + 'contract_info', contract_code=symbol)
-    return parse(one(scoped(raw.get('data'), symbol)))
+    raw = await public(family(symbol) + 'contract_info', contract_code=symbol)
+    return parse(one(scoped(raw.get('data'), symbol)), dated=family(symbol) == DELIVERY)
 
 
 async def instruments() -> list[Row]:
@@ -72,7 +116,7 @@ async def instruments() -> list[Row]:
 
 
 async def interest(symbol: str) -> Row:
-    raw = await public(PREFIX + 'open_interest', contract_code=symbol)
+    raw = await public(family(symbol) + 'open_interest', contract_code=symbol)
     data = one(scoped(raw.get('data'), symbol))
     return observation(
         symbol,
@@ -108,20 +152,21 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
 
 
 async def signed(api: Client, method: str, symbol: str, **params: object) -> object:
-    status, reply = await api.request(PREFIX + method, {'contract_code': symbol, **params})
+    status, reply = await api.request(family(symbol) + method, {**account_key(symbol), **params})
     return envelope(status, reply, v5=False).get('data')
 
 
 async def fees(symbol: str, *, spot: bool) -> Row:
     if spot:
-        raise ValueError('Expected a swap')
-    item = one(scoped(await signed(Client(), 'fee', symbol), symbol))
+        raise ValueError('Expected a contract')
+    item = account(await signed(Client(), 'fee', symbol), symbol)
     return schedule(
         symbol,
         [
             rates(item.get(k + '_maker_fee'), item.get(k + '_taker_fee')) | {'effect': k}
             for k in ('open', 'close')
         ],
+        scope='family' if family(symbol) == DELIVERY else 'instrument',
     )
 
 
@@ -134,14 +179,20 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
-async def query(api: Client, req: m.ReadRequest) -> Row:
+async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
     if isinstance(req, m.GetBalance):
-        symbol = normalize(text(req.asset) + '-USD')
-        account = one(scoped(await signed(api, 'account_info', symbol), symbol))
+        if dated:
+            raw = await api.request(DELIVERY + 'account_info', {'symbol': req.asset})
+            balance = one(rows(envelope(*raw, v5=False).get('data')))
+            if balance.get('symbol') != req.asset:
+                raise ValueError('Unexpected HTX account')
+        else:
+            symbol = normalize(text(req.asset) + '-USD')
+            balance = account(await signed(api, 'account_info', symbol), symbol)
         return {
             'data': [
                 fields(
-                    account,
+                    balance,
                     'contract_code symbol margin_balance margin_available margin_position margin_frozen lever_rate',
                 )
             ]
@@ -150,7 +201,7 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
         return {
             'data': [
                 fields(i, POSITION)
-                for i in scoped(await signed(api, 'position_info', req.symbol), req.symbol)
+                for i in select(await signed(api, 'position_info', req.symbol), req.symbol)
             ]
         }
     if isinstance(req, m.GetOrder):
@@ -158,7 +209,12 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
     if isinstance(req, m.GetFills):
         limit = recent_limit(req.limit, 50)
         raw = await api.request(
-            '/swap-api/v3/swap_matchresults', {'contract': req.symbol, 'trade_type': 0}
+            '/api/v3/contract_matchresults' if dated else '/swap-api/v3/swap_matchresults',
+            {
+                'contract': req.symbol,
+                'trade_type': 0,
+                **({'symbol': req.symbol[:-6]} if dated else {}),
+            },
         )
         items = scoped(envelope(*raw, v5=True).get('data'), req.symbol)
         return {
@@ -168,14 +224,17 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
     if isinstance(req, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
         limit = recent_limit(req.limit, 50)
         path = 'openorders' if isinstance(req, m.GetOpenOrders) else 'tpsl_openorders'
-        page = row(await signed(api, path, req.symbol, page_size=limit))
-        items = scoped(page.get('orders'), req.symbol)
-        if len(items) > limit:
+        extra = {'contract_code': req.symbol} if dated and path == 'tpsl_openorders' else {}
+        page = row(await signed(api, path, req.symbol, page_size=limit, **extra))
+        records = rows(page.get('orders'))
+        items = select(records, req.symbol)
+        if len(records) > limit:
             raise ValueError('Unexpected page')
         return {
             'scope': path,
             'data': [fields(i, ORDER) for i in items],
-            'possiblyTruncated': len(items) == limit,
+            'possiblyTruncated': len(records) == limit
+            or number(decimal_string(page.get('total_page', 1))) > 1,
         }
     raise UnsupportedError(req.operation)
 
@@ -234,16 +293,14 @@ class CoinOrders(Orders):
             item = await detail(self.api, self.symbol, oid)
             if item.get('status') not in (3, 4):
                 raise ValueError('Expected active HTX order')
-            self.path = PREFIX + 'cancel'
-            self.data = {'contract_code': self.symbol, 'order_id': oid}
+            self.path = family(self.symbol) + 'cancel'
+            self.data = {**account_key(self.symbol), 'order_id': oid}
             return
         if not isinstance(req, m.PlaceOrder):
             raise UnsupportedError(req.operation)
-        self.path = PREFIX + 'order'
+        self.path = family(self.symbol) + 'order'
         self.data = self.placement(req)
-        item = one(
-            scoped(await signed(self.api, 'account_position_info', self.symbol), self.symbol)
-        )
+        item = account(await signed(self.api, 'account_position_info', self.symbol), self.symbol)
         leverage = positive(decimal_string(item.get('lever_rate')))
         if leverage % 1:
             raise ValueError('Invalid contract leverage')
@@ -253,7 +310,7 @@ class CoinOrders(Orders):
             pos = one(
                 [
                     i
-                    for i in scoped(item.get('positions'), self.symbol)
+                    for i in select(item.get('positions'), self.symbol)
                     if i.get('direction') == direction
                 ]
             )
@@ -286,7 +343,7 @@ class HTXInverse(HTX):
     product = 'coin_perpetual'
     capabilities = m.Capabilities(
         native_unit=m.QuantityUnit.CONTRACT,
-        native_margin_only=True,
+        order_margin_modes=('native',),
         balance_asset_required=True,
         operations=frozenset(
             {
@@ -329,8 +386,15 @@ class HTXInverse(HTX):
     )
     normalize_symbol = staticmethod(normalize)
     _instrument = staticmethod(instrument)
-    _parse_instrument = staticmethod(parse)
-    _instruments = staticmethod(instruments)
+
+    @classmethod
+    def _parse_instrument(cls, item: Row) -> m.Instrument:
+        return parse(item, dated=cls.product == 'coin_futures')
+
+    @staticmethod
+    async def _instruments() -> list[Row]:
+        return await instruments()
+
     _fees = staticmethod(fees)
     _funding = staticmethod(funding)
     _interest = staticmethod(interest)
@@ -347,16 +411,34 @@ class HTXInverse(HTX):
                 capability='attached_limit_protection',
             )
 
-    @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    @classmethod
+    async def _read(cls, args: m.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
         else:
-            result = await query(Client(), args)
+            result = await query(Client(), args, dated=cls.product == 'coin_futures')
         emit(venue='htx', action=args.operation, instId=getattr(args, 'symbol', None), **result)
         return 0
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await CoinOrders(args).run()
+
+
+class DeliveryOrders(CoinOrders):
+    product = 'coin_futures'
+
+
+class HTXCoinFutures(HTXInverse):
+    product = 'coin_futures'
+    normalize_symbol = staticmethod(delivery_symbol)
+    capabilities = native_contract(HTXInverse.capabilities, inverse=True, funding=False)
+
+    @staticmethod
+    async def _instruments() -> list[Row]:
+        return rows((await public(DELIVERY + 'contract_info')).get('data'))
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await DeliveryOrders(args).run()

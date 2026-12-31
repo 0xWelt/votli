@@ -133,7 +133,7 @@ async def query(args: m.ReadRequest, auth: BinanceAuth, *, settle: str = 'USDT')
         row = one([r for r in raw if r.get('asset') == settle])
         return result | {'data': [fields.balance(row)]}
     symbol = args.symbol
-    result.update(instId=symbol, sizeUnit=symbol[:-4])
+    result.update(instId=symbol, sizeUnit=symbol.partition('_')[0][:-4])
     if isinstance(args, m.Archive):
         return result | await history.fetch(auth, symbol, args.kind)
     if isinstance(args, (m.GetOpenOrders, m.GetOpenAlgoOrders)):

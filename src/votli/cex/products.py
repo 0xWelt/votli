@@ -9,6 +9,7 @@ def native_contract(
     funding: bool = True,
     inverse: bool = False,
     extra: tuple[type[m.Request], ...] = (),
+    margin_modes: tuple[str, ...] | None = None,
 ) -> m.Capabilities:
     # Opt in to individual operations. Account settings and mass actions have broader scopes.
     operations: set[type[m.Request]] = {
@@ -39,6 +40,7 @@ def native_contract(
         operations=source.operations.intersection(operations),
         native_unit=m.QuantityUnit.CONTRACT if inverse else source.native_unit,
         balance_asset_required=inverse,
+        order_margin_modes=margin_modes or source.order_margin_modes,
         entry_leverage_required=source.entry_leverage_required,
         position_modes=source.position_modes,
         limit_order=source.limit_order,

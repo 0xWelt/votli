@@ -6,13 +6,14 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.base import Perpetual
+from votli.cex.base import Derivative
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, market, receipt
 from votli.cex.binance.adapter import Binance
 from votli.cex.binance.fees import fees
 from votli.cex.candles import arrays, base_turnover
 from votli.cex.common import Row, number, positive
+from votli.cex.expiry import expiry
 from votli.cex.funding import entry
 from votli.cex.interest import observation
 from votli.cex.orders import Ack, Orders
@@ -32,8 +33,13 @@ def normalize(symbol: str) -> str:
     return symbol
 
 
-def parse(item: Row) -> m.Instrument:
-    symbol = normalize(text(item.get('symbol')))
+def normalize_future(symbol: str) -> str:
+    return market.delivery_symbol(symbol, inverse=True)
+
+
+def parse(item: Row, *, dated: bool = False) -> m.Instrument:
+    symbol = (normalize_future if dated else normalize)(text(item.get('symbol')))
+    deadline = expiry(item.get('deliveryDate'), symbol[-6:]) if dated else None
     pair = symbol.partition('_')[0]
     base = pair[:-3]
     if (
@@ -41,7 +47,7 @@ def parse(item: Row) -> m.Instrument:
         or item.get('baseAsset') != base
         or item.get('marginAsset') != base
         or item.get('quoteAsset') != 'USD'
-        or item.get('contractType') != 'PERPETUAL'
+        or item.get('contractType') not in (market.QUARTERLY if dated else ('PERPETUAL',))
         or item.get('contractStatus') != 'TRADING'
         or not fields.milliseconds(item.get('onboardDate'))
         <= time.time_ns() // 1_000_000
@@ -57,7 +63,9 @@ def parse(item: Row) -> m.Instrument:
     size = rules('MARKET_LOT_SIZE')
     return m.Instrument(
         venue='binance',
-        product='coin_perpetual',
+        product='coin_futures' if dated else 'coin_perpetual',
+        expires_at=deadline,
+        trading_status='TRADING' if dated else None,
         symbol=symbol,
         base=base,
         quote='USD',
@@ -84,8 +92,8 @@ async def info(symbol: str) -> Row:
     return one([i for i in await instruments() if i.get('symbol') == symbol])
 
 
-async def instrument(symbol: str) -> m.Instrument:
-    return parse(await info(symbol))
+async def instrument(symbol: str, *, dated: bool = False) -> m.Instrument:
+    return parse(await info(symbol), dated=dated)
 
 
 async def quote(endpoint: api.Endpoint, symbol: str) -> Row:
@@ -314,7 +322,9 @@ class CoinOrders(Orders):
                 req.price, price.get('minPrice'), price.get('maxPrice'), price.get('tickSize')
             )
 
-    parse_rules = staticmethod(parse)
+    @classmethod
+    def parse_rules(cls, item: Row) -> m.Instrument:
+        return parse(item, dated=cls.product == 'coin_futures')
 
     async def send(self) -> list[Ack]:
         res = await api.request(self.endpoint, self.auth, **self.params)
@@ -335,15 +345,22 @@ class CoinOrders(Orders):
         return [Ack('accepted', oid)]
 
 
-class BinanceInverse(Perpetual):
+class BinanceInverse(Derivative):
     name = 'binance'
     validate_client_id = staticmethod(fields.client_id)
     _fees = staticmethod(fees)
     product = 'coin_perpetual'
     capabilities = native_contract(Binance.capabilities, inverse=True)
-    _instrument = staticmethod(instrument)
+
+    @classmethod
+    async def _instrument(cls, symbol: str) -> m.Instrument:
+        return cls._parse_instrument(await info(symbol))
+
+    @classmethod
+    def _parse_instrument(cls, item: Row) -> m.Instrument:
+        return parse(item, dated=cls.product == 'coin_futures')
+
     _instruments = staticmethod(instruments)
-    _parse_instrument = staticmethod(parse)
     _reference = staticmethod(reference)
     _candles = staticmethod(candles)
     _funding = staticmethod(funding)
@@ -381,3 +398,18 @@ class BinanceInverse(Perpetual):
     @classmethod
     async def _write(cls, args: m.WriteRequest) -> int:
         return await CoinOrders(args).run()
+
+
+class DeliveryOrders(CoinOrders):
+    product = 'coin_futures'
+    instrument = staticmethod(partial(instrument, dated=True))
+
+
+class BinanceCoinFutures(BinanceInverse):
+    product = 'coin_futures'
+    capabilities = native_contract(Binance.capabilities, inverse=True, funding=False)
+    normalize_symbol = staticmethod(normalize_future)
+
+    @classmethod
+    async def _write(cls, args: m.WriteRequest) -> int:
+        return await DeliveryOrders(args).run()

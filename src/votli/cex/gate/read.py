@@ -4,6 +4,7 @@ import time
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex.gate.client import DELIVERY
 from votli.cex.rest import fields, recent_limit, row, rows, text
 from votli.cex.runtime import order_id as checked_id
 
@@ -177,6 +178,8 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
         raise TypeError('Use public ticker')
     if isinstance(req, m.GetPositions):
         mode = (await account(api)).get('position_mode')
+        if api.prefix == DELIVERY and mode != 'single':
+            raise ValueError('Gate delivery requires a verified single position mode')
         if mode not in ('dual', 'single'):
             raise ValueError('Unsupported Gate position mode')
         return {

@@ -34,6 +34,8 @@ class Instrument(Model):
     product: str = Field(default='usdt_perpetual', exclude_if=lambda v: v == 'usdt_perpetual')
     symbol: str
     base: str
+    expires_at: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    trading_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
     inverse: bool = Field(default=False, exclude_if=lambda v: not v)
     contract_value_currency: str | None = Field(default=None, exclude_if=lambda v: v is None)
     quote: str = 'USDT'
@@ -641,7 +643,7 @@ class Capabilities(Model):
 
     native_unit: QuantityUnit
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
-    native_margin_only: bool = False
+    order_margin_modes: tuple[str, ...] = ('cross', 'isolated')
     balance_asset_required: bool = False
     entry_leverage_required: bool = False
     max_size_scope: Literal['margin_mode', 'position_side', 'price_leverage'] | None = None
@@ -705,7 +707,7 @@ class Capabilities(Model):
 
     def _check_scope(self, request: Request) -> None:
         if isinstance(request, Directional):
-            _need((request.margin_mode == 'native') == self.native_margin_only, 'margin_mode')
+            _need(request.margin_mode in self.order_margin_modes, 'margin_mode')
         if isinstance(request, GetBalance):
             if self.balance_asset_required and request.asset is None:
                 raise ValueError('Select the native settlement asset')

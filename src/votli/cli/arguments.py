@@ -236,8 +236,8 @@ def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) ->
 
 def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
-    if name == 'margin_mode' and caps.native_margin_only:
-        hint = 'native，使用该产品唯一原生保证金账户，不切换模式'
+    if name == 'margin_mode' and len(caps.order_margin_modes) == 1:
+        hint = caps.order_margin_modes[0] + '，使用该产品原生保证金账户，不切换模式'
     if model is m.PlaceOrder and name == 'leverage':
         hint = '开仓必填正整数杠杆，平仓省略'
     if model is s.PlaceOrder and name == 'unit':
