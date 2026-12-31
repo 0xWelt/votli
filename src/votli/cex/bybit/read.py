@@ -6,6 +6,7 @@ from urllib.parse import unquote
 
 from votli import models as m
 from votli.cex.bybit.client import Client, records
+from votli.cex.positions import bounds
 from votli.cex.rest import fields, one, recent_limit, row, rows, text
 
 
@@ -90,8 +91,8 @@ async def history(api: Client, req: m.Archive) -> Row:
         path, keys = 'position/closed-pnl', CLOSED
     else:
         path, keys = 'execution/list', FILL
-    end = time.time_ns() // 1_000_000
-    query.update(startTime=end - 7 * 86_400_000 + 1, endTime=end)
+    start, end = bounds(req, time.time_ns() // 1_000_000)
+    query.update(startTime=start, endTime=end)
     seen: set[str] = set()
     data: list[Row] = []
     for _ in range(100):

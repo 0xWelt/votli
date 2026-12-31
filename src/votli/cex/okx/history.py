@@ -31,10 +31,14 @@ STREAMS = {
 }
 
 
-async def fetch(symbol: str, kind: str, auth: okx.Auth) -> Row:
+async def fetch(
+    symbol: str, kind: str, auth: okx.Auth, *, window: tuple[int, int] | None = None
+) -> Row:
     path, key, fields = STREAMS[kind]
     data: list[Row] = []
     params = {'instType': 'SWAP', 'limit': '100'}
+    if window:
+        params['after'] = str(window[1])
     seen: set[str] = set()
     while True:
         page = await queries.scoped(path, symbol, auth, **params)
@@ -46,10 +50,21 @@ async def fetch(symbol: str, kind: str, auth: okx.Auth) -> Row:
                 'after' in params and int(cursor) >= int(params['after'])
             ):
                 raise ValueError('历史分页重复或未前进')
+            if window and int(cursor) < window[0]:
+                break
             seen.add(cursor)
             data.append(queries.pick(row, fields))
-        if len(page) < 100:
+        if len(page) < 100 or (window and int(str(page[-1][key])) < window[0]):
             break
         params['after'] = str(page[-1][key])
         await sleep(0.55)
-    return {'action': 'history', 'instId': symbol, 'kind': kind, 'count': len(data), 'data': data}
+    result: Row = {
+        'action': 'history',
+        'instId': symbol,
+        'kind': kind,
+        'count': len(data),
+        'data': data,
+    }
+    if kind == 'positions':
+        result.update(source=path, windowMonths=3)
+    return result

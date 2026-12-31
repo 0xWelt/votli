@@ -44,6 +44,7 @@ class Bybit(CEX):
             }
         ),
         algo_client_lookup=True,
+        position_history_kind='closed_pnl',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=200,
         candle_limit=1000,
@@ -84,3 +85,12 @@ class Bybit(CEX):
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await BybitOrders(args).run()
+
+    def validate(self, request: m.Request) -> None:
+        super().validate(request)
+        if (
+            isinstance(request, m.GetPositionHistory)
+            and (window := request.window())
+            and window[1] - window[0] > 7 * 86_400_000
+        ):
+            raise ValueError('Bybit closed PnL accepts at most seven days per query')

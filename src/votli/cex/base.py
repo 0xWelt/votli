@@ -178,6 +178,8 @@ class CEX(ABC):
 
     def validate(self, request: m.Request) -> None:
         """Reject contradictory intent before transport or credential access."""
+        if isinstance(request, m.GetPositionHistory):
+            request.window()
         if isinstance(request, m.Write) and request.submit and request.check:
             raise ValueError('Cannot submit and check together')
         if isinstance(request, m.PlaceOrder):
@@ -298,6 +300,12 @@ class CEX(ABC):
             if isinstance(request, m.PlaceOrder):
                 event['effect'] = request.action
             if isinstance(request, m.Archive):
+                if isinstance(request, m.GetPositionHistory):
+                    from votli.cex.positions import position_history
+
+                    event = position_history(
+                        request, event, self.capabilities.position_history_kind
+                    )
                 event = export_history(event, request.export_dir)
             events.append(deepcopy(event))
             if self.sink:

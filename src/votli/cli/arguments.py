@@ -66,6 +66,8 @@ HELP = {
     'order': '逐笔重复指定 PRICE QUANTITY',
     'order_ids': '普通订单编号列表',
     'quantity': '原生数量，改单为新总量',
+    'start_time': '含起点的 UTC 毫秒时间戳，与 --end-time 一起提供',
+    'end_time': '不含终点的 UTC 毫秒时间戳，与 --start-time 一起提供',
     'export_dir': '历史记录仅导出到私有目录',
 }
 MULTI = {'--tp-pct', '--tp-quantities', '--order', '--order-ids'}

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.bitget.client import Client, get
+from votli.cex.positions import bounds
 from votli.cex.rest import Call, fields, identifier, one, recent_limit, row, rows, text
 
 
@@ -109,8 +110,8 @@ def fill(item: Row) -> Row:
 
 
 async def history(api: Client, req: m.Archive) -> Row:
-    end = time.time_ns() // 1_000_000
-    params: Row = {'limit': 100, 'startTime': end - 7 * 86_400_000 + 1, 'endTime': end}
+    start, end = bounds(req, time.time_ns() // 1_000_000)
+    params: Row = {'limit': 100, 'startTime': start, 'endTime': end}
     if isinstance(req, m.GetBills):
         path, group = 'account/bill', 'bills'
     else:
