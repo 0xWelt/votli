@@ -56,4 +56,4 @@ The installer links the entire `~/.agents/skills/votli` directory to the bundled
 
 ---
 
-[Contributing](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md) · [MIT](LICENSE) © 2026 0xWelt
+[Contributing](.github/CONTRIBUTING.md) · [Report a vulnerability](.github/SECURITY.md) · [MIT](LICENSE) © 2026 0xWelt

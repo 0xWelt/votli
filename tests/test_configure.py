@@ -142,83 +142,6 @@ def test_public_never_touches_config(
     wire.credentials.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    'kind', ['empty', 'partial', 'unknown', 'duplicate', 'control', 'invalid', 'oversize']
-)
-def test_reject_bad_file(
-    checkout: Path, wire: Mock, kind: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = checkout / '.env'
-    payload = b'OKX_API_KEY=fake-key\nOKX_SECRET_KEY=fake-secret\nOKX_PASSPHRASE=fake-pass\n'
-    samples = {
-        'empty': b'',
-        'partial': b'OKX_API_KEY=fake-key\n',
-        'unknown': payload + b'EXTRA=fake-extra\n',
-        'duplicate': payload + b'OKX_SECRET_KEY=fake-second\n',
-        'control': payload.replace(b'fake-key', b'fake-key\r'),
-        'invalid': payload + b'\xff',
-        'oversize': b'x' * (envfile.LIMIT + 1),
-    }
-    path.write_bytes(samples[kind])
-    path.chmod(0o600)
-    assert run('--venue okx login --migrate', '') == 1
-    wire.connect.assert_not_called()
-    wire.credentials.assert_not_called()
-    output = capsys.readouterr()
-    assert 'fake-' not in output.out + output.err
-
-
-@pytest.mark.parametrize(
-    'kind',
-    [
-        'wide',
-        'hardlink',
-        'symlink',
-        'dangling',
-        'fifo',
-        'directory',
-        'unsafe-root',
-        'unsafe-manifest',
-    ],
-)
-def test_unsafe_paths(checkout: Path, wire: Mock, kind: str) -> None:
-    path = checkout / '.env'
-    target = checkout / 'target'
-    target.write_bytes(b'original')
-    target.chmod(0o600)
-    if kind == 'wide':
-        path.write_bytes(b'bad')
-        path.chmod(0o644)
-    elif kind == 'hardlink':
-        path.hardlink_to(target)
-    elif kind in ('symlink', 'dangling'):
-        path.symlink_to(target if kind == 'symlink' else checkout / 'missing')
-    elif kind == 'fifo':
-        os.mkfifo(path, 0o600)
-    elif kind == 'directory':
-        path.mkdir()
-    elif kind == 'unsafe-root':
-        checkout.chmod(0o777)
-    else:
-        (checkout / 'pyproject.toml').chmod(0o666)
-    assert run('--venue okx login --migrate', '') == 1
-    assert target.read_bytes() == b'original'
-    assert not (checkout / 'missing').exists()
-    wire.connect.assert_not_called()
-    wire.credentials.assert_not_called()
-
-
-def test_unrelated_directory(checkout: Path, wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
-    other = checkout / 'unrelated'
-    other.mkdir()
-    (other / 'pyproject.toml').touch()
-    monkeypatch.chdir(other)
-    assert run('--venue okx login --migrate', '') == 1
-    wire.credentials.assert_not_called()
-    assert not (other / '.env').exists()
-    assert not (checkout / '.env').exists()
-
-
 def test_no_parent_search(checkout: Path, wire: Mock) -> None:
     (checkout.parent / '.env').write_text('bad-parent')
     wire.http.getresponse.return_value = wire.config
@@ -334,22 +257,19 @@ def test_global_lifecycle(
 
 
 @pytest.mark.parametrize('venue', ['okx', 'binance'])
-def test_migrate(venue: str, checkout: Path, wire: Mock) -> None:
-    ok = venue == 'okx'
-    file = checkout / ('.env' if ok else '.env.binance')
-    keys = envfile.KEYS if ok else envfile.BINANCE_KEYS
-    file.write_text(''.join(f'{k}={v}\n' for k, v in zip(keys, SPECIAL[: len(keys)], strict=True)))
-    file.chmod(0o600)
-    assert envfile.selected(venue) is None
+def test_login_only_uses_global_config(venue: str, checkout: Path, wire: Mock) -> None:
+    local = checkout / ('.env' if venue == 'okx' else '.env.binance')
+    local.write_text('ignored')
     prefix = f'--venue {venue} '
-    assert run(prefix + 'login --migrate', '') == 0
-    assert envfile.selected(venue) == SPECIAL[: len(keys)]
-    assert run(prefix + 'login --migrate', '') == 1
-    assert run(prefix + 'logout', '') == 0
-    assert envfile.selected(venue) is None
-    assert file.exists()
-    wire.connect.assert_not_called()
+    with pytest.raises(SystemExit) as result:
+        run(prefix + 'login --migrate', '')
+    assert result.value.code == 2
     wire.credentials.assert_not_called()
+    assert envfile.selected(venue) is None
+    assert run(prefix + 'login', '') == 0
+    assert envfile.selected(venue) == (FAKES if venue == 'okx' else FAKES[:2])
+    assert local.read_text() == 'ignored'
+    wire.connect.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -411,7 +331,7 @@ def test_interactive_venue(wire: Mock, capsys: pytest.CaptureFixture[str]) -> No
     wire.connect.assert_not_called()
 
 
-@pytest.mark.parametrize('action', ['login', 'logout', 'login --migrate'])
+@pytest.mark.parametrize('action', ['login', 'logout'])
 def test_cancel_choice(
     action: str, wire: Mock, checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -1,4 +1,4 @@
-"""Private per-user configuration. Legacy checkout files are read only on explicit migration."""
+"""Private per-user configuration."""
 
 import json
 import os
@@ -18,39 +18,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
 
-SOURCE = Path(__file__)
-NAME = '.env'
 KEYS = ('OKX_API_KEY', 'OKX_SECRET_KEY', 'OKX_PASSPHRASE')
-BINANCE_NAME = '.env.binance'
 BINANCE_KEYS = ('BINANCE_API_KEY', 'BINANCE_SECRET_KEY')
 LIMIT = 16 * 1024
-
-
-def validate_project(root: int) -> None:
-    directory = os.fstat(root)
-    manifest = os.stat('pyproject.toml', dir_fd=root, follow_symlinks=False)
-    if not stat.S_ISREG(manifest.st_mode) or any(
-        info.st_uid != os.geteuid() or info.st_mode & 0o022 for info in (directory, manifest)
-    ):
-        raise ValueError('项目根目录或 pyproject.toml 的所有者、类型或权限不安全')
-
-
-@contextmanager
-def project() -> Generator[int]:
-    """Anchor all lookups to the current directory, never a parent or a supplied path."""
-    try:
-        if os.name != 'posix' or SOURCE.resolve(strict=True) != Path.cwd() / 'src/votli/envfile.py':
-            raise ValueError('请在本项目源码根目录运行')
-        root = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            validate_project(root)
-            yield root
-        finally:
-            os.close(root)
-    except FileExistsError:
-        raise ValueError('凭据文件已存在，未覆盖') from None
-    except OSError, NotImplementedError:
-        raise ValueError('无法安全访问项目凭据文件，请检查路径、权限和文件系统支持') from None
 
 
 def validate_file(info: os.stat_result) -> None:
@@ -62,20 +32,6 @@ def validate_file(info: os.stat_result) -> None:
         or info.st_size > LIMIT
     ):
         raise ValueError('凭据文件必须是本人所有、权限 0600 的独立普通文件，最大 16 KiB')
-
-
-def _parse(data: bytes, keys: tuple[str, ...]) -> tuple[str, ...]:
-    if len(data) > LIMIT or not data.isascii():
-        raise ValueError('凭据文件大小或编码无效')
-    values: dict[str, str] = {}
-    for line in data.decode('ascii').removesuffix('\n').split('\n'):
-        key, separator, value = line.partition('=')
-        if not separator or key not in keys or key in values:
-            raise ValueError('凭据文件字段无效或重复')
-        values[key] = value
-    if len(values) != len(keys):
-        raise ValueError('凭据文件缺少必填字段')
-    return tuple(values[key] for key in keys)
 
 
 @dataclass(frozen=True, repr=False)
@@ -248,18 +204,6 @@ def logout(venue: str) -> bool:
         del sections[venue]
         publish(root, sections, before)
         return True
-
-
-def migrate(venue: str) -> None:
-    name, keys = (NAME, KEYS) if venue == 'okx' else (BINANCE_NAME, BINANCE_KEYS)
-    with project() as root:
-        data = read_bytes(root, name)
-        if data is None:
-            raise ValueError('没有找到旧配置')
-        values = _parse(data, keys)
-    save(venue, lambda: values)
-    if selected(venue) != values:
-        raise ValueError('迁移核对失败，原文件保留')
 
 
 def create(prompt: Callable[[], Auth]) -> None:

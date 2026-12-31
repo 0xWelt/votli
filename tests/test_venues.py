@@ -75,30 +75,6 @@ def test_config_files_independent(
     assert 'bin-secret' not in output.out + output.err
 
 
-@pytest.mark.parametrize('case', ['wrong-venue', 'duplicate', 'extra', 'mode', 'link', 'bad-char'])
-def test_invalid_binance_file(
-    case: str, wire: Mock, checkout: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    f = checkout / '.env.binance'
-    data = 'BINANCE_API_KEY=fake-key\nBINANCE_SECRET_KEY=fake-secret\n'
-    f.write_text(
-        {
-            'wrong-venue': 'OKX_API_KEY=fake-key',
-            'duplicate': data * 2,
-            'extra': data + 'UNKNOWN=x\n',
-            'bad-char': data.replace('fake-key', 'with space'),
-        }.get(case, data)
-    )
-    f.chmod(0o644 if case == 'mode' else 0o600)
-    if case == 'link':
-        f.rename(checkout / 'old')
-        f.symlink_to('old')
-    assert run(BIN + 'login --migrate', '') == 1
-    assert 'fake-' not in capsys.readouterr().err
-    wire.credentials.assert_not_called()
-    wire.connect.assert_not_called()
-
-
 def test_public_ticker(exchange: Exchange, wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:
     p = product('ANTUSDT', underlyingType='EQUITY', contractType='TRADIFI_PERPETUAL')
     exchange.respond(

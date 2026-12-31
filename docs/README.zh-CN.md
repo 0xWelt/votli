@@ -56,4 +56,4 @@ vt skill install
 
 ---
 
-[参与贡献](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md) · [MIT](../LICENSE) © 2026 0xWelt
+[参与贡献](../.github/CONTRIBUTING.md) · [安全反馈](../.github/SECURITY.md) · [MIT](../LICENSE) © 2026 0xWelt

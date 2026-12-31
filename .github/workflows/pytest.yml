@@ -31,7 +31,7 @@ jobs:
           uv build "$RUNNER_TEMP/source-tree" --out-dir "$PWD/dist"
           uv build "$RUNNER_TEMP/source-tree" --wheel --out-dir "$RUNNER_TEMP/direct"
           cmp dist/*.whl "$RUNNER_TEMP"/direct/*.whl
-          git ls-files -- ':!.env.example' | sort > "$RUNNER_TEMP/source"
+          git ls-files | sort > "$RUNNER_TEMP/source"
           tar tzf dist/*.tar.gz | cut -d/ -f2- | grep -vx PKG-INFO | sort | diff "$RUNNER_TEMP/source" -
           {
             git ls-files src/votli | cut -d/ -f2-
