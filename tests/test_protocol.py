@@ -62,8 +62,6 @@ def test_invalid_arguments(
 @pytest.mark.parametrize(
     ('command', 'action', 'venue', 'status'),
     [
-        ('--venue okx configure', 'configure', 'okx', 'created'),
-        ('--venue binance configure', 'configure', 'binance', 'created'),
         ('--venue okx login', 'login', 'okx', 'saved'),
         ('--venue binance logout', 'logout', 'binance', 'not_configured'),
         ('status', 'status', None, 'ok'),

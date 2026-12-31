@@ -31,38 +31,8 @@ def mode(root: int, name: str) -> int:
         return 0
 
 
-def legacy(root: int, source: Path | None) -> bool:
-    """Upgrade the previous real directory without traversing the old file link."""
-    with ExitStack() as stack:
-        old = directory(root, NAME, stack)
-        entry = mode(old, ENTRY)
-        if source is None:
-            if not stat.S_ISLNK(entry):
-                return False
-            os.unlink(ENTRY, dir_fd=old)
-            return True
-        if set(os.listdir(old)) - {ENTRY} or (entry and not stat.S_ISLNK(entry)):
-            raise ValueError('已有目录包含其他文件，请先移走 ~/.agents/skills/votli 再安装')
-
-        # A directory cannot be replaced directly with a link. Keep it intact until
-        # the new link exists, and never recursively delete a user directory.
-        backup = f'.votli-{secrets.token_hex(12)}'
-        os.rename(NAME, backup, src_dir_fd=root, dst_dir_fd=root)
-        try:
-            os.symlink(source, NAME, dir_fd=root)
-        except OSError:
-            os.rename(backup, NAME, src_dir_fd=root, dst_dir_fd=root)
-            raise
-        if entry:
-            os.unlink(ENTRY, dir_fd=old)
-        os.rmdir(backup, dir_fd=root)
-        return True
-
-
 def update(root: int, source: Path | None) -> bool:
     current = mode(root, NAME)
-    if stat.S_ISDIR(current):
-        return legacy(root, source)
     if source is None:
         if not stat.S_ISLNK(current):
             return False
@@ -72,7 +42,7 @@ def update(root: int, source: Path | None) -> bool:
         os.symlink(source, NAME, dir_fd=root)
         return True
     if not stat.S_ISLNK(current):
-        raise ValueError('安装路径已被普通文件占用')
+        raise ValueError('安装路径已被文件或目录占用')
     if os.readlink(NAME, dir_fd=root) == str(source):
         return False
     temp = f'.votli-{secrets.token_hex(12)}'

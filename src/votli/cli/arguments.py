@@ -20,7 +20,6 @@ if TYPE_CHECKING:
 
 COMMANDS = {
     'skill': '管理 Votli 用户级 Agent Skill',
-    'configure': '仅新建所选交易所的用户级明文配置',
     'login': '选择交易所并更新明文配置，--venue 跳过选择',
     'logout': '选择并移除该所本地配置，--venue 跳过选择',
     'capabilities': '离线列出适配器能力、命令与限制，--venue 仅查指定交易所',
@@ -64,7 +63,6 @@ HELP = {
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
     'unit': 'OKX 默认 contract；Binance 数量必须指定 base',
-    'no_protection': '明确同意 Binance 无附带保护',
     'side': 'buy 买入，sell 卖出',
     'order_type': 'limit 需指定 --price，market 不带价格',
     'position_side': 'long 或 short，平仓指持仓方向',
@@ -100,7 +98,6 @@ def normalize(args: list[str]) -> list[str]:
             if flag in {
                 '--submit',
                 '--check',
-                '--no-protection',
                 '--ordinary-only',
                 '--help',
             }:
@@ -136,8 +133,6 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, binance: 
 
     params = []
     for name, field in model.model_fields.items():
-        if name == 'no_protection' and not binance:
-            continue
         default = ... if field.is_required() else field.default
         annotation: Any = field.annotation
         if name == 'unit':
@@ -200,10 +195,6 @@ def command(binance: bool) -> Any:
     @app.command(help=COMMANDS['status'])
     def status() -> SimpleNamespace:
         return SimpleNamespace(action='status')
-
-    @app.command(help=COMMANDS['configure'])
-    def configure() -> SimpleNamespace:
-        return SimpleNamespace(action='configure')
 
     return get_command(app)
 

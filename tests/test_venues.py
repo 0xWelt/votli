@@ -40,7 +40,7 @@ def test_default_and_explicit_okx(capsys: pytest.CaptureFixture[str], wire: Mock
         '--venue= account get-permissions',
         'market get-ticker --symbol BTCUSDT --venue binance',
         '--venue okx --venue=binance account get-balance',
-        BIN + 'configure --key=' + FAKES[0],
+        BIN + 'login --key=' + FAKES[0],
         BIN + 'account get-permissions --submit',
         BIN + 'market get-ticker --symbol BTC-USDT-SWAP',
         BIN + 'market get-ticker --symbol ANTHROPICUSDT',
@@ -58,16 +58,15 @@ def test_no_fallback(cmd: str, wire: Mock, capsys: pytest.CaptureFixture[str]) -
     wire.connect.assert_not_called()
 
 
-def test_config_files_independent(
+def test_config_sections_independent(
     wire: Mock, checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     wire.credentials.side_effect = (*FAKES, 'bin-key', 'bin-secret')
-    assert run('configure', '') == 0
+    assert run('--venue okx login', '') == 0
     old = envfile.load()
-    assert run(BIN + 'configure', '') == 0
+    assert run(BIN + 'login', '') == 0
     assert envfile.load_binance() == envfile.BinanceAuth('bin-key', 'bin-secret')
     assert stat.S_IMODE((checkout.parent / '.votli/config.toml').stat().st_mode) == 0o600
-    assert run(BIN + 'configure', '') == 1
     assert envfile.load() == old
     assert wire.credentials.call_count == 5
     wire.connect.assert_not_called()
@@ -138,7 +137,7 @@ def test_key_permissions(
     exchange: Exchange, wire: Mock, checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (checkout / '.env').write_text('should not open OKX file')
-    assert run(BIN + 'configure', '') == 0
+    assert run(BIN + 'login', '') == 0
     capsys.readouterr()
     exchange.respond(
         {'dualSidePosition': True, 'canTrade': False, 'uid': 'hidden'},
@@ -236,7 +235,7 @@ def test_no_redirect_retry_or_error_echo(
         BIN
         + 'trade place-order --side sell --symbol BTCUSDT --position-side '
         + FAKES[0]
-        + ' --margin-mode cross --unit base --quantity 1 --order-type market --no-protection',
+        + ' --margin-mode cross --unit base --quantity 1 --order-type market',
         '--venue okx market get-ticker --symbol ANTUSDT --secret-key=' + FAKES[0],
         'account get-balance --' + FAKES[0] + ' --' + FAKES[0],
         '--venue=' + FAKES[0] + ' account get-balance',
@@ -260,7 +259,7 @@ def test_invalid_arguments_never_echo(
     [
         'trade place-order --side buy --symbol BTCUSDT --quantity 1 --order-type market --position-side short --margin-mode cross',
         'trade amend-order --symbol BTCUSDT --order-id 1 --quantity 1',
-        'trade place-batch-orders --side sell --symbol BTCUSDT --order 90 1 --position-side short --margin-mode cross --no-protection',
+        'trade place-batch-orders --side sell --symbol BTCUSDT --order 90 1 --position-side short --margin-mode cross',
     ],
 )
 def test_units_before_io(command: str, unit: str, exchange: Exchange, wire: Mock) -> None:
@@ -328,3 +327,20 @@ def test_help_for_all_operations(venue: str, capsys: pytest.CaptureFixture[str])
                 run(f'--venue {venue} {module} {command} --help', '')
             assert exc.value.code == 0
             assert command in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    'command',
+    [
+        'configure',
+        '--venue binance configure',
+        BIN
+        + 'trade place-order --symbol BTCUSDT --side sell --position-side short --margin-mode cross --unit base --quantity 1 --order-type market --no-protection',
+    ],
+)
+def test_removed_commands_fail_before_io(command: str, wire: Mock) -> None:
+    with pytest.raises(SystemExit) as result:
+        run(command, '')
+    assert result.value.code == 2
+    wire.credentials.assert_not_called()
+    wire.connect.assert_not_called()

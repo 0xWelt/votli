@@ -25,11 +25,11 @@ if TYPE_CHECKING:
 SPECIAL = ('fake#key!=+', r"fake$secret'\\==", 'fake#pass$' + '{LITERAL}="!~')
 
 
-def test_configure_and_check_account(
+def test_login_and_check_account(
     checkout: Path, wire: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     wire.credentials.side_effect = SPECIAL
-    assert run('configure', '') == 0
+    assert run('--venue okx login', '') == 0
     output = capsys.readouterr()
     assert '明文' in output.err
     assert all(v not in output.out + output.err for v in SPECIAL)
@@ -65,8 +65,6 @@ def test_configure_and_check_account(
         'posMode': 'long_short_mode',
         'supported': True,
     }
-    assert run('configure', '') == 1
-    assert wire.credentials.call_count == 3
     assert wire.http.request.call_count == 1
     assert path.stat().st_ino == info.st_ino
     assert path.stat().st_mtime_ns == info.st_mtime_ns
@@ -74,9 +72,9 @@ def test_configure_and_check_account(
 
 def test_help_and_argument_redaction(wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as err:
-        run('configure', '--help')
+        run('login', '--help')
     assert err.value.code == 0
-    assert 'vt configure' in capsys.readouterr().out
+    assert 'vt login' in capsys.readouterr().out
     for extra in (
         '--submit',
         'account get-permissions',
@@ -85,7 +83,7 @@ def test_help_and_argument_redaction(wire: Mock, capsys: pytest.CaptureFixture[s
         '--secret=' + FAKES[2],
     ):
         with pytest.raises(SystemExit) as err:
-            run('configure', extra)
+            run('login', extra)
         assert err.value.code == 2
         output = capsys.readouterr()
         assert all(v not in output.out + output.err for v in FAKES)
@@ -104,7 +102,7 @@ def test_help_and_argument_redaction(wire: Mock, capsys: pytest.CaptureFixture[s
     ],
 )
 def test_queries_reuse_credentials(action: str, wire: Mock) -> None:
-    assert run('configure', '') == 0
+    assert run('--venue okx login', '') == 0
     wire.http.getresponse.return_value = reply(code='50113')
     assert run(action, '') == 1
     assert wire.credentials.call_count == 3
@@ -115,7 +113,7 @@ def test_queries_reuse_credentials(action: str, wire: Mock) -> None:
 def test_submit_reuses_config_without_confirmation(
     wire: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert run('configure', '') == 0
+    assert run('--venue okx login', '') == 0
     load = Mock(wraps=envfile.load)
     monkeypatch.setattr(envfile, 'load', load)
     wire.http.getresponse.side_effect = [
@@ -151,7 +149,7 @@ def test_no_parent_search(checkout: Path, wire: Mock) -> None:
 
 def test_non_tty(checkout: Path, wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert run('configure', '') == 1
+    assert run('--venue okx login', '') == 1
     wire.credentials.assert_not_called()
     assert not (checkout / '.env').exists()
 
@@ -159,7 +157,7 @@ def test_non_tty(checkout: Path, wire: Mock, monkeypatch: pytest.MonkeyPatch) ->
 def test_saved_credentials_still_require_terminal(
     wire: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert run('configure', '') == 0
+    assert run('--venue okx login', '') == 0
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
     monkeypatch.setattr(envfile, 'load', Mock(side_effect=AssertionError))
     assert run('account get-permissions', '') == 1
@@ -174,7 +172,7 @@ def test_no_echo_fallback(checkout: Path, wire: Mock) -> None:
         pytest.fail('plain-text input reached')
 
     wire.credentials.side_effect = fallback
-    assert run('configure', '') == 1
+    assert run('--venue okx login', '') == 1
     assert not (checkout / '.env').exists()
 
 
@@ -183,7 +181,7 @@ def test_interrupted_inputs(
     checkout: Path, wire: Mock, failure: BaseException, capsys: pytest.CaptureFixture[str]
 ) -> None:
     wire.credentials.side_effect = [FAKES[0], failure]
-    assert run('configure', '') == (1 if isinstance(failure, OSError) else 130)
+    assert run('--venue okx login', '') == (1 if isinstance(failure, OSError) else 130)
     assert not list(checkout.glob('.env*'))
     output = capsys.readouterr()
     assert 'sensitive' not in output.err
@@ -193,24 +191,24 @@ def test_interrupted_inputs(
 def test_destination_created_during_input(checkout: Path) -> None:
     path = checkout.parent / '.votli/config.toml'
 
-    def concurrent_create() -> okx.Auth:
+    def concurrent_create() -> tuple[str, ...]:
         path.write_bytes(b'leave-this-alone')
         path.chmod(0o600)
-        return okx.Auth(*FAKES)
+        return FAKES
 
     with pytest.raises(ValueError, match='未覆盖'):
-        envfile.create(concurrent_create)
+        envfile.save('okx', concurrent_create)
     assert path.read_bytes() == b'leave-this-alone'
     assert not list((checkout.parent / '.votli').glob('.config-*'))
 
 
 def test_permissions_changed_during_input(checkout: Path) -> None:
-    def relax_permissions() -> okx.Auth:
+    def relax_permissions() -> tuple[str, ...]:
         (checkout.parent / '.votli').chmod(0o777)
-        return okx.Auth(*FAKES)
+        return FAKES
 
     with pytest.raises(ValueError, match='权限'):
-        envfile.create(relax_permissions)
+        envfile.save('okx', relax_permissions)
     assert not list((checkout.parent / '.votli').glob('*'))
 
 
@@ -223,7 +221,7 @@ def test_private_from_creation_and_failed_write(
         raise OSError(FAKES[1])
 
     monkeypatch.setattr(os, 'fsync', interrupt)
-    assert run('configure', '') == 1
+    assert run('--venue okx login', '') == 1
     assert not list((checkout.parent / '.votli').glob('*'))
     output = capsys.readouterr()
     assert all(v not in output.out + output.err for v in FAKES)

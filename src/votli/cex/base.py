@@ -133,10 +133,6 @@ class CEX(ABC):
 
     @staticmethod
     @abstractmethod
-    def configure() -> int: ...
-
-    @staticmethod
-    @abstractmethod
     async def _instrument(symbol: str) -> m.Instrument: ...
 
     @staticmethod
@@ -169,10 +165,8 @@ class CEX(ABC):
                     request.trigger_type,
                 )
             )
-            if request.action == 'close' and (protected or request.no_protection):
+            if request.action == 'close' and protected:
                 raise ValueError('Cannot attach protection to a close')
-            if self.capabilities.attached_protection and request.no_protection and protected:
-                raise ValueError('Conflicting protection')
         if isinstance(request, (m.PlaceBatchOrders, m.PlaceLadder)) and request.side != side(
             request.position_side, opening=True
         ):
