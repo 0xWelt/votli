@@ -26,39 +26,26 @@ COMMANDS = {
     'status': '查看所有交易所本地配置状态，--venue 仅查指定交易所，不联网',
     'get_instrument': '合约规格、原生单位与精度',
     'get_ticker': '公开行情',
-    'get_permissions': '核验认证、权限与持仓模式',
+    'get_permissions': '核验认证及交易所提供的权限信息',
     'get_balance': 'USDT 余额',
     'get_positions': '当前持仓',
     'get_position_history': '历史仓位，自动分页',
     'get_bills': '账单，自动分页',
     'place_order': '限价或市价开平仓，未指定保护时无附带保护',
-    'place_ladder': '等距限价开仓',
+    'place_ladder': '本地计算等距档位，原生批量限价开仓',
     'place_batch_orders': '逐笔指定限价开仓',
     'cancel_order': '按订单号撤单',
     'amend_order': '改限价或总数量',
     'get_open_orders': '普通挂单和待触发策略委托',
     'get_open_algo_orders': '待触发策略委托',
     'get_algo_order': '按策略标识查详情',
-    'place_algo_order': '为持仓创建固定数量止盈、止损或 OCO',
-    'amend_algo_order': '修改固定数量市价止盈止损或 OCO，须完整指定同类型参数',
-    'cancel_algo_order': '按 algoId 撤销指定平仓止盈止损或 OCO',
+    'place_algo_order': '为持仓创建固定数量止盈或止损',
+    'amend_algo_order': '修改单个固定数量市价止盈或止损',
+    'cancel_algo_order': '按策略标识撤销指定委托',
     'get_order': '订单详情',
     'get_fill_history': '历史成交，自动分页',
     'get_fills': '最近成交',
 }
-BINANCE = {
-    'get_position_history': '不支持原生历史仓位',
-    'get_bills': '近 89 天所选合约的收入流水',
-    'place_order': '原生限价或市价开平仓，无附带保护',
-    'place_ladder': '不支持原生阶梯',
-    'place_batch_orders': '原生批量限价开仓，2 至 5 笔，无附带保护',
-    'cancel_order': '按订单号撤单，至多 10 笔',
-    'amend_order': '修改普通限价开仓单的价格或总量',
-    'place_algo_order': '单个原生市价止盈或止损，不支持 OCO',
-    'amend_algo_order': '不支持原地修改策略',
-    'cancel_algo_order': '按策略号撤销单个条件平仓单',
-}
-
 HELP = {
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
@@ -70,7 +57,7 @@ HELP = {
     'tp_pct': '止盈幅度百分数，1 至 10 档',
     'sl_pct': '止损幅度百分数',
     'tp_quantities': '分档数量，合计须等于总量',
-    'order': '逐笔重复指定 PRICE QUANTITY，OKX 可追加 TP SL',
+    'order': '逐笔重复指定 PRICE QUANTITY',
     'order_ids': '普通订单编号列表',
     'quantity': '原生数量，改单为新总量',
     'export_dir': '历史记录仅导出到私有目录',
@@ -118,6 +105,39 @@ def normalize(args: list[str]) -> list[str]:
     return out
 
 
+def description(action: str, model: type[m.Request], caps: m.Capabilities) -> str:
+    if not caps.supports(model):
+        return '不支持此操作'
+    label = COMMANDS[action]
+    if model is m.PlaceOrder and not caps.attached_protection:
+        label = '原生限价或市价开平仓，无附带保护'
+    elif (model is m.PlaceAlgoOrder and caps.oco) or (model is m.AmendAlgoOrder and caps.amend_oco):
+        label += '，也支持 OCO'
+    elif model is m.AmendOrder:
+        if not caps.partial_amend:
+            label = '须同时提供新价格和新总量'
+        if caps.amend_replaces_order:
+            label += '，交易所将撤销原订单并异步重建'
+    elif model is m.PlaceBatchOrders:
+        label += f'，2 至 {caps.batch_limit} 笔'
+    elif model is m.CancelOrder:
+        label += f'，至多 {caps.cancel_limit} 笔'
+    return label
+
+
+def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
+    if not caps.supports(model):
+        return False
+    if model is m.PlaceOrder:
+        if name in ('tp', 'sl'):
+            return caps.attached_protection
+        if name in ('tp_pct', 'sl_pct', 'trigger_type'):
+            return caps.dynamic_protection
+        if name == 'tp_quantities':
+            return caps.split_take_profit
+    return name != 'algo_client_id' or caps.algo_client_lookup
+
+
 def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: str) -> None:
     caps = VENUES[venue].capabilities
 
@@ -147,15 +167,19 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: st
             annotation = list[str]
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
-        binding = typer.Option(default, '--' + name.replace('_', '-'), help=HELP.get(name))
+        hint = HELP.get(name)
+        if name == 'order' and caps.batch_protection:
+            hint = HELP[name] + '，可追加 TP SL'
+        # Still parse unsupported inputs so callers get a structured capability error.
+        binding = typer.Option(
+            default, '--' + name.replace('_', '-'), help=hint, hidden=not visible(model, name, caps)
+        )
         params.append(
             Parameter(name, Parameter.KEYWORD_ONLY, default=binding, annotation=annotation)
         )
     # Expose only this operation's fields to Typer, never arbitrary **kwargs.
     vars(parse)['__signature__'] = Signature(params)
-    label = BINANCE.get(action, COMMANDS[action]) if venue == 'binance' else COMMANDS[action]
-    if not caps.supports(model):
-        label = '不支持此操作'
+    label = description(action, model, caps)
     app.command(action.replace('_', '-'), help=label)(parse)
 
 

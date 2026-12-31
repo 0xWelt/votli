@@ -472,3 +472,14 @@ def test_trigger_receipt(
     result = json.loads(capsys.readouterr().out)['results'][0]
     if code == 6:
         assert result['lookup'] == f'vt --venue gate trade get-open-algo-orders --symbol {SYMBOL}'
+
+
+def test_rejected_preflight_did_not_send_order(
+    api: Wire, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.login()
+    api.reply(PRODUCT, [TICKER], transport.Response(401, b'{"label":"INVALID_KEY"}'))
+    assert run(OPEN) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data['status'] == data['results'][0]['status'] == 'not_sent'
+    assert all(c[0] == 'GET' for c in api.calls)

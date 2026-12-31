@@ -110,10 +110,6 @@ class BitgetOrders(Orders):
             )
             self.data.update(plan(req, leg))
         elif isinstance(req, m.AmendOrder):
-            if not leg.price or not leg.quantity:
-                raise UnsupportedError(
-                    'Bitget needs both price and new total quantity', capability='partial_amend'
-                )
             self.endpoint = 'modify-order'
             self.data.pop('marginCoin')
             self.items = [replace(leg, client_id=self.new_id())]

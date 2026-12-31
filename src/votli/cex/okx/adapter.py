@@ -379,6 +379,8 @@ class OKX(CEX):
         dynamic_protection=True,
         split_take_profit=True,
         oco=True,
+        amend_oco=True,
+        partial_amend=True,
         batch_limit=20,
         cancel_limit=20,
     )

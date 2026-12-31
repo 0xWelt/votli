@@ -13,7 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from votli import envfile
+from votli import VENUES, envfile
 from votli.cex.okx import client as okx
 
 from tests.helpers import CLIENT_ID, FAKES, LONG, PRODUCT, reply, run, success
@@ -347,4 +347,28 @@ def test_cancel_choice(
     assert path.read_bytes() == before
     assert wire.credentials.call_count == 3
     assert 'SENSITIVE' not in capsys.readouterr().err
+    wire.connect.assert_not_called()
+
+
+def test_all_venues_choose_and_remove_independently(
+    wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert VENUES.keys() == envfile.FIELDS.keys()
+    configured = {}
+    for index, venue in enumerate(VENUES, 1):
+        expected = ('fake-' + venue, 'fake-secret-' + venue, 'fake-pass-' + venue)[
+            : len(envfile.FIELDS[venue])
+        ]
+        wire.confirm.side_effect = [str(index)]
+        wire.credentials.side_effect = expected
+        assert run('login', '') == 0
+        output = capsys.readouterr()
+        assert json.loads(output.out)['venue'] == venue
+        assert not any(value in output.out + output.err for value in expected)
+        configured[venue] = expected
+        assert {name: envfile.selected(name) for name in envfile.configured()} == configured
+    for venue in VENUES:
+        assert run(f'--venue {venue} logout', '') == 0
+        configured.pop(venue)
+        assert {name: envfile.selected(name) for name in envfile.configured()} == configured
     wire.connect.assert_not_called()

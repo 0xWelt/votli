@@ -278,6 +278,11 @@ AlgoWrite = PlaceAlgoOrder | CancelAlgoOrder
 WriteRequest = PlaceOrder | PlaceLadder | PlaceBatchOrders | AmendOrder | CancelOrder | AlgoWrite
 
 
+def _need(enabled: bool, feature: str) -> None:
+    if not enabled:
+        raise UnsupportedError(feature, capability=feature)
+
+
 class Capabilities(Model):
     """An operation is unavailable unless its exact request type is enabled."""
 
@@ -290,6 +295,8 @@ class Capabilities(Model):
     dynamic_protection: bool = False
     split_take_profit: bool = False
     oco: bool = False
+    amend_oco: bool = False
+    partial_amend: bool = False
     algo_client_lookup: bool = False
     amend_replaces_order: bool = False
     batch_limit: int = Field(default=0, ge=0)
@@ -306,37 +313,42 @@ class Capabilities(Model):
     def check(self, request: Request) -> None:
         self.require(type(request))
 
-        def need(enabled: bool, feature: str) -> None:
-            if not enabled:
-                raise UnsupportedError(feature, capability=feature)
-
         if isinstance(request, PlaceOrder):
-            if request.order_type == 'market':
-                need(self.market_order, 'market_order')
-            else:
-                need(self.limit_order, 'limit_order')
-            if request.tp is not None or request.sl is not None:
-                need(self.attached_protection, 'attached_protection')
-            if any(
-                v is not None
-                for v in (
-                    request.tp_pct,
-                    request.sl_pct,
-                    request.tp_quantities,
-                    request.trigger_type,
-                )
-            ):
-                need(self.dynamic_protection, 'dynamic_protection')
-            if len(request.tp_pct or ()) > 1 or request.tp_quantities is not None:
-                need(self.split_take_profit, 'split_take_profit')
+            self._check_order(request)
         elif isinstance(request, PlaceBatchOrders):
-            need(len(request.order) <= self.batch_limit, 'batch_limit')
+            _need(len(request.order) <= self.batch_limit, 'batch_limit')
             if any(len(row) > 2 for row in request.order):
-                need(self.batch_protection, 'batch_protection')
+                _need(self.batch_protection, 'batch_protection')
+        elif isinstance(request, AmendOrder) and (
+            (request.price is None) != (request.quantity is None)
+        ):
+            _need(self.partial_amend, 'partial_amend')
         elif isinstance(request, CancelOrder):
-            need(len(request.order_ids) <= self.cancel_limit, 'cancel_limit')
+            _need(len(request.order_ids) <= self.cancel_limit, 'cancel_limit')
         elif isinstance(request, PlaceAlgoOrder):
             if request.tp is not None and request.sl is not None:
-                need(self.oco, 'oco')
+                _need(self.oco, 'oco')
+                if isinstance(request, AmendAlgoOrder):
+                    _need(self.amend_oco, 'amend_oco')
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
-            need(self.algo_client_lookup, 'algo_client_lookup')
+            _need(self.algo_client_lookup, 'algo_client_lookup')
+
+    def _check_order(self, request: PlaceOrder) -> None:
+        if request.order_type == 'market':
+            _need(self.market_order, 'market_order')
+        else:
+            _need(self.limit_order, 'limit_order')
+        if request.tp is not None or request.sl is not None:
+            _need(self.attached_protection, 'attached_protection')
+        if any(
+            v is not None
+            for v in (
+                request.tp_pct,
+                request.sl_pct,
+                request.tp_quantities,
+                request.trigger_type,
+            )
+        ):
+            _need(self.dynamic_protection, 'dynamic_protection')
+        if len(request.tp_pct or ()) > 1 or request.tp_quantities is not None:
+            _need(self.split_take_profit, 'split_take_profit')

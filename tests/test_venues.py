@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import envfile
+from votli import VENUES, envfile
 
 from tests.binance_fixtures import product, quote
 from tests.helpers import FAKES, LONG, run, success
@@ -316,7 +316,7 @@ def test_invalid_write_switches(
     wire.connect.assert_not_called()
 
 
-@pytest.mark.parametrize('venue', ['okx', 'binance'])
+@pytest.mark.parametrize('venue', list(VENUES))
 def test_help_for_all_operations(venue: str, capsys: pytest.CaptureFixture[str]) -> None:
     from votli.cex.base import OPERATIONS
 
@@ -326,7 +326,27 @@ def test_help_for_all_operations(venue: str, capsys: pytest.CaptureFixture[str])
             with pytest.raises(SystemExit) as exc:
                 run(f'--venue {venue} {module} {command} --help', '')
             assert exc.value.code == 0
-            assert command in capsys.readouterr().out
+            output = capsys.readouterr().out
+            assert command in output
+            caps = VENUES[venue].capabilities
+            supported = caps.supports(group[action])
+            assert ('不支持此操作' in output) == (not supported)
+            if not supported:
+                assert '--submit' not in output
+            elif action == 'place_order':
+                assert ('--tp ' in output) == caps.attached_protection
+                assert ('--tp-pct ' in output) == caps.dynamic_protection
+                assert ('--tp-quantities ' in output) == caps.split_take_profit
+            elif action == 'place_batch_orders':
+                assert ('TP SL' in output) == caps.batch_protection
+            elif action == 'place_algo_order':
+                assert ('OCO' in output) == caps.oco
+            elif action == 'amend_algo_order':
+                assert ('OCO' in output) == caps.amend_oco
+            elif action == 'get_algo_order':
+                assert ('--algo-client-id' in output) == caps.algo_client_lookup
+            elif action == 'amend_order':
+                assert ('异步重建' in output) == caps.amend_replaces_order
 
 
 @pytest.mark.parametrize(

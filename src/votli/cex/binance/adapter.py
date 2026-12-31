@@ -155,6 +155,7 @@ class Binance(CEX):
             }
         ),
         market_order=True,
+        partial_amend=True,
         limit_order=True,
         algo_client_lookup=True,
         batch_limit=5,

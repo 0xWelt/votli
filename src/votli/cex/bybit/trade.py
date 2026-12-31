@@ -47,10 +47,6 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
 def stop(req: m.PlaceAlgoOrder, leg: Leg) -> tuple[str, Row]:
     data: Row = {'symbol': req.symbol, 'positionIdx': index(req.position_side)}
     if leg.tp and leg.sl:
-        if isinstance(req, m.AmendAlgoOrder):
-            raise UnsupportedError(
-                'Cannot amend a bound pair by one leg ID', capability='amend_oco'
-            )
         data.update(
             tpslMode='Partial',
             takeProfit=leg.tp,

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from votli import models as m
 from votli.cex.common import Row, positive, side
-from votli.cex.runtime import UnsupportedError, emit, receipt_exit, require_terminal
+from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit, require_terminal
 
 
 if TYPE_CHECKING:
@@ -294,7 +294,14 @@ class Orders(ABC):
             emit(**self.preview(await self.check()))
             await self.prepare()
             require_terminal()
-        except ValueError, OSError, KeyboardInterrupt, EOFError, asyncio.CancelledError:
+        except (
+            ValueError,
+            RejectedError,
+            OSError,
+            KeyboardInterrupt,
+            EOFError,
+            asyncio.CancelledError,
+        ):
             emit(
                 venue=self.venue,
                 action=self.req.action,

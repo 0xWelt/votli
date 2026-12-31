@@ -137,3 +137,25 @@ def test_feature_is_independent_of_operation() -> None:
         assert adapter.capabilities.operations <= {
             model for group in OPERATIONS.values() for model in group.values()
         }
+
+
+@pytest.mark.parametrize(
+    ('venue', 'operation', 'capability'),
+    [
+        ('bitget', 'amend-order --order-id 1 --price 90000', 'partial_amend'),
+        (
+            'bybit',
+            'amend-algo-order --algo-id 1 --quantity 1 --unit base --position-side short --margin-mode cross --tp 1 --sl 2',
+            'amend_oco',
+        ),
+    ],
+)
+def test_specific_amendment_flags(venue: str, operation: str, capability: str) -> None:
+    from votli.cli.arguments import arguments
+
+    adapter = VENUES[venue]()
+    request = arguments(adapter, ('trade ' + operation + ' --symbol BTCUSDT').split())
+    assert isinstance(request, m.Request)
+    with pytest.raises(UnsupportedError) as exc:
+        asyncio.run(adapter.execute(request))
+    assert exc.value.capability == capability

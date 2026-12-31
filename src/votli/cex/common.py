@@ -1,4 +1,4 @@
-"""Validation, order references and private exports shared by both adapters."""
+"""Validation, order references and private exports shared by venue adapters."""
 
 import json
 import re
