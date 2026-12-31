@@ -33,6 +33,27 @@ vt skill install
 
 安装器将 `~/.agents/skills/votli` 整个目录软链接到工具自带的 Skill。工具路径变化后重新运行 `vt skill install`。用 `vt skill uninstall` 仅移除链接。
 
+## 仓库动态
+
+<a href="https://github.com/0xWelt/votli/pulse">
+  <img src="https://repobeats.axiom.co/api/embed/e1e5333674b9763cf0d43bd97ac3210464ba64de.svg" alt="Votli 近 30 天的项目动态" />
+</a>
+
+## 贡献者
+
+<a href="https://github.com/0xWelt/votli/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=0xWelt/votli" alt="Votli 贡献者" />
+</a>
+
+## 星标历史
+
+<a href="https://www.star-history.com/?type=timeline&amp;repos=0xWelt%2Fvotli">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=0xwelt%2Fvotli&amp;type=timeline&amp;legend=top-left&amp;theme=dark" />
+    <img src="https://api.star-history.com/chart?repos=0xwelt%2Fvotli&amp;type=timeline&amp;legend=top-left" alt="Votli 开源以来的 GitHub 星标数量" width="880" />
+  </picture>
+</a>
+
 ---
 
 [参与贡献](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md) · [MIT](../LICENSE) © 2026 0xWelt

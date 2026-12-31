@@ -33,6 +33,27 @@ For local development, use `uv tool install -e .`. Reload your agent to discover
 
 The installer links the entire `~/.agents/skills/votli` directory to the bundled skill. If the tool moves, run `vt skill install` again. Use `vt skill uninstall` to remove only the link.
 
+## Repo Status
+
+<a href="https://github.com/0xWelt/votli/pulse">
+  <img src="https://repobeats.axiom.co/api/embed/e1e5333674b9763cf0d43bd97ac3210464ba64de.svg" alt="Votli activity over the past 30 days" />
+</a>
+
+## Contributors
+
+<a href="https://github.com/0xWelt/votli/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=0xWelt/votli" alt="Votli contributors" />
+</a>
+
+## Star History
+
+<a href="https://www.star-history.com/?type=timeline&amp;repos=0xWelt%2Fvotli">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=0xwelt%2Fvotli&amp;type=timeline&amp;legend=top-left&amp;theme=dark" />
+    <img src="https://api.star-history.com/chart?repos=0xwelt%2Fvotli&amp;type=timeline&amp;legend=top-left" alt="GitHub stars since Votli launched" width="880" />
+  </picture>
+</a>
+
 ---
 
 [Contributing](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md) · [MIT](LICENSE) © 2026 0xWelt
