@@ -1,4 +1,7 @@
-"""USDT linear perpetual contracts on KuCoin."""
+"""Native KuCoin perpetual products."""
+
+from functools import partial
+from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.base import Perpetual
@@ -6,11 +9,17 @@ from votli.cex.kucoin import market, read
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import NativeSettings
 from votli.cex.kucoin.trade import KuCoinOrders
+from votli.cex.products import native_contract
 from votli.cex.runtime import UnsupportedError, client_id, emit
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
 
 
 class KuCoin(Perpetual):
     name = 'kucoin'
+    settlement = 'USDT'
     settings = NativeSettings
     capabilities = m.Capabilities(
         operations=frozenset(
@@ -76,11 +85,22 @@ class KuCoin(Perpetual):
                 capability='attached_trigger_types',
             )
 
-    normalize_symbol = staticmethod(market.normalize)
+    @classmethod
+    def normalize_symbol(cls, symbol: str) -> str:
+        return market.normalize(symbol, settle=cls.settlement)
+
     validate_client_id = staticmethod(client_id)
-    _instrument = staticmethod(market.instrument)
+
+    @classmethod
+    async def _instrument(cls, symbol: str) -> m.Instrument:
+        return await market.instrument(symbol, settle=cls.settlement)
+
     _instruments = staticmethod(market.instruments)
-    _parse_instrument = staticmethod(market.parse)
+
+    @classmethod
+    def _parse_instrument(cls, data: Row) -> m.Instrument:
+        return market.parse(data, settle=cls.settlement)
+
     _candles = staticmethod(market.candles)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
@@ -95,16 +115,31 @@ class KuCoin(Perpetual):
         emit(venue='kucoin', **await read.permissions())
         return 0
 
-    @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    @classmethod
+    async def _read(cls, args: m.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
-            await market.instrument(args.symbol)
+            await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
         else:
-            data = await read.query(Client(), args)
+            data = await read.query(Client(), args, settle=cls.settlement)
         emit(venue='kucoin', action=args.operation, instId=getattr(args, 'symbol', None), **data)
         return 0
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await KuCoinOrders(args).run()
+
+
+class USDCOrders(KuCoinOrders):
+    product = 'usdc_perpetual'
+    instrument = staticmethod(partial(market.instrument, settle='USDC'))
+
+
+class KuCoinUSDC(KuCoin):
+    product = 'usdc_perpetual'
+    settlement = 'USDC'
+    capabilities = native_contract(KuCoin.capabilities)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await USDCOrders(args).run()

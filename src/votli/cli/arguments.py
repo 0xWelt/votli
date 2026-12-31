@@ -317,17 +317,17 @@ def command(venue: str, product: str = 'usdt_perpetual') -> Any:
             help={'market': '行情和产品规格', 'account': '账户', 'trade': '委托和成交'}[name],
         )
 
-    @app.command(help=COMMANDS['skill'], hidden=product == 'spot')
+    @app.command(help=COMMANDS['skill'], hidden=product != 'usdt_perpetual')
     def skill(operation: Literal['install', 'uninstall']) -> SimpleNamespace:
         if operation not in ('install', 'uninstall'):
             fail()
         return SimpleNamespace(action='skill', operation=operation)
 
-    @app.command(help=COMMANDS['login'], hidden=product == 'spot')
+    @app.command(help=COMMANDS['login'], hidden=product != 'usdt_perpetual')
     def login() -> SimpleNamespace:
         return SimpleNamespace(action='login')
 
-    @app.command(help=COMMANDS['logout'], hidden=product == 'spot')
+    @app.command(help=COMMANDS['logout'], hidden=product != 'usdt_perpetual')
     def logout() -> SimpleNamespace:
         return SimpleNamespace(action='logout')
 
@@ -335,7 +335,7 @@ def command(venue: str, product: str = 'usdt_perpetual') -> Any:
     def capabilities() -> SimpleNamespace:
         return SimpleNamespace(action='capabilities')
 
-    @app.command(help=COMMANDS['status'], hidden=product == 'spot')
+    @app.command(help=COMMANDS['status'], hidden=product != 'usdt_perpetual')
     def status() -> SimpleNamespace:
         return SimpleNamespace(action='status')
 
@@ -359,8 +359,8 @@ def arguments(venue: CEX, args: list[str]) -> SimpleNamespace | m.Request:
         return SimpleNamespace(action='skill_path')
     try:
         prefix = 'vt' if venue.name == 'okx' else f'vt --venue {venue.name}'
-        if venue.product == 'spot':
-            prefix += ' --product spot'
+        if venue.product != 'usdt_perpetual':
+            prefix += f' --product {venue.product}'
         parsed = command(venue.name, venue.product).main(
             args=normalize(args),
             prog_name=prefix,

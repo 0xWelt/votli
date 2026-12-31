@@ -119,10 +119,10 @@ async def history(api: Client, req: m.Archive) -> Row:
     raise ValueError('Bybit history page limit reached')
 
 
-async def query(api: Client, req: m.ReadRequest) -> Row:
+async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
     if isinstance(req, m.GetBalance):
         account = one(
-            records(await api.get('account/wallet-balance', accountType='UNIFIED', coin='USDT'))
+            records(await api.get('account/wallet-balance', accountType='UNIFIED', coin=settle))
         )
         if account.get('accountType') != 'UNIFIED':
             raise ValueError('Unexpected account type')
@@ -130,7 +130,7 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
             'data': [
                 fields(i, 'coin equity walletBalance unrealisedPnl locked')
                 for i in rows(account.get('coin'))
-                if i.get('coin') == 'USDT'
+                if i.get('coin') == settle
             ]
         }
     if isinstance(req, m.GetTicker):

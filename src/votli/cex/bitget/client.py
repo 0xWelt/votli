@@ -13,8 +13,17 @@ PRODUCT = 'USDT-FUTURES'
 PREFIX = '/api/v2/mix/'
 
 
+def currency(symbol: str) -> str:
+    return 'USDC' if symbol.endswith('PERP') else 'USDT'
+
+
+def product_type(symbol: str) -> str:
+    return currency(symbol) + '-FUTURES'
+
+
 class Client:
-    def __init__(self) -> None:
+    def __init__(self, settle: str = 'USDT') -> None:
+        self.settle = settle
         self.key, self.secret, self.passphrase = credential('bitget')
 
     def sign(self, method: str, path: str, query: str, body: bytes) -> dict[str, str]:
@@ -29,7 +38,9 @@ class Client:
         }
 
     async def get(self, path: str, **query: object) -> object:
-        return await get(Call(PREFIX + path, {'productType': PRODUCT, **query}), self)
+        return await get(
+            Call(PREFIX + path, {'productType': self.settle + '-FUTURES', **query}), self
+        )
 
 
 async def get(call: Call, client: Client | None = None) -> object:

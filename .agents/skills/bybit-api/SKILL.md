@@ -36,3 +36,5 @@ Check category and symbol when reading [fee rates](https://bybit-exchange.github
 [V5 batch creation](https://bybit-exchange.github.io/docs/v5/order/batch-place) accepts conditional parameters. For a single linear symbol, [active conditional orders](https://bybit-exchange.github.io/docs/v5/order/create-order) are limited to ten. Always verify asynchronous acceptance.
 
 [Add or reduce margin](https://bybit-exchange.github.io/docs/v5/position/manual-add-margin) uses a signed delta at most four decimals and an explicit position index. Check positionIM.
+
+For USDC perpetuals use category `linear`, the native `PERP` suffix and a matching `settleCoin`. Verify the current [position-mode table](https://bybit-exchange.github.io/docs/v5/position/position-mode).

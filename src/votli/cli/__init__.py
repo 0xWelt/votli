@@ -70,13 +70,14 @@ def select(argv: list[str], response: Response) -> tuple[CEX, list[str]]:
             ['-h'],
             ['--help'],
         )
-        if local_action or (response.action == 'capabilities' and '--product' not in options):
+        metadata = local_action or response.action == 'capabilities'
+        if metadata and '--product' not in options:
             # Only local commands may use another registry for their parser.
             product = next(key for key, venues in PRODUCTS.items() if name in venues)
             adapter = PRODUCTS[product][name]
             if response.action == 'capabilities':
                 response.product = product
-        elif response.action == 'capabilities' and not explicit:
+        elif metadata and not explicit:
             adapter = next(iter(PRODUCTS[product].values()))
         else:
             raise UnsupportedError('Unavailable product for this venue', capability='product')

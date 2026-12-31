@@ -45,19 +45,19 @@ CASH = {
 }
 
 
-def normalize(symbol: str) -> str:
-    if not re.fullmatch(r'[A-Z0-9]{1,32}USDTM', symbol):
-        raise ValueError('Expected a KuCoin USDT perpetual')
+def normalize(symbol: str, *, settle: str = 'USDT') -> str:
+    if not re.fullmatch(r'[A-Z0-9]{1,32}' + re.escape(settle) + 'M', symbol):
+        raise ValueError('Expected a KuCoin perpetual for this currency')
     return symbol
 
 
-def parse(item: Row) -> m.Instrument:
-    symbol = normalize(text(item.get('symbol')))
+def parse(item: Row, *, settle: str = 'USDT') -> m.Instrument:
+    symbol = normalize(text(item.get('symbol')), settle=settle)
     base = text(item.get('baseCurrency'))
     if (
-        symbol != base + 'USDTM'
-        or item.get('quoteCurrency') != 'USDT'
-        or item.get('settleCurrency') != 'USDT'
+        symbol != base + settle + 'M'
+        or item.get('quoteCurrency') != settle
+        or item.get('settleCurrency') != settle
         or item.get('isInverse') is not False
         or 'expireDate' not in item
         or item['expireDate'] is not None
@@ -67,6 +67,9 @@ def parse(item: Row) -> m.Instrument:
     lot = positive(decimal_string(item.get('lotSize')))
     return m.Instrument(
         venue='kucoin',
+        quote=settle,
+        settle=settle,
+        product=settle.lower() + '_perpetual',
         symbol=symbol,
         base=base,
         quantity_unit=m.QuantityUnit.CONTRACT,
@@ -92,8 +95,8 @@ async def info(symbol: str) -> Row:
     return data
 
 
-async def instrument(symbol: str) -> m.Instrument:
-    return parse(await info(symbol))
+async def instrument(symbol: str, *, settle: str = 'USDT') -> m.Instrument:
+    return parse(await info(symbol), settle=settle)
 
 
 async def ticker(symbol: str) -> Row:

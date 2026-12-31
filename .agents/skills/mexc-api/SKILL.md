@@ -10,3 +10,5 @@ Use the [Votli workflow](../votli/SKILL.md). Keep account access and trades out 
 - Check [cash orders](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/new-order) and [cash order status](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/query-order). Keep alphanumeric IDs. A response may omit the client ID.
 - Check [contract rules](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-info) and [order parameters](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/place-order). Preserve contract units, margin mode, native directional codes, existing leverage and the external order ID.
 - Treat a missing ID as unknown. Reconcile by [external ID](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-order-by-external-id) before any further action. A placement receipt alone cannot establish TP or SL status.
+
+Native linear contracts include `_USDC`. Require the matching quote and settlement coins, API availability and explicit contract size.

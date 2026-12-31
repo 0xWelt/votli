@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from votli import models as m
 from votli.cex.bitget import market, read
-from votli.cex.bitget.client import ORIGIN, PREFIX, PRODUCT, Client
+from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
 from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack, Leg, Orders
 from votli.cex.rest import Call, one, row, rows, text
@@ -107,7 +107,11 @@ class BitgetOrders(Orders):
         super().__init__(req)
         if isinstance(req, m.CancelAlgoOrder) and req.trigger:
             self.lookup_suffix = ' --trigger'
-        self.data: Row = {'productType': PRODUCT, 'symbol': self.symbol, 'marginCoin': 'USDT'}
+        self.data: Row = {
+            'productType': product_type(self.symbol),
+            'symbol': self.symbol,
+            'marginCoin': currency(self.symbol),
+        }
         leg = self.items[0]
         if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
             self.data['marginMode'] = 'crossed' if req.margin_mode == 'cross' else 'isolated'
@@ -154,11 +158,13 @@ class BitgetOrders(Orders):
 
     async def prepare(self) -> None:
         req = self.req
-        self.api = Client()
+        self.api = Client(currency(self.symbol))
         if (await read.permissions(self.api))['canTrade'] is not True:
             raise ValueError('Bitget order permission unavailable')
-        account = row(await self.api.get('account/account', symbol=self.symbol, marginCoin='USDT'))
-        if account.get('posMode') != self.mode or account.get('marginCoin') != 'USDT':
+        account = row(
+            await self.api.get('account/account', symbol=self.symbol, marginCoin=self.api.settle)
+        )
+        if account.get('posMode') != self.mode or account.get('marginCoin') != self.api.settle:
             raise UnsupportedError('Bitget position mode mismatch', capability='position_mode')
         if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceAlgoOrder)):
             expected = 'crossed' if req.margin_mode == 'cross' else 'isolated'

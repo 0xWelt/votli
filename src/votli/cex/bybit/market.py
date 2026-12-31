@@ -1,4 +1,4 @@
-"""Public linear USDT perpetual rules."""
+"""Public linear perpetual contract data."""
 
 import re
 import time
@@ -15,9 +15,10 @@ from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
 
 
-def normalize(symbol: str) -> str:
-    if not re.fullmatch('[A-Z0-9]{1,32}USDT', symbol):
-        raise ValueError('Expected a native Bybit linear USDT symbol')
+def normalize(symbol: str, *, settle: str = 'USDT') -> str:
+    suffix = 'PERP' if settle == 'USDC' else 'USDT'
+    if not re.fullmatch('[A-Z0-9]{1,32}' + suffix, symbol):
+        raise ValueError('Expected a native Bybit symbol for this settlement currency')
     return symbol
 
 
@@ -29,31 +30,34 @@ async def product(path: str, name: str) -> Row:
     return record
 
 
-async def instrument(symbol: str) -> m.Instrument:
+async def instrument(symbol: str, *, settle: str = 'USDT') -> m.Instrument:
     item = await product('instruments-info', symbol)
-    return parse_instrument(item)
+    return parse_instrument(item, settle=settle)
 
 
-def parse_instrument(item: Row) -> m.Instrument:
-    symbol = normalize(str(item.get('symbol')))
+def parse_instrument(item: Row, *, settle: str = 'USDT') -> m.Instrument:
+    symbol = normalize(str(item.get('symbol')), settle=settle)
     if (
         item.get('contractType') != 'LinearPerpetual'
         or item.get('status') != 'Trading'
         or item.get('baseCoin') != symbol[:-4]
-        or item.get('quoteCoin') != 'USDT'
-        or item.get('settleCoin') != 'USDT'
+        or item.get('quoteCoin') != settle
+        or item.get('settleCoin') != settle
         or item.get('isPreListing') is not False
         or item.get('deliveryTime') != '0'
         or item.get('unifiedMarginTrade') is not True
     ):
         raise UnsupportedError(
-            'Expected an active unified Bybit USDT perpetual', capability='instrument'
+            'Expected an active unified Bybit perpetual', capability='instrument'
         )
     lot = row(item.get('lotSizeFilter'))
     minimum = positive(lot.get('minOrderQty'))
     step = positive(lot.get('qtyStep'))
     return m.Instrument(
         venue='bybit',
+        quote=settle,
+        settle=settle,
+        product=settle.lower() + '_perpetual',
         symbol=symbol,
         base=symbol[:-4],
         quantity_unit=m.QuantityUnit.BASE,

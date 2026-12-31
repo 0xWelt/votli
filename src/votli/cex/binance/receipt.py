@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from votli.cex.binance import fields
 from votli.cex.binance.intent import CAUTION
 from votli.cex.common import Row, number, positive, references
+from votli.cex.products import trade_prefix
 from votli.cex.runtime import receipt_exit
 
 
@@ -282,10 +283,7 @@ def classify(action: str, items: list[Row], reply: Reply) -> tuple[list[Row], ob
     return results, safe if isinstance(data, list) else safe[0]
 
 
-PREFIX = 'vt --venue binance trade'
-
-
-def lookup(symbol: str, row: Row) -> str:
+def lookup(symbol: str, row: Row, *, product: str = 'usdt_perpetual') -> str:
     cmd, option, key = next(
         x
         for x in (
@@ -296,10 +294,12 @@ def lookup(symbol: str, row: Row) -> str:
         )
         if x[2] in row
     )
-    return f'{PREFIX} {cmd} --symbol {symbol} {option} {row[key]}'
+    return f'{trade_prefix("binance", product)} {cmd} --symbol {symbol} {option} {row[key]}'
 
 
-def report(action: str, items: list[Row], reply: Reply | None) -> tuple[Row, int]:
+def report(
+    action: str, items: list[Row], reply: Reply | None, *, product: str = 'usdt_perpetual'
+) -> tuple[Row, int]:
     symbol = str(items[0]['instId'])
     results, raw = (
         classify(action, items, reply)
@@ -314,7 +314,7 @@ def report(action: str, items: list[Row], reply: Reply | None) -> tuple[Row, int
         warning = '提交结果未知，禁止直接重试。请先按 lookup 查单，再复查成交、持仓与保护。'
     for row in results:
         if row['status'] == 'unknown':
-            row['lookup'] = lookup(symbol, row)
+            row['lookup'] = lookup(symbol, row, product=product)
     result: Row = {
         'venue': 'binance',
         'environment': 'live',
@@ -345,6 +345,7 @@ def report(action: str, items: list[Row], reply: Reply | None) -> tuple[Row, int
         ]
         if ids:
             result['cancelPreview'] = (
-                f'{PREFIX} cancel-order --symbol {symbol} --order-ids ' + ' '.join(ids)
+                f'{trade_prefix("binance", product)} cancel-order --symbol {symbol} --order-ids '
+                + ' '.join(ids)
             )
     return result, receipt_exit(status)

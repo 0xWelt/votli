@@ -36,3 +36,5 @@ Read [futures commission](https://developers.binance.com/docs/derivatives/usds-m
 [Modify multiple orders](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Modify-Multiple-Orders) uses a PUT with at most five orders. Send both effective values after reading current orders.
 
 [Modify isolated margin](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Modify-Isolated-Position-Margin) with type 1 or 2 and the expected position side. Verify the isolated wallet.
+
+USDⓈ-M USDC perpetuals use the same hostname. Require exact quote and margin assets in [exchange information](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Exchange-Information).

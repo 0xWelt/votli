@@ -70,7 +70,7 @@ def capabilities(venue: str | None, product: str = 'usdt_perpetual') -> None:
     emit(
         action='capabilities',
         scope='adapter',
-        defaultVenue=DEFAULT_VENUE,
+        defaultVenue=DEFAULT_VENUE if DEFAULT_VENUE in PRODUCTS[product] else None,
         product=product,
         **({'defaultPositionMode': 'hedge'} if product == 'usdt_perpetual' else {}),
         accountChecked=False,

@@ -38,7 +38,7 @@ async def product(symbol: str) -> Row:
     products = await instruments()
     matches = [p for p in products if p.get('symbol') == symbol]
     if len(matches) != 1:
-        raise UnsupportedError('找不到唯一的 Binance USDT 永续合约')
+        raise UnsupportedError('找不到唯一的 Binance 合约')
     p = matches[0]
     return validate_product(symbol, p)
 
@@ -56,8 +56,9 @@ def validate_product(symbol: str, p: Row) -> Row:
         not valid
         or p.get('pair') != symbol
         or p.get('baseAsset') != symbol[:-4]
-        or p.get('marginAsset') != 'USDT'
-        or p.get('quoteAsset') != 'USDT'
+        or symbol[-4:] not in ('USDT', 'USDC')
+        or p.get('marginAsset') != symbol[-4:]
+        or p.get('quoteAsset') != symbol[-4:]
         or p.get('status') != 'TRADING'
         or not milliseconds(p.get('onboardDate')) <= now < milliseconds(p.get('deliveryDate'))
     ):

@@ -71,7 +71,7 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
-async def query(api: Client, req: m.ReadRequest) -> Row:
+async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
     if isinstance(req, m.GetBalance):
         return {
             'data': [
@@ -79,6 +79,7 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
                     i, 'currency availableBalance cashBalance frozenBalance equity unrealized bonus'
                 )
                 for i in rows(await api.read('account/assets'))
+                if i.get('currency') == settle
             ]
         }
     if isinstance(req, m.GetPositions):
