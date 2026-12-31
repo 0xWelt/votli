@@ -1,0 +1,211 @@
+"""KuCoin linear futures and shared public market data."""
+
+import re
+import time
+
+from votli import models as m
+from votli.cex.book import snapshot
+from votli.cex.candles import candle
+from votli.cex.common import Row, positive
+from votli.cex.funding import entry
+from votli.cex.interest import observation
+from votli.cex.kucoin.client import public
+from votli.cex.prices import epoch_ms
+from votli.cex.prints import report, trade
+from votli.cex.rest import decimal_string, row, rows, text
+
+
+INTERVALS = {
+    '1m': 1,
+    '5m': 5,
+    '15m': 15,
+    '30m': 30,
+    '1h': 60,
+    '2h': 120,
+    '4h': 240,
+    '8h': 480,
+    '12h': 720,
+    '1d': 1440,
+    '1w': 10080,
+}
+CASH = {
+    '1m': '1min',
+    '3m': '3min',
+    '5m': '5min',
+    '15m': '15min',
+    '30m': '30min',
+    '1h': '1hour',
+    '2h': '2hour',
+    '4h': '4hour',
+    '6h': '6hour',
+    '8h': '8hour',
+    '12h': '12hour',
+    '1d': '1day',
+    '1w': '1week',
+}
+
+
+def normalize(symbol: str) -> str:
+    if not re.fullmatch(r'[A-Z0-9]{1,32}USDTM', symbol):
+        raise ValueError('Expected a KuCoin USDT perpetual')
+    return symbol
+
+
+def parse(item: Row) -> m.Instrument:
+    symbol = normalize(text(item.get('symbol')))
+    base = text(item.get('baseCurrency'))
+    if (
+        symbol != base + 'USDTM'
+        or item.get('quoteCurrency') != 'USDT'
+        or item.get('settleCurrency') != 'USDT'
+        or item.get('isInverse') is not False
+        or 'expireDate' not in item
+        or item['expireDate'] is not None
+        or item.get('status') != 'Open'
+    ):
+        raise ValueError('Unavailable KuCoin perpetual')
+    lot = positive(decimal_string(item.get('lotSize')))
+    return m.Instrument(
+        venue='kucoin',
+        symbol=symbol,
+        base=base,
+        quantity_unit=m.QuantityUnit.CONTRACT,
+        contract_size=positive(decimal_string(item.get('multiplier'))),
+        price_tick=positive(decimal_string(item.get('tickSize'))),
+        minimum=lot,
+        step=lot,
+        market_step=lot,
+        market_min=lot,
+        market_max=positive(decimal_string(item.get('marketMaxOrderQty'))),
+        limit_max=positive(decimal_string(item.get('maxOrderQty'))),
+    )
+
+
+async def instruments() -> list[Row]:
+    return rows(await public('/api/v1/contracts/active'))
+
+
+async def info(symbol: str) -> Row:
+    data = row(await public('/api/v1/contracts/' + symbol))
+    if data.get('symbol') != symbol:
+        raise ValueError('KuCoin product mismatch')
+    return data
+
+
+async def instrument(symbol: str) -> m.Instrument:
+    return parse(await info(symbol))
+
+
+async def ticker(symbol: str) -> Row:
+    data = await info(symbol)
+    return {
+        'lastPrice': decimal_string(data.get('lastTradePrice')),
+        'markPrice': decimal_string(data.get('markPrice')),
+        'indexPrice': decimal_string(data.get('indexPrice')),
+        'receivedAt': time.time_ns() // 1_000_000,
+    }
+
+
+async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    data = await info(symbol)
+    return decimal_string(data.get('indexPrice' if index else 'markPrice')), None
+
+
+async def interest(symbol: str) -> Row:
+    data = await info(symbol)
+    return observation(symbol, data['symbol'], data.get('openInterest'), None)
+
+
+async def funding(symbol: str, limit: int | None) -> list[Row]:
+    if limit is None:
+        item = row(await public(f'/api/v1/funding-rate/{symbol}/current'))
+        if not re.fullmatch(r'\.' + re.escape(symbol) + r'FPI\d+H', text(item.get('symbol'))):
+            raise ValueError('Funding index mismatch')
+        return [
+            entry(
+                decimal_string(item.get('value')), item.get('fundingTime'), 'value', kind='latest'
+            )
+        ]
+    now = time.time_ns() // 1_000_000
+    items = rows(
+        await public(
+            '/api/v1/contract/funding-rates',
+            symbol=symbol,
+            **{'from': now - 30 * 86400000, 'to': now},
+        )
+    )
+    if any(i.get('symbol') != symbol for i in items):
+        raise ValueError('Unexpected funding symbol')
+    items.sort(key=lambda i: epoch_ms(i.get('timepoint')), reverse=True)
+    return [
+        entry(decimal_string(i.get('fundingRate')), i.get('timepoint'), 'fundingRate')
+        for i in items[:limit]
+    ]
+
+
+async def candles(symbol: str, interval: str, limit: int, *, spot: bool = False) -> list[Row]:
+    raw = (
+        await public('/api/v1/market/candles', spot=True, symbol=symbol, type=CASH[interval])
+        if spot
+        else await public('/api/v1/kline/query', symbol=symbol, granularity=INTERVALS[interval])
+    )
+    if type(raw) is not list:
+        raise ValueError('Missing KuCoin candles')
+    result = []
+    for v in raw:
+        if not isinstance(v, list) or len(v) != 7:
+            raise ValueError('Malformed KuCoin candle')
+        values = [decimal_string(t) for t in v]
+        if spot:
+            values = [values[0] + '000', values[1], values[3], values[4], values[2], *values[5:]]
+        result.append(candle(values))
+    return sorted(result, key=lambda item: epoch_ms(item['openTime']))[-limit:]
+
+
+def nanos(raw: object) -> int:
+    if type(raw) is not int:
+        raise ValueError('Expected nanoseconds')
+    return epoch_ms(raw // 1_000_000)
+
+
+async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
+    depth = 20 if req.limit <= 20 else 100
+    path = '/api/v1/market/orderbook/level2_' if spot else '/api/v1/level2/depth'
+    data = row(await public(path + str(depth), spot=spot, symbol=req.symbol))
+    bids, asks = data.get('bids'), data.get('asks')
+    if (
+        data.get('symbol', req.symbol) != req.symbol
+        or not isinstance(bids, list)
+        or not isinstance(asks, list)
+        or max(len(bids), len(asks)) > depth
+    ):
+        raise ValueError('Malformed KuCoin book')
+    return snapshot(
+        req,
+        bids[: req.limit],
+        asks[: req.limit],
+        data.get('time') if spot else nanos(data.get('ts')),
+        data.get('sequence'),
+    )
+
+
+async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
+    path = '/api/v1/market/histories' if spot else '/api/v1/trade/history'
+    data = rows(await public(path, spot=spot, symbol=req.symbol))
+    stamp = 'time' if spot else 'ts'
+    data.sort(key=lambda i: nanos(i.get(stamp)), reverse=True)
+    return report(
+        req,
+        [
+            trade(
+                req,
+                i.get('symbol', req.symbol),
+                i.get('tradeId'),
+                i.get('price'),
+                i.get('size'),
+                i.get('side'),
+                nanos(i.get(stamp)),
+            )
+            for i in data[: req.limit]
+        ],
+    )

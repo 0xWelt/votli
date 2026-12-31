@@ -1,0 +1,110 @@
+"""USDT linear perpetual contracts on KuCoin."""
+
+from votli import models as m
+from votli.cex.base import Perpetual
+from votli.cex.kucoin import market, read
+from votli.cex.kucoin.client import Client
+from votli.cex.kucoin.settings import NativeSettings
+from votli.cex.kucoin.trade import KuCoinOrders
+from votli.cex.runtime import UnsupportedError, client_id, emit
+
+
+class KuCoin(Perpetual):
+    name = 'kucoin'
+    settings = NativeSettings
+    capabilities = m.Capabilities(
+        operations=frozenset(
+            {
+                m.GetInstrument,
+                m.GetInstruments,
+                m.GetTicker,
+                m.GetOrderBook,
+                m.GetRecentTrades,
+                m.GetFundingRate,
+                m.GetFundingRateHistory,
+                m.GetOpenInterest,
+                m.GetIndexPrice,
+                m.GetMarkPrice,
+                m.GetCandles,
+                m.GetBalance,
+                m.GetFeeRates,
+                m.GetPermissions,
+                m.GetPositionMode,
+                m.GetMarginMode,
+                m.GetMaxOrderSize,
+                m.GetPositions,
+                m.GetOpenAlgoOrders,
+                m.GetOpenOrders,
+                m.GetOrder,
+                m.GetFills,
+                m.PlaceOrder,
+                m.CancelOrder,
+            }
+        ),
+        native_unit=m.QuantityUnit.CONTRACT,
+        position_mode_scope='product',
+        position_modes=('hedge', 'one-way'),
+        entry_leverage_required=True,
+        max_size_scope='price_leverage',
+        margin_mode_scope='symbol',
+        market_order=True,
+        limit_order=True,
+        post_only=True,
+        time_in_force=('gtc', 'ioc', 'fok'),
+        reduce_only=True,
+        hedge_reduce_only_via='position-side',
+        attached_protection=True,
+        attached_trigger_types=('last', 'mark'),
+        cancel_limit=1,
+        candle_intervals=tuple(market.INTERVALS),
+        candle_limit=200,
+        funding_history_limit=90,
+        book_limit=100,
+        recent_trades_limit=100,
+    )
+
+    def validate(self, request: m.Request) -> None:
+        super().validate(request)
+        if (
+            isinstance(request, m.PlaceOrder)
+            and request.tp
+            and request.sl
+            and (request.tp_type or 'last') != (request.sl_type or 'last')
+        ):
+            raise UnsupportedError(
+                'KuCoin uses one trigger source for both prices',
+                capability='attached_trigger_types',
+            )
+
+    normalize_symbol = staticmethod(market.normalize)
+    validate_client_id = staticmethod(client_id)
+    _instrument = staticmethod(market.instrument)
+    _instruments = staticmethod(market.instruments)
+    _parse_instrument = staticmethod(market.parse)
+    _candles = staticmethod(market.candles)
+    _trades = staticmethod(market.trades)
+    _book = staticmethod(market.book)
+    _interest = staticmethod(market.interest)
+    _reference = staticmethod(market.reference)
+    _funding = staticmethod(market.funding)
+    _fees = staticmethod(read.fees)
+    _max_size = staticmethod(read.max_size)
+
+    @staticmethod
+    async def _permissions() -> int:
+        emit(venue='kucoin', **await read.permissions())
+        return 0
+
+    @staticmethod
+    async def _read(args: m.ReadRequest) -> int:
+        if isinstance(args, m.GetTicker):
+            await market.instrument(args.symbol)
+            data = {'data': [await market.ticker(args.symbol)]}
+        else:
+            data = await read.query(Client(), args)
+        emit(venue='kucoin', action=args.operation, instId=getattr(args, 'symbol', None), **data)
+        return 0
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await KuCoinOrders(args).run()

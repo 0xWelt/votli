@@ -356,7 +356,7 @@ def test_all_venues_choose_and_remove_independently(
     assert VENUES.keys() == envfile.FIELDS.keys()
     configured = {}
     for index, venue in enumerate(VENUES, 1):
-        expected = ('fake-' + venue, 'fake-secret-' + venue, 'fake-pass-' + venue)[
+        expected = ('fake-' + venue, 'fake-secret-' + venue, 'fake-pass-' + venue, '2')[
             : len(envfile.FIELDS[venue])
         ]
         wire.confirm.side_effect = [str(index)]
@@ -364,7 +364,7 @@ def test_all_venues_choose_and_remove_independently(
         assert run('login', '') == 0
         output = capsys.readouterr()
         assert json.loads(output.out)['venue'] == venue
-        assert not any(value in output.out + output.err for value in expected)
+        assert not any(value in output.out + output.err for value in expected[:3])
         configured[venue] = expected
         assert {name: envfile.selected(name) for name in envfile.configured()} == configured
     for venue in VENUES:

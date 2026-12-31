@@ -1,0 +1,13 @@
+---
+name: kucoin-api
+description: Verify KuCoin Classic spot and futures REST paths, signing, position modes, sizing and receipts for Votli development.
+---
+
+# KuCoin Classic
+
+Follow the [Votli workflow](../votli/SKILL.md). Use synthetic keys and intercepted responses for development.
+
+- Check [authentication](https://www.kucoin.com/docs-new/authentication). Sign the timestamp, method, unescaped request path with query and exact body. Sign the passphrase separately. Keep credentials out of output.
+- Use [spot orders](https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-order) on the spot host. Reconcile by [client ID](https://www.kucoin.com/docs-new/rest/spot-trading/orders/get-order-by-clientoid) and inspect the actual filled quantity and funds.
+- Check the futures [position mode](https://www.kucoin.com/docs-new/rest/futures-trading/positions/get-position-mode), [margin mode](https://www.kucoin.com/docs-new/rest/futures-trading/positions/get-margin-mode) and [opening-size estimate](https://www.kucoin.com/docs-new/rest/futures-trading/positions/get-max-open-size). For [futures orders](https://www.kucoin.com/docs-new/rest/futures-trading/orders/add-order), keep size in contracts. Use the [native attached order](https://www.kucoin.com/docs-new/rest/futures-trading/orders/add-take-profit-and-stop-loss-order) only with a shared trigger source.
+- Reconcile [futures order status](https://www.kucoin.com/docs-new/rest/futures-trading/get-stop-order-by-clientoid) and [open stops](https://www.kucoin.com/docs-new/rest/futures-trading/orders/get-stop-order-list) independently. Preserve uncertainty when a write returns no matching ID.

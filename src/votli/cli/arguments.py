@@ -201,7 +201,7 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
         }.get(name, True)
     if model is m.GetMaxOrderSize:
         return name in ('price', 'symbol', caps.max_size_scope) or (
-            name == 'leverage' and caps.max_size_scope == 'margin_mode'
+            name == 'leverage' and caps.max_size_scope in ('margin_mode', 'price_leverage')
         )
     if name == 'trigger' and model in (m.GetOpenAlgoOrders, m.GetAlgoOrder):
         return caps.trigger_filter
@@ -219,6 +219,7 @@ def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) ->
         )
     if model is m.PlaceOrder:
         return {
+            'leverage': caps.entry_leverage_required,
             'tp_type': bool(caps.attached_trigger_types),
             'sl_type': bool(caps.attached_trigger_types),
             'tp': caps.attached_protection,
@@ -233,6 +234,8 @@ def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) ->
 
 def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
+    if model is m.PlaceOrder and name == 'leverage':
+        hint = '开仓必填正整数杠杆，平仓省略'
     if model is s.PlaceOrder and name == 'unit':
         hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
     if model is m.PlaceTriggerOrder and name == 'trigger_type':

@@ -42,6 +42,15 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
     'get_positions',
 }
 SUPPORTED = {
+    'kucoin': NATIVE_SWAPS
+    | {
+        'get_open_algo_orders',
+        'get_permissions',
+        'get_fee_rates',
+        'get_max_order_size',
+        'get_position_mode',
+        'get_margin_mode',
+    },
     'mexc': NATIVE_SWAPS
     | {
         'get_open_algo_orders',
@@ -50,9 +59,9 @@ SUPPORTED = {
         'get_position_mode',
         'get_leverage',
         'amend_order',
-    }
+    },
 }
-CONTRACT_UNITS = {'okx', 'gate', 'mexc'}
+CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin'}
 
 MISSING = {
     'gate': {'place_batch_algo_orders', 'get_max_order_size', 'place_ladder'},

@@ -11,6 +11,8 @@ from votli.cex.bybit.adapter import Bybit
 from votli.cex.bybit.spot import BybitSpot
 from votli.cex.gate.adapter import Gate
 from votli.cex.gate.spot import GateSpot
+from votli.cex.kucoin.adapter import KuCoin
+from votli.cex.kucoin.spot import KuCoinSpot
 from votli.cex.mexc.adapter import MEXC
 from votli.cex.mexc.spot import MEXCSpot
 from votli.cex.okx.adapter import OKX
@@ -33,17 +35,19 @@ __all__ = [
     'Bitget',
     'Bybit',
     'Gate',
+    'KuCoin',
     'UnsupportedError',
     'create_exchange',
 ]
 
 VENUES: dict[str, type[Perpetual]] = {
-    venue.name: venue for venue in (OKX, Binance, Bybit, Bitget, Gate, MEXC)
+    venue.name: venue for venue in (OKX, Binance, Bybit, Bitget, Gate, MEXC, KuCoin)
 }
 
 
 SPOT_VENUES: dict[str, type[Spot]] = {
-    venue.name: venue for venue in (OKXSpot, BinanceSpot, BybitSpot, BitgetSpot, GateSpot, MEXCSpot)
+    venue.name: venue
+    for venue in (OKXSpot, BinanceSpot, BybitSpot, BitgetSpot, GateSpot, MEXCSpot, KuCoinSpot)
 }
 PRODUCTS: Mapping[str, Mapping[str, type[CEX]]] = {'usdt_perpetual': VENUES, 'spot': SPOT_VENUES}
 
