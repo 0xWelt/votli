@@ -57,6 +57,8 @@ def describe(caps: m.Capabilities) -> Row:
             'batch_time_in_force',
             'amend_batch_limit',
             'cancel_limit',
+            'cancel_all_limit',
+            'cancel_all_kinds',
             'recent_limit',
         }
         return {

@@ -13,6 +13,7 @@ from votli.cex.rest import fields, identifier, row, rows, text
 from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
+from votli.cex.spot.cancel import canceled_orders
 
 
 INTERVALS = {k: k for k in ('1m', '5m', '15m', '30m', '4h', '1d', '1M')} | {'1h': '60m', '1w': '1W'}
@@ -32,6 +33,7 @@ class MEXCSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        cancel_all_kinds=('all',),
         batch_limit=20,
         recent_trades_limit=1000,
         book_limit=5000,
@@ -197,6 +199,12 @@ class MEXCSpot(Spot):
             else:
                 results[client] = rejection(status, item)
         return batch.identify(legs, results)
+
+    async def cancel_pair(self, req: m.CancelAllOrders, observed: set[str]) -> str:
+        status, raw = await self.api.spot('openOrders', 'DELETE', symbol=req.symbol)
+        if status != 200:
+            return rejection(status, row(raw)).status
+        return canceled_orders(raw, req.symbol, observed, identifier)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         status, raw = await self.api.spot('order', 'DELETE', symbol=symbol, orderId=oid)
