@@ -89,6 +89,9 @@ class Features(TypedDict, total=False):
     fill_history: bool
     order_history: bool
     bills: bool
+    attached: bool
+    attached_buy: tuple[s.Unit, ...]
+    attached_sell: tuple[s.Unit, ...]
     amend: Literal['partial', 'both', 'reduce']
     replaces: bool
     batch_limit: int
@@ -112,6 +115,7 @@ def supported(
     **features: Unpack[Features],
 ) -> s.Capabilities:
     amend = features.get('amend')
+    attached = features.get('attached', False)
     return s.Capabilities(
         operations=frozenset(
             {
@@ -137,6 +141,11 @@ def supported(
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
+        attached_protection=attached,
+        attached_limit_protection=attached,
+        attached_trigger_types=('last',) if attached else (),
+        attached_market_buy_units=features.get('attached_buy', ()),
+        attached_market_sell_units=features.get('attached_sell', ()),
         amend_replaces_order=features.get('replaces', False),
         batch_limit=features.get('batch_limit', 0),
         amend_batch_limit=features.get('amend_batch_limit', 0),
@@ -388,6 +397,10 @@ class Spot(CEX):
         plan.update(base=spec.base, quote=spec.quote)
         if isinstance(req, s.PlaceOrder):
             spec.validate_order(req)
+            if req.attached and req.order_type == 'market':
+                last = text((await self.ticker(req.symbol)).get('lastPrice'))
+                req.check_triggers(last)
+                plan['referenceLastPrice'] = last
         elif isinstance(req, s.AmendOrder):
             spec.validate_amend(req)
         if not req.submit:
@@ -496,6 +509,7 @@ class Spot(CEX):
             payload = self.payload(req, text(client))
             plan.update(
                 order=self.preview_order(payload),
+                protection='attached' if req.attached else 'none',
                 quantityUnit=req.unit,
                 side=req.side,
                 quantity=req.quantity,
@@ -554,7 +568,12 @@ class Spot(CEX):
             code=ack.code,
             **({'amendId': ack.amend_id} if ack.amend_id else {}),
             lookup=lookup,
-            warning='Verify fills and balances separately. Never automatically retry an uncertain order.',
+            warning='Verify fills, balances and any requested exits separately. Never automatically retry an uncertain order.',
+            **(
+                {'protectionVerified': False}
+                if isinstance(req, s.PlaceOrder) and req.attached
+                else {}
+            ),
         )
         return receipt_exit(ack.status)
 

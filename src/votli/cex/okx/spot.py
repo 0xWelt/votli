@@ -5,7 +5,7 @@ from asyncio import sleep
 from votli import models as m
 from votli.cex.common import Row, number, positive
 from votli.cex.okx import client as api
-from votli.cex.okx import market
+from votli.cex.okx import market, queries
 from votli.cex.okx.fees import fees
 from votli.cex.orders import Ack, Leg
 from votli.cex.rest import credential, fields, one, rows, text
@@ -42,6 +42,9 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
+        attached=True,
+        attached_buy=('quote',),
+        attached_sell=('base',),
         recent_trades_limit=500,
         book_limit=400,
         intervals=market.INTERVALS,
@@ -229,6 +232,14 @@ class OKXSpot(Spot):
             'side': req.side,
             'sz': req.quantity,
         }
+        if req.attached:
+            leg: Row = {}
+            for key, trigger, limit in (('tp', req.tp, req.tp_limit), ('sl', req.sl, req.sl_limit)):
+                if trigger is not None:
+                    leg[key + 'TriggerPx'] = trigger
+                    leg[key + 'TriggerPxType'] = 'last'
+                    leg[key + 'OrdPx'] = limit or '-1'
+            order['attachAlgoOrds'] = [leg]
         if req.order_type == 'market':
             return order | {'ordType': 'market', 'tgtCcy': req.unit + '_ccy', 'banAmend': True}
         kind = 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif
@@ -282,7 +293,7 @@ def order_unit(item: Row) -> str | None:
 
 
 def normalize(item: Row, symbol: str) -> Row:
-    return records.order(
+    data = records.order(
         item,
         symbol,
         client='clOrdId',
@@ -294,6 +305,10 @@ def normalize(item: Row, symbol: str) -> Row:
         key='ordId',
         unit=order_unit(item),
     )
+    detail = queries.summary(item, 'detail')
+    if 'attachAlgoOrds' in detail:
+        data['attachAlgoOrds'] = detail['attachAlgoOrds']
+    return data
 
 
 def acknowledgement(entry: Row) -> Ack:

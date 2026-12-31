@@ -54,3 +54,5 @@ For [unified account transactions](https://bybit-exchange.github.io/docs/v5/acco
 [Amend](https://bybit-exchange.github.io/docs/v5/order/amend-order) an unleveraged spot limit using the exchange ID. Success is an asynchronous receipt. Re-read the order before relying on the new price or size.
 
 For [batch entries](https://bybit-exchange.github.io/docs/v5/order/batch-place), [edits](https://bybit-exchange.github.io/docs/v5/order/batch-amend) and [cancellations](https://bybit-exchange.github.io/docs/v5/order/batch-cancel), bind each spot order reference to the corresponding extended result code.
+
+[Spot limit orders](https://bybit-exchange.github.io/docs/v5/order/create-order) can attach fixed TP/SL. Use the corresponding child order type and a limit price only for limit execution. Omit derivative trigger-source and position fields.

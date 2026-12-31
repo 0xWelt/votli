@@ -49,15 +49,33 @@ class AmendOrder(m.Symbol, m.Write):
             positive(self.price)
 
 
-class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy):
+class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, m.FixedProtection):
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     quantity: m.Amount
     unit: Unit
     price: m.Amount | None = None
 
+    @property
+    def attached(self) -> bool:
+        return self.tp is not None or self.sl is not None
+
+    def check_triggers(self, reference: object) -> None:
+        high, low = (self.tp, self.sl) if self.side == 'buy' else (self.sl, self.tp)
+        upper = positive(high) if high is not None else None
+        lower = positive(low) if low is not None else None
+        ref = positive(reference) if reference is not None else None
+        if (upper and lower and lower >= upper) or (
+            ref and ((upper and upper <= ref) or (lower and lower >= ref))
+        ):
+            raise ValueError('Cash exit triggers conflict with the order side or reference price')
+
     def validate_order(self) -> None:
         positive(self.quantity)
+        self.validate_legs()
+        if (self.tp_type and self.tp is None) or (self.sl_type and self.sl is None):
+            raise ValueError('A trigger source needs the corresponding exit')
+        self.check_triggers(self.price)
         if self.order_type == 'market':
             if self.price is not None or self.post_only or self.time_in_force is not None:
                 raise ValueError('Market orders take no limit price or limit policy')
@@ -120,6 +138,31 @@ class Capabilities(m.Capabilities):
     cancel_limit: int | None = 1
     recent_limit: int = 50
     amend_reduction_only: bool = False
+    attached_market_buy_units: tuple[Unit, ...] = ()
+    attached_market_sell_units: tuple[Unit, ...] = ()
+
+    def check_exits(self, order: PlaceOrder) -> None:
+        if not self.attached_protection:
+            raise UnsupportedError(
+                'No native attached cash exits', capability='attached_protection'
+            )
+        if order.order_type == 'market':
+            buy = order.side == 'buy'
+            units = self.attached_market_buy_units if buy else self.attached_market_sell_units
+            if order.unit not in units:
+                raise UnsupportedError(
+                    'Cannot attach protection in this market unit',
+                    capability='attached_market_buy_units' if buy else 'attached_market_sell_units',
+                )
+        for source in (order.tp_type, order.sl_type):
+            if source and source not in self.attached_trigger_types:
+                raise UnsupportedError(
+                    'Unsupported cash trigger source', capability='attached_trigger_types'
+                )
+        if order.has_limits and not self.attached_limit_protection:
+            raise UnsupportedError(
+                'Limit exits unavailable', capability='attached_limit_protection'
+            )
 
     def check_batch(self, request: Batch) -> None:
         if (
@@ -158,6 +201,8 @@ class Capabilities(m.Capabilities):
             raise UnsupportedError('Spot page size outside range', capability='recent_limit')
         if not isinstance(request, PlaceOrder):
             return
+        if request.attached:
+            self.check_exits(request)
         units = self.market_buy_units if request.side == 'buy' else self.market_sell_units
         if request.unit not in (self.limit_units if request.order_type == 'limit' else units):
             raise UnsupportedError(
@@ -227,6 +272,9 @@ class Instrument(m.Model):
         kind = 'LIMIT_MAKER' if order.post_only else order.order_type.upper()
         if order.side not in self.sides or kind not in self.order_types:
             raise UnsupportedError('Unsupported spot instrument or side', capability='instrument')
+        for price in (order.tp, order.sl, order.tp_limit, order.sl_limit):
+            if price is not None:
+                within(positive(price), self.price_min, self.price_max, self.price_tick)
         qty = positive(order.quantity)
         if order.unit == 'quote':
             if not market or not self.market_quote:
