@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from votli import envfile, transport
+from votli import transport
 from votli.cex.okx import adapter as okx_venue
 
 from tests.binance_fixtures import Exchange
@@ -22,13 +22,7 @@ def checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     # Never let the tests open the developer's project credentials.
     monkeypatch.setenv('HOME', str(tmp_path.resolve()))
     root = tmp_path.resolve() / 'checkout'
-    source = root / 'src/votli/envfile.py'
-    source.parent.mkdir(parents=True)
-    root.chmod(0o700)
-    source.touch()
-    (root / 'pyproject.toml').touch()
-    (root / 'pyproject.toml').chmod(0o644)
-    monkeypatch.setattr(envfile, 'SOURCE', source)
+    root.mkdir(mode=0o700)
     monkeypatch.chdir(root)
     return root
 

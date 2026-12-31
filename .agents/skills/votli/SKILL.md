@@ -90,4 +90,4 @@ Read the final JSON `status` and per-order `results`. Distinguish unsent, reject
 
 `vt status` lists local configuration states. `vt --venue okx status` scopes that check to one venue. Neither verifies authentication. Use `account get-permissions` only for an authorized verification.
 
-The owner runs `vt login` and `vt logout` in a trusted terminal. Without `--venue`, choose by number or name. Enter cancels. Credentials are plaintext in `~/.votli/config.toml` (0600). `login --migrate` imports one legacy file from a trusted editable checkout without overwriting or deleting it. `logout` removes only the selected local section and does not revoke the key. Never inspect either file, enter secrets or put them in commands, logs or chat.
+The owner runs `vt login` and `vt logout` in a trusted terminal. Without `--venue`, choose by number or name. Enter cancels. Credentials are plaintext in `~/.votli/config.toml` (0600). `logout` removes only the selected local section and does not revoke the key. Never inspect the configuration file, enter secrets or put them in commands, logs or chat.

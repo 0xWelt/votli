@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 @pytest.fixture(autouse=True)
 def no_access(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> Iterator[None]:
     forbidden = Mock(side_effect=AssertionError('Unexpected I/O'))
-    for name in ('directory', 'project', 'load', 'load_binance', 'configured'):
+    for name in ('directory', 'load', 'load_binance', 'configured'):
         monkeypatch.setattr(envfile, name, forbidden)
     monkeypatch.setattr(transport, 'Pool', forbidden)
     yield
@@ -87,7 +87,7 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
         '--venue invalid capabilities',
         'capabilities trade place-order',
         'capabilities --symbol BTCUSDT',
-        'capabilities --migrate',
+        'capabilities --login',
     ],
 )
 def test_invalid_usage(command: str, capsys: pytest.CaptureFixture[str]) -> None:

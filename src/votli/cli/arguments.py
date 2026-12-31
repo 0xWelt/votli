@@ -186,12 +186,8 @@ def command(binance: bool) -> Any:
         return SimpleNamespace(action='skill', operation=operation)
 
     @app.command(help=COMMANDS['login'])
-    def login(
-        migrate: bool = typer.Option(
-            False, '--migrate', help='从可信源码根目录迁移旧凭据，不覆盖已有配置'
-        ),
-    ) -> SimpleNamespace:
-        return SimpleNamespace(action='login', migrate=migrate)
+    def login() -> SimpleNamespace:
+        return SimpleNamespace(action='login')
 
     @app.command(help=COMMANDS['logout'])
     def logout() -> SimpleNamespace:

@@ -77,7 +77,7 @@ def choose_venue(action: str) -> str:
     return choices[choice]
 
 
-def authentication(response: Response, action: str, *, migrate: bool = False) -> int:
+def authentication(response: Response, action: str) -> int:
     venue = response.venue
     if action == 'status':
         configured = envfile.configured()
@@ -99,9 +99,6 @@ def authentication(response: Response, action: str, *, migrate: bool = False) ->
             response.venue = venue
         if action == 'logout':
             status = 'removed' if envfile.logout(venue) else 'not_configured'
-        elif migrate:
-            envfile.migrate(venue)
-            status = 'migrated'
         else:
             sys.stderr.write('将在 ~/.votli/config.toml 明文保存并更新所选交易所凭据（0600）。\n')
             keys = envfile.KEYS if venue == 'okx' else envfile.BINANCE_KEYS
@@ -118,11 +115,7 @@ async def invoke(venue: CEX, request: m.Request) -> int:
 
 def local(venue: CEX, args: SimpleNamespace, response: Response) -> int:
     if args.action in ('login', 'logout', 'status'):
-        return authentication(
-            response,
-            args.action,
-            migrate=getattr(args, 'migrate', False),
-        )
+        return authentication(response, args.action)
     if args.action == 'capabilities':
         capabilities(response.venue)
     elif args.action == 'skill_path':

@@ -2,6 +2,6 @@
 
 Discuss one change and its acceptance criteria before coding. Use a clean branch and synthetic examples. Never include real account data, credentials, logs or exports.
 
-See [the development guide](AGENTS.md) for checks. Cover failure paths and document differences in native exchange behavior. Update the [agent skill](.agents/skills/votli/SKILL.md) and applicable venue references when commands change.
+See [the development guide](../AGENTS.md) for checks. Cover failure paths and document differences in native exchange behavior. Update the [agent skill](../.agents/skills/votli/SKILL.md) and applicable venue references when commands change.
 
 Open a single-commit PR against main. Include the reason, affected venues, offline test results and known limitations. Report vulnerabilities [privately](SECURITY.md).
