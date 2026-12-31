@@ -1,0 +1,240 @@
+"""One Bybit V5 write per request. Acknowledgement never proves a fill."""
+
+from dataclasses import replace
+
+from votli import models as m
+from votli.cex.bybit import market, read
+from votli.cex.bybit.client import ORIGIN, Client
+from votli.cex.common import Row, number, positive, side
+from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.rest import Call, identifier, one, row, rows, text
+from votli.cex.runtime import UnsupportedError
+
+
+def basis(value: str | None) -> str:
+    return 'MarkPrice' if value == 'mark' else 'LastPrice'
+
+
+def index(position: str) -> int:
+    return 1 if position == 'long' else 2
+
+
+def direction(req: m.PlaceAlgoOrder) -> int:
+    return 1 if (req.position_side == 'long') == (req.tp is not None) else 2
+
+
+def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+    data: Row = {
+        'symbol': req.symbol,
+        'side': req.side.title(),
+        'positionIdx': index(req.position_side),
+        'orderType': 'Limit' if leg.price else 'Market',
+        'qty': leg.quantity,
+        'orderLinkId': leg.client_id,
+        'reduceOnly': req.action == 'close',
+    }
+    if leg.price:
+        data.update(price=leg.price, timeInForce='GTC')
+    if leg.tp or leg.sl:
+        data['tpslMode'] = 'Partial'
+        if leg.tp:
+            data.update(takeProfit=leg.tp, tpTriggerBy='LastPrice', tpOrderType='Market')
+        if leg.sl:
+            data.update(stopLoss=leg.sl, slTriggerBy='LastPrice', slOrderType='Market')
+    return data
+
+
+def stop(req: m.PlaceAlgoOrder, leg: Leg) -> tuple[str, Row]:
+    data: Row = {'symbol': req.symbol, 'positionIdx': index(req.position_side)}
+    if leg.tp and leg.sl:
+        if isinstance(req, m.AmendAlgoOrder):
+            raise UnsupportedError(
+                'Cannot amend a bound pair by one leg ID', capability='amend_oco'
+            )
+        data.update(
+            tpslMode='Partial',
+            takeProfit=leg.tp,
+            stopLoss=leg.sl,
+            tpSize=leg.quantity,
+            slSize=leg.quantity,
+            tpTriggerBy=basis(req.tp_type),
+            slTriggerBy=basis(req.sl_type),
+            tpOrderType='Market',
+            slOrderType='Market',
+        )
+        return 'position/trading-stop', data
+    change: Row = {
+        'symbol': req.symbol,
+        'qty': leg.quantity,
+        'triggerPrice': leg.tp or leg.sl,
+        'triggerBy': basis(req.tp_type if leg.tp else req.sl_type),
+    }
+    if isinstance(req, m.AmendAlgoOrder):
+        return 'order/amend', change | {'orderId': leg.order_id}
+    return 'order/create', data | change | {
+        'orderLinkId': leg.client_id,
+        'reduceOnly': True,
+        'orderType': 'Market',
+        'side': side(req.position_side, opening=False).title(),
+        'triggerDirection': direction(req),
+    }
+
+
+def rejected(code: object) -> Ack:
+    # Timeout, duplicate, server faults and unrecognised responses need reconciliation.
+    if type(code) is int and code in {
+        10001,
+        10002,
+        10003,
+        10004,
+        10005,
+        10007,
+        110001,
+        110003,
+        110004,
+        110007,
+        110012,
+        110017,
+        110020,
+        110032,
+    }:
+        return Ack('rejected', code=str(code))
+    return Ack(code=str(code) if type(code) is int else None)
+
+
+def receipt(leg: Leg, result: Row, code: object, symbol: str) -> Ack:
+    if result.get('category', 'linear') != 'linear' or result.get('symbol', symbol) != symbol:
+        return Ack()
+    if (leg.order_id and result.get('orderId') != leg.order_id) or (
+        leg.client_id and result.get('orderLinkId') != leg.client_id
+    ):
+        return Ack()
+    if type(code) is not int or code != 0:
+        return rejected(code)
+    return Ack('accepted', identifier(text(result.get('orderId'))), '0')
+
+
+class BybitOrders(Orders):
+    venue = 'bybit'
+    instrument = staticmethod(market.instrument)
+    ticker = staticmethod(market.ticker)
+    api: Client
+
+    def __init__(self, req: m.WriteRequest):
+        super().__init__(req)
+        leg = self.items[0]
+        path = 'order/create'
+        if isinstance(req, m.PlaceOrder):
+            payload = order(req, leg)
+        elif isinstance(req, m.PlaceBatchOrders):
+            path = 'order/create-batch'
+            payload = {'request': [order(req, i) for i in self.items]}
+        elif isinstance(req, m.PlaceAlgoOrder):
+            path, payload = stop(req, leg)
+            if path == 'position/trading-stop':
+                self.items = [replace(leg, client_id=None)]
+        elif isinstance(req, m.AmendOrder):
+            path = 'order/amend'
+            payload = {'symbol': self.symbol, 'orderId': leg.order_id}
+            if leg.price:
+                payload['price'] = leg.price
+            if leg.quantity:
+                payload['qty'] = leg.quantity
+        elif isinstance(req, (m.CancelOrder, m.CancelAlgoOrder)):
+            path = 'order/cancel'
+            payload = {'symbol': self.symbol, 'orderId': leg.order_id}
+            if len(self.items) > 1:
+                path = 'order/cancel-batch'
+                payload = {
+                    'request': [{'symbol': self.symbol, 'orderId': i.order_id} for i in self.items]
+                }
+        else:
+            raise UnsupportedError(req.operation)
+        self.call = Call('/v5/' + path, method='POST', payload={'category': 'linear'} | payload)
+
+    async def prepare(self) -> None:
+        req = self.req
+        self.api = Client()
+        if (await read.permissions(self.api))['canTrade'] is not True:
+            raise ValueError('Bybit order permission unavailable')
+        if isinstance(req, m.Directional):
+            config = await self.api.get('account/info')
+            expected = 'ISOLATED_MARGIN' if req.margin_mode == 'isolated' else 'REGULAR_MARGIN'
+            if config.get('marginMode') != expected:
+                raise UnsupportedError('Margin mode mismatch', capability='margin_mode')
+            positions = await read.positions(self.api, self.symbol)
+            match = one(
+                [
+                    i
+                    for i in positions
+                    if type(i.get('positionIdx')) is int
+                    and i.get('positionIdx') == index(req.position_side)
+                ]
+            )
+            if match.get('positionStatus') != 'Normal':
+                raise ValueError('Position status unavailable')
+            if req.action in ('open', 'batch'):
+                if match.get('isReduceOnly') is not False:
+                    raise ValueError('No new exposure permitted')
+            elif match.get('side') != (
+                'Buy' if req.position_side == 'long' else 'Sell'
+            ) or positive(self.items[0].quantity) > positive(match.get('size')):
+                raise ValueError('Position side or quantity mismatch')
+        await self.check_existing()
+
+    async def check_existing(self) -> None:
+        req = self.req
+        for leg in self.items:
+            if not leg.order_id:
+                continue
+            current = await read.detail(
+                self.api, self.symbol, algo=self.algo, order_id=leg.order_id
+            )
+            if current.get('positionIdx') not in (1, 2):
+                raise UnsupportedError('Hedge mode required', capability='hedge_mode')
+            if self.algo:
+                if (
+                    current.get('orderStatus') != 'Untriggered'
+                    or current.get('reduceOnly') is not True
+                ):
+                    raise ValueError('Expected an untriggered reduce-only order')
+                if isinstance(req, m.AmendAlgoOrder) and (
+                    current.get('stopOrderType') != 'Stop'
+                    or current.get('orderType') != 'Market'
+                    or current.get('side') != side(req.position_side, opening=False).title()
+                    or current.get('triggerDirection') != direction(req)
+                    or current.get('positionIdx') != index(req.position_side)
+                ):
+                    raise UnsupportedError(
+                        'Only an individual closing stop can be amended',
+                        capability='amend_algo_order',
+                    )
+            elif current.get('orderStatus') not in ('New', 'PartiallyFilled'):
+                raise ValueError('Expected an active order')
+            elif isinstance(req, m.AmendOrder):
+                if current.get('orderType') != 'Limit' or current.get('reduceOnly') is not False:
+                    raise UnsupportedError('Expected a limit entry', capability='amend_order')
+                if leg.quantity and positive(leg.quantity) <= number(current.get('cumExecQty')):
+                    raise ValueError('New quantity must exceed fills')
+
+    async def send(self) -> list[Ack]:
+        status, raw = await self.call.send(ORIGIN, self.api.sign)
+        if status != 200:
+            return []
+        data = row(raw)
+        code = data.get('retCode')
+        if type(code) is not int or code != 0:
+            return [rejected(code)] * len(self.items)
+        result = row(data.get('result'))
+        if self.call.path == '/v5/position/trading-stop':
+            return [Ack('accepted', code='0')] if not result else []
+        if len(self.items) == 1:
+            return [receipt(self.items[0], result, code, self.symbol)]
+        entries = rows(result.get('list'))
+        details = rows(row(data.get('retExtInfo')).get('list'))
+        if len(entries) != len(details) or len(entries) != len(self.items):
+            return []
+        return [
+            receipt(leg, item, extra.get('code'), self.symbol)
+            for leg, item, extra in zip(self.items, entries, details, strict=True)
+        ]

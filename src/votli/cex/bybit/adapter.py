@@ -4,8 +4,9 @@ from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.bybit import market, read
 from votli.cex.bybit.client import Client
+from votli.cex.bybit.trade import BybitOrders
 from votli.cex.rest import identifier
-from votli.cex.runtime import UnsupportedError, emit
+from votli.cex.runtime import emit
 
 
 class Bybit(CEX):
@@ -27,9 +28,23 @@ class Bybit(CEX):
                 m.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
+                m.PlaceOrder,
+                m.PlaceBatchOrders,
+                m.AmendOrder,
+                m.CancelOrder,
+                m.PlaceAlgoOrder,
+                m.AmendAlgoOrder,
+                m.CancelAlgoOrder,
             }
         ),
         algo_client_lookup=True,
+        market_order=True,
+        limit_order=True,
+        attached_protection=True,
+        batch_protection=True,
+        oco=True,
+        batch_limit=20,
+        cancel_limit=20,
     )
     normalize_symbol = staticmethod(market.normalize)
     validate_order_id = staticmethod(identifier)
@@ -53,4 +68,4 @@ class Bybit(CEX):
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
-        raise UnsupportedError(args.operation)
+        return await BybitOrders(args).run()

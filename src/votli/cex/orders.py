@@ -1,0 +1,320 @@
+"""Shared validation and lifecycle for native orders. One intent, one write."""
+
+import asyncio
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, ClassVar
+from uuid import uuid4
+
+from votli import models as m
+from votli.cex.common import Row, positive, side
+from votli.cex.runtime import UnsupportedError, emit, receipt_exit, require_terminal
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+    from decimal import Decimal
+
+type Write = (
+    m.PlaceOrder
+    | m.PlaceBatchOrders
+    | m.AmendOrder
+    | m.CancelOrder
+    | m.PlaceAlgoOrder
+    | m.CancelAlgoOrder
+)
+
+
+def amount(value: object) -> str:
+    return format(positive(value), 'f')
+
+
+@dataclass(frozen=True)
+class Leg:
+    quantity: str | None = None
+    price: str | None = None
+    tp: str | None = None
+    sl: str | None = None
+    order_id: str | None = None
+    client_id: str | None = None
+
+    def reference(self, *, algo: bool) -> Row:
+        if self.order_id:
+            return {'algoId' if algo else 'ordId': self.order_id}
+        if self.client_id:
+            return {'algoClOrdId' if algo else 'clOrdId': self.client_id}
+        return {}
+
+    def check_prices(
+        self,
+        position: str,
+        last: Decimal,
+        mark: Decimal,
+        *,
+        tp_type: str | None = None,
+        sl_type: str | None = None,
+    ) -> None:
+        for level, kind, up in (
+            (self.tp, tp_type, position == 'long'),
+            (self.sl, sl_type, position == 'short'),
+        ):
+            if level is None:
+                continue
+            price = positive(level)
+            reference = mark if kind == 'mark' else last
+            if (up and price <= reference) or (not up and price >= reference):
+                raise ValueError('Invalid take-profit or stop-loss direction')
+
+    def check_size(
+        self, spec: m.Instrument, *, market: bool, close: bool, reference: Decimal
+    ) -> None:
+        for price in (self.price, self.tp, self.sl):
+            if price is not None and positive(price) % spec.price_tick:
+                raise ValueError('Price does not match tick size')
+        if self.quantity is None:
+            return
+        qty = positive(self.quantity)
+        minimum = spec.market_min if market else spec.minimum
+        maximum = spec.market_max if market else spec.limit_max
+        step = spec.market_step if market else spec.step
+        if not minimum or not maximum or not step or not minimum <= qty <= maximum or qty % step:
+            raise ValueError('Quantity outside native bounds or step')
+        notional = qty * (spec.contract_size or 1) * reference
+        if not close and spec.min_notional and notional < spec.min_notional:
+            raise ValueError('Below native minimum notional')
+
+
+def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
+    if isinstance(req, m.CancelOrder):
+        if not req.order_ids or len(set(req.order_ids)) != len(req.order_ids):
+            raise ValueError('Expected distinct order IDs')
+        return [Leg(order_id=value) for value in req.order_ids]
+    if isinstance(req, m.CancelAlgoOrder):
+        return [Leg(order_id=req.algo_id)]
+    if isinstance(req, m.AmendOrder):
+        if req.quantity is None and req.price is None:
+            raise ValueError('Specify price or new total quantity')
+        return [
+            Leg(
+                quantity=amount(req.quantity) if req.quantity is not None else None,
+                price=amount(req.price) if req.price is not None else None,
+                order_id=req.order_id,
+            )
+        ]
+    if isinstance(req, m.PlaceBatchOrders):
+        if len(req.order) < 2 or any(len(v) not in (2, 4) for v in req.order):
+            raise ValueError('Expected at least two PRICE QUANTITY [TP SL] rows')
+        return [
+            Leg(
+                quantity=amount(v[1]),
+                price=amount(v[0]),
+                tp=amount(v[2]) if len(v) == 4 else None,
+                sl=amount(v[3]) if len(v) == 4 else None,
+                client_id=new_id(),
+            )
+            for v in req.order
+        ]
+    algo = isinstance(req, m.PlaceAlgoOrder)
+    if algo and (
+        (req.tp is None and req.sl is None)
+        or (req.tp is None and req.tp_type)
+        or (req.sl is None and req.sl_type)
+    ):
+        raise ValueError('Expected a price for each stop')
+    return [
+        Leg(
+            quantity=amount(req.quantity),
+            price=amount(req.price)
+            if isinstance(req, m.PlaceOrder) and req.price is not None
+            else None,
+            tp=amount(req.tp) if req.tp is not None else None,
+            sl=amount(req.sl) if req.sl is not None else None,
+            order_id=req.algo_id if isinstance(req, m.AmendAlgoOrder) else None,
+            client_id=None if isinstance(req, m.AmendAlgoOrder) else new_id(),
+        )
+    ]
+
+
+@dataclass(frozen=True)
+class Ack:
+    status: str = 'unknown'
+    order_id: str | None = None
+    code: str | None = None
+
+
+class Orders(ABC):
+    venue: ClassVar[str]
+    instrument: ClassVar[Callable[[str], Awaitable[m.Instrument]]]
+    ticker: ClassVar[Callable[[str], Awaitable[Row]]]
+
+    def __init__(self, req: m.WriteRequest):
+        if isinstance(req, m.PlaceLadder):
+            raise UnsupportedError('Native ladder unavailable')
+        self.req = req
+        self.symbol = req.symbol
+        self.algo = isinstance(req, (m.PlaceAlgoOrder, m.CancelAlgoOrder))
+        self.items = legs(req, self.new_id)
+        for item in self.items:
+            if item.price and isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+                price = positive(item.price)
+                item.check_prices(req.position_side, price, price)
+
+    @staticmethod
+    def new_id() -> str:
+        return uuid4().hex
+
+    def preview(self, terms: Row) -> Row:
+        req = self.req
+        orders = []
+        for leg in self.items:
+            entry = leg.reference(algo=self.algo) | {'instId': self.symbol}
+            if isinstance(req, m.Directional):
+                entry.update(
+                    posSide=req.position_side,
+                    tdMode=req.margin_mode,
+                    side=side(req.position_side, opening=req.action in ('open', 'batch')),
+                )
+            if isinstance(req, m.PlaceAlgoOrder):
+                entry['ordType'] = 'oco' if leg.tp and leg.sl else 'conditional'
+                if leg.tp:
+                    entry['tpTriggerPxType'] = req.tp_type or 'last'
+                if leg.sl:
+                    entry['slTriggerPxType'] = req.sl_type or 'last'
+            elif isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+                entry['ordType'] = 'limit' if leg.price else 'market'
+            for name, value in [
+                ('sz', leg.quantity),
+                ('px', leg.price),
+                ('tpTriggerPx', leg.tp),
+                ('slTriggerPx', leg.sl),
+            ]:
+                if value is not None:
+                    entry[name] = value
+            orders.append(entry)
+        result: Row = {
+            'venue': self.venue,
+            'action': req.action,
+            'instId': self.symbol,
+            'status': 'preview',
+            'environment': 'live' if req.submit else 'public' if req.check else 'offline',
+            'productChecked': bool(terms),
+            'terms': terms,
+            'count': len(orders),
+            'warning': 'Verify fills and protection separately. Acknowledgement is not a fill.',
+        }
+        if req.action in ('open', 'batch'):
+            protection = [
+                'tp_sl' if i.tp and i.sl else 'tp' if i.tp else 'sl' if i.sl else 'none'
+                for i in self.items
+            ]
+            result['attachedProtection'] = protection
+            if 'none' in protection:
+                result['warning'] = 'Unprotected entry. Verify fills and remaining risk.'
+        result['order' if len(orders) == 1 else 'orders'] = (
+            orders[0] if len(orders) == 1 else orders
+        )
+        return result
+
+    async def check(self) -> Row:
+        spec = await type(self).instrument(self.symbol)
+        tick = await type(self).ticker(self.symbol)
+        last = positive(tick.get('lastPrice'))
+        mark = positive(tick.get('markPrice'))
+        req = self.req
+        for leg in self.items:
+            price = positive(leg.price) if leg.price else last
+            leg.check_size(
+                spec,
+                market=not leg.price and not isinstance(req, m.AmendOrder),
+                close=req.action not in ('open', 'batch'),
+                reference=price,
+            )
+            if isinstance(req, m.PlaceAlgoOrder):
+                leg.check_prices(
+                    req.position_side, last, mark, tp_type=req.tp_type, sl_type=req.sl_type
+                )
+            elif isinstance(req, m.PlaceOrder) and req.order_type == 'market':
+                leg.check_prices(req.position_side, last, mark)
+        return {'instrument': spec.model_dump(mode='json'), 'ticker': tick}
+
+    @abstractmethod
+    async def prepare(self) -> None: ...
+
+    @abstractmethod
+    async def send(self) -> list[Ack]: ...
+
+    def report(self, acks: list[Ack]) -> int:
+        if len(acks) != len(self.items):
+            acks = [Ack()] * len(self.items)
+        ids = [a.order_id for a in acks if a.order_id]
+        if len(set(ids)) != len(ids):
+            acks = [Ack()] * len(self.items)
+        states = {ack.status for ack in acks}
+        status = (
+            'unknown' if 'unknown' in states else acks[0].status if len(states) == 1 else 'partial'
+        )
+        results = []
+        for leg, ack in zip(self.items, acks, strict=True):
+            ref = leg.reference(algo=self.algo)
+            if ack.order_id:
+                ref['algoId' if self.algo else 'ordId'] = ack.order_id
+            if ack.code is not None:
+                ref['code'] = ack.code
+            if ack.status in ('accepted', 'unknown'):
+                prefix = f'vt --venue {self.venue} trade '
+                which = 'algo-' if self.algo else ''
+                oid = leg.order_id or ack.order_id
+                if oid or leg.client_id:
+                    option = 'id' if self.algo else 'order-id'
+                    flag = option if oid else 'client-id'
+                    ref['lookup'] = (
+                        f'{prefix}get-{which}order --symbol {self.symbol} --{which}{flag} {oid or leg.client_id}'
+                    )
+                else:
+                    ref['lookup'] = f'{prefix}get-open-{which}orders --symbol {self.symbol}'
+            results.append(ref | {'status': ack.status})
+        emit(
+            venue=self.venue,
+            action=self.req.action,
+            instId=self.symbol,
+            status=status,
+            results=results,
+            warning='Check order status, fills, positions and protection before further action. Never automatically retry.',
+        )
+        return receipt_exit(status)
+
+    async def run(self) -> int:
+        if not self.req.submit:
+            emit(**self.preview(await self.check() if self.req.check else {}))
+            return 0
+        try:
+            require_terminal()
+            emit(**self.preview(await self.check()))
+            await self.prepare()
+            require_terminal()
+        except ValueError, OSError, KeyboardInterrupt, EOFError, asyncio.CancelledError:
+            emit(
+                venue=self.venue,
+                action=self.req.action,
+                instId=self.symbol,
+                status='not_sent',
+                results=[i.reference(algo=self.algo) | {'status': 'not_sent'} for i in self.items],
+            )
+            raise
+        try:
+            acks = await self.send()
+        except asyncio.CancelledError:
+            self.report([])
+            raise
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            ArithmeticError,
+            OSError,
+            KeyboardInterrupt,
+            EOFError,
+        ):
+            acks = []
+        return self.report(acks)
