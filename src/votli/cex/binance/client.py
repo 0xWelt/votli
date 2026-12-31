@@ -47,6 +47,7 @@ SPOT_HISTORY = Endpoint(TRADE, 'spot_history', '/api/v3/allOrders')
 SPOT_FILLS = Endpoint(TRADE, 'spot_fills', '/api/v3/myTrades')
 SPOT_PLACE = Endpoint(TRADE, 'spot_place', '/api/v3/order', 'POST')
 SPOT_AMEND = Endpoint(TRADE, 'spot_amend', '/api/v3/order/amend/keepPriority', 'PUT')
+SPOT_CANCEL_ALL = Endpoint(TRADE, 'spot_cancel_all', '/api/v3/openOrders', 'DELETE')
 SPOT_CANCEL = Endpoint(TRADE, 'spot_cancel', '/api/v3/order', 'DELETE')
 
 FUNDING = Endpoint(MARKET, 'funding_rate_history', '/fapi/v1/fundingRate')
@@ -127,6 +128,7 @@ WRITES = (
     CM_CANCEL,
     SPOT_PLACE,
     SPOT_CANCEL,
+    SPOT_CANCEL_ALL,
     SPOT_AMEND,
     CANCEL_ALL,
     CANCEL_ALL_ALGOS,
@@ -259,6 +261,7 @@ REQUIRED = {
     CM_CANCEL: {'symbol', 'order_id'},
     SPOT_PLACE: {'symbol', 'side', 'type', 'new_client_order_id', 'new_order_resp_type'},
     SPOT_CANCEL: {'symbol', 'order_id'},
+    SPOT_CANCEL_ALL: {'symbol'},
     SPOT_AMEND: {'symbol', 'order_id', 'new_qty', 'new_client_order_id'},
     CANCEL_ALL: {'symbol'},
     CANCEL_ALL_ALGOS: {'symbol'},

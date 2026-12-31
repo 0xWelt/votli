@@ -97,7 +97,7 @@ HELP = {
     'asset': '选择账户资产，如 BTC',
     'unit': '原生数量单位，详见 vt capabilities',
     'side': 'buy 买入，sell 卖出',
-    'order_kind': '必选。按合约全撤普通单、策略单、独立触发单、止盈止损或所有类型，以 cancelAllKinds 为准',
+    'order_kind': '必选。按交易标的全撤普通单、策略单、独立触发单、止盈止损或所有类型，以 cancelAllKinds 为准',
     'order_type': 'limit 需指定 --price，market 不带价格',
     'position_mode': '订单要求的当前账户模式，默认 hedge。one-way 不会自动切换账户',
     'leverage': '目标杠杆倍数，使用正十进制数',
@@ -176,6 +176,7 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
             'get_instruments': '搜索现货交易对',
             'get_open_orders': '查询现货普通挂单',
             'get_ticker': '现货行情',
+            'cancel_all_orders': '按指定现货交易对发送一次原生全撤请求',
             'amend_order': '仅支持降低独立限价单总数量，保留排队优先级'
             if caps.amend_reduction_only
             else '修改普通现货限价单，数量是含成交部分的新总量',

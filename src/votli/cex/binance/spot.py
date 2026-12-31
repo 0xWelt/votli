@@ -15,6 +15,7 @@ from votli.cex.runtime import order_id
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
+from votli.cex.spot.cancel import canceled_orders
 from votli.envfile import BinanceAuth
 
 
@@ -40,6 +41,7 @@ class BinanceSpot(Spot):
         limit=1000,
         fill_history=True,
         order_history=True,
+        cancel_all_kinds=('all',),
         amend='reduce',
         buy=('base', 'quote'),
         sell=('base', 'quote'),
@@ -273,6 +275,12 @@ class BinanceSpot(Spot):
         ):
             return Ack()
         return Ack('accepted', req.order_id)
+
+    async def cancel_pair(self, req: m.CancelAllOrders, observed: set[str]) -> str:
+        response = await api.request(api.SPOT_CANCEL_ALL, self.auth, symbol=req.symbol)
+        if response.status != 200:
+            return reject(response, api.row(response.data)).status
+        return canceled_orders(response.data, req.symbol, observed, order_id)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         response = await api.request(api.SPOT_CANCEL, self.auth, symbol=symbol, order_id=oid)

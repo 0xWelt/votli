@@ -11,6 +11,7 @@ from uuid import uuid4
 from votli import models as m
 from votli.cex import candles
 from votli.cex.base import CEX, InvalidRequestError, Module, Operation
+from votli.cex.cancel import cancel_all
 from votli.cex.catalog import discover
 from votli.cex.common import Row, export_history, number, positive
 from votli.cex.orders import Ack, Leg
@@ -26,6 +27,7 @@ from votli.cex.runtime import (
 )
 from votli.cex.spot import batch
 from votli.cex.spot import models as s
+from votli.cex.spot.cancel import CashCancel
 
 
 if TYPE_CHECKING:
@@ -74,6 +76,7 @@ class Trade(Module['Spot']):
     amend_batch_orders = Operation(s.AmendBatchOrders)
     amend_order = Operation(s.AmendOrder)
     cancel_order = Operation(s.CancelOrder)
+    cancel_all_orders = Operation(m.CancelAllOrders)
     get_order = Operation(m.GetOrder)
     get_open_orders = Operation(s.GetOpenOrders)
     get_fills = Operation(m.GetFills)
@@ -91,6 +94,8 @@ class Features(TypedDict, total=False):
     batch_limit: int
     amend_batch_limit: int
     cancel_limit: int | None
+    cancel_all_kinds: tuple[m.CancelKind, ...]
+    cancel_all_limit: int
 
 
 def supported(
@@ -124,6 +129,7 @@ def supported(
                 *([s.AmendBatchOrders] if features.get('amend_batch_limit') else []),
                 *([s.AmendOrder] if amend else []),
                 s.CancelOrder,
+                *([m.CancelAllOrders] if features.get('cancel_all_kinds') else []),
                 m.GetOrder,
                 s.GetOpenOrders,
                 m.GetFills,
@@ -135,6 +141,8 @@ def supported(
         batch_limit=features.get('batch_limit', 0),
         amend_batch_limit=features.get('amend_batch_limit', 0),
         cancel_limit=features.get('cancel_limit', 1),
+        cancel_all_kinds=features.get('cancel_all_kinds', ()),
+        cancel_all_limit=features.get('cancel_all_limit'),
         partial_amend=amend in ('partial', 'reduce'),
         amend_reduction_only=amend == 'reduce',
         market_buy_units=buy,
@@ -390,6 +398,13 @@ class Spot(CEX):
         elif isinstance(req, s.AmendOrder):
             plan['current'] = await self.check_change(spec, req)
 
+    def cancellation(self, req: m.CancelAllOrders) -> CashCancel:
+        self.authorize()
+        return CashCancel(self, req)
+
+    async def cancel_pair(self, req: m.CancelAllOrders, observed: set[str], /) -> str:
+        raise NotImplementedError
+
     def cancel_payload(self, symbol: str, oid: str) -> Row:
         return {'symbol': symbol, 'orderId': oid}
 
@@ -552,7 +567,9 @@ class Spot(CEX):
                 self.sink(deepcopy(event))
 
         with self.scope(), capture.set(record), localcontext(prec=80):
-            if isinstance(request, (s.PlaceBatchOrders, s.AmendBatchOrders)) or (
+            if isinstance(request, m.CancelAllOrders):
+                code = await cancel_all(self, request)
+            elif isinstance(request, (s.PlaceBatchOrders, s.AmendBatchOrders)) or (
                 isinstance(request, s.CancelOrder) and len(request.order_ids) > 1
             ):
                 code = await batch.run(self, request)

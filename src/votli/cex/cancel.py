@@ -4,6 +4,7 @@ import asyncio
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+from votli.cex.products import trade_prefix
 from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
 
 
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
     from votli import models as m
     from votli.cex.base import Derivative
     from votli.cex.common import Row
+    from votli.cex.spot.base import Spot
 
 
 class CancelAll(ABC):
@@ -31,7 +33,7 @@ class CancelAll(ABC):
         return {'count': len(ids), 'orderIds': ids, 'possiblyTruncated': capped}
 
 
-async def cancel_all(venue: Derivative, req: m.CancelAllOrders) -> int:
+async def cancel_all(venue: Derivative | Spot, req: m.CancelAllOrders) -> int:
     kind = req.order_kind
     follow = {
         'ordinary': 'get-open-orders --ordinary-only',
@@ -40,6 +42,8 @@ async def cancel_all(venue: Derivative, req: m.CancelAllOrders) -> int:
         'tp-sl': 'get-open-algo-orders',
         'all': 'get-open-orders',
     }
+    if venue.product == 'spot':
+        follow['ordinary'] = 'get-open-orders'
     plan: Row = {
         'venue': venue.name,
         'action': req.operation,
@@ -47,7 +51,7 @@ async def cancel_all(venue: Derivative, req: m.CancelAllOrders) -> int:
         'scope': 'symbol',
         'orderKind': kind,
         'warning': 'Includes matching orders arriving before processing. Protection may be lost. Check fills and positions. Never automatically retry.',
-        'lookup': f'vt --venue {venue.name} trade {follow[kind]} --symbol {req.symbol}',
+        'lookup': f'{trade_prefix(venue.name, venue.product)} {follow[kind]} --symbol {req.symbol}',
         'productChecked': req.submit or req.check,
     }
     if req.submit or req.check:
