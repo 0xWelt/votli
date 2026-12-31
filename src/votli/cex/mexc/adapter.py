@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.mexc import market, read
+from votli.cex.mexc.batch import STP, NativeBatch
 from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
@@ -54,6 +55,7 @@ class MEXC(Derivative):
                 m.GetFillHistory,
                 m.GetPositionHistory,
                 m.PlaceOrder,
+                m.PlaceBatchOrders,
                 m.CancelOrder,
                 m.CancelAlgoOrder,
                 m.PlaceAlgoOrder,
@@ -82,6 +84,9 @@ class MEXC(Derivative):
         trigger_validity_hours=tuple(CYCLES),
         attached_trigger_types=('last', 'mark'),
         cancel_limit=50,
+        batch_limit=50,
+        batch_stp_modes=tuple(STP),
+        batch_account='market-maker',
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
         funding_history_limit=1000,
@@ -136,6 +141,8 @@ class MEXC(Derivative):
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
+        if isinstance(args, m.PlaceBatchOrders):
+            return await NativeBatch(args).run()
         return await MEXCOrders(args).run()
 
 

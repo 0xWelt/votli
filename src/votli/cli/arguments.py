@@ -87,6 +87,7 @@ HELP = {
     'trigger_direction': 'up 上穿，down 下穿',
     'algo_type': '选择止盈、止损或原生双保护类型。与 --trigger、--trailing 互斥',
     'trailing': '使用追踪止损专用接口核对原生策略 ID',
+    'self_trade_prevention': '自成交防护模式，须确认账户有批量委托资格',
     'price_match': '跟踪委托触发后的原生最优成交档位',
     'trigger': '选择独立触发单，查询和撤销时须匹配原策略类型',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
@@ -188,6 +189,8 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
             label += '，交易所将撤销原订单并异步重建'
     elif model is m.PlaceBatchOrders:
         label += f'，2 至 {caps.batch_limit} 笔'
+        if caps.batch_account:
+            label += f'，仅限 {caps.batch_account} 账户'
     elif model is m.CancelOrder:
         label += f'，至多 {caps.cancel_limit} 笔'
     return label
@@ -202,6 +205,7 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
         (m.GetAlgoOrder, 'algo_type'): bool(caps.algo_lookup_types),
         (m.CancelAlgoOrder, 'algo_type'): bool(caps.algo_lookup_types),
         (m.GetBalance, 'asset'): caps.balance_asset_required,
+        (m.PlaceBatchOrders, 'self_trade_prevention'): bool(caps.batch_stp_modes),
         (m.GetOrder, 'client_id'): caps.order_client_lookup,
         (m.PlaceOrder, 'reduce_only'): caps.reduce_only,
     }
@@ -310,6 +314,7 @@ def register(
         default = (
             ...
             if field.is_required()
+            or (name == 'self_trade_prevention' and caps.batch_stp_modes)
             or (name == 'validity_hours' and caps.trigger_validity_hours and caps.supports(model))
             or (
                 model is m.PlaceTrailingStop
@@ -333,6 +338,7 @@ def register(
             annotation = str
         hint = field_help(model, name, caps)
         choices = {
+            (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
             (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
             (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,
             (m.PlaceTriggerOrder, 'validity_hours'): caps.trigger_validity_hours,
