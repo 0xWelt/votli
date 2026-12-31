@@ -6,12 +6,27 @@ import time
 from urllib.parse import unquote_plus
 
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, credential, identifier, row, text
+from votli.cex.rest import Call, credential, identifier, row, rows, text
 from votli.cex.runtime import RejectedError, order_id
 
 
 FUTURES = 'https://api-futures.kucoin.com'
 SPOT = 'https://api.kucoin.com'
+
+
+def rejection(status: int, code: object) -> Ack:
+    if status < 500 and code in (
+        '400001',
+        '400002',
+        '400003',
+        '400004',
+        '400005',
+        '400006',
+        '400007',
+        '400100',
+    ):
+        return Ack('rejected', code=str(code))
+    return Ack()
 
 
 def result(status: int, raw: object) -> object:
@@ -47,6 +62,27 @@ class Client:
     async def get(self, path: str, **params: object) -> object:
         return result(*await Call(path, params).send(self.origin, self.sign))
 
+    async def batch(self, call: Call, symbol: str, clients: list[str]) -> list[Ack]:
+        if len(set(clients)) != len(clients):
+            raise ValueError('Duplicate KuCoin client ID')
+        status, raw = await call.send(self.origin, self.sign)
+        reply = row(raw)
+        if status != 200 or reply.get('code') != '200000':
+            if reply.get('data'):
+                return [Ack()] * len(clients)
+            return [rejection(status, reply.get('code'))] * len(clients)
+        by_client: dict[str, Ack] = {}
+        for item in rows(reply.get('data')):
+            client = text(item.get('clientOid'))
+            if client not in clients or client in by_client or item.get('symbol') != symbol:
+                raise ValueError('Inconsistent KuCoin batch receipt')
+            code = item.get('code')
+            if code == '200000':
+                by_client[client] = Ack('accepted', order_id(text(item.get('orderId'))), '200000')
+            else:
+                by_client[client] = Ack() if item.get('orderId') else rejection(status, code)
+        return [by_client.get(client, Ack()) for client in clients]
+
     async def write(
         self, call: Call, symbol: str, *, client: str | None = None, oid: str | None = None
     ) -> Ack:
@@ -54,18 +90,7 @@ class Client:
         reply = row(raw)
         code = reply.get('code')
         if status != 200 or code != '200000':
-            if status < 500 and code in (
-                '400001',
-                '400002',
-                '400003',
-                '400004',
-                '400005',
-                '400006',
-                '400007',
-                '400100',
-            ):
-                return Ack('rejected', code=str(code))
-            return Ack()
+            return rejection(status, code)
         data = row(reply.get('data'))
         if data.get('symbol', symbol) != symbol or data.get('clientOid', client) != client:
             return Ack()

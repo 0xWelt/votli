@@ -6,19 +6,19 @@ from votli.cex.kucoin import market, read
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import margin, mode
 from votli.cex.orders import Ack, Leg, Orders
-from votli.cex.rest import Call, decimal_string, one
+from votli.cex.rest import Call, decimal_string, one, text
 from votli.cex.runtime import UnsupportedError
 from votli.cex.trigger import CheckedTrigger
 
 
-def order(req: m.PlaceOrder, leg: Leg) -> Row:
+def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     size = positive(leg.quantity)
     if size % 1:
         raise ValueError('Expected whole KuCoin contracts')
     data: Row = {
         'symbol': req.symbol,
         'side': req.side,
-        'type': req.order_type,
+        'type': req.order_type if isinstance(req, m.PlaceOrder) else 'limit',
         'size': int(size),
         'clientOid': leg.client_id,
         'positionSide': 'BOTH' if req.one_way else req.position_side.upper(),
@@ -30,7 +30,7 @@ def order(req: m.PlaceOrder, leg: Leg) -> Row:
         data['reduceOnly'] = req.action == 'close'
     if leg.price:
         data.update(price=leg.price, timeInForce=req.tif.upper(), postOnly=req.post_only)
-    if leg.tp or leg.sl:
+    if isinstance(req, m.PlaceOrder) and (leg.tp or leg.sl):
         tp_type, sl_type = req.tp_type or 'last', req.sl_type or 'last'
         data['stopPriceType'] = 'MP' if (tp_type if leg.tp else sl_type) == 'mark' else 'TP'
         up, down = (leg.tp, leg.sl) if req.position_side == 'long' else (leg.sl, leg.tp)
@@ -71,17 +71,20 @@ def protection(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
     return payload | condition('up' if up else 'down', leg.tp or leg.sl, req.tp_type or req.sl_type)
 
 
-def check_position(req: m.PlaceOrder | m.PlaceAlgoOrder, items: list[Row]) -> None:
+def check_position(
+    req: m.PlaceOrder | m.PlaceAlgoOrder | m.PlaceBatchOrders, items: list[Row]
+) -> None:
+    opening = req.action in ('open', 'batch')
     target = 'BOTH' if req.one_way else req.position_side.upper()
     relevant = [i for i in items if i.get('positionSide') == target]
     if (req.one_way and len(items) != len(relevant)) or len(relevant) > 1:
         raise ValueError('Unexpected KuCoin position side')
-    if not relevant and req.action == 'open':
+    if not relevant and opening:
         return
     item = one(relevant)
     qty = decimal_string(item.get('currentQty'))
     size = number(qty.removeprefix('-'))
-    if req.action == 'open' and not size:
+    if opening and not size:
         return
     if (
         item.get('isOpen') is not True
@@ -89,7 +92,7 @@ def check_position(req: m.PlaceOrder | m.PlaceAlgoOrder, items: list[Row]) -> No
         or (req.one_way and qty.startswith('-') != (req.position_side == 'short'))
     ):
         raise ValueError('KuCoin position does not match the request')
-    if req.action != 'open' and positive(req.quantity) > size:
+    if not isinstance(req, m.PlaceBatchOrders) and not opening and positive(req.quantity) > size:
         raise ValueError('Insufficient KuCoin position')
 
 
@@ -104,6 +107,8 @@ class KuCoinOrders(Orders):
         result = super().preview(terms)
         if isinstance(self.req, m.PlaceOrder):
             result['nativeOrder'] = order(self.req, self.items[0])
+        elif isinstance(self.req, m.PlaceBatchOrders):
+            result['nativeOrders'] = [order(self.req, leg) for leg in self.items]
         elif isinstance(self.req, m.PlaceAlgoOrder):
             result['nativeOrder'] = protection(self.req, self.items[0])
         return result
@@ -127,12 +132,19 @@ class KuCoinOrders(Orders):
                 raise ValueError('Expected an active order in the selected mode')
             self.call = Call('/api/v1/orders/' + oid, method='DELETE')
             return
-        if not isinstance(req, (m.PlaceOrder, m.PlaceAlgoOrder)):
+        if not isinstance(req, (m.PlaceOrder, m.PlaceAlgoOrder, m.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
         if await margin(self.api, self.symbol) != req.margin_mode:
             raise ValueError('KuCoin margin mode mismatch')
-        if req.one_way or req.action != 'open':
+        if req.one_way or req.action not in ('open', 'batch'):
             check_position(req, await read.positions(self.api, self.symbol))
+        if isinstance(req, m.PlaceBatchOrders):
+            self.call = Call(
+                '/api/v1/orders/multi',
+                method='POST',
+                payload=[order(req, leg) for leg in self.items],
+            )
+            return
         if isinstance(req, m.PlaceAlgoOrder):
             self.call = Call(
                 '/api/v1/orders', method='POST', payload=protection(req, self.items[0])
@@ -142,6 +154,10 @@ class KuCoinOrders(Orders):
         self.call = Call(path, method='POST', payload=order(req, self.items[0]))
 
     async def send(self) -> list[Ack]:
+        if isinstance(self.req, m.PlaceBatchOrders):
+            return await self.api.batch(
+                self.call, self.symbol, [text(i.client_id) for i in self.items]
+            )
         leg = self.items[0]
         return [
             await self.api.write(self.call, self.symbol, client=leg.client_id, oid=leg.order_id)
