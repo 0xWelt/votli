@@ -115,7 +115,7 @@ HELP = {
     'end_time': '不含终点的 UTC 毫秒时间戳，与 --start-time 一起提供',
     'export_dir': '历史记录仅导出到私有目录',
 }
-MULTI = {'--tp-pct', '--tp-quantities', '--order', '--order-ids'}
+MULTI = {'--bracket', '--tp-pct', '--tp-quantities', '--order', '--order-ids'}
 
 
 def fail(message: str = '参数无效。') -> Never:
@@ -217,6 +217,7 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     if not caps.supports(model):
         return False
     flags: dict[tuple[type[m.Request], str], bool] = {
+        (s.PlaceOrder, 'bracket'): isinstance(caps, s.Capabilities) and caps.buy_bracket,
         (s.AmendOrder, 'price'): not (
             isinstance(caps, s.Capabilities) and caps.amend_reduction_only
         ),
@@ -306,6 +307,10 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             else '开仓必填正整数杠杆，平仓省略'
         )
     hint = {
+        (
+            s.PlaceOrder,
+            'bracket',
+        ): 'LIMIT STOP，市价买入或允许吃单的 GTC 限价买入，止损触发后由交易所重新定价',
         (s.PlaceOrder, 'tp_type'): '现货止盈触发依据',
         (s.PlaceOrder, 'sl_type'): '现货止损触发依据',
         (s.AmendOrder, 'quantity'): '新总量，含已成交部分',
@@ -352,7 +357,7 @@ def register(
 ) -> None:
 
     def parse(**values: object) -> m.Request:
-        for key in ('order_ids', 'tp_pct', 'tp_quantities'):
+        for key in ('order_ids', 'tp_pct', 'tp_quantities', 'bracket'):
             raw = values.get(key)
             if isinstance(raw, str):
                 values[key] = tuple(raw.split(' '))

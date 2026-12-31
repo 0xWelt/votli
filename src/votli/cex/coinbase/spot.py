@@ -34,6 +34,7 @@ class CoinbaseSpot(Spot):
     separator = '-'
     validate_id = staticmethod(identifier)
     capabilities = supported(
+        buy_bracket=True,
         fill_history=True,
         order_history=True,
         cancel_limit=None,
@@ -118,12 +119,18 @@ class CoinbaseSpot(Spot):
         return await read.orders(self.api, req)
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
-        return {
+        data: Row = {
             'product_id': req.symbol,
             'side': req.side.upper(),
             'client_order_id': client,
             'order_configuration': configuration(req),
         }
+        if req.bracket:
+            limit, stop = req.bracket
+            data['attached_order_configuration'] = {
+                'trigger_bracket_gtc': {'limit_price': limit, 'stop_trigger_price': stop}
+            }
+        return data
 
     async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
         status, data = await self.api.post('orders', payload)

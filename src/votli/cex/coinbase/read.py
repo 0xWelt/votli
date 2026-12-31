@@ -89,6 +89,8 @@ def order(i: Row, symbol: str) -> Row:
     if len(config) != 1:
         raise ValueError('Expected one native Coinbase order')
     config_item = row(next(iter(config.values())))
+    attached = row(i.get('attached_order_configuration') or {})
+    bracket = attached.get('trigger_bracket_gtc')
     quote = i.get('size_in_quote') is True
     field = 'quote_size' if quote else 'base_size'
     state = STATES.copy()
@@ -108,9 +110,10 @@ def order(i: Row, symbol: str) -> Row:
             states=state,
             validate=identifier,
             unit='quote' if quote else 'base',
-            extra='created_time order_type filled_value total_fees average_filled_price',
+            extra='created_time order_type filled_value total_fees average_filled_price attached_order_id originating_order_id trigger_status',
         )
-        | fields(config_item, 'limit_price post_only')
+        | fields(config_item, 'limit_price post_only stop_trigger_price')
+        | ({'bracket': fields(row(bracket), 'limit_price stop_trigger_price')} if bracket else {})
         | {
             'configuration': identifier(next(iter(config))),
             'hasAttached': bool(

@@ -98,6 +98,7 @@ class Features(TypedDict, total=False):
     fill_history: bool
     order_history: bool
     bills: bool
+    buy_bracket: bool
     attached: Literal['market-or-limit', 'limit']
     attached_tif: tuple[m.TimeInForce, ...]
     attached_buy: tuple[s.Unit, ...]
@@ -151,6 +152,7 @@ def supported(
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
+        buy_bracket=features.get('buy_bracket', False),
         attached_protection=attached,
         attached_time_in_force=features.get('attached_tif', tif) if attached else (),
         attached_limit_protection=attached,
@@ -519,9 +521,13 @@ class Spot(CEX):
         await self.preflight(req, plan)
         if isinstance(req, s.PlaceOrder):
             payload = self.payload(req, text(client))
+            if req.bracket:
+                plan['warning'] = (
+                    'The resting limit and stop are linked. A limit fill disables the stop. Stop repricing can leave the exit unfilled.'
+                )
             plan.update(
                 order=self.preview_order(payload),
-                protection='attached' if req.attached else 'none',
+                protection='bracket' if req.bracket else 'attached' if req.attached else 'none',
                 quantityUnit=req.unit,
                 side=req.side,
                 quantity=req.quantity,
