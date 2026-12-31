@@ -45,6 +45,7 @@ SUPPORTED = {
     'htx': NATIVE_SWAPS | {'get_open_algo_orders', 'get_position_mode', 'get_leverage'},
     'kucoin': NATIVE_SWAPS
     | {
+        'get_fill_history',
         'get_open_algo_orders',
         'get_permissions',
         'get_fee_rates',
