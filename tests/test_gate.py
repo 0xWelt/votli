@@ -485,3 +485,15 @@ def test_rejected_preflight_did_not_send_order(
     data = json.loads(capsys.readouterr().out)
     assert data['status'] == data['results'][0]['status'] == 'not_sent'
     assert all(c[0] == 'GET' for c in api.calls)
+
+
+@pytest.mark.parametrize(
+    ('size', 'confirmed', 'code'),
+    [('1.5', True, 0), ('1.5', False, 6), ('-1.5', True, 6), ('0.5', True, 6)],
+)
+def test_reduce_receipt(ready: Wire, size: str, code: int, *, confirmed: bool) -> None:
+    ready.reply(SHORT, ORDER | {'size': size, 'is_reduce_only': confirmed})
+    assert run(OPEN.replace('sell', 'buy') + ' --reduce-only') == code
+    assert ready.body()['reduce_only'] is True
+    assert ready.body()['size'] == '1.5'
+    assert sum(c[0] == 'POST' for c in ready.calls) == 1

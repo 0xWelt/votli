@@ -63,6 +63,8 @@ class Gate(CEX):
         partial_amend=True,
         limit_order=True,
         post_only=True,
+        reduce_only=True,
+        hedge_reduce_only_via='flag',
         time_in_force=('gtc', 'ioc', 'fok'),
         attached_protection=True,
         batch_protection=True,

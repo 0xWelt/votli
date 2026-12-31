@@ -133,3 +133,31 @@ def test_bad_policy(wire: Mock, flags: str) -> None:
         run(command('okx') + '--quantity 1 --order-type ' + flags)
     wire.credentials.assert_not_called()
     wire.connect.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ('venue', 'hedge_via'),
+    [
+        ('okx', 'position-side'),
+        ('binance', 'position-side'),
+        ('bybit', 'flag'),
+        ('gate', 'flag'),
+        ('bitget', 'trade-side'),
+    ],
+)
+@pytest.mark.parametrize('mode', ['hedge', 'one-way'])
+def test_reduction(
+    venue: str, hedge_via: str, mode: str, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    assert VENUES[venue].capabilities.reduce_only
+    cmd = command(venue) + '--order-type market --quantity 1 --reduce-only --position-mode ' + mode
+    with pytest.raises(SystemExit, match='2'):
+        run(cmd)
+    capsys.readouterr()
+    assert run(cmd.replace('--side buy', '--side sell'), '') == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['effect'] == 'close'
+    assert data['reduceOnlyRequested'] is True
+    assert data['reduceOnlyVia'] == ('flag' if mode == 'one-way' else hedge_via)
+    wire.credentials.assert_not_called()
+    wire.connect.assert_not_called()

@@ -557,3 +557,26 @@ def test_immediate_policy(
     if not code:
         assert data['accFillSz'] == qty
         assert data['state'] == ('live' if state == 'NEW' else state.lower())
+
+
+@pytest.mark.parametrize('ack', [True, False])
+def test_reduce_only_requested(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str], *, ack: bool
+) -> None:
+    pos = POSITION | {'positionSide': 'BOTH'}
+    exchange.respond(
+        INFO,
+        CONFIG | {'dualSidePosition': False},
+        MARGIN,
+        [pos],
+        [],
+        [],
+        [pos],
+        INFO,
+        FILL | {'positionSide': 'BOTH', 'reduceOnly': ack},
+    )
+    response = submit(
+        exchange, capsys, CLOSE + ' --position-mode one-way --reduce-only', 0 if ack else 6
+    )
+    assert response['reduceOnlyVia'] == 'flag'
+    assert exchange.calls[-1][2]['reduceOnly'] == 'true'
