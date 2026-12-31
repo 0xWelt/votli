@@ -326,7 +326,9 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         (
             s.PlaceAlgoOrder,
             'bracket',
-        ): 'LIMIT STOP，挂出限价单，止损触发后由交易所重新定价，方向见 bracketSides',
+        ): 'LIMIT STOP STOP_LIMIT，限价单和触发限价单互撤'
+        if isinstance(caps, s.Capabilities) and caps.bracket_stop_limit
+        else 'LIMIT STOP，挂出限价单，止损触发后由交易所重新定价，方向见 bracketSides',
         (s.PlaceOrder, 'tp_type'): '现货止盈触发依据',
         (s.PlaceOrder, 'sl_type'): '现货止损触发依据',
         (s.GetAlgoOrder, 'algo_type'): '现货策略类型，须与原委托一致',

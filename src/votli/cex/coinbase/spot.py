@@ -136,7 +136,7 @@ class CoinbaseSpot(Spot):
 
     def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
         if req.bracket:
-            limit, stop = req.bracket
+            limit, stop = req.bracket[:2]
             config = {
                 'trigger_bracket_gtc': {
                     'base_size': req.quantity,

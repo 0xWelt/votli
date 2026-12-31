@@ -102,6 +102,7 @@ class Features(TypedDict, total=False):
     fill_history: bool
     order_history: bool
     bills: bool
+    bracket_stop_limit: bool
     bracket_sides: tuple[Literal['buy', 'sell'], ...]
     buy_bracket: bool
     exits: tuple[Literal['market', 'limit'], ...]
@@ -172,6 +173,7 @@ def supported(
         exit_order_types=features.get('exits', ()),
         exit_trigger_types=('last',) if features.get('exits') else (),
         oco=features.get('oco', False),
+        bracket_stop_limit=features.get('bracket_stop_limit', False),
         bracket_sides=features.get('bracket_sides', ()),
         buy_bracket=features.get('buy_bracket', False),
         attached_protection=attached,
@@ -545,7 +547,7 @@ class Spot(CEX):
     async def algo_orders(self, req: s.AlgoQuery, /) -> list[Row]:
         raise NotImplementedError
 
-    async def cancel_algo(self, req: s.CancelAlgoOrder, /) -> Ack:
+    async def cancel_algo(self, req: s.CancelAlgoOrder, current: Row, /) -> Ack:
         raise NotImplementedError
 
     def algo_payload(self, req: s.PlaceAlgoOrder, client: str, /) -> Row:
@@ -566,7 +568,11 @@ class Spot(CEX):
             plan['protection'] = (
                 'bracket' if req.bracket else 'attached' if req.attached else 'none'
             )
-        if req.bracket:
+        if req.bracket and len(req.bracket) == 3:
+            plan['warning'] = (
+                'A resting limit and stop limit are linked. Verify both members after fills and cancellations.'
+            )
+        elif req.bracket:
             plan['warning'] = (
                 'The resting limit and stop are linked. A limit fill disables the stop. Stop repricing can leave the exit unfilled.'
             )

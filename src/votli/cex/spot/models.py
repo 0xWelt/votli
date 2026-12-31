@@ -131,7 +131,7 @@ class PlaceAlgoOrder(m.Symbol, m.Write, CashProtection):
     quantity: m.Amount
     unit: Literal['base']
 
-    bracket: tuple[m.Amount, m.Amount] | None = None
+    bracket: tuple[m.Amount, m.Amount] | tuple[m.Amount, m.Amount, m.Amount] | None = None
 
     def legs(self) -> tuple[ExitLeg, ...]:
         result: list[ExitLeg] = []
@@ -148,10 +148,12 @@ class PlaceAlgoOrder(m.Symbol, m.Write, CashProtection):
             raise ValueError('Choose a resting bracket or explicit trigger legs')
         if not self.bracket and not self.legs():
             raise ValueError('Specify a cash take-profit or stop-loss')
+        if self.bracket and len(self.bracket) == 3:
+            positive(self.bracket[2])
         self.check_triggers(None)
 
     def check_triggers(self, reference: object) -> None:
-        profit, loss = self.bracket or (self.tp, self.sl)
+        profit, loss = self.bracket[:2] if self.bracket else (self.tp, self.sl)
         high, low = (profit, loss) if self.side == 'sell' else (loss, profit)
         check_levels(high, low, reference)
 
@@ -212,6 +214,7 @@ class Capabilities(m.Capabilities):
     attached_time_in_force: tuple[m.TimeInForce, ...] = ()
     attached_limit_required: bool = False
     buy_bracket: bool = False
+    bracket_stop_limit: bool = False
     bracket_sides: tuple[Literal['buy', 'sell'], ...] = ()
     cash_algo_types: tuple[str, ...] = ()
     exit_order_types: tuple[Literal['market', 'limit'], ...] = ()
@@ -264,6 +267,10 @@ class Capabilities(m.Capabilities):
 
     def check_algo(self, order: PlaceAlgoOrder) -> None:
         if order.bracket:
+            if self.bracket_stop_limit != (len(order.bracket) == 3):
+                raise UnsupportedError(
+                    'Incorrect bracket execution terms', capability='bracket_stop_limit'
+                )
             if order.side not in self.bracket_sides:
                 raise UnsupportedError(
                     'Unsupported side for a cash bracket', capability='bracket_sides'
@@ -426,8 +433,8 @@ class Instrument(m.Model):
 
     def validate_algo(self, order: PlaceAlgoOrder) -> None:
         if order.bracket:
-            limit, stop = order.bracket
-            prices = [(stop, limit)]
+            limit, stop, *execution = order.bracket
+            prices = [(stop, limit), *((stop, px) for px in execution)]
         else:
             prices = [(leg.trigger, leg.limit) for leg in order.legs()]
         for trigger, price in prices:
