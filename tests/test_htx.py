@@ -315,3 +315,75 @@ def test_cash_reads(api: Wire) -> None:
         'trade get-fills --symbol BTCUSDT',
     ):
         assert run(S + cmd, '') == 0
+
+
+EXIT = S + 'trade place-algo-order --symbol BTCUSDT --quantity 1 --unit base --side '
+
+
+@pytest.mark.parametrize(
+    ('side', 'leg', 'level', 'op'),
+    [
+        ('sell', 'tp', '110', 'gte'),
+        ('buy', 'sl', '110', 'gte'),
+        ('sell', 'sl', '90', 'lte'),
+        ('buy', 'tp', '90', 'lte'),
+    ],
+)
+def test_independent_spot_exit(
+    api: Wire, side: str, leg: str, level: str, op: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.host = 'api.huobi.pro'
+    api.login()
+    cmd = EXIT + side + f' --{leg} {level} --{leg}-limit {level}'
+    api.reply(ok([PAIR]), TICK, ok([ACCOUNT]), ok('10'))
+    assert run(cmd) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['protectionVerified'] is False
+    assert result['quantityUnit'] == 'base'
+    plan = result['events'][0]
+    assert plan['protection'] == 'standalone'
+    assert 'account-id' not in plan['order']
+    assert len(api.calls) == 4
+    assert sum(method == 'POST' for method, *_ in api.calls) == 1
+    assert api.body() == plan['order'] | {'account-id': '404'}
+    assert api.body()['type'] == side + '-stop-limit'
+    assert api.body()['operator'] == op
+    assert api.body()['stop-price'] == level
+    verify(api)
+    api.reply(
+        ok([ACCOUNT]), ok(SO | {'operator': op, 'type': side + '-stop-limit', 'stop-price': level})
+    )
+    assert run(result['lookup'].removeprefix('vt '), '') == 0
+    assert json.loads(capsys.readouterr().out)['data'][0]['stop-price'] == level
+
+
+def test_cash_exit_constraints(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.huobi.pro'
+    for args in (
+        '--sl 90',
+        '--sl 90 --sl-limit 89 --sl-type mark',
+        '--tp 110 --tp-limit 110 --sl 90 --sl-limit 89',
+    ):
+        assert run(EXIT + 'sell ' + args) == 3
+    for args in (
+        '',
+        '--tp-limit 103',
+        '--sl 80 --sl-type last --tp-type last',
+        '--tp 90 --sl 110',
+        '--tp 0',
+    ):
+        with pytest.raises(SystemExit):
+            run(EXIT + 'sell ' + args)
+    assert not api.calls
+    capsys.readouterr()
+    api.reply(ok([PAIR]), ok([PAIR]), TICK)
+    assert run(EXIT + 'sell --sl 90.001 --sl-limit 89') == 1
+    assert run(EXIT + 'sell --sl 110 --sl-limit 109') == 1
+    assert len(api.calls) == 3
+    api.login()
+    api.reply(ok([PAIR]), TICK, ok([ACCOUNT]), TimeoutError())
+    capsys.readouterr()
+    assert run(EXIT + 'sell --sl 90 --sl-limit 89') == 6
+    result = json.loads(capsys.readouterr().out)
+    assert '--client-id' in result['lookup']
+    assert sum(method == 'POST' for method, *_ in api.calls) == 1
