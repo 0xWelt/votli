@@ -4,8 +4,8 @@ from asyncio import sleep
 
 from votli import models as m
 from votli.cex.common import Row, number, positive
+from votli.cex.okx import algos, market, queries
 from votli.cex.okx import client as api
-from votli.cex.okx import market, queries
 from votli.cex.okx.fees import fees
 from votli.cex.orders import Ack, Leg
 from votli.cex.rest import credential, fields, one, rows, text
@@ -42,6 +42,11 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
+        exits=('market', 'limit'),
+        oco=True,
+        oco_buy_limit_required=True,
+        algo_types=('conditional', 'oco'),
+        algo_client=True,
         attached='market-or-limit',
         attached_buy=('quote',),
         attached_sell=('base',),
@@ -224,6 +229,65 @@ class OKXSpot(Spot):
             await sleep(0.55)
         raise ValueError('OKX spot fills page limit reached')
 
+    validate_algo_id = staticmethod(order_id)
+
+    def algo_kind(self, req: s.PlaceAlgoOrder) -> str:
+        return 'oco' if len(req.legs()) == 2 else 'conditional'
+
+    def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
+        order: Row = {
+            'instId': req.symbol,
+            'tdMode': 'cash',
+            'side': req.side,
+            'sz': req.quantity,
+            'ordType': self.algo_kind(req),
+            'algoClOrdId': client,
+        }
+        if req.side == 'buy' and not req.limit_only:
+            order['tgtCcy'] = 'base_ccy'
+        return order | fixed_prices(req)
+
+    async def submit_strategy(self, path: str, payload: Row) -> Ack:
+        response = await api.post(path, self.auth, [payload], receipt={})
+        raw = one(rows(response.get('data')))
+        if raw.get('instId', payload['instId']) != payload['instId']:
+            return Ack()
+        outcome = algos.outcome(payload, response)
+        return Ack(
+            text(outcome['status']),
+            text(outcome['algoId']) if outcome.get('algoId') else None,
+            text(outcome['sCode']),
+        )
+
+    async def place_algo(self, _req: s.PlaceAlgoOrder, payload: Row, _client: str) -> Ack:
+        return await self.submit_strategy(api.ALGO, payload)
+
+    async def cancel_algo(self, req: s.CancelAlgoOrder, _current: Row) -> Ack:
+        return await self.submit_strategy(
+            api.CANCEL_ALGO, {'instId': req.symbol, 'algoId': req.algo_id}
+        )
+
+    async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
+        if isinstance(req, s.GetOpenAlgoOrders):
+            items = await api.get(
+                api.ALGOS,
+                self.auth,
+                instId=req.symbol,
+                instType='SPOT',
+                ordType=req.algo_type,
+                limit=str(req.limit),
+            )
+        else:
+            reference = (
+                {'algoId': req.algo_id}
+                if req.algo_id
+                else {'algoClOrdId': text(req.algo_client_id)}
+            )
+            items = await api.get(api.ALGO, self.auth, **reference)
+        return [
+            cash_strategy(item, req.symbol) for item in records.scoped(items, req.symbol, 'instId')
+        ]
+
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         order: Row = {
             'instId': req.symbol,
@@ -233,13 +297,7 @@ class OKXSpot(Spot):
             'sz': req.quantity,
         }
         if req.attached:
-            leg: Row = {}
-            for key, trigger, limit in (('tp', req.tp, req.tp_limit), ('sl', req.sl, req.sl_limit)):
-                if trigger is not None:
-                    leg[key + 'TriggerPx'] = trigger
-                    leg[key + 'TriggerPxType'] = 'last'
-                    leg[key + 'OrdPx'] = limit or '-1'
-            order['attachAlgoOrds'] = [leg]
+            order['attachAlgoOrds'] = [fixed_prices(req)]
         if req.order_type == 'market':
             return order | {'ordType': 'market', 'tgtCcy': req.unit + '_ccy', 'banAmend': True}
         kind = 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif
@@ -317,3 +375,34 @@ def acknowledgement(entry: Row) -> Ack:
         text(entry['ordId']) if entry.get('ordId') else None,
         str(entry.get('sCode', '')),
     )
+
+
+def fixed_prices(req: s.PlaceOrder | s.PlaceAlgoOrder) -> Row:
+    result: Row = {}
+    for key, trigger, limit in (('tp', req.tp, req.tp_limit), ('sl', req.sl, req.sl_limit)):
+        if trigger is not None:
+            result[key + 'TriggerPx'] = trigger
+            result[key + 'TriggerPxType'] = 'last'
+            result[key + 'OrdPx'] = limit or '-1'
+    return result
+
+
+def cash_strategy(item: Row, symbol: str) -> Row:
+    if item.get('instType') != 'SPOT' or item.get('tdMode') != 'cash':
+        raise ValueError('Expected an OKX cash strategy')
+    data = algos.summary(item)
+    positive(data.get('sz'))
+    if data.get('side') not in ('buy', 'sell') or item.get('tgtCcy') not in (
+        None,
+        '',
+        'base_ccy',
+        'quote_ccy',
+    ):
+        raise ValueError('Invalid OKX strategy terms')
+    data['tdMode'] = 'cash'
+    unit = {'base_ccy': 'base', 'quote_ccy': 'quote'}.get(str(item.get('tgtCcy')))
+    if unit is None and (
+        data.get('side') == 'sell' or all(item.get(k) != '-1' for k in ('tpOrdPx', 'slOrdPx'))
+    ):
+        unit = 'base'
+    return data | {'instId': symbol, 'algoType': data['ordType'], 'quantityUnit': unit}

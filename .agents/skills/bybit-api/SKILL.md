@@ -56,3 +56,5 @@ For [unified account transactions](https://bybit-exchange.github.io/docs/v5/acco
 For [batch entries](https://bybit-exchange.github.io/docs/v5/order/batch-place), [edits](https://bybit-exchange.github.io/docs/v5/order/batch-amend) and [cancellations](https://bybit-exchange.github.io/docs/v5/order/batch-cancel), bind each spot order reference to the corresponding extended result code.
 
 [Spot limit orders](https://bybit-exchange.github.io/docs/v5/order/create-order) can attach fixed TP/SL. Use the corresponding child order type and a limit price only for limit execution. Omit derivative trigger-source and position fields.
+
+Use [tpslOrder](https://bybit-exchange.github.io/docs/v5/order/create-order) for a reserved cash trigger. The venue infers the direction from price. Check [stopOrderType](https://bybit-exchange.github.io/docs/v5/enum#stopordertype) and the untriggered state before [cancellation](https://bybit-exchange.github.io/docs/v5/order/cancel-order). Do not substitute the unfunded StopOrder route.

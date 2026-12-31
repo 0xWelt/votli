@@ -107,6 +107,7 @@ class Features(TypedDict, total=False):
     buy_bracket: bool
     exits: tuple[Literal['market', 'limit'], ...]
     oco: bool
+    oco_buy_limit_required: bool
     algo_types: tuple[str, ...]
     algo_client: bool
     attached: Literal['market-or-limit', 'limit']
@@ -173,6 +174,7 @@ def supported(
         exit_order_types=features.get('exits', ()),
         exit_trigger_types=('last',) if features.get('exits') else (),
         oco=features.get('oco', False),
+        oco_buy_limit_required=features.get('oco_buy_limit_required', False),
         bracket_stop_limit=features.get('bracket_stop_limit', False),
         bracket_sides=features.get('bracket_sides', ()),
         buy_bracket=features.get('buy_bracket', False),
