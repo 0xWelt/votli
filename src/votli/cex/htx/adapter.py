@@ -9,7 +9,7 @@ from votli.cex.htx import history, market, read
 from votli.cex.htx.client import Client
 from votli.cex.htx.read import NativeSettings
 from votli.cex.htx.trade import HTXOrders
-from votli.cex.htx.trigger import NativeTrigger
+from votli.cex.htx.trigger import NativeTrailing, NativeTrigger
 from votli.cex.products import native_contract
 from votli.cex.runtime import UnsupportedError, emit
 
@@ -22,6 +22,7 @@ class HTX(Derivative):
     name = 'htx'
     settings = NativeSettings
     trigger = NativeTrigger
+    trailing = NativeTrailing
     capabilities = m.Capabilities(
         operations=frozenset(
             {
@@ -44,6 +45,7 @@ class HTX(Derivative):
                 m.GetAlgoOrder,
                 m.PlaceAlgoOrder,
                 m.PlaceTriggerOrder,
+                m.PlaceTrailingStop,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
@@ -74,6 +76,10 @@ class HTX(Derivative):
         algo_client_lookup=True,
         algo_lookup_types=('tp', 'sl', 'tpsl'),
         trailing_filter=True,
+        trailing_scope='quantity',
+        trailing_callbacks=('pct',),
+        trailing_trigger_types=('native',),
+        trailing_price_matches=('optimal_5', 'optimal_10', 'optimal_20'),
         attached_limit_protection=True,
         position_limit_protection=True,
         candle_intervals=tuple(market.INTERVALS),

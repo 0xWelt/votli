@@ -19,7 +19,7 @@ vt --venue okx --product usdt_perpetual trade place-order --symbol BTC-USDT-SWAP
 - `trade place-algo-order` creates fixed-size TP or SL. Inspect `positionLimitProtection` and `pairedProtection`. Count a verified linked pair once and independent conditions separately against available size. Include other closing orders.
 - `trade place-batch-algo-orders` submits independent closing conditions. Check `algoBatchLimit`. Repeat `--order tp TRIGGER QUANTITY [LIMIT]` or the corresponding `sl` row with a common `--trigger-type`. Siblings can stay live after one triggers.
 - `trade amend-algo-order` changes an eligible strategy by `--algo-id`. Check `amendOco` separately. `trade cancel-algo-order` cancels the selected strategy. Obtain separate approval and verify remaining coverage after either change.
-- `trade place-trailing-stop` tracks a fixed size or a whole position. Check `trailingScope` before choosing quantity and unit or `--full-position`. Select one supported `--callback-pct` (1 means 1%) or `--callback-distance` (price units). Check `trailingActivationRequired` before omitting `--activation-price` and verify the trigger basis.
+- `trade place-trailing-stop` tracks a fixed size or a whole position. Check `trailingScope` before choosing quantity and unit or `--full-position`. Select one supported `--callback-pct` (1 means 1%) or `--callback-distance` (price units). Check `trailingActivationRequired` before omitting `--activation-price` and verify the trigger basis. Use `--trigger-type native` only when the user accepts venue-controlled tracking. When `trailingPriceMatches` lists choices, confirm the required execution depth with `--price-match`.
 
 ## Independent price triggers
 

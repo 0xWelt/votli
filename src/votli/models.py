@@ -477,6 +477,10 @@ class PlaceOrder(Single, LimitPolicy, FixedProtection):
         return (self.quantity, *(self.tp_quantities or ()))
 
 
+TrailingBasis = Literal['last', 'mark', 'index', 'native']
+PriceMatch = Literal['optimal_5', 'optimal_10', 'optimal_20']
+
+
 class PlaceTrailingStop(PositionedWrite):
     position_side: Literal['long', 'short']
     margin_mode: Literal['cross', 'isolated']
@@ -486,7 +490,8 @@ class PlaceTrailingStop(PositionedWrite):
     callback_pct: Amount | None = None
     callback_distance: Amount | None = None
     activation_price: Amount | None = None
-    trigger_type: Literal['last', 'mark', 'index'] = 'last'
+    trigger_type: TrailingBasis = 'last'
+    price_match: PriceMatch | None = None
 
     def close(self) -> PlaceOrder:
         if self.quantity is None or self.full_position:
@@ -709,7 +714,8 @@ class Capabilities(Model):
     limit_order: bool = False
     trailing_scope: Literal['quantity', 'position'] | None = None
     trailing_callbacks: tuple[Literal['pct', 'distance'], ...] = ()
-    trailing_trigger_types: tuple[Literal['last', 'mark', 'index'], ...] = ()
+    trailing_trigger_types: tuple[TrailingBasis, ...] = ()
+    trailing_price_matches: tuple[PriceMatch, ...] = ()
     trailing_filter: bool = False
     trailing_activation_required: bool = False
     trigger_filter: bool = False
@@ -851,6 +857,10 @@ class Capabilities(Model):
         kind = 'pct' if req.callback_pct is not None else 'distance'
         _need(kind in self.trailing_callbacks, 'trailing_callbacks')
         _need(req.trigger_type in self.trailing_trigger_types, 'trailing_trigger_types')
+        if self.trailing_price_matches and req.price_match is None:
+            raise ValueError('Select an explicit trailing execution price match')
+        if req.price_match is not None:
+            _need(req.price_match in self.trailing_price_matches, 'trailing_price_matches')
         req.validate_trail(self.native_unit)
         if self.trailing_activation_required and req.activation_price is None:
             raise ValueError('An activation price is required')

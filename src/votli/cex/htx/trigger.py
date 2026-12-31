@@ -2,15 +2,19 @@
 
 from typing import TYPE_CHECKING
 
+from votli.cex.common import positive
 from votli.cex.htx import read
 from votli.cex.htx.client import Client
 from votli.cex.htx.trade import HTXOrders, check_position, submit_strategy
 from votli.cex.orders import amount
+from votli.cex.rest import row
+from votli.cex.trailing import Trailing
 from votli.cex.trigger import CheckedTrigger
 
 
 if TYPE_CHECKING:
     from votli import models as m
+    from votli.cex.common import Row
     from votli.cex.orders import Ack
 
 
@@ -40,6 +44,49 @@ class NativeTrigger(CheckedTrigger[HTXOrders]):
             raise ValueError('HTX position mode mismatch')
         if self.req.one_way or self.req.action == 'close':
             await check_position(self.orders.api, self.child)
+
+    async def send(self) -> Ack:
+        return await submit_strategy(self.orders.api, self.payload)
+
+
+class NativeTrailing(Trailing):
+    lookup_suffix = ' --trailing'
+
+    def __init__(self, req: m.PlaceTrailingStop):
+        super().__init__(req)
+        self.child = req.close()
+        self.orders = HTXOrders(self.child)
+        self.client_id = self.orders.items[0].client_id
+        self.payload = {
+            'contract_code': req.symbol,
+            'type': 'trailing_stop',
+            'position_side': 'both' if req.one_way else req.position_side,
+            'side': self.child.side,
+            'margin_mode': req.margin_mode,
+            'volume': amount(req.quantity),
+            'algo_client_order_id': self.client_id,
+            'order_price_type': req.price_match,
+            'callback_rate': format(positive(req.callback_pct) / 100, 'f'),
+            'reduce_only': req.one_way,
+        }
+        if req.activation_price:
+            self.payload['active_price'] = amount(req.activation_price)
+
+    def preview(self, venue: str) -> Row:
+        return super().preview(venue) | {'referencePriceType': 'last', 'orderCeilingChecked': False}
+
+    async def check(self) -> str:
+        terms = await self.orders.check()
+        # The live tracking basis is controlled by HTX. Last is a local reference only.
+        return self.validate_prices(
+            positive(row(terms['instrument'])['price_tick']), row(terms['ticker'])['lastPrice']
+        )
+
+    async def prepare(self) -> None:
+        self.orders.api = Client()
+        if await read.active_mode(self.orders.api) != self.req.position_mode:
+            raise ValueError('HTX position mode mismatch')
+        await check_position(self.orders.api, self.child)
 
     async def send(self) -> Ack:
         return await submit_strategy(self.orders.api, self.payload)
