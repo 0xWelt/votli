@@ -10,7 +10,7 @@ from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
 from votli.cex.products import native_contract
-from votli.cex.runtime import client_id, emit
+from votli.cex.runtime import UnsupportedError, client_id, emit
 
 
 if TYPE_CHECKING:
@@ -42,6 +42,7 @@ class MEXC(Derivative):
                 m.GetLeverage,
                 m.GetPositions,
                 m.GetOpenAlgoOrders,
+                m.GetAlgoOrder,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
@@ -49,6 +50,7 @@ class MEXC(Derivative):
                 m.GetPositionHistory,
                 m.PlaceOrder,
                 m.CancelOrder,
+                m.CancelAlgoOrder,
                 m.AmendOrder,
             }
         ),
@@ -71,6 +73,13 @@ class MEXC(Derivative):
         book_limit=100,
         recent_trades_limit=100,
     )
+
+    def validate(self, request: m.Request) -> None:
+        super().validate(request)
+        if isinstance(request, m.CancelAlgoOrder) and request.trigger:
+            raise UnsupportedError(
+                'MEXC plan order cancellation unavailable', capability='trigger_filter'
+            )
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:

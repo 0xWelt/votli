@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.common import number
 from votli.cex.fees import rates, schedule
+from votli.cex.mexc import stops
 from votli.cex.mexc.client import PRIVATE, Client
 from votli.cex.positions import bounds
 from votli.cex.prices import epoch_ms
@@ -92,32 +93,9 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
     if isinstance(req, m.GetOrder):
         return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
     if isinstance(req, m.GetOpenAlgoOrders):
-        limit = recent_limit(req.limit, 100)
-        stops = rows(
-            await api.read(
-                'stoporder/list/orders',
-                symbol=req.symbol,
-                is_finished=0,
-                state=1,
-                page_num=1,
-                page_size=limit,
-            )
-        )
-        if len(stops) > limit or any(
-            i.get('symbol') != req.symbol or i.get('state') != 1 for i in stops
-        ):
-            raise ValueError('Unexpected MEXC stop response')
-        return {
-            'scope': 'tp_sl',
-            'data': [
-                fields(
-                    i,
-                    'id orderId positionId symbol positionType state vol stopLossPrice takeProfitPrice lossTrend profitTrend triggerSide',
-                )
-                for i in stops
-            ],
-            'possiblyTruncated': len(stops) == limit,
-        }
+        return await stops.pending_orders(api, req.symbol, recent_limit(req.limit, 100))
+    if isinstance(req, m.GetAlgoOrder):
+        return {'scope': 'tp_sl', 'data': [await stops.detail(api, req.symbol, text(req.algo_id))]}
     return await activity(api, req)
 
 
