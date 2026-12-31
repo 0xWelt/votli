@@ -184,6 +184,7 @@ class Binance(Derivative):
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.GetOrder,
+                m.GetOrderHistory,
                 m.GetOpenOrders,
                 m.AmendBatchOrders,
                 m.AmendOrder,
