@@ -209,13 +209,23 @@ def encode(params: Row) -> str:
     return urlencode(fields)
 
 
+def require_fields(endpoint: Endpoint, params: Row) -> None:
+    if endpoint in WRITES:
+        required = REQUIRED[endpoint]
+        if endpoint == PROTECT and params.get('type') == 'TRAILING_STOP_MARKET':
+            required = (required - {'trigger_price'}) | {'callback_rate'}
+            if 'trigger_price' in params:
+                raise NotSentError('Unexpected fixed trigger for trailing order')
+        if not required.issubset(params):
+            raise NotSentError('Binance 请求缺少字段')
+    if endpoint == SPOT_PLACE and (('quantity' in params) == ('quote_order_qty' in params)):
+        raise NotSentError('Specify one native spot size')
+
+
 async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params: object) -> Reply:
     if endpoint not in (*READS, *WRITES) or (endpoint.api == MARKET) != (auth is None):
         raise NotSentError('Binance 请求与凭据不匹配')
-    if endpoint in WRITES and not REQUIRED[endpoint].issubset(params):
-        raise NotSentError('Binance 请求缺少字段')
-    if endpoint == SPOT_PLACE and (('quantity' in params) == ('quote_order_qty' in params)):
-        raise NotSentError('Specify one native spot size')
+    require_fields(endpoint, params)
     root = WALLET if endpoint == KEY or endpoint.path.startswith('/api/v3/') else FUTURES
     headers: dict[str, str] = {}
     query = encode(params)

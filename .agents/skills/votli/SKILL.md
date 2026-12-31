@@ -157,6 +157,19 @@ Use `attachedTriggerTypes` and `attachedLimitProtection` for a single entry. Whe
 
 Check `protectionScope` (attached or position). For these fixed stops, `protectionVerified: false` means the receipt alone does not establish active coverage. Query the parent, active stops, remaining quantities, trigger sources, execution prices, binding and fills.
 
+## Native trailing stops
+
+Use `trade place-trailing-stop` for an existing position. Confirm position side, position mode, margin mode, scope and trigger basis. Specify exactly one of `--callback-pct` (1 means 1%) and `--callback-distance` (an absolute price distance). `--activation-price` starts tracking at the given level. Check `trailingScope`, `trailingCallbacks`, `trailingActivationRequired` and `trailingTriggerTypes` first.
+
+- OKX supports both callback forms for a specified quantity. Binance takes a percentage. Bitget takes a percentage and requires an activation price. Include the native quantity and unit.
+- Gate takes a percentage or distance. Activation uses last, mark or index. A long position activates at or above the supplied price, a short at or below. Use `--trailing` for `get-algo-order`, `get-open-algo-orders` or `cancel-algo-order` on Gate trail IDs. Ordinary price orders and bulk cancellations do not cover this separate namespace.
+- Bybit requires `--full-position` and a positive price distance. The stop follows the entire position. Omit quantity and unit. Inspect `trailingStop` on the correct position index. An existing stop blocks creation.
+- Confirm the native order, trigger basis and remaining position after acceptance. Use the returned lookup on an unknown result. Never resubmit automatically.
+
+```sh
+vt --venue okx trade place-trailing-stop --symbol BTC-USDT-SWAP --position-side long --margin-mode cross --quantity 1 --unit contract --callback-pct 1
+```
+
 ## Native price triggers
 
 Use `trade place-trigger-order` for a single conditional entry or exit. Specify `--trigger-type last|mark`, `--trigger-direction up|down`, `--trigger-price` and `--order-type market|limit`. Only a limit child takes `--price`. Provide the same symbol, side, position side, position mode, margin mode, quantity and unit as for an ordinary order. Use `--reduce-only` for a close. A trigger does not attach protective legs.

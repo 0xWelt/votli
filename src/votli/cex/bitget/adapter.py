@@ -10,6 +10,7 @@ from votli.cex.bitget.close import NativeClose
 from votli.cex.bitget.fees import fees
 from votli.cex.bitget.settings import NativeSettings
 from votli.cex.bitget.trade import BitgetOrders
+from votli.cex.bitget.trailing import NativeTrailing
 from votli.cex.bitget.trigger import NativeTrigger
 from votli.cex.rest import identifier
 from votli.cex.runtime import emit
@@ -61,6 +62,7 @@ class Bitget(Perpetual):
                 m.GetFillHistory,
                 m.PlaceOrder,
                 m.ClosePosition,
+                m.PlaceTrailingStop,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.AmendOrder,
@@ -75,6 +77,10 @@ class Bitget(Perpetual):
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
         max_size_scope='position_side',
+        trailing_scope='quantity',
+        trailing_callbacks=('pct',),
+        trailing_trigger_types=('last', 'mark'),
+        trailing_activation_required=True,
         recent_trades_limit=100,
         book_limit=100,
         book_depths=(1, 5, 15, 50, 100),
@@ -102,6 +108,7 @@ class Bitget(Perpetual):
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
     _max_size = staticmethod(max_size)
+    trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)

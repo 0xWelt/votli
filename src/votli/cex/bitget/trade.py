@@ -206,9 +206,13 @@ class BitgetOrders(Orders):
             raise ValueError('Unexpected order mode')
         if self.algo:
             kind = current.get('planType')
-            if kind not in (
-                ('normal_plan',) if trigger else ('profit_plan', 'loss_plan')
-            ) or current.get('planStatus') not in (
+            expected = (
+                ('profit_plan', 'loss_plan', 'moving_plan')
+                if isinstance(self.req, m.CancelAlgoOrder)
+                else ('profit_plan', 'loss_plan')
+            )
+            expected = ('normal_plan',) if trigger else expected
+            if kind not in expected or current.get('planStatus') not in (
                 'live',
                 'not_trigger',
             ):

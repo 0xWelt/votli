@@ -150,6 +150,7 @@ class GetOpenOrders(Recent):
 
 class GetOpenAlgoOrders(Recent):
     trigger: bool = False
+    trailing: bool = False
     action: ClassVar = 'algos'
 
 
@@ -188,6 +189,7 @@ class GetOrder(Symbol):
 
 class GetAlgoOrder(Symbol):
     trigger: bool = False
+    trailing: bool = False
     action: ClassVar = 'algo-detail'
     algo_id: str | None = None
     algo_client_id: str | None = None
@@ -412,6 +414,45 @@ class PlaceOrder(Single, LimitPolicy, FixedProtection):
         return (self.quantity, *(self.tp_quantities or ()))
 
 
+class PlaceTrailingStop(PositionedWrite):
+    position_side: Literal['long', 'short']
+    margin_mode: Literal['cross', 'isolated']
+    full_position: bool = False
+    quantity: Amount | None = None
+    unit: Literal['contract', 'base'] | None = None
+    callback_pct: Amount | None = None
+    callback_distance: Amount | None = None
+    activation_price: Amount | None = None
+    trigger_type: Literal['last', 'mark', 'index'] = 'last'
+
+    def close(self) -> PlaceOrder:
+        if self.quantity is None or self.full_position:
+            raise ValueError('A size is required for a fixed-quantity trailing stop')
+        return PlaceOrder(
+            symbol=self.symbol,
+            position_side=self.position_side,
+            position_mode=self.position_mode,
+            margin_mode=self.margin_mode,
+            side='sell' if self.position_side == 'long' else 'buy',
+            order_type='market',
+            quantity=self.quantity,
+            unit=self.unit,
+            reduce_only=True,
+        )
+
+    def validate_trail(self, native: QuantityUnit) -> None:
+        if (self.callback_distance is None) == (self.callback_pct is None):
+            raise ValueError('Provide exactly one trailing callback')
+        if self.full_position:
+            if self.quantity is not None or self.unit is not None:
+                raise ValueError('A position-wide trailing stop cannot carry a quantity or unit')
+        else:
+            self.close().quantities(native)
+        for value in (self.activation_price, self.callback_pct, self.callback_distance):
+            if value is not None:
+                positive(value)
+
+
 class PlaceLadder(Single, LimitPolicy):
     action: ClassVar = 'ladder'
     side: Literal['buy', 'sell']
@@ -465,6 +506,7 @@ class AmendAlgoOrder(PlaceAlgoOrder):
 
 class CancelAlgoOrder(PositionedWrite):
     trigger: bool = False
+    trailing: bool = False
     action: ClassVar = 'cancel-algo'
     algo_id: str
 
@@ -522,6 +564,11 @@ class Capabilities(Model):
     isolated_hedge_leverage: Literal['shared', 'per-side', 'both-or-side'] | None = None
     market_order: bool = False
     limit_order: bool = False
+    trailing_scope: Literal['quantity', 'position'] | None = None
+    trailing_callbacks: tuple[Literal['pct', 'distance'], ...] = ()
+    trailing_trigger_types: tuple[Literal['last', 'mark', 'index'], ...] = ()
+    trailing_filter: bool = False
+    trailing_activation_required: bool = False
     trigger_filter: bool = False
     trigger_direction: Literal['explicit', 'inferred'] | None = None
     reduce_only: bool = False
@@ -559,11 +606,13 @@ class Capabilities(Model):
 
     def check(self, request: Request) -> None:
         self.require(type(request))
-        if isinstance(request, (GetOpenAlgoOrders, GetAlgoOrder)) and request.trigger:
-            _need(self.trigger_filter, 'trigger_filter')
+        if isinstance(request, (GetOpenAlgoOrders, GetAlgoOrder, CancelAlgoOrder)):
+            self._check_algo_filter(request)
         if isinstance(request, PlaceTriggerOrder):
             _need(self.trigger_direction is not None, 'trigger_direction')
             self._check_order(request.underlying())
+        elif isinstance(request, PlaceTrailingStop):
+            self._check_trailing(request)
         elif isinstance(request, LimitPolicy):
             self._check_policy(request)
         elif isinstance(request, GetMaxOrderSize):
@@ -584,6 +633,26 @@ class Capabilities(Model):
             self._check_protection(request)
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
             _need(self.algo_client_lookup, 'algo_client_lookup')
+
+    def _check_algo_filter(self, req: GetOpenAlgoOrders | GetAlgoOrder | CancelAlgoOrder) -> None:
+        if req.trigger and req.trailing:
+            raise ValueError('Specify only one algo kind')
+        if req.trailing:
+            _need(self.trailing_filter, 'trailing_filter')
+        if req.trigger and not isinstance(req, CancelAlgoOrder):
+            _need(self.trigger_filter, 'trigger_filter')
+
+    def _check_trailing(self, req: PlaceTrailingStop) -> None:
+        _need(
+            self.trailing_scope == ('position' if req.full_position else 'quantity'),
+            'trailing_scope',
+        )
+        kind = 'pct' if req.callback_pct is not None else 'distance'
+        _need(kind in self.trailing_callbacks, 'trailing_callbacks')
+        _need(req.trigger_type in self.trailing_trigger_types, 'trailing_trigger_types')
+        req.validate_trail(self.native_unit)
+        if self.trailing_activation_required and req.activation_price is None:
+            raise ValueError('An activation price is required')
 
     def _check_size_query(self, request: GetMaxOrderSize) -> None:
         if self.max_size_scope == 'margin_mode':

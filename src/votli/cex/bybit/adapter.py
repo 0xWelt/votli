@@ -9,6 +9,7 @@ from votli.cex.bybit.close import NativeClose
 from votli.cex.bybit.fees import fees
 from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import BybitOrders
+from votli.cex.bybit.trailing import NativeTrailing
 from votli.cex.bybit.trigger import NativeTrigger
 from votli.cex.rest import identifier
 from votli.cex.runtime import emit
@@ -59,6 +60,7 @@ class Bybit(Perpetual):
                 m.GetFillHistory,
                 m.PlaceOrder,
                 m.ClosePosition,
+                m.PlaceTrailingStop,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.AmendOrder,
@@ -73,6 +75,10 @@ class Bybit(Perpetual):
         position_history_kind='closed_pnl',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=200,
+        trailing_scope='position',
+        trailing_callbacks=('distance',),
+        trailing_trigger_types=('last',),
+        trailing_activation_required=False,
         recent_trades_limit=1000,
         book_limit=1000,
         candle_limit=1000,
@@ -100,6 +106,7 @@ class Bybit(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)

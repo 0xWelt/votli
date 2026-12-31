@@ -17,7 +17,7 @@ ORDER = (
     'symbol orderId clientOid orderType size price priceAvg baseVolume side tradeSide posSide '
     'state status posMode marginMode marginCoin force reduceOnly presetStopSurplusPrice '
     'presetStopSurplusExecutePrice presetStopLossExecutePrice '
-    'presetStopLossPrice planStatus planType triggerPrice triggerType executePrice executeOrderId cTime uTime'
+    'presetStopLossPrice planStatus planType rangeRate callbackRatio triggerPrice triggerType executePrice executeOrderId cTime uTime'
 )
 POSITION = (
     'symbol posMode marginMode marginCoin holdSide total available locked leverage '

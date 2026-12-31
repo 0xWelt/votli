@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from votli.cex.cancel import CancelAll
     from votli.cex.close import Close
     from votli.cex.settings import Settings
+    from votli.cex.trailing import Trailing
     from votli.cex.trigger import Trigger
 
 
@@ -149,6 +150,7 @@ class Account(Module):
 class Trade(Module):
     close_position = Operation(m.ClosePosition)
     cancel_all_orders = Operation(m.CancelAllOrders)
+    place_trailing_stop = Operation(m.PlaceTrailingStop)
     place_trigger_order = Operation(m.PlaceTriggerOrder)
     place_order = Operation(m.PlaceOrder)
     place_batch_orders = Operation(m.PlaceBatchOrders)
@@ -171,6 +173,7 @@ class Perpetual(CEX):
     cancellation: ClassVar[type[CancelAll]]
     closing: ClassVar[type[Close]]
     trigger: ClassVar[type[Trigger]]
+    trailing: ClassVar[type[Trailing]]
     validate_order_id = staticmethod(order_id)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -321,6 +324,8 @@ class Perpetual(CEX):
             from votli.cex.cancel import cancel_all
 
             return await cancel_all(self, request)
+        if isinstance(request, m.PlaceTrailingStop):
+            return await self.trailing(request).run(self.name)
         if isinstance(request, m.PlaceTriggerOrder):
             return await self.trigger(request).run(self.name)
         if isinstance(request, m.SettingRequest):

@@ -184,6 +184,8 @@ class GateOrders(Orders):
 
     def __init__(self, req: m.WriteRequest):
         super().__init__(req)
+        if isinstance(req, m.CancelAlgoOrder) and req.trailing:
+            self.lookup_suffix = ' --trailing'
         if isinstance(req, m.PlaceAlgoOrder):
             # Gate price-triggered orders have no queryable client reference.
             self.items = [replace(self.items[0], client_id=None)]
@@ -201,6 +203,9 @@ class GateOrders(Orders):
             expected = 'single' if req.one_way else 'dual_' + req.position_side
             current = one([p for p in positions if p.get('mode') == expected])
             direction(req, current, self.items[0])
+        if isinstance(req, m.CancelAlgoOrder) and req.trailing:
+            await self.prepare_trail(req)
+            return
         targets = []
         for item in self.items:
             if item.order_id is not None:
@@ -222,6 +227,17 @@ class GateOrders(Orders):
             if size and size * signed(targets[0].get('size')) <= 0:
                 raise ValueError('Gate net order direction mismatch')
         self.call = self.request(targets)
+
+    async def prepare_trail(self, req: m.CancelAlgoOrder) -> None:
+        raw = await self.api.get('autoorder/v1/trail/detail', id=req.algo_id)
+        trail = read.trail_detail(raw, self.symbol, req.algo_id)
+        if trail.get('status') != 'open' or trail.get('position_mode') != (
+            'single' if req.one_way else 'dual'
+        ):
+            raise ValueError('Unexpected Gate trailing stop')
+        self.call = Call(
+            PREFIX + 'autoorder/v1/trail/stop', method='POST', payload={'id': int(req.algo_id)}
+        )
 
     def request(self, targets: list[Row]) -> Call:
         req = self.req
@@ -263,7 +279,19 @@ class GateOrders(Orders):
         req = self.req
         if isinstance(req, (m.PlaceBatchOrders, m.CancelOrder)) and len(self.items) > 1:
             return batch_result(req, self.items, raw)
-        data = row(raw)
+        if isinstance(req, m.CancelAlgoOrder) and req.trailing:
+            trail = read.trail_detail(raw, self.symbol, req.algo_id)
+            if (
+                status != 200
+                or trail.get('status') != 'finished'
+                or trail.get('status_code') != 'cancelled'
+            ):
+                return []
+            return [Ack('accepted', req.algo_id)]
+        return self.order_ack(row(raw))
+
+    def order_ack(self, data: Row) -> list[Ack]:
+        req = self.req
         leg = self.items[0]
         oid = read.order_id(data)
         if (

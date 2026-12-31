@@ -174,7 +174,12 @@ async def existing(args: m.AmendAlgoOrder | m.CancelAlgoOrder, auth: okx.Auth) -
         return old
     if (
         old.get('state') != 'live'
-        or old['ordType'] not in ('conditional', 'oco')
+        or old['ordType']
+        not in (
+            ('conditional', 'oco', 'move_order_stop')
+            if isinstance(args, m.CancelAlgoOrder)
+            else ('conditional', 'oco')
+        )
         or not (
             (
                 old.get('posSide') == 'net'
@@ -212,7 +217,10 @@ def verify_pending(current: Row, snapshot: Row) -> None:
 
 
 async def check_capacity(
-    args: m.PlaceAlgoOrder | m.PlaceTriggerOrder, auth: okx.Auth, item: Row, old: Row | None
+    args: m.PlaceAlgoOrder | m.PlaceTriggerOrder | m.PlaceTrailingStop,
+    auth: okx.Auth,
+    item: Row,
+    old: Row | None,
 ) -> None:
     orders = await pending(args.symbol, auth)
     if full_groups(orders, 100):
