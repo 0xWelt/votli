@@ -9,6 +9,7 @@ from votli.cex.bitget.fees import fees
 from votli.cex.bitget.trade import reject
 from votli.cex.candles import arrays
 from votli.cex.orders import Ack
+from votli.cex.prices import epoch_ms
 from votli.cex.rest import Call, fields, one, row, rows, text
 from votli.cex.runtime import order_id
 from votli.cex.spot import models as s
@@ -68,6 +69,7 @@ class BitgetSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        bills=True,
         recent_trades_limit=100,
         book_limit=150,
         intervals=INTERVALS,
@@ -139,6 +141,48 @@ class BitgetSpot(Spot):
             fields(i, 'available frozen locked limitAvailable') | {'asset': text(i.get('coin'))}
             for i in items
         ]
+
+    async def bills(self, asset: str) -> Row:
+        path = PREFIX + 'account/bills'
+        archive = records.Ledger(asset, path, 'cTime')
+        query: Row = {
+            'coin': asset,
+            'startTime': archive.start - 1,
+            'endTime': archive.end,
+            'limit': 500,
+        }
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            if cursor:
+                query['idLessThan'] = cursor
+            items = rows(await get(Call(path, query), self.api))
+            ids = [int(order_id(records.reference(i, 'billId'))) for i in items]
+            if (
+                len(items) > 500
+                or len(set(ids)) != len(ids)
+                or (cursor and any(i >= int(cursor) for i in ids))
+            ):
+                raise ValueError('Invalid Bitget billing page')
+            return items, str(min(ids)) if len(items) == 500 else None
+
+        async for items in records.pages(page):
+            for item in items:
+                if text(item.get('coin')).upper() != asset:
+                    raise ValueError('Unexpected Bitget bill currency')
+                if epoch_ms(item.get('cTime')) in (archive.start - 1, archive.end):
+                    continue
+                archive.entry(
+                    item,
+                    asset='coin',
+                    key='billId',
+                    value='size',
+                    kind='businessType',
+                    extra='bizOrderId groupType balance fees',
+                )
+        return archive.summary(
+            'spot/account',
+            'Account bills include non-trade changes. Inspect businessType before interpreting size and fees.',
+        )
 
     async def order_history(self, symbol: str) -> Row:
         path = PREFIX + 'trade/history-orders'

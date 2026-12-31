@@ -61,6 +61,7 @@ class Account(Module['Spot']):
     _registry = OPERATIONS
     get_fee_rates = Operation(m.GetFeeRates)
     get_balance = Operation(s.GetBalance)
+    get_bills = Operation(s.GetBills)
 
 
 class Trade(Module['Spot']):
@@ -87,6 +88,7 @@ def supported(
     fees: bool = True,
     fill_history: bool = False,
     order_history: bool = False,
+    bills: bool = False,
     book_depths: tuple[int, ...] = (),
 ) -> s.Capabilities:
     return s.Capabilities(
@@ -100,6 +102,7 @@ def supported(
                 m.GetCandles,
                 *([m.GetFeeRates] if fees else []),
                 s.GetBalance,
+                *([s.GetBills] if bills else []),
                 s.PlaceOrder,
                 s.CancelOrder,
                 m.GetOrder,
@@ -179,6 +182,9 @@ class Spot(CEX):
     @abstractmethod
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]: ...
 
+    async def bills(self, asset: str) -> Row:
+        raise NotImplementedError
+
     async def order_history(self, symbol: str) -> Row:
         raise NotImplementedError
 
@@ -256,6 +262,8 @@ class Spot(CEX):
             await self.instrument(req.symbol)
             return await self._fees(req.symbol, spot=True)
         self.authorize()
+        if isinstance(req, s.GetBills):
+            return await self.bills(req.asset.upper())
         if isinstance(req, m.GetOrderHistory):
             return await self.order_history(req.symbol)
         if isinstance(req, m.GetFillHistory):
@@ -380,7 +388,7 @@ class Spot(CEX):
 
         def record(event: Row) -> None:
             event.update(venue=self.name, product=self.product, action=request.operation)
-            if isinstance(request, m.Archive):
+            if isinstance(request, (m.Archive, s.GetBills)):
                 event = export_history(event, request.export_dir)
             if isinstance(request, s.PlaceOrder):
                 event['quantityUnit'] = request.unit

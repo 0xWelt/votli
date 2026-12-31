@@ -49,3 +49,5 @@ For dated USD [futures](https://www.okx.com/docs-v5/en/#public-data-rest-api-get
 For [options](https://www.okx.com/en-gb/help/i-okx-options-introduction), look up the underlying, family and [instrument tick bands](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instrument-tick-bands). Use only `px` for the native premium. Check the multiplier and settlement before selecting a book. [Order rules](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order) exclude option market orders and the `reduceOnly` flag. Ordinary opposite orders cannot guarantee reduction.
 
 For cash order history, filter by `cTime`, `instType=SPOT` and `tdMode=cash`. Follow `ordId` to older orders. Incomplete cancellations have only two hours of retention.
+
+Read [cash bills](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-bills-details-last-7-days) with the SPOT instrument filter and bill currency. Page using bill IDs and preserve signed balance changes.

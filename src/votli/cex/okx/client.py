@@ -42,6 +42,7 @@ MARK = '/api/v5/public/mark-price'
 ORDER_HISTORY = '/api/v5/trade/orders-history'
 ALGO_HISTORY = '/api/v5/trade/orders-algo-history'
 FILL_HISTORY = '/api/v5/trade/fills-history'
+SPOT_BILLS = '/api/v5/account/bills'
 BILLS = '/api/v5/account/bills-archive'
 CYCLES = '/api/v5/account/positions-history'
 FILLS = '/api/v5/trade/fills'
@@ -176,6 +177,7 @@ async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
             ALGO_HISTORY,
             FILL_HISTORY,
             BILLS,
+            SPOT_BILLS,
             CYCLES,
         }
         if auth

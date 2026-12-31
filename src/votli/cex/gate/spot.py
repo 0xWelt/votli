@@ -62,6 +62,7 @@ class GateSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        bills=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=INTERVALS,
@@ -153,6 +154,42 @@ class GateSpot(Spot):
     async def balance(self, asset: str | None) -> list[Row]:
         items = rows(await get('accounts', {'currency': asset} if asset else {}, self.api))
         return [fields(i, 'available locked') | {'asset': i.get('currency')} for i in items]
+
+    async def bills(self, asset: str) -> Row:
+        path = 'account_book'
+        archive = records.Ledger(asset, PREFIX + path, 'time')
+        start = archive.start // 1000
+        end = (archive.end + 999) // 1000
+        query: Row = {'currency': asset, 'from': start, 'to': end, 'limit': 100}
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            index = int(cursor or '1')
+            items = rows(await get(path, query | {'page': index}, self.api))
+            if len(items) > 100:
+                raise ValueError('Oversized Gate account page')
+            return items, str(index + 1) if len(items) == 100 else None
+
+        async for items in records.pages(page):
+            for item in items:
+                stamp = epoch_ms(item.get('time'))
+                if (
+                    not start * 1000 <= stamp < (end + 1) * 1000
+                    or text(item.get('currency')).upper() != asset
+                ):
+                    raise ValueError('Unexpected Gate account scope')
+                if archive.start <= stamp < archive.end:
+                    archive.entry(
+                        item,
+                        asset='currency',
+                        key='id',
+                        value='change',
+                        kind='code' if item.get('code') else 'type',
+                        extra='type balance',
+                    )
+        return archive.summary(
+            'spot/account_book',
+            'Includes non-trade changes. Positive changes increase the asset balance.',
+        )
 
     async def order_history(self, symbol: str) -> Row:
         archive = records.OrderHistory(symbol, PREFIX + 'orders', 'endedMs')

@@ -44,3 +44,5 @@ Use the signed [wallet schedule](https://www.gate.com/docs/developers/apiv4/en/w
 [Spot fills](https://www.gate.com/docs/developers/apiv4/en/spot/) use an order-end window. The account filter is deprecated. Match order IDs before attributing cash fills, and retain fractional milliseconds. A bounded execution view may omit trades on older or still-open orders.
 
 Use [finished spot orders](https://www.gate.com/docs/developers/apiv4/en/spot/#list-orders) with the explicit spot account and a window based on order end. Check finish_as and filled_amount before reporting a complete fill.
+
+[Spot account history](https://www.gate.com/docs/developers/apiv4/en/spot/#query-spot-account-transaction-history) takes seconds and returns millisecond entries. Prefer the account code and keep account changes separate from trade totals.
