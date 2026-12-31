@@ -358,3 +358,79 @@ def test_incomplete_fill_history(
     assert len(api.calls) == (1 if update else 2)
     assert not list(Path().glob('*.json'))
     verify(api, key)
+
+
+CASH_HISTORY = S + 'trade get-order-history --symbol BTC-USD'
+
+
+def test_cash_order_history(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    end = 1767225601013
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    data = ORDER | {'created_time': TIME, 'filled_size': '0.1', 'private': 'sensitive'}
+    api.reply(
+        {'orders': [data], 'has_next': True, 'cursor': 'a+/='},
+        {
+            'orders': [
+                data
+                | {
+                    'order_id': CID,
+                    'created_time': '2025-12-25T00:00:01.013Z',
+                    'status': 'CANCEL_QUEUED',
+                }
+            ],
+            'has_next': False,
+        },
+    )
+    assert run(CASH_HISTORY, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 2
+    assert report['scope'] == 'RETAIL_ADVANCED'
+    assert 'sensitive' not in str(report)
+    item, pending = report['data']
+    assert item['state'] == 'partially_filled'
+    assert item['quantityUnit'] == 'quote'
+    assert pending['state'] == 'cancel_pending'
+    assert pending['createdMs'] == report['startMs']
+    assert api.params(0)['product_ids'] == [SYMBOL]
+    assert api.params(0)['order_placement_source'] == ['RETAIL_ADVANCED']
+    assert api.params(1)['cursor'] == ['a+/=']
+    assert api.params(1)['start_date'] == ['2025-12-25T00:00:01.013Z']
+    assert api.params(1)['end_date'] == ['2026-01-01T00:00:01.013Z']
+    verify(api, key)
+
+
+@pytest.mark.parametrize(
+    'update',
+    [
+        {'size_in_quote': 1},
+        {'product_type': 'FUTURE'},
+        {'created_time': '2026-01-01T00:00:01.013Z'},
+        {'order_placement_source': 'RETAIL_SIMPLE'},
+        {},
+    ],
+)
+def test_bad_cash_order_history(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    monkeypatch: pytest.MonkeyPatch,
+    update: dict[str, object],
+) -> None:
+    end = 1767225601013
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    page = {
+        'orders': [ORDER | {'created_time': TIME} | update],
+        'has_next': True,
+        'cursor': 'repeat',
+    }
+    api.reply(page, page)
+    assert run(CASH_HISTORY + ' --export-dir .', '') == 1
+    assert len(api.calls) == (1 if update else 2)
+    assert not list(Path().glob('*.json'))
+    verify(api, key)
