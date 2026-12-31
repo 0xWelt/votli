@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from votli import CEX, PRODUCTS, VENUES, envfile
+from votli import ALL_VENUES, CEX, PRODUCTS, envfile
 from votli import models as m
 from votli.cex.base import OPERATIONS, InvalidRequestError
 from votli.cex.runtime import (
@@ -41,7 +41,7 @@ def global_options(argv: list[str]) -> tuple[dict[str, str], list[str]]:
         fail('Credentials and skills are not product-specific')
     if (
         options.get('--product', 'usdt_perpetual') not in PRODUCTS
-        or options.get('--venue', DEFAULT_VENUE) not in VENUES
+        or options.get('--venue', DEFAULT_VENUE) not in ALL_VENUES
     ):
         fail('Invalid venue or product')
     return options, argv
@@ -62,7 +62,25 @@ def select(argv: list[str], response: Response) -> tuple[CEX, list[str]]:
         verb = argv[1].replace('-', '_')
         if verb in OPERATIONS[argv[0]] and argv[1] == verb.replace('_', '-'):
             response.action = verb
-    return PRODUCTS[product][name](sink=response.record), argv
+    adapter = PRODUCTS[product].get(name)
+    if adapter is None:
+        local_action = response.action in ('login', 'logout', 'status', 'skill') or argv in (
+            ['--version'],
+            ['--skill-path'],
+            ['-h'],
+            ['--help'],
+        )
+        if local_action or (response.action == 'capabilities' and '--product' not in options):
+            # Only local commands may use another registry for their parser.
+            product = next(key for key, venues in PRODUCTS.items() if name in venues)
+            adapter = PRODUCTS[product][name]
+            if response.action == 'capabilities':
+                response.product = product
+        elif response.action == 'capabilities' and not explicit:
+            adapter = next(iter(PRODUCTS[product].values()))
+        else:
+            raise UnsupportedError('Unavailable product for this venue', capability='product')
+    return adapter(sink=response.record), argv
 
 
 def skill_path() -> Path:
@@ -78,7 +96,7 @@ def skill_path() -> Path:
 def choose_venue(action: str) -> str:
     sys.stderr.write(f'选择交易所 ({action})\n')
     choices = {}
-    for index, name in enumerate(VENUES, 1):
+    for index, name in enumerate(ALL_VENUES, 1):
         label = {'okx': 'OKX', 'kucoin': 'KuCoin', 'mexc': 'MEXC', 'htx': 'HTX'}.get(
             name, name.title()
         )
@@ -104,7 +122,7 @@ def authentication(response: Response, action: str) -> int:
                 action=action,
                 venues={
                     name: 'configured' if name in configured else 'not_configured'
-                    for name in VENUES
+                    for name in ALL_VENUES
                 },
                 verified=False,
             )
@@ -119,6 +137,8 @@ def authentication(response: Response, action: str) -> int:
             status = 'removed' if envfile.logout(venue) else 'not_configured'
         else:
             sys.stderr.write('将在 ~/.votli/config.toml 明文保存并更新所选交易所凭据（0600）。\n')
+            if venue == 'coinbase':
+                sys.stderr.write('使用 CDP 的 ECDSA 密钥，将 PEM 换行写作字面量 \\n。\n')
             keys = tuple(f'{venue}_{key}'.upper() for key in envfile.FIELDS[venue])
             envfile.save(venue, lambda: hidden_input(venue, keys))
             status = 'saved'
@@ -154,12 +174,8 @@ def local(args: SimpleNamespace, response: Response) -> int:
 
 def main() -> int:
     response = Response()
-    write = False
     try:
         venue, argv = select(sys.argv[1:], response)
-        if argv and response.action:
-            model = OPERATIONS.get(argv[0], {}).get(response.action)
-            write = model is not None and issubclass(model, m.Write)
         args = arguments(venue, argv)
         if isinstance(args, m.Request):
             response.action = args.operation
@@ -176,6 +192,11 @@ def main() -> int:
     except InvalidRequestError as exc:
         raise SystemExit(response.finish(Exit.INVALID_ARGUMENTS, str(exc))) from None
     except UnsupportedError as exc:
+        write = any(
+            name == response.action and issubclass(model, m.Write)
+            for group in OPERATIONS.values()
+            for name, model in group.items()
+        )
         response.capability = exc.capability or response.action
         message = f'不支持：{exc}'
         response.result.update(

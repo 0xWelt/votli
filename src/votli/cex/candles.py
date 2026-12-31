@@ -18,8 +18,8 @@ def volume(value: object) -> str:
     return value
 
 
-def candle(values: object, *, quote_at: int = 6, confirm: bool = False) -> Row:
-    if not isinstance(values, list) or len(values) <= quote_at:
+def candle(values: object, *, quote_at: int | None = 6, confirm: bool = False) -> Row:
+    if not isinstance(values, list) or len(values) <= (5 if quote_at is None else quote_at):
         raise ValueError('Missing candle values')
     stamp = epoch_ms(values[0])
     opening, high, low, close = (positive(v) for v in values[1:5])
@@ -34,7 +34,7 @@ def candle(values: object, *, quote_at: int = 6, confirm: bool = False) -> Row:
         'low': values[3],
         'close': values[4],
         'volume': volume(values[5]),
-        'quoteVolume': volume(values[quote_at]),
+        'quoteVolume': volume(values[quote_at]) if quote_at is not None else None,
         'closed': values[8] == '1' if confirm else None,
     }
 

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import aiohttp
 import pytest
 
-from votli import VENUES
+from votli import ALL_VENUES
 from votli.transport import send, session
 
 
@@ -41,7 +41,7 @@ def test_origin(origin: str) -> None:
     asyncio.run(check())
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(ALL_VENUES))
 def test_reject_cross_venue_hosts(venue: str, monkeypatch: pytest.MonkeyPatch) -> None:
     hosts = {
         'okx': 'openapi.okx.com',
@@ -52,8 +52,9 @@ def test_reject_cross_venue_hosts(venue: str, monkeypatch: pytest.MonkeyPatch) -
         'mexc': 'api.mexc.com',
         'kucoin': 'api-futures.kucoin.com',
         'htx': 'api.hbdm.com',
+        'coinbase': 'api.coinbase.com',
     }
-    assert hosts.keys() == VENUES.keys()
+    assert hosts.keys() == set(ALL_VENUES)
     connect = AsyncMock(side_effect=aiohttp.ServerDisconnectedError())
     monkeypatch.setattr(aiohttp.TCPConnector, 'connect', connect)
 

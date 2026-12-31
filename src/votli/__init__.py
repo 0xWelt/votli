@@ -9,6 +9,7 @@ from votli.cex.bitget.adapter import Bitget
 from votli.cex.bitget.spot import BitgetSpot
 from votli.cex.bybit.adapter import Bybit
 from votli.cex.bybit.spot import BybitSpot
+from votli.cex.coinbase.spot import CoinbaseSpot
 from votli.cex.gate.adapter import Gate
 from votli.cex.gate.spot import GateSpot
 from votli.cex.htx.adapter import HTX
@@ -59,9 +60,11 @@ SPOT_VENUES: dict[str, type[Spot]] = {
         MEXCSpot,
         KuCoinSpot,
         HTXSpot,
+        CoinbaseSpot,
     )
 }
 PRODUCTS: Mapping[str, Mapping[str, type[CEX]]] = {'usdt_perpetual': VENUES, 'spot': SPOT_VENUES}
+ALL_VENUES = tuple(dict.fromkeys(name for group in PRODUCTS.values() for name in group))
 
 
 @overload

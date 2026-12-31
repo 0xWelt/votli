@@ -1,0 +1,150 @@
+"""Coinbase Advanced Trade spot orders. Use explicit sizes, never route to margin."""
+
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from votli.cex.coinbase import market, read
+from votli.cex.coinbase.client import Client, public
+from votli.cex.common import Row, positive
+from votli.cex.orders import Ack
+from votli.cex.rest import identifier, one, row, rows, text
+from votli.cex.spot import models as s
+from votli.cex.spot.base import Spot, supported
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+
+
+def configuration(req: s.PlaceOrder) -> Row:
+    qty: Row = {req.unit + '_size': req.quantity}
+    if req.order_type == 'market':
+        return {'market_market_ioc': qty}
+    key = {'gtc': 'limit_limit_gtc', 'ioc': 'sor_limit_ioc', 'fok': 'limit_limit_fok'}[req.tif]
+    qty['limit_price'] = req.price
+    if req.tif == 'gtc':
+        qty['post_only'] = req.post_only
+    return {key: qty}
+
+
+class CoinbaseSpot(Spot):
+    name = 'coinbase'
+    separator = '-'
+    validate_id = staticmethod(identifier)
+    capabilities = supported(
+        recent_trades_limit=100,
+        book_limit=100,
+        intervals=market.INTERVALS,
+        limit=350,
+        buy=('base', 'quote'),
+        sell=('base',),
+    )
+    api: Client
+    _fees = staticmethod(read.fees)
+    _book = staticmethod(market.book)
+    _trades = staticmethod(market.prints)
+    bars = staticmethod(market.candles)
+    catalog = staticmethod(market.catalog)
+
+    def authorize(self) -> None:
+        self.api = Client()
+
+    @staticmethod
+    def new_id() -> str:
+        return str(uuid4())
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        if (
+            entry.get('product_type') != 'SPOT'
+            or entry.get('status') != 'online'
+            or any(
+                entry.get(k) is not False
+                for k in (
+                    'is_disabled',
+                    'trading_disabled',
+                    'cancel_only',
+                    'auction_mode',
+                    'view_only',
+                )
+            )
+        ):
+            raise ValueError('Unavailable Coinbase spot pair')
+        types = ['LIMIT_MAKER']
+        if entry.get('post_only') is False:
+            types.append('LIMIT')
+            if entry.get('limit_only') is False:
+                types.append('MARKET')
+        maximum = positive(entry.get('base_max_size'))
+        notional = positive(entry.get('quote_min_size'))
+        quote_max = positive(entry.get('quote_max_size'))
+        return s.Instrument(
+            **cls.pair(entry, 'product_id', 'base_currency_id', 'quote_currency_id'),
+            price_tick=positive(entry.get('price_increment')),
+            step=positive(entry.get('base_increment')),
+            minimum=positive(entry.get('base_min_size')),
+            market_max=maximum,
+            limit_max=maximum,
+            quote_step=positive(entry.get('quote_increment')),
+            min_notional=notional,
+            max_notional=quote_max,
+            market_min_notional=notional,
+            market_max_notional=quote_max,
+            order_types=tuple(types),
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        item = await public('products/' + symbol)
+        if self.parse(item).symbol != symbol:
+            raise ValueError('Coinbase product mismatch')
+        return {'lastPrice': text(item.get('price'))}
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        return await read.balance(self.api, asset)
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        return await read.orders(self.api, req)
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        return {
+            'product_id': req.symbol,
+            'side': req.side.upper(),
+            'client_order_id': client,
+            'order_configuration': configuration(req),
+        }
+
+    async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
+        status, data = await self.api.post('orders', payload)
+        if status == 200 and data.get('success') is True:
+            item = row(data.get('success_response'))
+            if (
+                item.get('client_order_id') == client
+                and item.get('side') == req.side.upper()
+                and item.get('product_id') == req.symbol
+            ):
+                return Ack('accepted', identifier(text(item.get('order_id'))))
+        if status < 500 and data.get('success') is False:
+            code = row(data.get('error_response')).get('error')
+            if code in (
+                'INSUFFICIENT_FUND',
+                'INSUFFICIENT_FUNDS',
+                'INVALID_ARGUMENT',
+                'INVALID_PRODUCT_ID',
+                'INVALID_SIZE_PRECISION',
+                'INVALID_PRICE_PRECISION',
+                'INVALID_ORDER_CONFIGURATION',
+            ):
+                return Ack('rejected', code=str(code))
+        return Ack()
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        status, reply = await self.api.post('orders/batch_cancel', {'order_ids': [oid]})
+        result = one(rows(reply.get('results')))
+        if (
+            status == 200
+            and result.get('order_id') == oid
+            and result.get('product_id', symbol) == symbol
+            and result.get('success') is True
+        ):
+            return Ack('accepted', oid)
+        return Ack()

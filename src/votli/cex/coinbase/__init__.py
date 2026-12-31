@@ -1,0 +1,1 @@
+"""Coinbase native REST client."""
