@@ -46,6 +46,10 @@ SPOT_OPEN = Endpoint(TRADE, 'spot_open', '/api/v3/openOrders')
 SPOT_HISTORY = Endpoint(TRADE, 'spot_history', '/api/v3/allOrders')
 SPOT_FILLS = Endpoint(TRADE, 'spot_fills', '/api/v3/myTrades')
 SPOT_PLACE = Endpoint(TRADE, 'spot_place', '/api/v3/order', 'POST')
+SPOT_OPO = Endpoint(TRADE, 'spot_opo', '/api/v3/orderList/opo', 'POST')
+SPOT_OPOCO = Endpoint(TRADE, 'spot_opoco', '/api/v3/orderList/opoco', 'POST')
+SPOT_OTO = Endpoint(TRADE, 'spot_oto', '/api/v3/orderList/oto', 'POST')
+SPOT_OTOCO = Endpoint(TRADE, 'spot_otoco', '/api/v3/orderList/otoco', 'POST')
 SPOT_AMEND = Endpoint(TRADE, 'spot_amend', '/api/v3/order/amend/keepPriority', 'PUT')
 SPOT_CANCEL_ALL = Endpoint(TRADE, 'spot_cancel_all', '/api/v3/openOrders', 'DELETE')
 SPOT_CANCEL = Endpoint(TRADE, 'spot_cancel', '/api/v3/order', 'DELETE')
@@ -127,6 +131,10 @@ WRITES = (
     CM_PLACE,
     CM_CANCEL,
     SPOT_PLACE,
+    SPOT_OPO,
+    SPOT_OPOCO,
+    SPOT_OTO,
+    SPOT_OTOCO,
     SPOT_CANCEL,
     SPOT_CANCEL_ALL,
     SPOT_AMEND,
@@ -254,7 +262,28 @@ READS = (
     FILLS,
     KEY,
 )
+WORKING_FIELDS = {
+    'symbol',
+    'working_type',
+    'working_quantity',
+    'working_price',
+    'working_side',
+    'working_client_order_id',
+    'list_client_order_id',
+    'pending_side',
+    'new_order_resp_type',
+}
+SINGLE_EXIT = WORKING_FIELDS | {'pending_type', 'pending_stop_price', 'pending_client_order_id'}
+DUAL_EXIT = WORKING_FIELDS | {
+    f'pending_{level}_{field}'
+    for level in ('above', 'below')
+    for field in ('type', 'stop_price', 'client_order_id')
+}
 REQUIRED = {
+    SPOT_OPO: SINGLE_EXIT,
+    SPOT_OPOCO: DUAL_EXIT,
+    SPOT_OTO: SINGLE_EXIT | {'pending_quantity'},
+    SPOT_OTOCO: DUAL_EXIT | {'pending_quantity'},
     OPT_PLACE: {'symbol', 'type', 'price', 'quantity', 'side', 'client_order_id'},
     OPT_CANCEL: {'symbol', 'order_id'},
     CM_PLACE: {'symbol', 'side', 'type', 'position_side', 'quantity', 'new_client_order_id'},

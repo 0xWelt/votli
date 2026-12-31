@@ -58,3 +58,5 @@ Use `eapi.binance.com` for [option series and market data](https://developers.bi
 Use [keep priority](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#order-amend-keep-priority-trade) only for eligible pairs and independent limits. Reduce the total while preserving the client ID. Verify amendedOrder and quantity.
 
 [Cancel all open orders](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#cancel-all-open-orders-on-a-symbol-trade) includes linked lists. Always specify one spot symbol. Reconcile nested order reports and query the same symbol again.
+
+[Contingent lists](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) activate only on complete fills. For a buy use [OPO or OPOCO](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/opo.md) with exchange-sized exits. For a sell use OTO or OTOCO with the original base volume. Confirm filters and available funds again on activation. PENDING_NEW does not confirm protection.

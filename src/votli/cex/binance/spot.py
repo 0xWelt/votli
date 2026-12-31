@@ -4,17 +4,17 @@ from urllib.parse import parse_qsl
 
 from votli import models as m
 from votli.cex.binance import client as api
-from votli.cex.binance import market
+from votli.cex.binance import market, spot_lists
 from votli.cex.binance.fees import fees
 from votli.cex.binance.fields import STATES, client_id
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack
 from votli.cex.rest import credential, fields, rows, text
-from votli.cex.runtime import order_id
+from votli.cex.runtime import UnsupportedError, order_id
 from votli.cex.spot import models as s
 from votli.cex.spot import records
-from votli.cex.spot.base import Spot, supported
+from votli.cex.spot.base import SingleWrite, Spot, supported
 from votli.cex.spot.cancel import canceled_orders
 from votli.envfile import BinanceAuth
 
@@ -35,6 +35,7 @@ class BinanceSpot(Spot):
     name = 'binance'
     _fees = staticmethod(fees)
     capabilities = supported(
+        attached='market-or-limit',
         recent_trades_limit=1000,
         book_limit=5000,
         intervals=market.INTERVALS,
@@ -77,7 +78,10 @@ class BinanceSpot(Spot):
         types = entry.get('orderTypes')
         if not isinstance(types, list) or not types:
             raise ValueError('Missing spot order types')
-        return s.Instrument(
+        return spot_lists.Pair(
+            oto_allowed=entry.get('otoAllowed') is True,
+            opo_allowed=entry.get('opoAllowed') is True,
+            oco_allowed=entry.get('ocoAllowed') is True,
             **cls.pair(entry, 'symbol', 'baseAsset', 'quoteAsset'),
             price_tick=positive(price.get('tickSize')),
             amend_allowed=entry.get('amendAllowed') is True,
@@ -201,7 +205,18 @@ class BinanceSpot(Spot):
 
         return await archive.partition(page, width=86_400_000, limit=1000)
 
+    async def preflight(self, req: SingleWrite, plan: Row) -> None:
+        await super().preflight(req, plan)
+        if isinstance(req, s.PlaceOrder) and req.attached:
+            plan.update(
+                orderList=spot_lists.endpoint(req).path.rsplit('/', 1)[1].upper(),
+                exitSize='net_received' if req.side == 'buy' else 'same_base_quantity',
+                warning='Exits wait for a full fill. Recheck funds, fees, filters and activation.',
+            )
+
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        if req.attached:
+            return spot_lists.payload(req, client)
         result: Row = {
             'symbol': req.symbol,
             'side': req.side.upper(),
@@ -221,10 +236,13 @@ class BinanceSpot(Spot):
         return dict(parse_qsl(api.encode(payload)))
 
     async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
-        response = await api.request(api.SPOT_PLACE, self.auth, **payload)
+        endpoint = spot_lists.endpoint(req) if req.attached else api.SPOT_PLACE
+        response = await api.request(endpoint, self.auth, **payload)
         raw = api.row(response.data)
         if response.status != 200 or 'code' in raw:
             return reject(response, raw)
+        if req.attached:
+            return spot_lists.receipt(req, payload, raw)
         if (
             raw.get('symbol') != req.symbol
             or raw.get('clientOrderId') != client
@@ -239,6 +257,16 @@ class BinanceSpot(Spot):
         ):
             return Ack()
         return Ack('accepted', order_id(str(raw.get('orderId'))))
+
+    async def active(self, symbol: str, oid: str) -> Row:
+        current = await super().active(symbol, oid)
+        if type(current.get('orderListId')) is not int:
+            raise ValueError('Binance did not confirm list membership')
+        if current['orderListId'] != -1:
+            raise UnsupportedError(
+                'A list mutation can affect other orders', capability='group_management'
+            )
+        return current
 
     def limit_terms(self, current: Row) -> tuple[str, bool]:
         if current.get('type') not in ('LIMIT', 'LIMIT_MAKER') or current.get('orderListId') != -1:
@@ -305,7 +333,7 @@ def normalize(item: Row, symbol: str) -> Row:
         status='status',
         quantity='origQuoteOrderQty' if quoted else 'origQty',
         filled='executedQty',
-        states=STATES,
-        extra='price type timeInForce origQuoteOrderQty cummulativeQuoteQty time updateTime orderListId',
+        states=STATES | {'PENDING_NEW': 'pending'},
+        extra='price stopPrice type timeInForce origQuoteOrderQty cummulativeQuoteQty time updateTime orderListId',
         unit='quote' if quoted else 'base',
     )

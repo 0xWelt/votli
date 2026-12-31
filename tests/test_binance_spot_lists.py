@@ -1,0 +1,185 @@
+"""Binance native spot lists, including deferred sizes and ambiguous results."""
+
+import json
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+
+import pytest
+
+from votli import SPOT_VENUES
+from votli.cex.binance import spot_lists
+
+from tests import spot_fixtures as fx
+from tests.helpers import run
+from tests.rest_helpers import Wire
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
+V = 'binance'
+SPEC = fx.SPECS[V] | {
+    'otoAllowed': True,
+    'ocoAllowed': True,
+    'opoAllowed': True,
+    'orderTypes': ['LIMIT', 'LIMIT_MAKER', 'MARKET', 'STOP_LOSS_LIMIT', 'TAKE_PROFIT'],
+}
+CMD = fx.place(V) + ' --sl 90 --sl-limit 89'
+CLIENT = fx.NATIVE[V]
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    seq = iter(('list1', 'tp1', 'sl1'))
+    monkeypatch.setattr(SPOT_VENUES[V], 'new_id', staticmethod(lambda: CLIENT))
+    monkeypatch.setattr(spot_lists, 'uuid4', lambda: SimpleNamespace(hex=next(seq)))
+    return Wire(monkeypatch, V, fx.ORIGINS[V])
+
+
+def response(*, buy: bool = True, both: bool = True) -> dict[str, object]:
+    symbol = fx.SYMBOLS[V]
+    side, exit_side = ('BUY', 'SELL') if buy else ('SELL', 'BUY')
+    entry: Row = {'clientOrderId': CLIENT, 'orderId': 123, 'symbol': symbol}
+    loss: Row = {'clientOrderId': 'sl1' if both else 'tp1', 'orderId': 124, 'symbol': symbol}
+    profit: Row = {'clientOrderId': 'tp1', 'orderId': 125, 'symbol': symbol}
+    pending: Row = {'orderListId': 0, 'status': 'PENDING_NEW', 'side': exit_side}
+    if not buy:
+        pending['origQty'] = '0.5'
+    orders = [loss, entry]
+    reports = [
+        entry
+        | {
+            'orderListId': 0,
+            'status': 'NEW',
+            'type': 'LIMIT_MAKER',
+            'side': side,
+            'price': '100.0',
+            'origQty': '0.5',
+        },
+        loss
+        | pending
+        | {
+            'type': 'STOP_LOSS_LIMIT',
+            'timeInForce': 'GTC',
+            'stopPrice': '90' if buy else '110',
+            'price': '89' if buy else '111',
+        },
+    ]
+    if both:
+        orders.append(profit)
+        reports.insert(
+            0, profit | pending | {'type': 'TAKE_PROFIT', 'stopPrice': '110' if buy else '90'}
+        )
+    return {
+        'symbol': symbol,
+        'orderListId': 0,
+        'listClientOrderId': 'list1',
+        'listStatusType': 'EXEC_STARTED',
+        'listOrderStatus': 'EXECUTING',
+        'contingencyType': 'OTO',
+        'orders': orders,
+        'orderReports': reports,
+    }
+
+
+@pytest.mark.parametrize(
+    ('buy', 'both', 'method'),
+    [(True, False, 'opo'), (True, True, 'opoco'), (False, False, 'oto'), (False, True, 'otoco')],
+)
+def test_list_placement(
+    api: Wire, buy: bool, both: bool, method: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cmd = CMD if buy else fx.place(V).replace('side buy', 'side sell') + ' --sl 110 --sl-limit 111'
+    if both:
+        cmd += ' --tp 110' if buy else ' --tp 90'
+    api.login()
+    api.reply(fx.catalog(V, SPEC), response(buy=buy, both=both))
+    assert run(cmd + ' --post-only') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['groupId'] == '0'
+    assert result['ordId'] == '123'
+    assert result['protectionVerified'] is False
+    assert result['events'][0]['exitSize'] == ('net_received' if buy else 'same_base_quantity')
+    assert result['events'][0]['orderList'] == method.upper()
+    assert len(result['groupOrderIds']) == (3 if both else 2)
+    assert result['lookup'].endswith('--order-id 123')
+    assert [call[0] for call in api.calls] == ['GET', 'POST']
+    assert api.calls[-1][1].split('?')[0].endswith('/api/v3/orderList/' + method)
+    payload = {k: v[0] for k, v in api.params().items() if k not in ('signature', 'timestamp')}
+    assert result['events'][0]['order'] == payload
+    assert payload['workingType'] == 'LIMIT_MAKER'
+    assert 'workingTimeInForce' not in payload
+    key = 'pending' if not both else 'pendingBelow' if buy else 'pendingAbove'
+    assert payload[key + 'Type'] == 'STOP_LOSS_LIMIT'
+    assert payload[key + 'TimeInForce'] == 'GTC'
+    assert payload[key + 'Price'] == ('89' if buy else '111')
+    if both:
+        assert payload['pendingAboveType' if buy else 'pendingBelowType'] == 'TAKE_PROFIT'
+    if buy:
+        assert 'pendingQuantity' not in payload
+    else:
+        assert payload['pendingQuantity'] == payload['workingQuantity'] == '0.5'
+
+
+@pytest.mark.parametrize('flag', ['otoAllowed', 'opoAllowed', 'ocoAllowed', 'orderTypes'])
+def test_missing_list_rule(api: Wire, flag: str) -> None:
+    api.reply(fx.catalog(V, SPEC | {flag: ['LIMIT'] if flag == 'orderTypes' else False}))
+    assert run(CMD + ' --tp 110') == 3
+    assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize(
+    'case', ['symbol', 'client', 'incomplete', 'duplicate', 'changed', 'timeout', 'status']
+)
+def test_unconfirmed(api: Wire, case: str, capsys: pytest.CaptureFixture[str]) -> None:
+    reply = response()
+    items = reply['orderReports']
+    assert isinstance(items, list)
+    if case == 'symbol':
+        reply['symbol'] = 'ETHUSDT'
+    if case == 'client':
+        reply['listClientOrderId'] = 'other'
+    if case == 'incomplete':
+        items.pop()
+    if case == 'duplicate':
+        items[1] = items[0]
+    if case == 'changed':
+        items[-1]['stopPrice'] = '92'
+    if case == 'status':
+        items[-1]['status'] = 'REJECTED'
+    api.login()
+    api.reply(fx.catalog(V, SPEC), TimeoutError() if case == 'timeout' else reply)
+    assert run(CMD + ' --post-only --tp 110') == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['lookup'].endswith('--client-id ' + CLIENT)
+    assert len(api.calls) == 2
+
+
+def test_no_individual_list_cancel(api: Wire) -> None:
+    api.login()
+    api.reply(fx.product(V), fx.record(V) | {'orderListId': 0})
+    assert run(fx.prefix(V) + 'trade cancel-order --symbol BTCUSDT --order-ids 123') == 3
+    assert [call[0] for call in api.calls] == ['GET', 'GET']
+
+
+def test_full_fill_activation_and_readback(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(CMD, '') == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan['order']['workingTimeInForce'] == 'GTC'
+    assert 'full fill' in plan['warning']
+    assert not api.calls
+    api.login()
+    item = fx.record(V) | {
+        'orderListId': 0,
+        'type': 'STOP_LOSS_LIMIT',
+        'stopPrice': '90',
+        'status': 'PENDING_NEW',
+    }
+    item.pop('origQty')
+    api.reply(item)
+    assert run(fx.prefix(V) + 'trade get-order --symbol BTCUSDT --order-id 123', '') == 0
+    current = json.loads(capsys.readouterr().out)['data'][0]
+    assert current['state'] == 'pending'
+    assert current['stopPrice'] == '90'
+    assert 'sz' not in current
