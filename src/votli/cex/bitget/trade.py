@@ -25,7 +25,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         data['side'] = req.side
         data['reduceOnly'] = 'YES' if req.action == 'close' else 'NO'
     if leg.price:
-        data.update(price=leg.price, force='post_only' if req.post_only else 'gtc')
+        data.update(price=leg.price, force='post_only' if req.post_only else req.tif)
     if leg.tp:
         data['presetStopSurplusPrice'] = leg.tp
     if leg.sl:

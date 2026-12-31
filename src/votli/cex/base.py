@@ -191,9 +191,11 @@ class CEX(ABC):
             request.window()
         if isinstance(request, m.Write) and request.submit and request.check:
             raise ValueError('Cannot submit and check together')
+        if isinstance(request, m.LimitPolicy) and request.post_only and request.time_in_force:
+            raise ValueError('Choose post-only or time in force')
         if isinstance(request, m.PlaceOrder):
-            if request.post_only and request.order_type != 'limit':
-                raise ValueError('Post-only requires a limit order')
+            if (request.post_only or request.time_in_force) and request.order_type != 'limit':
+                raise ValueError('Execution policy requires a limit order')
             if (request.order_type == 'limit') != (request.price is not None):
                 raise ValueError('Only limit orders require a price')
             protected = any(
@@ -292,6 +294,20 @@ class CEX(ABC):
             raise TypeError('Unsupported request')
         return code
 
+    @staticmethod
+    def _order_context(request: m.Request, event: Row) -> None:
+        if isinstance(request, m.PositionedWrite) and request.one_way:
+            event['positionMode'] = request.position_mode
+            if isinstance(preview := event.get('cancelPreview'), str):
+                event['cancelPreview'] = preview + ' --position-mode one-way'
+        if isinstance(request, m.PlaceOrder):
+            event['effect'] = request.action
+        if isinstance(request, m.LimitPolicy):
+            if request.post_only:
+                event['postOnly'] = True
+            elif request.time_in_force:
+                event['timeInForce'] = request.time_in_force
+
     async def execute(self, request: m.Request) -> m.Result:
         # Pydantic model_copy and model_construct intentionally skip field validation.
         request = type(request).model_validate(request)
@@ -336,14 +352,7 @@ class CEX(ABC):
                 event['quantityUnit'] = self.capabilities.native_unit.value
             if 'action' in event:
                 event['action'] = request.operation
-            if isinstance(request, m.PositionedWrite) and request.one_way:
-                event['positionMode'] = request.position_mode
-                if isinstance(preview := event.get('cancelPreview'), str):
-                    event['cancelPreview'] = preview + ' --position-mode one-way'
-            if isinstance(request, m.PlaceOrder):
-                event['effect'] = request.action
-            if isinstance(request, m.LimitPolicy) and request.post_only:
-                event['postOnly'] = True
+            self._order_context(request, event)
             if isinstance(request, m.Archive):
                 if isinstance(request, m.GetPositionHistory):
                     from votli.cex.positions import position_history

@@ -522,3 +522,38 @@ def test_maker_policy(exchange: Exchange, capsys: pytest.CaptureFixture[str], po
 def test_no_gtx(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
     exchange.respond(INFO)
     submit(exchange, capsys, LIMIT + ' --post-only', 3, sent=False)
+
+
+@pytest.mark.parametrize(
+    ('policy', 'state', 'qty', 'code'),
+    [
+        ('IOC', 'EXPIRED', '0.001', 0),
+        ('FOK', 'EXPIRED', '0', 0),
+        ('FOK', 'EXPIRED', '0.001', 6),
+        ('FOK', 'FILLED', '0.005', 0),
+        ('FOK', 'NEW', '0', 0),
+        ('IOC', 'EXPIRED', '0.005', 6),
+    ],
+)
+def test_immediate_policy(
+    exchange: Exchange,
+    capsys: pytest.CaptureFixture[str],
+    policy: str,
+    state: str,
+    qty: str,
+    code: int,
+) -> None:
+    exchange.respond(
+        INFO,
+        CONFIG,
+        MARGIN,
+        INFO,
+        ACK | {'timeInForce': policy, 'status': state, 'executedQty': qty},
+    )
+    data = submit(exchange, capsys, LIMIT + ' --time-in-force ' + policy.lower(), code)
+    assert exchange.calls[-1][2]['timeInForce'] == policy
+    assert ('selfTradePreventionMode' in exchange.calls[-1][2]) == (policy == 'IOC')
+    assert 'cancelPreview' not in data
+    if not code:
+        assert data['accFillSz'] == qty
+        assert data['state'] == ('live' if state == 'NEW' else state.lower())

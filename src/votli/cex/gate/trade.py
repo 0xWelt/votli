@@ -27,7 +27,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         'contract': req.symbol,
         'text': leg.client_id,
         'price': leg.price or '0',
-        'tif': 'poc' if req.post_only else 'gtc' if leg.price else 'ioc',
+        'tif': 'poc' if req.post_only else req.tif if leg.price else 'ioc',
         'size': ('-' if req.side == 'sell' else '') + text(leg.quantity),
         'reduce_only': req.action == 'close',
     }

@@ -63,6 +63,7 @@ class Bitget(CEX):
         market_order=True,
         limit_order=True,
         post_only=True,
+        time_in_force=('gtc', 'ioc', 'fok'),
         attached_protection=True,
         batch_protection=True,
         amend_replaces_order=True,

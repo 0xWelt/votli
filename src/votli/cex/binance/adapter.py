@@ -180,6 +180,7 @@ class Binance(CEX):
         partial_amend=True,
         limit_order=True,
         post_only=True,
+        time_in_force=('gtc', 'ioc', 'fok'),
         algo_client_lookup=True,
         batch_limit=5,
         cancel_limit=10,

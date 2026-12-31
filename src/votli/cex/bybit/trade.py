@@ -34,7 +34,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         'reduceOnly': req.action == 'close',
     }
     if leg.price:
-        data.update(price=leg.price, timeInForce='PostOnly' if req.post_only else 'GTC')
+        data.update(price=leg.price, timeInForce='PostOnly' if req.post_only else req.tif.upper())
     if leg.tp or leg.sl:
         data['tpslMode'] = 'Partial'
         if leg.tp:
