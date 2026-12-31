@@ -761,9 +761,10 @@ class Capabilities(Model):
     amend_replaces_order: bool = False
     algo_batch_limit: int = Field(default=0, ge=0)
     amend_batch_limit: int = Field(default=0, ge=0)
-    batch_limit: int = Field(default=0, ge=0)
+    # Zero disables a batch. None means the endpoint has no published maximum.
+    batch_limit: int | None = Field(default=0, ge=0)
     batch_time_in_force: tuple[TimeInForce, ...] = Field(
-        default_factory=lambda data: data['time_in_force'] if data['batch_limit'] else ()
+        default_factory=lambda data: data['time_in_force'] if data['batch_limit'] != 0 else ()
     )
     batch_stp_modes: tuple[SelfTradePrevention, ...] = ()
     batch_account: Literal['market-maker'] | None = None
@@ -940,7 +941,7 @@ class Capabilities(Model):
             self._check_order(request)
         elif isinstance(request, PlaceBatchOrders):
             self._entry_leverage(request)
-            _need(len(request.order) <= self.batch_limit, 'batch_limit')
+            _need(self.batch_limit is None or len(request.order) <= self.batch_limit, 'batch_limit')
             if self.batch_stp_modes and request.self_trade_prevention is None:
                 raise ValueError('Choose the native self-trade prevention mode')
             if request.self_trade_prevention is not None:

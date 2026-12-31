@@ -176,6 +176,10 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
         self.symbol = req.symbol
         self.algo = isinstance(req, (m.PlaceAlgoOrder, m.PlaceBatchAlgoOrders, m.CancelAlgoOrder))
         self.items = legs(req, self.new_id)
+        if isinstance(req, m.PlaceBatchOrders):
+            clients = {leg.client_id for leg in self.items}
+            if not all(clients) or len(clients) != len(self.items):
+                raise ValueError('Expected distinct client IDs for batch entries')
         for item in self.items:
             if item.price and isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
                 price = positive(item.price)

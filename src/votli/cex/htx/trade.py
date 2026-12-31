@@ -1,4 +1,4 @@
-"""One V5 futures order with optional native trigger prices."""
+"""V5 futures orders with optional native trigger prices."""
 
 import secrets
 
@@ -11,13 +11,15 @@ from votli.cex.rest import decimal_string, one, row, rows
 from votli.cex.runtime import UnsupportedError, order_id
 
 
-def payload(req: m.PlaceOrder, leg: Leg) -> Row:
+def payload(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+    single = req if isinstance(req, m.PlaceOrder) else None
+    kind = single.order_type if single else 'limit'
     data: Row = {
         'contract_code': req.symbol,
         'side': req.side,
         'margin_mode': req.margin_mode,
         'position_side': 'both' if req.one_way else req.position_side,
-        'type': 'post_only' if req.post_only else req.order_type,
+        'type': 'post_only' if req.post_only else kind,
         'client_order_id': leg.client_id,
         'volume': leg.quantity,
     }
@@ -26,10 +28,10 @@ def payload(req: m.PlaceOrder, leg: Leg) -> Row:
         if not req.post_only:
             data['time_in_force'] = req.tif
     if req.one_way:
-        data['reduce_only'] = int(req.action == 'close')
+        data['reduce_only'] = int(req.action == 'close') if single else False
     for name, trigger, source, price in (
-        ('tp', leg.tp, req.tp_type, req.tp_limit),
-        ('sl', leg.sl, req.sl_type, req.sl_limit),
+        ('tp', leg.tp, single.tp_type if single else 'last', single.tp_limit if single else None),
+        ('sl', leg.sl, single.sl_type if single else 'last', single.sl_limit if single else None),
     ):
         if trigger:
             data['price_protect'] = False
@@ -80,12 +82,14 @@ async def submit_strategy(api: Client, data: Row) -> Ack:
     return Ack('accepted', order_id(decimal_string(item.get('algo_id'))), '200')
 
 
-async def check_position(api: Client, req: m.PlaceOrder | m.PlaceAlgoOrder) -> None:
+async def check_position(
+    api: Client, req: m.PlaceOrder | m.PlaceAlgoOrder | m.PlaceBatchOrders
+) -> None:
     items = await read.scoped(api, 'trade/position/opens', req.symbol)
     expected = 'buy' if req.position_side == 'long' else 'sell'
     selected = [i for i in items if i.get('margin_mode') == req.margin_mode]
     target = 'both' if req.one_way else req.position_side
-    if req.action == 'open':
+    if isinstance(req, m.PlaceBatchOrders) or req.action == 'open':
         if any(
             i.get('position_side') != 'both'
             or (number(decimal_string(i.get('volume'))) and i.get('direction') != expected)
@@ -98,6 +102,42 @@ async def check_position(api: Client, req: m.PlaceOrder | m.PlaceAlgoOrder) -> N
         decimal_string(pos.get('available'))
     ):
         raise ValueError('Insufficient HTX position')
+
+
+def reject(status: int, code: object) -> Ack:
+    if status < 500 and type(code) is int and code in (1052, 1066, 1067):
+        return Ack('rejected', code=str(code))
+    return Ack()
+
+
+def receipt(item: Row, symbol: str, client: str | None, oid: str | None = None) -> Ack:
+    if item.get('contract_code', symbol) != symbol:
+        return Ack()
+    code = item.get('code', 200)
+    if type(code) is not int or code != 200:
+        return Ack() if item.get('order_id') else reject(200, code)
+    actual = order_id(decimal_string(item.get('order_id')))
+    if (oid and actual != oid) or (
+        not oid and decimal_string(item.get('client_order_id')) != client
+    ):
+        return Ack()
+    return Ack('accepted', actual, '200')
+
+
+async def batch(api: Client, symbol: str, entries: list[Row]) -> list[Ack]:
+    ids = [read.client_id(decimal_string(i['client_order_id'])) for i in entries]
+    expected = set(ids)
+    status, reply = await api.request('/v5/trade/batch_orders', entries)
+    code = reply.get('code')
+    if status != 200 or type(code) is not int or code != 200:
+        return [Ack() if reply.get('data') else reject(status, code)] * len(ids)
+    results: dict[str, Ack] = {}
+    for item in rows(reply.get('data')):
+        client = decimal_string(item.get('client_order_id'))
+        if client not in expected or client in results:
+            raise ValueError('Inconsistent HTX batch receipt')
+        results[client] = receipt(item, symbol, client) if 'code' in item else Ack()
+    return [results.get(client, Ack()) for client in ids]
 
 
 class HTXOrders(Orders):
@@ -115,6 +155,12 @@ class HTXOrders(Orders):
         plan = super().preview(terms)
         if isinstance(self.req, m.PlaceOrder):
             plan.update(nativeOrder=payload(self.req, self.items[0]), orderCeilingChecked=False)
+        if isinstance(self.req, m.PlaceBatchOrders):
+            plan.update(
+                nativeOrders=[payload(self.req, leg) for leg in self.items],
+                orderCeilingChecked=False,
+                batchLimitChecked=False,
+            )
         if isinstance(self.req, m.PlaceAlgoOrder):
             plan.update(nativeOrder=protection(self.req, self.items[0]), orderCeilingChecked=False)
         if isinstance(self.req, m.CancelAlgoOrder):
@@ -126,7 +172,11 @@ class HTXOrders(Orders):
         req = self.req
         if await read.active_mode(self.api) != req.position_mode:
             raise ValueError('HTX position mode mismatch')
-        if isinstance(req, m.PlaceOrder):
+        if isinstance(req, m.PlaceBatchOrders):
+            if req.one_way:
+                await check_position(self.api, req)
+            self.entries = [payload(req, leg) for leg in self.items]
+        elif isinstance(req, m.PlaceOrder):
             if req.one_way or req.action == 'close':
                 await check_position(self.api, req)
             self.data = payload(req, self.items[0])
@@ -174,6 +224,8 @@ class HTXOrders(Orders):
         return Ack('accepted', algo_id, '200')
 
     async def send(self) -> list[Ack]:
+        if isinstance(self.req, m.PlaceBatchOrders):
+            return await batch(self.api, self.symbol, self.entries)
         if isinstance(self.req, m.CancelAlgoOrder):
             return [await self.cancel_strategy(self.req.algo_id)]
         if isinstance(self.req, m.PlaceAlgoOrder):
@@ -181,17 +233,8 @@ class HTXOrders(Orders):
         cancel = isinstance(self.req, m.CancelOrder)
         path = '/v5/trade/cancel_order' if cancel else '/v5/trade/order'
         status, reply = await self.api.request(path, self.data)
-        if status != 200 or reply.get('code') != 200:
-            if status < 500 and reply.get('code') in (1066, 1067):
-                return [Ack('rejected', code=str(reply['code']))]
-            return [Ack()]
-        item = row(reply.get('data'))
-        oid = order_id(decimal_string(item.get('order_id')))
+        code = reply.get('code')
+        if status != 200 or type(code) is not int or code != 200:
+            return [Ack() if reply.get('data') else reject(status, code)]
         leg = self.items[0]
-        if (
-            (cancel and leg.order_id != oid)
-            or (not cancel and str(item.get('client_order_id')) != leg.client_id)
-            or item.get('contract_code', self.symbol) != self.symbol
-        ):
-            return [Ack()]
-        return [Ack('accepted', oid, '200')]
+        return [receipt(row(reply.get('data')), self.symbol, leg.client_id, leg.order_id)]

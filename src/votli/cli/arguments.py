@@ -188,7 +188,11 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
         if caps.amend_replaces_order:
             label += '，交易所将撤销原订单并异步重建'
     elif model is m.PlaceBatchOrders:
-        label += f'，2 至 {caps.batch_limit} 笔'
+        label += (
+            '，至少 2 笔，交易所未公布上限'
+            if caps.batch_limit is None
+            else f'，2 至 {caps.batch_limit} 笔'
+        )
         if caps.batch_account:
             label += f'，仅限 {caps.batch_account} 账户'
     elif model is m.CancelOrder:
