@@ -54,6 +54,7 @@ SUPPORTED = {
     },
     'mexc': NATIVE_SWAPS
     | {
+        'get_fill_history',
         'get_open_algo_orders',
         'get_fee_rates',
         'get_permissions',

@@ -11,6 +11,8 @@ Use the [Votli workflow](../votli/SKILL.md). Keep account access and trades out 
 - Check [contract rules](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-info) and [order parameters](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/place-order). Preserve contract units, margin mode, native directional codes, existing leverage and the external order ID.
 - Treat a missing ID as unknown. Reconcile by [external ID](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-order-by-external-id) before any further action. A placement receipt alone cannot establish TP or SL status.
 
+For [historical fills](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-historical-order-deal-details), freeze the requested time range. Verify native pagination and distinct deal IDs, including for partial fills of one order.
+
 Native linear contracts include `_USDC`. Require the matching quote and settlement coins, API availability and explicit contract size.
 
 For inverse perpetuals verify `quoteCoin=USD` and `settleCoin=baseCoin` in the [contract rules](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-info). Preserve `contractSize` in USD.

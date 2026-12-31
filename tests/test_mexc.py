@@ -3,10 +3,13 @@
 import hashlib
 import hmac
 import json
+from pathlib import Path
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import pytest
 
+from votli.cex.mexc import read
 from votli.cex.mexc.client import decode
 
 from tests.helpers import run
@@ -105,6 +108,105 @@ SPOT_ORDER = (
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     return Wire(monkeypatch, 'mexc', 'api.mexc.com')
+
+
+HISTORY = F + 'trade get-fill-history --symbol BTC_USDT'
+FILL: dict[str, object] = {
+    'id': '91',
+    'orderId': '83',
+    'symbol': SYM,
+    'timestamp': MS,
+    'fee': '0.2',
+    'feeCurrency': 'USDT',
+    'vol': 2,
+}
+
+
+@pytest.fixture
+def archive(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
+    monkeypatch.setattr(read, 'time_ns', lambda: MS * 1_000_000)
+    monkeypatch.setattr(read, 'HISTORY_PAGE', 2)
+    monkeypatch.setattr(read, 'sleep', AsyncMock())
+    api.login()
+    return api
+
+
+def page(n: int, *items: object) -> dict[str, object]:
+    return {
+        'currentPage': n,
+        'totalCount': 3,
+        'totalPage': 2,
+        'pageSize': 2,
+        'resultList': list(items),
+    }
+
+
+@pytest.mark.parametrize('wrapped', [True, False])
+def test_history(archive: Wire, capsys: pytest.CaptureFixture[str], *, wrapped: bool) -> None:
+    items = [
+        FILL | {'internal': 'hidden'},
+        FILL | {'id': '92', 'timestamp': MS - 2},
+        FILL | {'id': '93', 'timestamp': MS - 3},
+    ]
+    archive.reply(
+        good(page(1, *items[:2]) if wrapped else items[:2]),
+        good(page(2, items[2]) if wrapped else items[2:]),
+    )
+    assert run(HISTORY + ' --export-dir .', '') == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output['count'] == 3
+    assert 'data' not in output
+    assert output['quantityUnit'] == 'contract'
+    assert output['kind'] == 'fills'
+    report = json.loads(Path(output['file']).read_text())
+    assert report['data'] == [FILL, *items[1:]]
+    assert report['instId'] == SYM
+    assert report['endMs'] == MS + 1
+    assert report['startMs'] == MS + 1 - 7 * 86400000
+    assert len(archive.calls) == 2
+    for idx in range(2):
+        assert (
+            archive.calls[idx][1]
+            .split('?')[0]
+            .endswith('/api/v1/private/order/list/order_deals/v3')
+        )
+        assert archive.params(idx) == {
+            'symbol': [SYM],
+            'page_num': [str(idx + 1)],
+            'page_size': ['2'],
+            'start_time': [str(MS - 7 * 86400000 + 1)],
+            'end_time': [str(MS)],
+        }
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        page(2, FILL),
+        page(1, FILL),
+        page(2, FILL | {'id': '94'}) | {'totalCount': 4},
+        page(2, FILL | {'id': '94', 'timestamp': MS + 1}),
+        page(2, FILL | {'id': '94', 'symbol': 'BTC_USDC'}),
+        page(2, FILL | {'id': None}),
+        page(2),
+        page(2, FILL) | {'totalPage': 1},
+        [],
+    ],
+)
+def test_history_no_partial_export(archive: Wire, bad: object) -> None:
+    archive.reply(good(page(1, FILL, FILL | {'id': '92'})), good(bad))
+    assert run(HISTORY + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))
+
+
+def test_history_full_and_empty_pages(archive: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    archive.reply(
+        good([FILL, FILL | {'id': 92}]), good([]), good(page(1) | {'totalCount': 0, 'totalPage': 0})
+    )
+    for count in (2, 0):
+        assert run(HISTORY, '') == 0
+        assert json.loads(capsys.readouterr().out)['count'] == count
+    assert len(archive.calls) == 3
 
 
 @pytest.mark.parametrize(
