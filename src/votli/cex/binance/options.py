@@ -1,0 +1,355 @@
+"""Binance Options eapi. Contract filters, premium and position direction are native."""
+
+from votli import models as m
+from votli.cex import options
+from votli.cex.binance import client as api
+from votli.cex.binance import market, receipt
+from votli.cex.binance.fields import client_id, identifier
+from votli.cex.book import snapshot
+from votli.cex.candles import arrays
+from votli.cex.common import Row, number, positive
+from votli.cex.fees import rates, schedule
+from votli.cex.interest import observation
+from votli.cex.orders import Ack
+from votli.cex.prints import report, trade
+from votli.cex.rest import credential, decimal_string, fields, one, recent_limit, text
+from votli.cex.runtime import UnsupportedError, emit
+from votli.envfile import BinanceAuth
+
+
+ORDER = 'symbol orderId clientOrderId status price quantity executedQty avgPrice side type timeInForce reduceOnly postOnly createTime updateTime'
+POSITION = (
+    'symbol side quantity entryPrice markPrice markValue unrealizedPNL strikePrice expiryDate'
+)
+FILL = 'symbol tradeId orderId price quantity side fee realizedProfit time optionSide quoteAsset'
+DEPTHS = (10, 20, 50, 100, 500, 1000)
+
+
+async def chain(_base: str) -> list[Row]:
+    raw = api.row(await api.get(api.OPT_INFO))
+    assets: dict[str, Row] = {}
+    for item in api.rows(raw.get('optionContracts')):
+        family = text(item.get('underlying'))
+        if family in assets:
+            raise ValueError('Duplicate Binance option family')
+        assets[family] = item
+    return [
+        i | {'terms': assets.get(text(i.get('underlying')))}
+        for i in api.rows(raw.get('optionSymbols'))
+    ]
+
+
+def parse(item: Row) -> m.OptionInstrument:
+    code = options.series('binance', text(item.get('symbol')))
+    underlying = api.row(item.get('terms'))
+    short = underlying.get('nakedSell')
+    if (
+        item.get('status') != 'TRADING'
+        or item.get('underlying') != code.family
+        or item.get('contractType') not in ('CRYPTO_OPTIONS', 'TRADFI_OPTIONS')
+        or underlying.get('baseAsset') != code.base
+        or underlying.get('underlying') != code.family
+        or underlying.get('quoteAsset') != 'USDT'
+        or underlying.get('settleAsset') != 'USDT'
+        or item.get('quoteAsset') != 'USDT'
+        or type(short) is not bool
+    ):
+        raise ValueError('Unexpected Binance option series')
+    when = code.verify(
+        item.get('expiryDate'),
+        item.get('strikePrice'),
+        {'CALL': 'call', 'PUT': 'put'}.get(text(item.get('side'))),
+    )
+    filters = api.rows(item.get('filters'))
+    prices = one([i for i in filters if i.get('filterType') == 'PRICE_FILTER'])
+    lot = one([i for i in filters if i.get('filterType') == 'LOT_SIZE'])
+    return m.OptionInstrument(
+        venue='binance',
+        symbol=code.symbol,
+        base=code.base,
+        quote=code.premium,
+        settle=code.premium,
+        underlying=code.family,
+        option_type=code.kind,
+        strike_price=code.strike,
+        strike_currency=code.strike_currency,
+        premium_currency=code.premium,
+        expires_at=when,
+        trading_status='TRADING',
+        short_entry=short,
+        quantity_unit=m.QuantityUnit.CONTRACT,
+        contract_size=positive(decimal_string(item.get('unit'))),
+        contract_value_currency=code.base,
+        minimum=positive(lot.get('minQty')),
+        step=positive(lot.get('stepSize')),
+        limit_max=positive(lot.get('maxQty')),
+        market_min=None,
+        market_step=None,
+        market_max=None,
+        price_tick=positive(prices.get('tickSize')),
+        minimum_price=number(prices.get('minPrice')),
+        maximum_price=positive(prices.get('maxPrice')),
+    )
+
+
+async def instrument(symbol: str) -> m.OptionInstrument:
+    return parse(one([i for i in await chain('') if i.get('symbol') == symbol]))
+
+
+async def quote(endpoint: api.Endpoint, symbol: str) -> Row:
+    return one(api.rows(await api.get(endpoint, symbol=symbol), symbol))
+
+
+async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    if index:
+        item = api.row(
+            await api.get(api.OPT_INDEX, underlying=options.series('binance', symbol).family)
+        )
+        return item.get('indexPrice'), item.get('time')
+    item = await quote(api.OPT_MARK, symbol)
+    return item.get('markPrice'), None
+
+
+async def interest(symbol: str) -> Row:
+    series = options.series('binance', symbol)
+    data = api.rows(
+        await api.get(api.OPT_INTEREST, underlying_asset=series.base, expiration=series.date)
+    )
+    item = one([i for i in data if i.get('symbol') == symbol])
+    return observation(
+        symbol,
+        item.get('symbol'),
+        item.get('sumOpenInterest'),
+        item.get('timestamp'),
+        usdValue=item.get('sumOpenInterestUsd'),
+    )
+
+
+async def book(req: m.GetOrderBook) -> Row:
+    depth = next(d for d in DEPTHS if d >= req.limit)
+    item = api.row(await api.get(api.OPT_BOOK, symbol=req.symbol, limit=depth))
+    bids, asks = item.get('bids'), item.get('asks')
+    if (
+        not isinstance(bids, list)
+        or not isinstance(asks, list)
+        or max(len(bids), len(asks)) > depth
+    ):
+        raise ValueError('Invalid Binance option depth')
+    return snapshot(
+        req, bids[: req.limit], asks[: req.limit], item.get('T'), item.get('lastUpdateId')
+    ) | {'nativeDepth': depth}
+
+
+async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+    return arrays(
+        await api.get(api.OPT_BARS, symbol=symbol, interval=interval, limit=limit), quote_at=7
+    )
+
+
+async def trades(req: m.GetRecentTrades) -> Row:
+    items = api.rows(await api.get(api.OPT_TRADES, symbol=req.symbol, limit=req.limit), req.symbol)
+    result = []
+    for item in items:
+        direction = item.get('side')
+        size = text(item.get('qty'))
+        if (
+            type(direction) is not int
+            or direction not in (1, -1)
+            or (size.startswith('-') and direction == 1)
+        ):
+            raise ValueError('Unexpected Binance option trade side')
+        result.append(
+            trade(
+                req,
+                item.get('symbol'),
+                item.get('tradeId'),
+                item.get('price'),
+                size.removeprefix('-'),
+                'buy' if direction == 1 else 'sell',
+                item.get('time'),
+            )
+        )
+    return report(req, result)
+
+
+def credentials() -> BinanceAuth:
+    return BinanceAuth(*credential('binance'))
+
+
+async def fees(symbol: str, *, spot: bool) -> Row:
+    if spot:
+        raise ValueError('Expected an option')
+    family = options.series('binance', symbol).family
+    raw = api.row(await api.get(api.OPT_FEES, credentials()))
+    item = one([i for i in api.rows(raw.get('commissions')) if i.get('underlying') == family])
+    return schedule(
+        symbol,
+        [rates(item.get('makerFee'), item.get('takerFee'))],
+        scope='underlying',
+        underlying=family,
+    )
+
+
+async def positions(auth: BinanceAuth, symbol: str) -> list[Row]:
+    return api.rows(await api.get(api.OPT_POSITIONS, auth, symbol=symbol), symbol)
+
+
+async def detail(auth: BinanceAuth, symbol: str, oid: str | None, cid: str | None = None) -> Row:
+    args = {'order_id': oid} if oid else {'client_order_id': cid}
+    item = api.row(await api.get(api.OPT_ORDER, auth, symbol=symbol, **args), symbol)
+    if (oid and identifier(item.get('orderId')) != oid) or (
+        cid and item.get('clientOrderId') != cid
+    ):
+        raise ValueError('Wrong option order identifier')
+    return item
+
+
+async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
+    if isinstance(req, m.GetBalance):
+        data = api.row(await api.get(api.OPT_BALANCE, auth))
+        item = one([i for i in api.rows(data.get('asset')) if i.get('asset') == 'USDT'])
+        return {
+            'data': [
+                fields(
+                    item,
+                    'asset marginBalance equity available initialMargin maintMargin unrealizedPNL',
+                )
+            ]
+        }
+    if isinstance(req, m.GetPositions):
+        return {'data': [fields(i, POSITION) for i in await positions(auth, req.symbol)]}
+    if isinstance(req, m.GetOrder):
+        return {
+            'data': [fields(await detail(auth, req.symbol, req.order_id, req.client_id), ORDER)]
+        }
+    if not isinstance(req, (m.GetOpenOrders, m.GetFills)):
+        raise UnsupportedError(req.operation)
+    fills = isinstance(req, m.GetFills)
+    limit = recent_limit(req.limit, 100)
+    items = api.rows(
+        await api.get(
+            api.OPT_FILLS if fills else api.OPT_OPEN, auth, symbol=req.symbol, limit=limit
+        ),
+        req.symbol,
+    )
+    return {
+        'data': [fields(i, FILL if fills else ORDER) for i in items[:limit]],
+        'possiblyTruncated': len(items) >= limit,
+    }
+
+
+class OptionOrders(options.OptionOrders):
+    venue = 'binance'
+    instrument = staticmethod(instrument)
+    auth: BinanceAuth
+    endpoint: api.Endpoint
+    params: Row
+
+    def payload(self, req: m.PlaceOrder) -> Row:
+        data: Row = {
+            'symbol': self.symbol,
+            'side': req.side.upper(),
+            'type': 'LIMIT',
+            'price': req.price,
+            'quantity': req.quantity,
+            'client_order_id': self.items[0].client_id,
+            'time_in_force': req.tif.upper(),
+            'new_order_resp_type': 'RESULT',
+        }
+        if req.post_only:
+            data['post_only'] = 'true'
+        if req.action == 'close':
+            data['reduce_only'] = 'true'
+        return data
+
+    async def prepare(self) -> None:
+        self.auth = credentials()
+        req = self.req
+        if isinstance(req, m.CancelOrder):
+            oid = req.order_ids[0]
+            item = await detail(self.auth, self.symbol, oid)
+            if item.get('status') not in ('NEW', 'PARTIALLY_FILLED'):
+                raise ValueError('Expected an open Binance option order')
+            self.endpoint = api.OPT_CANCEL
+            self.params = {'symbol': self.symbol, 'order_id': oid}
+            return
+        if not isinstance(req, m.PlaceOrder):
+            raise UnsupportedError(req.operation)
+        current = await positions(self.auth, self.symbol)
+        pos = one(current) if current else {'quantity': '0'}
+        qty = options.net(pos.get('quantity'))
+        if qty and pos.get('side') != ('LONG' if qty > 0 else 'SHORT'):
+            raise ValueError('Contradictory option position')
+        options.exposure(req, qty)
+        self.endpoint = api.OPT_PLACE
+        self.params = self.payload(req)
+
+    async def send(self) -> list[Ack]:
+        res = await api.request(self.endpoint, self.auth, **self.params)
+        item = api.row(res.data)
+        if receipt.rejected(item, res.status):
+            return [Ack('rejected', code=str(item['code']))]
+        if res.status != 200 or item.get('symbol') != self.symbol:
+            return []
+        oid = identifier(item.get('orderId'))
+        if self.endpoint == api.OPT_CANCEL:
+            if oid != self.items[0].order_id or item.get('status') != 'CANCELED':
+                return []
+        elif (
+            item.get('status') not in ('NEW', 'FILLED', 'PARTIALLY_FILLED', 'EXPIRED')
+            or item.get('clientOrderId') != self.items[0].client_id
+            or item.get('side') != self.params['side']
+            or item.get('type') != 'LIMIT'
+            or positive(item.get('quantity')) != positive(self.params['quantity'])
+            or positive(item.get('price')) != positive(self.params['price'])
+            or item.get('reduceOnly') is not ('reduce_only' in self.params)
+            or item.get('postOnly', False) is not ('post_only' in self.params)
+        ):
+            return []
+        return [Ack('accepted', oid)]
+
+
+class BinanceOptions(options.Options):
+    name = 'binance'
+    capabilities = options.capabilities(
+        unit=m.QuantityUnit.CONTRACT,
+        explicit_unit=True,
+        require_base=False,
+        fees=True,
+        intervals=tuple(market.INTERVALS),
+        candle_limit=500,
+        depth=1000,
+        recent=500,
+    )
+    chain = staticmethod(chain)
+    _parse_instrument = staticmethod(parse)
+    _instrument = staticmethod(instrument)
+    validate_client_id = staticmethod(client_id)
+    _book = staticmethod(book)
+    _trades = staticmethod(trades)
+    _interest = staticmethod(interest)
+    _candles = staticmethod(candles)
+    _reference = staticmethod(reference)
+    _fees = staticmethod(fees)
+
+    @staticmethod
+    async def _read(args: m.ReadRequest) -> int:
+        if isinstance(args, m.GetTicker):
+            await instrument(args.symbol)
+            item = await quote(api.OPT_TICKER, args.symbol)
+            result = {
+                'data': [
+                    fields(
+                        item,
+                        'symbol lastPrice lastQty bidPrice askPrice open high low volume amount openTime closeTime',
+                    )
+                ]
+            }
+        else:
+            result = await query(credentials(), args)
+        emit(venue='binance', action=args.operation, instId=getattr(args, 'symbol', None), **result)
+        return 0
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await OptionOrders(args).run()

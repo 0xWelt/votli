@@ -264,7 +264,9 @@ class Derivative(CEX):
         ):
             raise ValueError('Only opening orders are supported for batches and ladders')
         if isinstance(request, m.Sized):
-            request.validate_unit(self.capabilities.native_unit)
+            request.validate_unit(
+                self.capabilities.native_unit, explicit=self.capabilities.explicit_unit
+            )
         self._validate_ids(request)
 
     def _validate_ids(self, request: m.Request) -> None:
@@ -346,15 +348,18 @@ class Derivative(CEX):
             return await self.trigger(request).run(self.name)
         raise TypeError('Unsupported request')
 
+    async def _catalog(self, request: m.GetInstruments) -> Row:
+        from votli.cex.catalog import discover
+
+        return discover(self._parse_instrument, request, await self._instruments())
+
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
         if isinstance(request, m.SettingRequest):
             from votli.cex.settings import setting
 
             return await setting(self, request)
         if isinstance(request, m.GetInstruments):
-            from votli.cex.catalog import discover
-
-            record(discover(self._parse_instrument, request, await self._instruments()))
+            record(await self._catalog(request))
             code = 0
         elif isinstance(request, m.MarketRead):
             record(await self._market_read(request))

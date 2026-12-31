@@ -53,6 +53,25 @@ class Instrument(Model):
     market_min: Decimal | None
 
 
+class PriceBand(Model):
+    minimum: Decimal = Field(ge=0)
+    maximum: Decimal | None
+    tick: Decimal = Field(gt=0)
+
+
+class OptionInstrument(Instrument):
+    product: str = 'option'
+    underlying: str
+    strike_price: Decimal = Field(gt=0)
+    strike_currency: str
+    option_type: Literal['call', 'put']
+    premium_currency: str
+    price_bands: tuple[PriceBand, ...] = ()
+    minimum_price: Decimal | None = None
+    maximum_price: Decimal | None = None
+    short_entry: bool | None = None
+
+
 class Result(Model):
     venue: str
     action: str
@@ -80,7 +99,7 @@ class Symbol(Request):
 
 class GetInstruments(Request):
     base: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9\u3400-\u9fff]{1,32}$')
-    search: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9_\u3400-\u9fff-]{1,64}$')
+    search: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9._\u3400-\u9fff-]{1,64}$')
 
 
 class GetInstrument(Symbol):
@@ -297,14 +316,14 @@ SettingRequest = (
 class Sized(PositionedWrite):
     unit: Literal['contract', 'base'] | None = None
 
-    def validate_unit(self, native: QuantityUnit) -> None:
+    def validate_unit(self, native: QuantityUnit, *, explicit: bool = False) -> None:
         values = self.values()
         if (
             self.unit is None
-            and native.requires_explicit
+            and (native.requires_explicit or explicit)
             and (values or isinstance(self, PlaceBatchOrders))
         ):
-            raise ValueError('数量须明确指定 --unit base')
+            raise ValueError(f'数量须明确指定 --unit {native.value}')
         if self.unit and self.unit != native:
             raise ValueError('不支持数量单位换算')
 
@@ -642,9 +661,12 @@ class Capabilities(Model):
     """An operation is unavailable unless its exact request type is enabled."""
 
     native_unit: QuantityUnit
+    explicit_unit: bool = Field(default=False, exclude=True)
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
     order_margin_modes: tuple[str, ...] = ('cross', 'isolated')
     balance_asset_required: bool = False
+    catalog_base_required: bool = False
+    order_client_lookup: bool = True
     entry_leverage_required: bool = False
     max_size_scope: Literal['margin_mode', 'position_side', 'price_leverage'] | None = None
     position_mode_scope: Literal['symbol', 'product', 'account'] | None = None
@@ -708,6 +730,10 @@ class Capabilities(Model):
     def _check_scope(self, request: Request) -> None:
         if isinstance(request, Directional):
             _need(request.margin_mode in self.order_margin_modes, 'margin_mode')
+        if isinstance(request, GetInstruments) and self.catalog_base_required and not request.base:
+            raise ValueError('Select a base asset for the option chain')
+        if isinstance(request, GetOrder) and request.client_id is not None:
+            _need(self.order_client_lookup, 'order_client_lookup')
         if isinstance(request, GetBalance):
             if self.balance_asset_required and request.asset is None:
                 raise ValueError('Select the native settlement asset')

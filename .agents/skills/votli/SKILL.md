@@ -1,6 +1,6 @@
 ---
 name: votli
-description: Use the vt CLI for supported centralized exchanges, cash spot, perpetuals and dated futures, native order previews, authorized account checks and reconciliation of trading receipts.
+description: Use the vt CLI for supported centralized exchanges, cash spot, perpetuals, dated futures and options, native order previews, authorized account checks and reconciliation of trading receipts.
 ---
 
 # Votli
@@ -13,7 +13,7 @@ Run `vt capabilities` offline for all venues or select one with `--venue`. Read 
 
 ## Select the product
 
-Confirm the exchange and product explicitly. Use `vt --product spot capabilities` for the cash registry. A venue can offer spot without USDT perpetuals. Always specify the product on orders for such venues. `vt --venue VENUE` defaults to USDT perpetuals. Select cash with `vt --venue VENUE --product spot` before the module. Keep the flag on every follow-up, including lookups and cancellation. The same symbol can address two different products. Login, logout and local status operate at the venue level without a product selector. Never transfer approval between products.
+Confirm the exchange and product explicitly. Use `vt --product spot capabilities` for the cash registry. A venue can offer spot without USDT perpetuals. Always specify the product on orders for such venues. Binance orders always require an explicit unit. For derivatives use `--unit base` on linear products and `--unit contract` on inverse contracts and options. `vt --venue VENUE` defaults to USDT perpetuals. Select cash with `vt --venue VENUE --product spot` before the module. Keep the flag on every follow-up, including lookups and cancellation. The same symbol can address two different products. Login, logout and local status operate at the venue level without a product selector. Never transfer approval between products.
 
 ### Cash spot
 
@@ -62,6 +62,27 @@ Keep the product and complete symbol on every query, preview and receipt lookup.
 ```sh
 vt --venue binance --product usdt_futures market get-instruments --help
 vt --venue okx --product coin_futures market get-instruments --help
+```
+
+### Options
+
+Use `vt --product option capabilities`. Select the venue and keep `--product option` on all calls. Find the exact symbol with `market get-instruments --base BTC` and optional `--search`. The underlying asset is required when `catalogBaseRequired` is true. Read `market get-instrument --symbol SYMBOL` before quoting or ordering. Match the complete symbol, `option_type`, `strike_price`, `strike_currency`, `underlying`, `expires_at` (UTC milliseconds), `premium_currency`, settlement and native quantity. Do not carry approval across expiries, strikes, rights or settlement books.
+
+Use `--position-mode one-way`. Give the intended long or short position with `--position-side` and a buy or sell side. Buying a put opens a long put when the position side is long. Selling a put to open a short is a separate exposure. Supply limit `--price` in premium units. Verify the applicable `price_bands` at that premium and the instrument's price and size limits with `--check`. Never substitute index price, strike, implied volatility or another book. Do not infer liquidity from the last trade.
+
+| Venue | Native size | Order and account details |
+| --- | --- | --- |
+| OKX | `--unit contract` | Limit orders. `-USD-` and `-USD_UM-` have different premium currencies. Use the confirmed `cross` or `isolated` account mode. Select the balance `--asset`. Options have no native reduce-only flag. A plain opposite order may reverse exposure. Stop if a guaranteed reduction is required. |
+| Binance | `--unit contract` | Limit orders on Options, with `--margin-mode native`. Check `contract_size` and `short_entry`. |
+| Bybit | `--unit base` | USDT options, `--margin-mode native`. The OptionsTrade permission must be present. |
+| Gate | `--unit contract` | Whole contracts, `--margin-mode native`. Direct lookup requires the exchange order ID. If missing, check open orders and fills. Keep the original text reference. |
+
+Use native orders only. No automatic exercise, rollover, hedging or multi-leg execution. Confirm permissions and the exact intended exposure separately before any live action. On an uncertain outcome preserve the supplied references, check the returned lookups and never replay the order.
+
+```sh
+vt --product option capabilities
+vt --venue okx --product option market get-instruments --help
+vt --venue bybit --product option trade place-order --help
 ```
 
 ## Confirm perpetual intent
@@ -133,7 +154,7 @@ For derivatives, `market get-open-interest --symbol SYMBOL` returns a market tot
 | account | `get-permissions`, `get-balance`, `get-positions` | Authentication, position mode, margin and exposure |
 | account | `get-bills`, `get-position-history` | Paged native records. Inspect the source and history window |
 | trade | `get-open-orders`, `get-open-algo-orders` | Check both ordinary and strategy orders, remaining quantities and `possiblyTruncated` |
-| trade | `get-order`, `get-algo-order` | Use one matching ID. Ordinary orders take `--order-id` or `--client-id`. Strategies take `--algo-id` or `--algo-client-id` |
+| trade | `get-order`, `get-algo-order` | Use one matching ID. Use `--order-id` for ordinary orders. `--client-id` also works when `orderClientLookup` is true. Strategies take `--algo-id` or `--algo-client-id` |
 | trade | `get-fills`, `get-fill-history` | Recent fills or paginated history. Verify timestamps and ID scope |
 
 Gate uses API v4 and native contract symbols such as `BTC_USDT`. Read both the contract multiplier and quantity step. Fractional contracts are possible. Futures access alone does not establish trading permission. Use the numeric ID for price-triggered orders. Ordinary `t-` client references have limited retention. Keep exchange IDs and check fills if a lookup is inconclusive. Paged history covers seven days.

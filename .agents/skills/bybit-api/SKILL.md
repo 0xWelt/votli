@@ -42,3 +42,5 @@ For USDC perpetuals use category `linear`, the native `PERP` suffix and a matchi
 Use `category=inverse` consistently from [instrument lookup](https://bybit-exchange.github.io/docs/v5/market/instrument) through receipts. For inverse [klines](https://bybit-exchange.github.io/docs/v5/market/kline) turnover is in the base coin. Do not label that amount as USD.
 
 Use [instrument metadata](https://bybit-exchange.github.io/docs/v5/market/instrument) to separate `InverseFutures` from `LinearFutures`. Verify `deliveryTime`, the encoded quarter or calendar day and [position mode](https://bybit-exchange.github.io/docs/v5/position/position-mode).
+
+V5 [option instruments](https://bybit-exchange.github.io/docs/v5/market/instrument) expose a premium grid in `tickSizeStep`. Preserve the underlying amount in [base units](https://www.bybit.com/en/help-center/article/FAQ-Options-Trading). Require [OptionsTrade](https://bybit-exchange.github.io/docs/v5/user/apikey-info) and a unique [orderLinkId](https://bybit-exchange.github.io/docs/v5/order/create-order). Query [fee rates](https://bybit-exchange.github.io/docs/v5/account/fee-rate) by `baseCoin`.

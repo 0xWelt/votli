@@ -53,7 +53,7 @@ COMMANDS = {
     'get_instrument': '合约规格、原生单位与精度',
     'get_ticker': '公开行情',
     'get_permissions': '核验认证及交易所提供的权限信息',
-    'get_balance': 'USDT 余额',
+    'get_balance': '查询结算资产余额',
     'get_positions': '当前持仓',
     'get_position_history': '历史仓位，自动分页',
     'get_bills': '账单，自动分页',
@@ -172,7 +172,9 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
         }.get(action, COMMANDS[action])
     label = COMMANDS[action]
     if model is m.PlaceOrder and not caps.attached_protection:
-        label = '原生限价或市价开平仓，无附带保护'
+        label = (
+            '原生限价或市价开平仓，无附带保护' if caps.market_order else '原生限价委托，无附带保护'
+        )
     elif (model is m.PlaceAlgoOrder and caps.oco) or (model is m.AmendAlgoOrder and caps.amend_oco):
         label += '，也支持 OCO'
     elif model is m.AmendOrder:
@@ -188,10 +190,15 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
 
 
 def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
-    if model is m.GetBalance and name == 'asset':
-        return caps.balance_asset_required
     if not caps.supports(model):
         return False
+    flags: dict[tuple[type[m.Request], str], bool] = {
+        (m.GetBalance, 'asset'): caps.balance_asset_required,
+        (m.GetOrder, 'client_id'): caps.order_client_lookup,
+        (m.PlaceOrder, 'reduce_only'): caps.reduce_only,
+    }
+    if (model, name) in flags:
+        return flags[model, name]
     if model is m.PlaceTrailingStop:
         return {
             'full_position': caps.trailing_scope == 'position',
@@ -236,6 +243,10 @@ def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) ->
 
 def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
+    if name == 'base' and caps.catalog_base_required:
+        hint = '必填，选择期权标的资产，例如 BTC'
+    if name == 'position_mode' and caps.position_modes == ('one-way',):
+        hint = '须显式指定 one-way，不会切换账户模式'
     if name == 'margin_mode' and len(caps.order_margin_modes) == 1:
         hint = caps.order_margin_modes[0] + '，使用该产品原生保证金账户，不切换模式'
     if model is m.PlaceOrder and name == 'leverage':

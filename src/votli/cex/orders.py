@@ -164,6 +164,7 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
     product: ClassVar[str] = 'usdt_perpetual'
     expires_at: int | None = None
     lookup_suffix: str = ''
+    client_lookup: ClassVar[bool] = True
     venue: ClassVar[str]
     instrument: ClassVar[Callable[[str], Awaitable[m.Instrument]]]
     ticker: ClassVar[Callable[[str], Awaitable[Row]]]
@@ -321,7 +322,7 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
                 prefix = trade_prefix(self.venue, self.product) + ' '
                 which = 'algo-' if self.algo else ''
                 oid = ack.order_id or (None if leg.client_id else leg.order_id)
-                if oid or leg.client_id:
+                if oid or (leg.client_id and self.client_lookup):
                     option = 'id' if self.algo else 'order-id'
                     flag = option if oid else 'client-id'
                     ref['lookup'] = (
@@ -329,6 +330,8 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
                     )
                 else:
                     ref['lookup'] = f'{prefix}get-open-{which}orders --symbol {self.symbol}'
+                    if not self.client_lookup:
+                        ref['fillsLookup'] = f'{prefix}get-fills --symbol {self.symbol}'
             results.append(ref | {'status': ack.status})
         emit(
             venue=self.venue,

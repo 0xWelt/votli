@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 FUTURES = 'https://fapi.binance.com'
 COIN = 'https://dapi.binance.com'
+OPTIONS = 'https://eapi.binance.com'
 WALLET = 'https://api.binance.com'
 MARKET = 'market'
 ACCOUNT = 'account'
@@ -99,7 +100,25 @@ CM_PENDING = Endpoint(TRADE, 'cm_pending', '/dapi/v1/openOrders')
 CM_ALGOS = Endpoint(TRADE, 'cm_algos', '/dapi/v1/openAlgoOrders')
 CM_PLACE = Endpoint(TRADE, 'cm_place', '/dapi/v1/order', 'POST')
 CM_CANCEL = Endpoint(TRADE, 'cm_cancel', '/dapi/v1/order', 'DELETE')
+OPT_INFO = Endpoint(MARKET, 'opt_info', '/eapi/v1/exchangeInfo')
+OPT_BOOK = Endpoint(MARKET, 'opt_book', '/eapi/v1/depth')
+OPT_TRADES = Endpoint(MARKET, 'opt_trades', '/eapi/v1/trades')
+OPT_MARK = Endpoint(MARKET, 'opt_mark', '/eapi/v1/mark')
+OPT_INDEX = Endpoint(MARKET, 'opt_index', '/eapi/v1/index')
+OPT_INTEREST = Endpoint(MARKET, 'opt_interest', '/eapi/v1/openInterest')
+OPT_BARS = Endpoint(MARKET, 'opt_bars', '/eapi/v1/klines')
+OPT_TICKER = Endpoint(MARKET, 'opt_ticker', '/eapi/v1/ticker')
+OPT_POSITIONS = Endpoint(TRADE, 'opt_positions', '/eapi/v1/position')
+OPT_BALANCE = Endpoint(ACCOUNT, 'opt_balance', '/eapi/v1/marginAccount')
+OPT_FILLS = Endpoint(TRADE, 'opt_fills', '/eapi/v1/userTrades')
+OPT_ORDER = Endpoint(TRADE, 'opt_order', '/eapi/v1/order')
+OPT_OPEN = Endpoint(TRADE, 'opt_open', '/eapi/v1/openOrders')
+OPT_FEES = Endpoint(ACCOUNT, 'opt_fees', '/eapi/v1/commission')
+OPT_PLACE = Endpoint(TRADE, 'opt_place', '/eapi/v1/order', 'POST')
+OPT_CANCEL = Endpoint(TRADE, 'opt_cancel', '/eapi/v1/order', 'DELETE')
 WRITES = (
+    OPT_PLACE,
+    OPT_CANCEL,
     CM_PLACE,
     CM_CANCEL,
     SPOT_PLACE,
@@ -162,6 +181,20 @@ def validate_wire(expected: Row, params: dict[str, list[str]]) -> None:
 
 
 READS = (
+    OPT_INFO,
+    OPT_BOOK,
+    OPT_TRADES,
+    OPT_MARK,
+    OPT_INDEX,
+    OPT_INTEREST,
+    OPT_BARS,
+    OPT_TICKER,
+    OPT_POSITIONS,
+    OPT_BALANCE,
+    OPT_FILLS,
+    OPT_ORDER,
+    OPT_OPEN,
+    OPT_FEES,
     CM_INFO,
     CM_DEPTH,
     CM_TRADES,
@@ -212,6 +245,8 @@ READS = (
     KEY,
 )
 REQUIRED = {
+    OPT_PLACE: {'symbol', 'type', 'price', 'quantity', 'side', 'client_order_id'},
+    OPT_CANCEL: {'symbol', 'order_id'},
     CM_PLACE: {'symbol', 'side', 'type', 'position_side', 'quantity', 'new_client_order_id'},
     CM_CANCEL: {'symbol', 'order_id'},
     SPOT_PLACE: {'symbol', 'side', 'type', 'new_client_order_id', 'new_order_resp_type'},
@@ -274,7 +309,9 @@ async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params:
         raise NotSentError('Binance 请求与凭据不匹配')
     require_fields(endpoint, params)
     root = (
-        COIN
+        OPTIONS
+        if endpoint.path.startswith('/eapi/')
+        else COIN
         if endpoint.path.startswith('/dapi/')
         else WALLET
         if endpoint == KEY or endpoint.path.startswith('/api/v3/')
@@ -300,7 +337,7 @@ async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params:
             response.content,
             object_pairs_hook=unique,
             parse_constant=invalid_constant,
-            parse_float=str if endpoint == ADJUST_MARGIN else float,
+            parse_float=str if endpoint == ADJUST_MARGIN or root == OPTIONS else float,
         )
         if auth:
             body = json.dumps(data, ensure_ascii=False)

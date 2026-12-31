@@ -1,0 +1,290 @@
+"""Native option series. Never substitute index, strike or volatility for the premium."""
+
+import re
+from abc import abstractmethod
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import TYPE_CHECKING, ClassVar, Literal
+
+from votli import models as m
+from votli.cex.base import Derivative
+from votli.cex.catalog import discover
+from votli.cex.common import Row, number, positive
+from votli.cex.expiry import calendar, expiry
+from votli.cex.orders import Orders
+from votli.cex.rest import decimal_string, rows
+from votli.cex.runtime import UnsupportedError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+
+@dataclass(frozen=True)
+class Series:
+    symbol: str
+    base: str
+    family: str
+    date: str
+    strike: Decimal
+    kind: Literal['call', 'put']
+    premium: str
+    strike_currency: str
+
+    def verify(self, stamp: object, strike: object, kind: object) -> int:
+        if self.strike != positive(decimal_string(strike)) or kind != self.kind:
+            raise ValueError('Strike or option type mismatch')
+        return expiry(stamp, self.date)
+
+    def description(self) -> Row:
+        return {
+            'underlying': self.family,
+            'expiryCode': self.date,
+            'optionType': self.kind,
+            'strikePrice': format(self.strike, 'f'),
+            'strikeCurrency': self.strike_currency,
+            'premiumCurrency': self.premium,
+        }
+
+
+def series(venue: str, symbol: str) -> Series:
+    parts = symbol.split('-')
+    if venue == 'okx' and len(parts) == 5 and parts[1] in ('USD', 'USD_UM'):
+        base, book, day, strike, right = parts
+        family = base + '-' + book
+        premium = base if book == 'USD' else 'USD'
+        currency = 'USD'
+    elif venue == 'bybit' and len(parts) == 5 and parts[-1] == 'USDT':
+        base, day, strike, right, premium = parts
+        family = base + 'USDT'
+        currency = premium
+    elif venue == 'binance' and len(parts) == 4:
+        base, day, strike, right = parts
+        family = base + 'USDT'
+        premium = currency = 'USDT'
+    elif (
+        venue == 'gate'
+        and len(parts) == 4
+        and parts[0].endswith('_USDT')
+        and parts[1].startswith('20')
+    ):
+        family, year, strike, right = parts
+        day = year[2:]
+        base = family[:-5]
+        premium = currency = 'USDT'
+    else:
+        raise ValueError('Expected an exact native option code')
+    day_format = r'[1-9][0-9]?[A-Z]{3}[0-9]{2}' if venue == 'bybit' else '[0-9]{6}'
+    if (
+        not re.fullmatch('[A-Z0-9]{1,24}', base)
+        or not re.fullmatch(day_format, day)
+        or right not in ('C', 'P')
+    ):
+        raise ValueError('Invalid option series')
+    calendar(day)
+    return Series(
+        symbol,
+        base,
+        family,
+        day,
+        positive(strike),
+        'call' if right == 'C' else 'put',
+        premium,
+        currency,
+    )
+
+
+def bands(raw: object, *, lower: str, upper: str, tick: str) -> tuple[m.PriceBand, ...]:
+    result = []
+    expected = Decimal(0)
+    for item in rows(raw):
+        lo, hi = number(item.get(lower)), item.get(upper)
+        end = None if hi == '' else positive(hi)
+        if lo != expected or (end is not None and end <= lo):
+            raise ValueError('Discontinuous option price bands')
+        result.append(m.PriceBand(minimum=lo, maximum=end, tick=positive(item.get(tick))))
+        expected = end
+    if not result:
+        raise ValueError('Missing option price bands')
+    return tuple(result)
+
+
+def check_price(spec: m.OptionInstrument, price: Decimal) -> None:
+    if (spec.minimum_price is not None and price < spec.minimum_price) or (
+        spec.maximum_price is not None and price > spec.maximum_price
+    ):
+        raise ValueError('Premium outside native limits')
+    tick = spec.price_tick
+    if spec.price_bands:
+        band = next(
+            (
+                i
+                for i in spec.price_bands
+                if i.minimum <= price and (i.maximum is None or price < i.maximum)
+            ),
+            None,
+        )
+        if not band:
+            raise ValueError('Premium outside tick bands')
+        tick = band.tick
+    if price % tick:
+        raise ValueError('Off-grid option premium')
+
+
+def exposure(request: m.PlaceOrder, size: Decimal) -> None:
+    if size and (size > 0) != (request.position_side == 'long'):
+        raise ValueError('Conflicting net option position')
+    if request.action == 'close' and positive(request.quantity) > abs(size):
+        raise ValueError('Insufficient option position')
+
+
+def net(value: object) -> Decimal:
+    raw = decimal_string(value)
+    return -number(raw[1:]) if raw.startswith('-') else number(raw)
+
+
+def capabilities(
+    *,
+    unit: m.QuantityUnit,
+    client_lookup: bool = True,
+    explicit_unit: bool = False,
+    native_margin: bool = True,
+    require_base: bool = True,
+    market_order: bool = False,
+    balance_asset: bool = False,
+    fees: bool = False,
+    permissions: bool = False,
+    reduce_only: bool = True,
+    intervals: tuple[str, ...] = (),
+    candle_limit: int = 0,
+    depth: int = 100,
+    recent: int = 100,
+    tif: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok'),
+) -> m.Capabilities:
+    operations: set[type[m.Request]] = {
+        m.GetInstrument,
+        m.GetInstruments,
+        m.GetOrderBook,
+        m.GetRecentTrades,
+        m.GetTicker,
+        m.GetIndexPrice,
+        m.GetMarkPrice,
+        m.GetOpenInterest,
+        m.GetBalance,
+        m.GetPositions,
+        m.GetOpenOrders,
+        m.GetOrder,
+        m.GetFills,
+    }
+    operations.update((m.PlaceOrder, m.CancelOrder))
+    if intervals:
+        operations.add(m.GetCandles)
+    if fees:
+        operations.add(m.GetFeeRates)
+    if permissions:
+        operations.add(m.GetPermissions)
+    return m.Capabilities(
+        native_unit=unit,
+        explicit_unit=explicit_unit,
+        operations=frozenset(operations),
+        catalog_base_required=require_base,
+        position_modes=('one-way',),
+        order_margin_modes=('native',) if native_margin else ('cross', 'isolated'),
+        balance_asset_required=balance_asset,
+        market_order=market_order,
+        limit_order=True,
+        post_only=True,
+        order_client_lookup=client_lookup,
+        reduce_only=reduce_only,
+        time_in_force=tif,
+        cancel_limit=1,
+        candle_intervals=intervals,
+        candle_limit=candle_limit,
+        book_limit=depth,
+        recent_trades_limit=recent,
+    )
+
+
+class Options(Derivative):
+    product = 'option'
+    chain: ClassVar[Callable[[str], Awaitable[list[Row]]]]
+
+    @classmethod
+    def normalize_symbol(cls, symbol: str) -> str:
+        return series(cls.name, symbol).symbol
+
+    @staticmethod
+    async def _permissions() -> int:
+        raise UnsupportedError('get_permissions')
+
+    async def _catalog(self, request: m.GetInstruments) -> Row:
+        base = (request.base or '').upper()
+        if base and not re.fullmatch('[A-Z0-9]{1,24}', base):
+            raise ValueError('Invalid underlying')
+        return discover(self._parse_instrument, request, await type(self).chain(base))
+
+    def _order_context(self, request: m.Request, event: Row) -> None:
+        super()._order_context(request, event)
+        if isinstance(request, m.Symbol):
+            code = series(self.name, request.symbol)
+            event.update(code.description())
+            if isinstance(request, m.PlaceOrder) and request.action == 'close':
+                event['nativeReduceOnly'] = self.capabilities.reduce_only
+            if isinstance(request, m.GetIndexPrice):
+                event['priceCurrency'] = code.strike_currency
+            elif isinstance(
+                request,
+                (m.GetMarkPrice, m.GetOrderBook, m.GetRecentTrades, m.GetTicker, m.GetCandles),
+            ):
+                event['priceCurrency'] = code.premium
+
+    @staticmethod
+    @abstractmethod
+    async def _instrument(symbol: str) -> m.OptionInstrument: ...
+
+
+class OptionOrders(Orders):
+    product = 'option'
+
+    async def check(self) -> Row:
+        spec = await type(self).instrument(self.symbol)
+        if (
+            not isinstance(spec, m.OptionInstrument)
+            or spec.symbol != self.symbol
+            or spec.venue != self.venue
+            or spec.product != self.product
+            or not spec.expires_at
+        ):
+            raise ValueError('Option product mismatch')
+        self.expires_at = spec.expires_at
+        req = self.req
+        if isinstance(req, m.PlaceOrder):
+            if req.position_side == 'short' and req.action == 'open' and spec.short_entry is False:
+                raise UnsupportedError('Short entries unavailable', capability='short_entry')
+            qty = positive(req.quantity)
+            minimum, step, maximum = (
+                (spec.market_min, spec.market_step, spec.market_max)
+                if req.order_type == 'market'
+                else (spec.minimum, spec.step, spec.limit_max)
+            )
+            if (
+                not minimum
+                or not step
+                or not maximum
+                or qty < minimum
+                or qty % step
+                or qty > maximum
+            ):
+                raise ValueError('Quantity outside native option bounds')
+            if req.price:
+                check_price(spec, positive(req.price))
+        return {'instrument': spec.model_dump(mode='json')}
+
+    def preview(self, terms: Row) -> Row:
+        result = super().preview(terms)
+        if isinstance(self.req, m.PlaceOrder):
+            result.update(nativeOrder=self.payload(self.req))
+        return result
+
+    @abstractmethod
+    def payload(self, req: m.PlaceOrder) -> Row: ...

@@ -49,7 +49,7 @@ class Client:
 
 
 async def get(call: Call, client: Client | None = None) -> object:
-    headers = {} if call.path.startswith(DELIVERY) else DECIMAL
+    headers = DECIMAL if call.path.startswith((PREFIX, BTC_PREFIX)) else {}
     status, data = await call.send(ORIGIN, client.sign if client else lambda *_: headers)
     if status != 200 or (isinstance(data, dict) and 'label' in data):
         raise RejectedError('Gate request rejected')
