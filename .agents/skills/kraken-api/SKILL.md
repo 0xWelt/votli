@@ -21,3 +21,5 @@ Use [AmendOrder](https://docs.kraken.com/api-reference/trading/amend-order) with
 [Batch placement](https://docs.kraken.com/api-reference/trading/add-order-batch) preserves request order. [Batch cancellation](https://docs.kraken.com/api-reference/trading/cancel-order-batch) returns a count. Check every ID on one pair, never pass user references, and treat short counts as unresolved.
 
 Use [AddGroup](https://docs.kraken.com/api-reference/trading/add-group) to attach one exit (OTO) or two (bracket). [Templates](https://docs.kraken.com/exchange/guides/general/group-orders) are not active exits. Secondary orders receive new IDs on fills. Reconcile by group, role and primary client ID. Single-order edits or cancellations can affect siblings.
+
+Send independent cash triggers through [AddOrder](https://docs.kraken.com/api-reference/trading/add-order) or one [OCO group](https://docs.kraken.com/api-reference/trading/add-group) with matching sides and sizes. An OCO has no primary or templates. Recheck both members after partial fills.

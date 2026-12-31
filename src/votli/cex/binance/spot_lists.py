@@ -38,6 +38,13 @@ class Pair(s.Instrument):
     opo_allowed: bool
     oco_allowed: bool
 
+    def validate_algo(self, order: s.PlaceAlgoOrder) -> None:
+        super().validate_algo(order)
+        if len(order.legs()) == 2 and not self.oco_allowed:
+            raise UnsupportedError('Symbol disallows OCO', capability='oco_allowed')
+        if any(exit_type(leg) not in self.order_types for leg in order.legs()):
+            raise UnsupportedError('Symbol disallows this cash exit type', capability='order_types')
+
     def validate_order(self, order: s.PlaceOrder) -> None:
         super().validate_order(order)
         if not order.attached:
@@ -96,15 +103,56 @@ def payload(req: s.PlaceOrder, client: str) -> Row:
     return data
 
 
+def exit_type(leg: s.ExitLeg) -> str:
+    return ('TAKE_PROFIT' if leg.kind == 'tp' else 'STOP_LOSS') + ('_LIMIT' if leg.limit else '')
+
+
+def independent(req: s.PlaceAlgoOrder, client: str) -> Row:
+    data: Row = {
+        'symbol': req.symbol,
+        'quantity': req.quantity,
+        'side': req.side.upper(),
+        'new_order_resp_type': 'RESULT',
+    }
+    legs = req.legs()
+    paired = len(legs) == 2
+    if paired:
+        data['list_client_order_id'] = uuid4().hex
+    for i, leg in enumerate(legs):
+        prefix = ('above_' if leg.above else 'below_') if paired else ''
+        data[prefix + 'type'] = exit_type(leg)
+        data[prefix + 'stop_price'] = leg.trigger
+        data[prefix + 'client_order_id' if paired else 'new_client_order_id'] = (
+            uuid4().hex if i else client
+        )
+        if leg.limit:
+            data[prefix + 'price'] = leg.limit
+            data[prefix + 'time_in_force'] = 'GTC'
+    if (
+        paired
+        and len(
+            {
+                data[k]
+                for k in ('above_client_order_id', 'below_client_order_id', 'list_client_order_id')
+            }
+        )
+        != 3
+    ):
+        raise ValueError('Duplicate Binance list references')
+    return data
+
+
 def matches(reply: Row, key: str, data: Row) -> bool:
     working = key == 'working'
+    paired = key in ('above', 'below')
+    side = data['side'] if paired else data['working_side' if working else 'pending_side']
     if (
-        reply.get('side') != data['working_side' if working else 'pending_side']
+        reply.get('side') != side
         or reply.get('type') != data[key + '_type']
         or reply.get('status')
         not in (
             {'NEW', 'PARTIALLY_FILLED', 'FILLED'}
-            if working
+            if working or paired
             else {'PENDING_NEW', 'NEW', 'PARTIALLY_FILLED', 'FILLED'}
         )
     ):
@@ -112,28 +160,35 @@ def matches(reply: Row, key: str, data: Row) -> bool:
     for suffix, field in (('_price', 'price'), ('_stop_price', 'stopPrice')):
         if key + suffix in data and positive(reply.get(field)) != positive(data[key + suffix]):
             return False
-    qty = data.get('working_quantity' if working else 'pending_quantity')
+    qty = (
+        data['quantity']
+        if paired
+        else data.get('working_quantity' if working else 'pending_quantity')
+    )
     return (qty is None or positive(reply.get('origQty')) == positive(qty)) and (
         key + '_time_in_force' not in data
         or reply.get('timeInForce') == data[key + '_time_in_force']
     )
 
 
-def receipt(req: s.PlaceOrder, data: Row, reply: Row) -> Ack:
+def receipt(req: s.PlaceOrder | s.PlaceAlgoOrder, data: Row, reply: Row) -> Ack:
     gid = reply.get('orderListId')
     if (
         type(gid) is not int
         or gid < 0
         or reply.get('listClientOrderId') != data['list_client_order_id']
         or reply.get('symbol') != req.symbol
-        or reply.get('contingencyType') != 'OTO'
+        or reply.get('contingencyType') != ('OTO' if isinstance(req, s.PlaceOrder) else 'OCO')
         or (reply.get('listStatusType'), reply.get('listOrderStatus'))
         != ('EXEC_STARTED', 'EXECUTING')
     ):
         return Ack()
-    expected = {
-        text(data[k + '_client_order_id']): k for k in ['working', *(leg[0] for leg in exits(req))]
-    }
+    keys = (
+        ['working', *(leg[0] for leg in exits(req))]
+        if isinstance(req, s.PlaceOrder)
+        else ['above', 'below']
+    )
+    expected = {text(data[k + '_client_order_id']): k for k in keys}
     ids: dict[str, str] = {}
     for item in records.scoped(rows(reply.get('orders')), req.symbol):
         cid = text(item.get('clientOrderId'))
@@ -157,7 +212,7 @@ def receipt(req: s.PlaceOrder, data: Row, reply: Row) -> Ack:
         return Ack()
     return GroupAck(
         'accepted',
-        ids[text(data['working_client_order_id'])],
+        ids[text(data['working_client_order_id'])] if isinstance(req, s.PlaceOrder) else None,
         group_id=str(gid),
         member_ids=tuple(ids.values()),
     )

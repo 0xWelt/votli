@@ -46,6 +46,7 @@ SPOT_OPEN = Endpoint(TRADE, 'spot_open', '/api/v3/openOrders')
 SPOT_HISTORY = Endpoint(TRADE, 'spot_history', '/api/v3/allOrders')
 SPOT_FILLS = Endpoint(TRADE, 'spot_fills', '/api/v3/myTrades')
 SPOT_PLACE = Endpoint(TRADE, 'spot_place', '/api/v3/order', 'POST')
+SPOT_OCO = Endpoint(TRADE, 'spot_oco', '/api/v3/orderList/oco', 'POST')
 SPOT_OPO = Endpoint(TRADE, 'spot_opo', '/api/v3/orderList/opo', 'POST')
 SPOT_OPOCO = Endpoint(TRADE, 'spot_opoco', '/api/v3/orderList/opoco', 'POST')
 SPOT_OTO = Endpoint(TRADE, 'spot_oto', '/api/v3/orderList/oto', 'POST')
@@ -131,6 +132,7 @@ WRITES = (
     CM_PLACE,
     CM_CANCEL,
     SPOT_PLACE,
+    SPOT_OCO,
     SPOT_OPO,
     SPOT_OPOCO,
     SPOT_OTO,
@@ -280,6 +282,12 @@ DUAL_EXIT = WORKING_FIELDS | {
     for field in ('type', 'stop_price', 'client_order_id')
 }
 REQUIRED = {
+    SPOT_OCO: {'symbol', 'list_client_order_id', 'side', 'quantity', 'new_order_resp_type'}
+    | {
+        f'{level}_{field}'
+        for level in ('above', 'below')
+        for field in ('type', 'stop_price', 'client_order_id')
+    },
     SPOT_OPO: SINGLE_EXIT,
     SPOT_OPOCO: DUAL_EXIT,
     SPOT_OTO: SINGLE_EXIT | {'pending_quantity'},

@@ -45,6 +45,8 @@ class KrakenSpot(Spot):
     name = 'kraken'
     validate_id = staticmethod(read.txid)
     capabilities = supported(
+        exits=('market', 'limit'),
+        oco=True,
         attached='market-or-limit',
         attached_buy=('base',),
         attached_sell=('base',),
@@ -160,25 +162,7 @@ class KrakenSpot(Spot):
                 data['timeinforce'] = req.tif.upper()
         if not req.attached:
             return data
-        exits: list[Row] = []
-        for kind, trigger, limit in (
-            ('take-profit', req.tp, req.tp_limit),
-            ('stop-loss', req.sl, req.sl_limit),
-        ):
-            if trigger is None:
-                continue
-            exits.append(
-                {
-                    'pair': req.symbol,
-                    'type': 'sell' if req.side == 'buy' else 'buy',
-                    'volume': req.quantity,
-                    'ordertype': kind if limit is None else kind + '-limit',
-                    'trigger': 'last',
-                    'price': trigger,
-                    'cl_ord_id': uuid4().hex,
-                    **({'price2': limit} if limit is not None else {}),
-                }
-            )
+        exits = exit_orders(req, 'sell' if req.side == 'buy' else 'buy')
         if len({client, *(leg['cl_ord_id'] for leg in exits)}) != len(exits) + 1:
             raise ValueError('Duplicate Kraken client order ID')
         return {
@@ -187,12 +171,29 @@ class KrakenSpot(Spot):
             'orders': exits,
         }
 
+    def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
+        exits = exit_orders(req, req.side)
+        exits[0]['cl_ord_id'] = client
+        if len(exits) == 1:
+            return exits[0]
+        if exits[1]['cl_ord_id'] == client:
+            raise ValueError('Duplicate Kraken client order ID')
+        return {'group_type': 'oco', 'orders': exits}
+
+    async def place_algo(self, req: s.PlaceAlgoOrder, payload: Row, _client: str) -> Ack:
+        return await self.submit_cash(payload, 2 if len(req.legs()) == 2 else 0)
+
     async def place(self, req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
-        if req.attached:
+        return await self.submit_cash(
+            payload, (3 if req.tp and req.sl else 2) if req.attached else 0
+        )
+
+    async def submit_cash(self, payload: Row, group_size: int) -> Ack:
+        if group_size:
             status, reply = await self.api.request('AddGroup', **payload)
             if status != 200 or reply.get('error') != []:
                 return failure(status, reply.get('error'))
-            return group_result(row(reply.get('result')), 3 if req.tp and req.sl else 2)
+            return group_result(row(reply.get('result')), group_size)
         status, reply = await self.api.request('AddOrder', **payload)
         if status == 200 and reply.get('error') == []:
             ids = row(reply.get('result')).get('txid')
@@ -283,6 +284,26 @@ def submission(leg: Leg, item: Row, symbol: str) -> Ack:
     if item.get('error'):
         return Ack() if item.get('txid') else failure(200, [item['error']])
     return Ack('accepted', read.txid(text(item.get('txid'))))
+
+
+def exit_orders(req: s.PlaceOrder | s.PlaceAlgoOrder, side: str) -> list[Row]:
+    return [
+        {
+            'pair': req.symbol,
+            'type': side,
+            'volume': req.quantity,
+            'ordertype': kind if limit is None else kind + '-limit',
+            'trigger': 'last',
+            'price': trigger,
+            'cl_ord_id': uuid4().hex,
+            **({'price2': limit} if limit is not None else {}),
+        }
+        for kind, trigger, limit in (
+            ('take-profit', req.tp, req.tp_limit),
+            ('stop-loss', req.sl, req.sl_limit),
+        )
+        if trigger is not None
+    ]
 
 
 def group_result(reply: Row, expected: int) -> Ack:
