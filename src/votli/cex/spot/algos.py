@@ -42,7 +42,9 @@ async def read(venue: Spot, req: s.AlgoQuery) -> Row:
         ):
             raise ValueError('Unexpected strategy reference')
     else:
-        if len(items) > req.limit or any(i.get('state') != 'live' for i in items):
+        if len(items) > req.limit or any(
+            i.get('state') not in ('live', 'triggering') for i in items
+        ):
             raise ValueError('Unexpected active cash strategies')
         output['possiblyTruncated'] = len(items) == req.limit
     return output
@@ -72,7 +74,7 @@ def report(
         instId=symbol,
         algoType=kind,
         algoId=oid,
-        algoClOrdId=client,
+        algoClOrdId=client if venue.capabilities.algo_client_lookup else None,
         status=ack.status,
         code=ack.code,
         lookup=lookup,

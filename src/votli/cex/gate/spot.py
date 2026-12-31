@@ -60,6 +60,8 @@ class GateSpot(Spot):
     separator = '_'
     _fees = staticmethod(fees)
     capabilities = supported(
+        exits=('limit',),
+        algo_types=('price',),
         attached='limit',
         fill_history=True,
         order_history=True,
@@ -305,6 +307,72 @@ class GateSpot(Spot):
             return [fill(i, req.symbol) for i in items if i.get('account', 'spot') == 'spot']
         return [normalize(i, req.symbol) for i in items]
 
+    validate_algo_id = staticmethod(order_id)
+
+    def algo_kind(self, _req: s.PlaceAlgoOrder) -> str:
+        return 'price'
+
+    def algo_payload(self, req: s.PlaceAlgoOrder, _client: str) -> Row:
+        (leg,) = req.legs()
+        return {
+            'market': req.symbol,
+            'trigger': {'price': leg.trigger, 'rule': '>=' if leg.above else '<='},
+            'put': {
+                'account': 'normal',
+                'type': 'limit',
+                'side': req.side,
+                'price': leg.limit,
+                'amount': req.quantity,
+                'time_in_force': 'gtc',
+                'text': 'api',
+            },
+        }
+
+    async def place_algo(self, req: s.PlaceAlgoOrder, payload: Row, _client: str) -> Ack:
+        status, raw = await Call(PREFIX + 'price_orders', method='POST', payload=payload).send(
+            ORIGIN, self.api.sign
+        )
+        reply = row(raw)
+        if status != 201 or reply.get('label'):
+            return (
+                reject(reply.get('label')) if 400 <= status < 500 and not reply.get('id') else Ack()
+            )
+        if reply.get('market', req.symbol) != req.symbol:
+            return Ack()
+        return Ack('accepted', order_id(records.reference(reply, 'id')))
+
+    async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
+        if isinstance(req, s.GetOpenAlgoOrders):
+            items = rows(
+                await get(
+                    'price_orders',
+                    {
+                        'status': 'open',
+                        'market': req.symbol,
+                        'account': 'normal',
+                        'limit': req.limit,
+                    },
+                    self.api,
+                )
+            )
+        else:
+            items = [row(await get('price_orders/' + text(req.algo_id), {}, self.api))]
+        return [price_order(item, req.symbol) for item in items]
+
+    async def cancel_algo(self, req: s.CancelAlgoOrder, _current: Row) -> Ack:
+        status, raw = await Call(PREFIX + 'price_orders/' + req.algo_id, method='DELETE').send(
+            ORIGIN, self.api.sign
+        )
+        reply = row(raw)
+        if status != 200 or reply.get('label'):
+            return (
+                reject(reply.get('label')) if 400 <= status < 500 and not reply.get('id') else Ack()
+            )
+        item = price_order(reply, req.symbol)
+        if item['algoId'] != req.algo_id or item['state'] != 'canceled':
+            return Ack()
+        return Ack('accepted', req.algo_id)
+
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {
             'currency_pair': req.symbol,
@@ -513,3 +581,41 @@ def batch_result(leg: Leg, payload: Row, item: Row, symbol: str) -> Ack:
     if 'side' in payload and payload['side'] != item.get('side'):
         return Ack()
     return Ack('accepted', order_id(text(item.get('id'))))
+
+
+def price_order(item: Row, symbol: str) -> Row:
+    put = row(item.get('put'))
+    trigger = row(item.get('trigger'))
+    if (
+        item.get('market') != symbol
+        or put.get('account') != 'normal'
+        or put.get('side') not in ('buy', 'sell')
+        or put.get('type') not in ('limit', 'market')
+        or trigger.get('rule') not in ('>=', '<=')
+        or put.get('auto_borrow')
+        or put.get('auto_repay')
+    ):
+        raise ValueError('Expected a Gate cash trigger on the selected pair')
+    positive(trigger.get('price'))
+    positive(put.get('amount'))
+    status = text(item.get('status'))
+    state = {
+        'open': 'live',
+        'cancelled': 'canceled',
+        'finish': 'triggered',
+        'failed': 'failed',
+        'expired': 'expired',
+    }.get(status, 'unknown')
+    if state in ('live', 'canceled') and item.get('fired_order_id') not in (None, 0, '0'):
+        raise ValueError('Unexpected child on a Gate trigger')
+    return {
+        'instId': symbol,
+        'algoId': order_id(records.reference(item, 'id')),
+        'algoType': 'price',
+        'state': state,
+        'nativeStatus': status,
+        'quantityUnit': 'base' if put['type'] == 'limit' or put['side'] == 'sell' else None,
+        'trigger': fields(trigger, 'price rule expiration'),
+        'put': fields(put, 'type side amount price time_in_force'),
+        **fields(item, 'fired_order_id ctime ftime'),
+    }

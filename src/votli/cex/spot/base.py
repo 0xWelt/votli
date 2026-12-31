@@ -587,7 +587,9 @@ class Spot(CEX):
         )
         if isinstance(req, s.PlaceAlgoOrder) and (kind := self.algo_kind(req)):
             plan['algoType'] = kind
-            plan['algoClOrdId'] = plan.pop('clOrdId')
+            plan.pop('clOrdId')
+            if self.capabilities.algo_client_lookup:
+                plan['algoClOrdId'] = client
         return payload
 
     async def write(self, req: SingleWrite) -> int:

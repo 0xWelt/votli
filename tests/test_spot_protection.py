@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import SPOT_VENUES
+from votli import SPOT_VENUES, transport
 
 from tests import spot_fixtures as fx
 from tests.helpers import run
@@ -404,3 +404,203 @@ def test_bybit_trigger_scope(monkeypatch: pytest.MonkeyPatch) -> None:
         'orderFilter': 'tpslOrder',
         'orderId': '123',
     }
+
+
+GATE_EXIT = (
+    fx.prefix('gate')
+    + 'trade place-algo-order --symbol BTC_USDT --unit base --quantity 1 --side sell --sl 90 --sl-limit 89'
+)
+GATE_CANCEL = (
+    fx.prefix('gate') + 'trade cancel-algo-order --symbol BTC_USDT --algo-type price --algo-id 77'
+)
+GATE_PRICE = {
+    'market': 'BTC_USDT',
+    'id': 77,
+    'trigger': {'price': '90', 'rule': '<=', 'expiration': 3600},
+    'put': {
+        'price': '89',
+        'amount': '1',
+        'account': 'normal',
+        'side': 'sell',
+        'type': 'limit',
+        'text': 'api',
+    },
+    'status': 'open',
+    'user': 'sensitive',
+}
+
+
+@pytest.mark.parametrize('case', ['accepted', 'timeout', 'crossed'])
+def test_gate_exit_refs(
+    monkeypatch: pytest.MonkeyPatch, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = exchange('gate', monkeypatch)
+    api.login()
+    response = {'id': 77} if case == 'accepted' else {'id': 77, 'market': 'OTHER'}
+    api.reply(
+        fx.product('gate'),
+        fx.tick('gate'),
+        TimeoutError()
+        if case == 'timeout'
+        else transport.Response(201, json.dumps(response).encode()),
+    )
+    accepted = case == 'accepted'
+    assert run(GATE_EXIT) == (0 if accepted else 6)
+    output = json.loads(capsys.readouterr().out)
+    assert output['algoClOrdId'] is None
+    assert 'algoClOrdId' not in output['events'][0]
+    assert len(api.calls) == 3
+    assert api.calls[-1][1].endswith('/price_orders')
+    body = json.loads(api.calls[-1][3])
+    assert body['trigger'] == {'price': '90', 'rule': '<='}
+    assert body['put']['account'] == 'normal'
+    assert body['put']['price'] == '89'
+    api.reply(GATE_PRICE if accepted else [GATE_PRICE])
+    assert run(output['lookup'].removeprefix('vt '), '') == 0
+    assert 'sensitive' not in capsys.readouterr().out
+    if accepted:
+        assert api.calls[-1][1].endswith('/price_orders/77')
+    else:
+        assert api.params()['account'] == ['normal']
+        assert api.params()['status'] == ['open']
+
+
+@pytest.mark.parametrize(('state', 'code'), [('cancelled', 0), ('finish', 6), ('open', 6), ('', 6)])
+def test_gate_trigger_cancel(monkeypatch: pytest.MonkeyPatch, state: str, code: int) -> None:
+    api = exchange('gate', monkeypatch)
+    api.login()
+    api.reply(fx.product('gate'), GATE_PRICE, GATE_PRICE | {'status': state})
+    assert run(GATE_CANCEL) == code
+    assert [call[0] for call in api.calls] == ['GET', 'GET', 'DELETE']
+    assert api.calls[-1][1].endswith('/spot/price_orders/77')
+
+
+def test_gate_cash_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = exchange('gate', monkeypatch)
+    assert run(GATE_EXIT.replace(' --sl-limit 89', '')) == 3
+    assert run(GATE_EXIT + ' --tp 110 --tp-limit 110') == 3
+    assert not api.calls
+    api.login()
+    for change in ({'account': 'margin'}, {'auto_borrow': True}):
+        api.reply(
+            fx.product('gate'),
+            GATE_PRICE
+            | {
+                'put': {
+                    'account': 'normal',
+                    'side': 'sell',
+                    'type': 'limit',
+                    'amount': '1',
+                    **change,
+                }
+            },
+        )
+        assert run(GATE_CANCEL) == 1
+    assert len(api.calls) == 4
+
+
+BG_EXIT = (
+    fx.prefix('bitget')
+    + 'trade place-algo-order --symbol BTCUSDT --side sell --unit base --quantity 1 --tp 110'
+)
+BG_CANCEL = (
+    fx.prefix('bitget') + 'trade cancel-algo-order --symbol BTCUSDT --algo-type plan --algo-id 123'
+)
+BG_PLAN: dict[str, object] = {
+    'orderId': '123',
+    'clientOid': fx.CLIENT,
+    'side': 'sell',
+    'symbol': 'BTCUSDT',
+    'triggerPrice': '110',
+    'size': '1',
+    'planType': 'amount',
+    'triggerType': 'fill_price',
+    'status': 'not_trigger',
+    'orderType': 'market',
+}
+
+
+def bg_page(*items: dict[str, object], more: bool = False, cursor: str = '1') -> dict[str, object]:
+    return fx.bitget({'orderList': list(items), 'nextFlag': more, 'idLessThan': cursor})
+
+
+@pytest.mark.parametrize('timeout', [True, False])
+@pytest.mark.parametrize('limit', ['', ' --tp-limit 109'])
+def test_bitget_plan_lookup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], timeout: bool, limit: str
+) -> None:
+    api = exchange('bitget', monkeypatch)
+    api.login()
+    api.reply(
+        fx.product('bitget'), fx.tick('bitget'), TimeoutError() if timeout else fx.ack('bitget')
+    )
+    assert run(BG_EXIT + limit) == (6 if timeout else 0)
+    placed = json.loads(capsys.readouterr().out)
+    order = api.body()
+    assert order['planType'] == 'amount'
+    assert order['triggerType'] == 'fill_price'
+    assert ('executePrice' in order) == bool(limit)
+    assert api.calls[-1][1].endswith('/trade/place-plan-order')
+    assert len(api.calls) == 3
+    api.reply(bg_page(), bg_page(BG_PLAN | {'status': 'executed'}))
+    assert run(placed['lookup'].removeprefix('vt '), '') == 0
+    assert '/trade/history-plan-order?' in api.calls[-1][1]
+    assert json.loads(capsys.readouterr().out)['data'][0]['state'] == 'triggered'
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        (fx.bitget({'result': 'success'}), 0),
+        (fx.bitget({'result': 'unknown'}), 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_bitget_cash_plan_cancel(monkeypatch: pytest.MonkeyPatch, reply: object, code: int) -> None:
+    api = exchange('bitget', monkeypatch)
+    api.login()
+    api.reply(fx.product('bitget'), bg_page(BG_PLAN), reply)
+    assert run(BG_CANCEL) == code
+    assert api.body() == {'orderId': '123'}
+    assert [c[0] for c in api.calls] == ['GET', 'GET', 'POST']
+
+
+def test_bitget_plan_filter(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = exchange('bitget', monkeypatch)
+    api.login()
+    api.reply(bg_page(BG_PLAN | {'planType': 'total'}))
+    assert (
+        run(
+            fx.prefix('bitget') + 'trade get-open-algo-orders --symbol BTCUSDT --algo-type plan', ''
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)['data'][0]['quantityUnit'] == 'quote'
+    for bad in (
+        bg_page(BG_PLAN | {'status': 'executing'}),
+        bg_page(BG_PLAN | {'symbol': 'ETHUSDT'}),
+        bg_page(BG_PLAN, BG_PLAN),
+        bg_page(BG_PLAN, more=True),
+    ):
+        api.reply(fx.product('bitget'), bad)
+        assert run(BG_CANCEL) == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+def test_plan_cursor_and_unresolved_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = exchange('bitget', monkeypatch)
+    api.login()
+    cmd = (
+        fx.prefix('bitget') + 'trade get-algo-order --symbol BTCUSDT --algo-type plan --algo-id 123'
+    )
+    first = [BG_PLAN | {'orderId': str(i), 'clientOid': str(i)} for i in range(300, 200, -1)]
+    api.reply(bg_page(*first, more=True, cursor='201'), bg_page(BG_PLAN))
+    assert run(cmd, '') == 0
+    assert api.params()['idLessThan'] == ['201']
+    api.reply(bg_page(*first, more=True, cursor='1'))
+    assert run(cmd, '') == 1
+    api.reply(bg_page(), bg_page())
+    assert run(cmd, '') == 1
+    assert len(api.calls) == 5
