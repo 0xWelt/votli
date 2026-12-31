@@ -1,8 +1,11 @@
 """MEXC plan lifetime, native triggers and family-scoped lookups."""
 
 import json
+from unittest.mock import AsyncMock
 
 import pytest
+
+from votli.cex.mexc import plans
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -30,6 +33,7 @@ PENDING = {
 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    monkeypatch.setattr(plans, 'sleep', AsyncMock())
     conn = Wire(monkeypatch, 'mexc', 'api.mexc.com')
     conn.login()
     return conn
@@ -136,4 +140,105 @@ def test_lookup_and_cancel(api: Wire, capsys: pytest.CaptureFixture[str]) -> Non
 def test_wrong_target(api: Wire, other: dict[str, object]) -> None:
     api.reply(good(SPEC), good(TICK), good(1), good([PENDING | other]))
     assert run(CANCEL) == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+TRAIL = (
+    F
+    + 'trade place-trailing-stop --symbol BTC_USDT --quantity 2 --unit contract --margin-mode cross --position-side short --trigger-type index --callback-distance 52.1'
+)
+T_CANCEL = CANCEL.replace('--trigger', '--trailing')
+T_LOOKUP = LOOKUP.replace('--trigger', '--trailing')
+
+
+def test_trail_preview(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(TRAIL, '') == 0
+    body = json.loads(capsys.readouterr().out)['order']
+    assert body['backType'] == 2
+    assert body['backValue'] == '52.1'
+    assert 'activePrice' not in body
+    assert body['side'] == 2
+    assert body['trend'] == 3
+    assert run(TRAIL.replace('callback-distance', 'callback-pct'), '') == 3
+    assert not api.calls
+
+
+@pytest.mark.parametrize('outcome', [good('81'), TimeoutError()])
+def test_trail_submit(api: Wire, capsys: pytest.CaptureFixture[str], outcome: object) -> None:
+    api.reply(
+        good(SPEC),
+        good(TICK),
+        good(2),
+        good([POS | {'leverage': 6}]),
+        good(SPEC),
+        good(TICK),
+        outcome,
+    )
+    code = run(TRAIL + ' --position-mode one-way --activation-price 45000')
+    assert code == (6 if isinstance(outcome, Exception) else 0)
+    result = json.loads(capsys.readouterr().out)
+    if code == 0:
+        assert result['lookup'] == 'vt ' + T_LOOKUP
+    else:
+        assert result['lookup'].endswith('get-open-algo-orders --symbol BTC_USDT --trailing')
+    assert len(api.calls) == 7
+    assert api.calls[-1][1].endswith('/trackorder/place')
+    assert api.body() == {
+        'symbol': SYM,
+        'positionMode': 2,
+        'openType': 2,
+        'leverage': 6,
+        'side': 2,
+        'vol': '2',
+        'backType': 2,
+        'backValue': '52.1',
+        'activePrice': '45000',
+        'trend': 3,
+        'reduceOnly': True,
+    }
+
+
+def test_trail_lifecycle(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(
+        good([PENDING | {'id': 52, 'state': 0}]), good([PENDING]), good([]), good([]), good([])
+    )
+    assert run(T_LOOKUP, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['scope'] == 'trailing'
+    assert result['data'][0]['algoId'] == '81'
+    for i in range(5):
+        assert '/trackorder/list/orders?' in api.calls[i][1]
+        assert api.params(i)['states'] == [str(i)]
+    api.reply(
+        good(SPEC),
+        good(TICK),
+        good(1),
+        good([PENDING | {'state': 0}]),
+        good([]),
+        {'success': True, 'code': 0},
+    )
+    assert run(T_CANCEL) == 0
+    assert api.calls[-1][1].endswith('/trackorder/cancel')
+    assert api.body() == {'symbol': SYM, 'trackOrderId': 81}
+    assert json.loads(capsys.readouterr().out)['results'][0]['lookup'] == 'vt ' + T_LOOKUP
+
+
+@pytest.mark.parametrize('case', ['position', 'grid', 'leverage', 'moved'])
+def test_trail_guard(api: Wire, case: str) -> None:
+    pos = POS | {'leverage': 3}
+    if case == 'position':
+        pos['holdVol'] = 2
+    if case == 'leverage':
+        pos.pop('leverage')
+    api.reply(
+        good(SPEC), good(TICK), good(1), good([pos]), good(SPEC), good(TICK | {'indexPrice': 44500})
+    )
+    cmd = TRAIL.replace('52.1', '52.15') if case == 'grid' else TRAIL
+    assert run(cmd + ' --activation-price 45000') == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+def test_trail_changed_state(api: Wire) -> None:
+    api.reply(good(SPEC), good(TICK), good(1), good([PENDING | {'state': 0}]), good([PENDING]))
+    assert run(T_CANCEL) == 1
     assert all(c[0] == 'GET' for c in api.calls)

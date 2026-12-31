@@ -2,12 +2,14 @@
 
 from typing import TYPE_CHECKING
 
+from votli.cex.common import positive
 from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import active_mode
 from votli.cex.mexc.trade import MEXCOrders, order, rejection
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, amount
 from votli.cex.rest import row
 from votli.cex.runtime import order_id
+from votli.cex.trailing import Trailing
 from votli.cex.trigger import CheckedTrigger
 
 
@@ -54,9 +56,56 @@ class NativeTrigger(CheckedTrigger[MEXCOrders]):
             self.payload['leverage'] = terms['leverage']
 
     async def send(self) -> Ack:
-        status, raw = await self.orders.api.contract('planorder/place/v2', self.payload)
-        reply = row(raw)
-        code = reply.get('code')
-        if status != 200 or reply.get('success') is not True or type(code) is not int or code != 0:
-            return rejection(reply, status)
-        return Ack('accepted', order_id(str(reply.get('data'))), '0')
+        return await submit(self.orders.api, 'planorder/place/v2', self.payload)
+
+
+class NativeTrailing(Trailing):
+    lookup_suffix = ' --trailing'
+
+    def __init__(self, req: m.PlaceTrailingStop):
+        super().__init__(req)
+        self.client_id = None
+        self.child = req.close()
+        self.orders = MEXCOrders(self.child)
+        self.payload = {
+            'symbol': self.symbol,
+            'side': 4 if req.position_side == 'long' else 2,
+            'vol': amount(req.quantity),
+            'openType': 1 if req.margin_mode == 'isolated' else 2,
+            'positionMode': 2 if req.one_way else 1,
+            'backType': 2,
+            'backValue': amount(req.callback_distance),
+            'trend': {'last': 1, 'mark': 2, 'index': 3}[req.trigger_type],
+        }
+        if req.one_way:
+            self.payload['reduceOnly'] = True
+        if req.activation_price:
+            self.payload['activePrice'] = amount(req.activation_price)
+
+    async def check(self) -> str:
+        terms = await self.orders.check()
+        ticker = row(terms['ticker'])
+        tick = positive(row(terms['instrument'])['price_tick'])
+        return self.validate_prices(tick, ticker[self.req.trigger_type + 'Price'], direction=True)
+
+    async def prepare(self) -> None:
+        self.orders.api = Client()
+        if await active_mode(self.orders.api) != self.req.position_mode:
+            raise ValueError('MEXC position mode mismatch')
+        pos = await self.orders.closing_position(self.child)
+        leverage = pos.get('leverage')
+        if type(leverage) is not int or leverage < 1:
+            raise ValueError('Missing current MEXC position leverage')
+        self.payload['leverage'] = leverage
+
+    async def send(self) -> Ack:
+        return await submit(self.orders.api, 'trackorder/place', self.payload)
+
+
+async def submit(api: Client, path: str, payload: Row) -> Ack:
+    status, raw = await api.contract(path, payload)
+    reply = row(raw)
+    code = reply.get('code')
+    if status != 200 or reply.get('success') is not True or type(code) is not int or code != 0:
+        return rejection(reply, status)
+    return Ack('accepted', order_id(str(reply.get('data'))), '0')

@@ -98,6 +98,12 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
 
 
 async def strategies(api: Client, req: m.GetOpenAlgoOrders | m.GetAlgoOrder) -> Row:
+    if req.trailing:
+        if isinstance(req, m.GetOpenAlgoOrders):
+            return await plans.trailing(
+                api, req.symbol, limit=recent_limit(req.limit, 100), pending=True
+            )
+        return await plans.trailing(api, req.symbol, algo_id=text(req.algo_id))
     if req.trigger:
         if isinstance(req, m.GetOpenAlgoOrders):
             return await plans.query(
