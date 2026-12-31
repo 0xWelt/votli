@@ -42,6 +42,10 @@ class RejectedError(Exception):
 class UnsupportedError(ValueError):
     """A valid intent cannot be expressed by one native exchange operation."""
 
+    def __init__(self, message: str, *, capability: str | None = None):
+        super().__init__(message)
+        self.capability = capability
+
 
 def order_id(value: str) -> str:
     if not re.fullmatch('[1-9][0-9]{0,31}', value):

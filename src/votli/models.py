@@ -8,6 +8,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from pydantic.alias_generators import to_snake
 
 from votli.cex.common import positive, side
+from votli.cex.runtime import UnsupportedError
 
 
 class Model(BaseModel):
@@ -166,7 +167,7 @@ class Sized(Write):
             and native.requires_explicit
             and (values or isinstance(self, PlaceBatchOrders))
         ):
-            raise ValueError('Binance 数量须明确指定 --unit base')
+            raise ValueError('数量须明确指定 --unit base')
         if self.unit and self.unit != native:
             raise ValueError('不支持数量单位换算')
 
@@ -278,15 +279,63 @@ WriteRequest = PlaceOrder | PlaceLadder | PlaceBatchOrders | AmendOrder | Cancel
 
 
 class Capabilities(Model):
-    """Adapter support only. The selected product and account can be more restrictive."""
+    """An operation is unavailable unless its exact request type is enabled."""
 
     native_unit: QuantityUnit
-    attached_protection: bool
-    dynamic_protection: bool
-    split_take_profit: bool
-    oco: bool
-    ladder: bool
-    amend_algo: bool
-    position_history: bool
-    batch_limit: int
-    cancel_limit: int
+    operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
+    market_order: bool = False
+    limit_order: bool = False
+    attached_protection: bool = False
+    batch_protection: bool = False
+    dynamic_protection: bool = False
+    split_take_profit: bool = False
+    oco: bool = False
+    algo_client_lookup: bool = False
+    batch_limit: int = Field(default=0, ge=0)
+    cancel_limit: int = Field(default=0, ge=0)
+
+    def supports(self, model: type[Request]) -> bool:
+        return model in self.operations
+
+    def require(self, model: type[Request]) -> None:
+        if not self.supports(model):
+            feature = to_snake(model.__name__)
+            raise UnsupportedError(feature, capability=feature)
+
+    def check(self, request: Request) -> None:
+        self.require(type(request))
+
+        def need(enabled: bool, feature: str) -> None:
+            if not enabled:
+                raise UnsupportedError(feature, capability=feature)
+
+        if isinstance(request, PlaceOrder):
+            if request.order_type == 'market':
+                need(self.market_order, 'market_order')
+            else:
+                need(self.limit_order, 'limit_order')
+            if request.tp is not None or request.sl is not None:
+                need(self.attached_protection, 'attached_protection')
+            if any(
+                v is not None
+                for v in (
+                    request.tp_pct,
+                    request.sl_pct,
+                    request.tp_quantities,
+                    request.trigger_type,
+                )
+            ):
+                need(self.dynamic_protection, 'dynamic_protection')
+            if len(request.tp_pct or ()) > 1 or request.tp_quantities is not None:
+                need(self.split_take_profit, 'split_take_profit')
+        elif isinstance(request, PlaceBatchOrders):
+            need(len(request.order) <= self.batch_limit, 'batch_limit')
+            if any(len(row) > 2 for row in request.order):
+                need(self.batch_protection, 'batch_protection')
+        elif isinstance(request, CancelOrder):
+            need(len(request.order_ids) <= self.cancel_limit, 'cancel_limit')
+        elif isinstance(request, PlaceAlgoOrder):
+            if request.tp is not None and request.sl is not None:
+                need(self.oco, 'oco')
+        elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
+            need(self.algo_client_lookup, 'algo_client_lookup')

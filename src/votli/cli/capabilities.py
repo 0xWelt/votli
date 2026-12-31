@@ -18,11 +18,6 @@ DEFAULT_VENUE = 'okx'
 
 
 def describe(caps: m.Capabilities) -> Row:
-    support = {
-        m.GetPositionHistory: caps.position_history,
-        m.PlaceLadder: caps.ladder,
-        m.AmendAlgoOrder: caps.amend_algo,
-    }
     commands: dict[str, dict[str, Row]] = {}
     for module, operations in OPERATIONS.items():
         commands[module] = {}
@@ -31,7 +26,7 @@ def describe(caps: m.Capabilities) -> Row:
             commands[module][action.replace('_', '-')] = {
                 'action': action,
                 'access': 'write' if issubclass(model, m.Write) else access,
-                'supported': support.get(model, True),
+                'supported': caps.supports(model),
             }
 
     return {
