@@ -65,6 +65,8 @@ SUPPORTED = {
     },
     'kucoin': NATIVE_SWAPS
     | {
+        'set_leverage',
+        'set_margin_mode',
         'set_position_mode',
         'get_leverage',
         'close_position',

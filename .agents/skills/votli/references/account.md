@@ -28,7 +28,7 @@ Confirm the target and any `--scope` (symbol, product or account). Inspect curre
 
 - `account get-position-mode` and `account set-position-mode` inspect or switch between hedge and one-way. Check `positionModeScope` and `positionModeReference`. A symbol used for a read may identify a wider write scope.
 - `account get-margin-mode` and `account set-margin-mode` cover cross and isolated margin. Read `marginModeScope`. When `selectedPerOrder` is true, `activePositionModes` describes existing positions. An empty list leaves the next order’s mode undecided.
-- `account get-leverage` and `account set-leverage` read both sides or set `--leverage` for the selected margin mode. A `leverageSource` of `open_position` describes existing exposure. Null means no observed value for that side. Check `isolatedHedgeLeverage` and whether the value applies to one or both sides.
+- `account get-leverage` and `account set-leverage` read both sides or set `--leverage` for the selected margin mode. A `leverageSource` of `open_position` describes existing exposure. Null means no observed value for that side. Check `leverageWriteModes` before changing leverage, then `isolatedHedgeLeverage` and whether the value applies to one or both sides.
 - `account adjust-isolated-margin` adds or reduces collateral on an existing isolated position. Give `--direction` and a positive `--amount` in the settlement asset. Verify the expected margin change and unchanged position size.
 
 Inspect `verified` and read back the affected state after acceptance. Never repeat a relative adjustment on an uncertain result.

@@ -701,6 +701,11 @@ class Capabilities(Model):
     catalog_base_required: bool = False
     order_client_lookup: bool = True
     entry_leverage_required: bool = False
+    leverage_write_modes: tuple[Literal['cross', 'isolated'], ...] = Field(
+        default_factory=lambda data: (
+            ('cross', 'isolated') if SetLeverage in data['operations'] else ()
+        )
+    )
     max_size_scope: (
         Literal['margin_mode', 'position_side', 'price_leverage', 'order_price_type'] | None
     ) = None
@@ -972,6 +977,7 @@ class Capabilities(Model):
                 _need(self.batch_protection, 'batch_protection')
 
     def _check_leverage(self, request: SetLeverage) -> None:
+        _need(request.margin_mode in self.leverage_write_modes, 'leverage_write_modes')
         by_side = request.margin_mode == 'isolated' and not request.one_way
         if request.position_side != 'both':
             _need(
