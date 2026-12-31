@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.htx.client import Client
 from votli.cex.htx.market import DELIVERY_TYPES
-from votli.cex.rest import fields, one, recent_limit, row, rows
+from votli.cex.rest import fields, one, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError, order_id
 from votli.cex.settings import Settings, mode, state
 
@@ -18,7 +18,7 @@ POSITION = 'contract_code position_side direction margin_mode volume available l
 FILL = 'contract_code trade_id order_id client_order_id side position_side margin_mode trade_price trade_volume trade_fee fee_currency profit created_time role'
 ALGO = (
     ORDER
-    + ' algo_id algo_client_order_id trigger_price trigger_price_type callback_rate activation_price'
+    + ' algo_id algo_client_order_id trigger_price trigger_price_type callback_rate activation_price active_price order_price_type actual_volume actual_price actual_time relation_order_id'
 )
 
 
@@ -81,6 +81,31 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
+def kind(req: m.GetAlgoOrder | m.CancelAlgoOrder) -> str:
+    if req.trigger:
+        return 'trigger'
+    return 'trailing_stop' if req.trailing else text(req.algo_type)
+
+
+async def strategy(api: Client, req: m.GetAlgoOrder | m.CancelAlgoOrder) -> Row:
+    family = kind(req)
+    if isinstance(req, m.GetAlgoOrder) and req.algo_client_id:
+        by = {'algo_client_order_id': req.algo_client_id}
+    else:
+        by = {'algo_id': text(req.algo_id)}
+    response = await api.get('/v5/algo/order', type=family, **by)
+    item = one(rows(response)) if isinstance(response, list) else row(response)
+    if (
+        item.get('contract_code') != req.symbol
+        or item.get('contract_type', 'swap') != 'swap'
+        or item.get('type') != family
+        or item.get('state') not in ('active', 'cancelled', 'effective', 'failed')
+        or any(str(item.get(k)) != v for k, v in by.items())
+    ):
+        raise ValueError('Mismatched HTX strategy')
+    return fields(item, ALGO) | {'algoId': order_id(str(item.get('algo_id')))}
+
+
 async def stops(api: Client, req: m.GetOpenAlgoOrders) -> Row:
     limit = recent_limit(req.limit, 100)
     kinds = (
@@ -117,6 +142,8 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
         return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
     if isinstance(req, m.GetOpenAlgoOrders):
         return await stops(api, req)
+    if isinstance(req, m.GetAlgoOrder):
+        return {'data': [await strategy(api, req)], 'scope': kind(req)}
     if not isinstance(req, (m.GetOpenOrders, m.GetFills)):
         raise UnsupportedError(req.operation)
     limit = recent_limit(req.limit, 100)

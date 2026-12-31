@@ -220,7 +220,11 @@ class GetOrder(Symbol):
     client_id: str | None = None
 
 
+AlgoType = Literal['tp', 'sl', 'tpsl']
+
+
 class GetAlgoOrder(Symbol):
+    algo_type: AlgoType | None = None
     trigger: bool = False
     trailing: bool = False
     action: ClassVar = 'algo-detail'
@@ -637,6 +641,7 @@ class AmendAlgoOrder(PlaceAlgoOrder):
 
 
 class CancelAlgoOrder(PositionedWrite):
+    algo_type: AlgoType | None = None
     trigger: bool = False
     trailing: bool = False
     action: ClassVar = 'cancel-algo'
@@ -726,6 +731,7 @@ class Capabilities(Model):
     amend_oco: bool = False
     partial_amend: bool = False
     algo_client_lookup: bool = False
+    algo_lookup_types: tuple[AlgoType, ...] = ()
     amend_replaces_order: bool = False
     algo_batch_limit: int = Field(default=0, ge=0)
     amend_batch_limit: int = Field(default=0, ge=0)
@@ -804,8 +810,15 @@ class Capabilities(Model):
         self._check_order(request.underlying())
 
     def _check_algo_filter(self, req: GetOpenAlgoOrders | GetAlgoOrder | CancelAlgoOrder) -> None:
-        if req.trigger and req.trailing:
+        kind = None if isinstance(req, GetOpenAlgoOrders) else req.algo_type
+        if sum((req.trigger, req.trailing, kind is not None)) > 1:
             raise ValueError('Specify only one algo kind')
+        if kind is not None:
+            _need(kind in self.algo_lookup_types, 'algo_lookup_types')
+        elif self.algo_lookup_types and not (
+            req.trigger or req.trailing or isinstance(req, GetOpenAlgoOrders)
+        ):
+            raise ValueError('Specify --algo-type, --trigger or --trailing')
         if req.trailing:
             _need(self.trailing_filter, 'trailing_filter')
         if req.trigger and not isinstance(req, CancelAlgoOrder):

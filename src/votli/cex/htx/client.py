@@ -39,7 +39,7 @@ class Client:
         self.key, self.secret = credential('htx')
 
     async def request(
-        self, path: str, payload: Row | None = None, /, **params: object
+        self, path: str, payload: Row | list[Row] | None = None, /, **params: object
     ) -> tuple[int, Row]:
         method = 'POST' if payload is not None else 'GET'
         args = params | {
