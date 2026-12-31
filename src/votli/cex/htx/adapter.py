@@ -43,6 +43,7 @@ class HTX(Derivative):
                 m.GetOrder,
                 m.GetFills,
                 m.GetFillHistory,
+                m.GetBills,
                 m.PlaceOrder,
                 m.CancelOrder,
             }
@@ -106,8 +107,8 @@ class HTX(Derivative):
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
-        elif isinstance(args, m.GetFillHistory):
-            data = await history.fills(Client(), args)
+        elif isinstance(args, (m.GetFillHistory, m.GetBills)):
+            data = await history.fetch(Client(), args)
         else:
             data = await read.query(Client(), args)
         emit(venue='htx', action=args.operation, instId=getattr(args, 'symbol', None), **data)
