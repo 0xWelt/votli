@@ -45,6 +45,8 @@ def describe(caps: m.Capabilities) -> Row:
             'market_buy_units',
             'market_sell_units',
             'limit_units',
+            'book_limit',
+            'book_depths',
             'candle_intervals',
             'candle_limit',
             'cancel_limit',

@@ -77,6 +77,10 @@ Use `market get-funding-rate` for the current or latest venue rate. Check `kind`
 
 For `account get-position-history` inspect `positionHistoryKind` in capabilities and `historyKind` in the response. OKX returns position updates (default three months), Bitget historical positions, Gate position closes, and Bybit closed PnL (default seven days on the latter three). Specify both `--start-time` inclusive and `--end-time` exclusive in UTC milliseconds for a custom window within venue retention. Bybit accepts up to seven days. Preserve native timestamps and fees. Binance USDⓈ-M lacks an equivalent native history operation here. Never substitute margin adjustments or infer position cycles from fills.
 
+## Order book
+
+Use `market get-order-book --symbol SYMBOL --limit 5` for a single public snapshot on the selected product. Read `bookLimit` and any discrete `bookDepths` first. Each side is best price first. Read `quantityUnit`, `baseUnit` and `quoteUnit` with every level. A missing exchange timestamp or sequence is unknown. Do not trade from an incomplete or crossed snapshot.
+
 ## Inspect and reconcile
 
 | Module | Operations | Check |

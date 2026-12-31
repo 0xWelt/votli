@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 INSTRUMENTS = '/api/v5/public/instruments'
 PRODUCT = f'{INSTRUMENTS}?instType=SWAP&instId={INSTRUMENT}'
+BOOK = '/api/v5/market/books'
 TICKER = '/api/v5/market/ticker'
 POSITIONS = '/api/v5/account/positions'
 BALANCE = '/api/v5/account/balance'
@@ -165,7 +166,7 @@ async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
             CYCLES,
         }
         if auth
-        else {INSTRUMENTS, TICKER, MARK, INDEX, FUNDING, FUNDING_HISTORY}
+        else {INSTRUMENTS, BOOK, TICKER, MARK, INDEX, FUNDING, FUNDING_HISTORY}
     )
     if path not in allowed:
         raise ValueError('查询权限不匹配')

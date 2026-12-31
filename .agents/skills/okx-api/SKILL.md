@@ -21,3 +21,5 @@ Follow the [Votli workflow](../votli/SKILL.md). Confirm all terms first. Specify
 [Products](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) · [Signatures](https://www.okx.com/docs-v5/en/#overview-rest-authentication-signature) · [Orders](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order) · [Batch](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) · [Cancel](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-cancel-multiple-orders) · [Amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order)
 
 Net orders require posSide net. Confirm signed position direction and reduceOnly on closes.
+
+[Order book](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-order-book) sizes are contracts for swaps and base units for cash. A crossed book can occur during an auction.

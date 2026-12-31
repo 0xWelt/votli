@@ -90,6 +90,10 @@ class GetFundingRateHistory(Symbol):
     limit: int = Field(default=20, ge=1)
 
 
+class GetOrderBook(Symbol):
+    limit: int = Field(default=5, ge=1)
+
+
 class GetCandles(Symbol):
     interval: str = '1h'
     limit: int = Field(default=100, ge=1)
@@ -420,6 +424,15 @@ class CancelAlgoOrder(PositionedWrite):
     algo_id: str
 
 
+MarketRead = (
+    GetFundingRate
+    | GetFundingRateHistory
+    | GetOrderBook
+    | GetCandles
+    | GetMarkPrice
+    | GetIndexPrice
+)
+
 ReadRequest = (
     GetTicker
     | GetBalance
@@ -451,6 +464,8 @@ class Capabilities(Model):
     position_history_kind: (
         Literal['updates', 'closed_pnl', 'position_history', 'position_close'] | None
     ) = None
+    book_limit: int = Field(default=0, ge=0)
+    book_depths: tuple[int, ...] = ()
     candle_intervals: tuple[str, ...] = ()
     candle_limit: int = Field(default=0, ge=0)
     funding_history_limit: int = Field(default=0, ge=0)
@@ -506,6 +521,9 @@ class Capabilities(Model):
             self._check_leverage(request)
         elif isinstance(request, GetFundingRateHistory):
             _need(request.limit <= self.funding_history_limit, 'funding_history_limit')
+        elif isinstance(request, GetOrderBook):
+            _need(request.limit <= self.book_limit, 'book_limit')
+            _need(not self.book_depths or request.limit in self.book_depths, 'book_depths')
         elif isinstance(request, GetCandles):
             _need(request.interval in self.candle_intervals, 'candle_interval')
             _need(request.limit <= self.candle_limit, 'candle_limit')

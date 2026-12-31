@@ -1,13 +1,19 @@
 """Anonymous product checks. Never use precision digits as a trading increment."""
 
 import time
+from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
 from votli.cex.binance.fields import milliseconds, token
+from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.funding import entry
 from votli.cex.runtime import UnsupportedError
+
+
+if TYPE_CHECKING:
+    from votli import models as m
 
 
 CATEGORIES = {
@@ -267,3 +273,12 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
         ]
     data = api.rows(await api.get(api.FUNDING, symbol=symbol, limit=limit), symbol)
     return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in data]
+
+
+async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
+    data = api.row(
+        await api.get(api.SPOT_DEPTH if spot else api.DEPTH, symbol=req.symbol, limit=req.limit)
+    )
+    return snapshot(
+        req, data.get('bids'), data.get('asks'), data.get('E'), data.get('lastUpdateId')
+    )

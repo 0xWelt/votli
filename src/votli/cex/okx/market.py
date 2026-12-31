@@ -3,12 +3,14 @@
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
+from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.funding import entry
 from votli.cex.okx import client as api
 
 
 if TYPE_CHECKING:
+    from votli import models as m
     from votli.cex.common import Row
 
 
@@ -59,3 +61,8 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
             for i in data
         ]
     return [entry(i.get('realizedRate'), i.get('fundingTime'), 'realizedRate') for i in data]
+
+
+async def book(req: m.GetOrderBook) -> Row:
+    data = api.one(await api.get(api.BOOK, instId=req.symbol, sz=str(req.limit)))
+    return snapshot(req, data.get('bids'), data.get('asks'), data.get('ts'), data.get('seqId'))

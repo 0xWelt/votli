@@ -56,7 +56,11 @@ class BybitSpot(Spot):
     name = 'bybit'
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     capabilities = supported(
-        intervals=market.INTERVALS, limit=1000, buy=('base', 'quote'), sell=('base', 'quote')
+        book_limit=1000,
+        intervals=market.INTERVALS,
+        limit=1000,
+        buy=('base', 'quote'),
+        sell=('base', 'quote'),
     )
     validate_id = staticmethod(identifier)
     api: Client
@@ -98,6 +102,9 @@ class BybitSpot(Spot):
     async def ticker(self, symbol: str) -> Row:
         page = await get(Call('/v5/market/tickers', {'symbol': symbol, 'category': 'spot'}))
         return fields(one(records.scoped(spot(page), symbol)), 'lastPrice bid1Price ask1Price')
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        return await market.book(req, spot=True)
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
         page = await get(

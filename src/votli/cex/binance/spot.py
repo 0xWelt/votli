@@ -32,7 +32,11 @@ def reject(response: api.Reply, body: Row) -> Ack:
 class BinanceSpot(Spot):
     name = 'binance'
     capabilities = supported(
-        intervals=market.INTERVALS, limit=1000, buy=('base', 'quote'), sell=('base', 'quote')
+        book_limit=5000,
+        intervals=market.INTERVALS,
+        limit=1000,
+        buy=('base', 'quote'),
+        sell=('base', 'quote'),
     )
     validate_client = staticmethod(client_id)
     auth: BinanceAuth
@@ -92,6 +96,9 @@ class BinanceSpot(Spot):
             api.row(await api.get(api.SPOT_TICKER, symbol=symbol), symbol),
             'lastPrice bidPrice askPrice closeTime',
         )
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        return await market.book(req, spot=True)
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
         return arrays(

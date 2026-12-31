@@ -25,7 +25,11 @@ class OKXSpot(Spot):
     name = 'okx'
     separator = '-'
     capabilities = supported(
-        intervals=market.INTERVALS, limit=300, buy=('base', 'quote'), sell=('base', 'quote')
+        book_limit=400,
+        intervals=market.INTERVALS,
+        limit=300,
+        buy=('base', 'quote'),
+        sell=('base', 'quote'),
     )
     validate_client = staticmethod(client_id)
     auth: api.Auth
@@ -59,6 +63,9 @@ class OKXSpot(Spot):
         if tick.get('instType') != 'SPOT':
             raise ValueError('Expected OKX spot ticker')
         return fields(tick, 'bidPx askPx ts') | {'lastPrice': tick.get('last')}
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        return await market.book(req)
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
         return await market.candles(req.symbol, req.interval, req.limit)

@@ -46,6 +46,7 @@ class Market(Module['Spot']):
     _registry = OPERATIONS
     get_instruments = Operation(m.GetInstruments)
     get_ticker = Operation(m.GetTicker)
+    get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
 
     async def get_instrument(self, symbol: str) -> s.Instrument:
@@ -70,7 +71,12 @@ class Trade(Module['Spot']):
 
 
 def supported(
-    *, intervals: dict[str, str], limit: int, buy: tuple[s.Unit, ...], sell: tuple[s.Unit, ...]
+    *,
+    book_limit: int,
+    intervals: dict[str, str],
+    limit: int,
+    buy: tuple[s.Unit, ...],
+    sell: tuple[s.Unit, ...],
 ) -> s.Capabilities:
     return s.Capabilities(
         operations=frozenset(
@@ -78,6 +84,7 @@ def supported(
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetOrderBook,
                 m.GetCandles,
                 s.GetBalance,
                 s.PlaceOrder,
@@ -91,6 +98,7 @@ def supported(
         market_sell_units=sell,
         candle_intervals=tuple(intervals),
         candle_limit=limit,
+        book_limit=book_limit,
     )
 
 
@@ -197,12 +205,22 @@ class Spot(CEX):
             tick = await self.ticker(req.symbol)
             positive(tick.get('lastPrice'))
             return {'instId': req.symbol, 'data': [tick], 'base': spec.base, 'quote': spec.quote}
+        if isinstance(req, m.GetOrderBook):
+            spec = await self.instrument(req.symbol)
+            return await self._book(req) | {
+                'quantityUnit': 'base',
+                'baseUnit': spec.base,
+                'quoteUnit': spec.quote,
+            }
         if isinstance(req, m.GetCandles):
             spec = await self.instrument(req.symbol)
             return candles.series(req, await self.bars(req)) | {
                 'quoteUnit': spec.quote,
                 'baseUnit': spec.base,
             }
+        return await self._private_read(req)
+
+    async def _private_read(self, req: m.Request) -> Row:
         require_terminal()
         self.authorize()
         if isinstance(req, s.GetBalance):

@@ -18,3 +18,5 @@ Follow the [Votli skill](../votli/SKILL.md). Select `--venue bitget` for Classic
 Classic hedge mode encodes the position side in the native side field and the effect in tradeSide. Do not invert the CLI side. For protected batches verify that no position already exists on that side. A change to quantity or price replaces an ordinary order asynchronously and loses attached protection. Only unfilled, unprotected entries can be replaced. Inspect the old order and query the new client ID. Never submit a second order to restore missing protection. A standalone profit or loss plan is not a linked OCO pair.
 
 One-way uses the actual buy or sell side without tradeSide and uses reduceOnly YES for closing orders.
+
+Use `step0` on spot and `scale0` for unmerged [Classic futures depth](https://www.bitget.com/docs/catalog/classic-contract-market/classic-contract-market). Check `bookDepths` to avoid a silent default.
