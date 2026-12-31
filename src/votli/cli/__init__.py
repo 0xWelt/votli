@@ -37,7 +37,7 @@ def select(argv: list[str], response: Response) -> tuple[CEX, list[str]]:
         name = value if sep else argv[1]
         argv = argv[1:] if sep else argv[2:]
     if name not in VENUES or any(v.partition('=')[0] == '--venue' for v in argv):
-        fail('请在命令前只指定一次 --venue okx 或 --venue binance')
+        fail('请在命令前只指定一次 --venue，并使用支持的交易所名称')
     response.venue = name
     if argv and argv[0] in ('capabilities', 'status', 'login', 'logout', 'skill'):
         response.action = argv[0]
@@ -101,7 +101,7 @@ def authentication(response: Response, action: str) -> int:
             status = 'removed' if envfile.logout(venue) else 'not_configured'
         else:
             sys.stderr.write('将在 ~/.votli/config.toml 明文保存并更新所选交易所凭据（0600）。\n')
-            keys = envfile.KEYS if venue == 'okx' else envfile.BINANCE_KEYS
+            keys = tuple(f'{venue}_{key}'.upper() for key in envfile.FIELDS[venue])
             envfile.save(venue, lambda: hidden_input(venue, keys))
             status = 'saved'
     emit(action=action, venue=venue, status=status, verified=False)

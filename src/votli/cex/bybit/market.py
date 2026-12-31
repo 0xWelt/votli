@@ -1,0 +1,69 @@
+"""Public linear USDT perpetual rules."""
+
+import re
+import time
+
+from votli import models as m
+from votli.cex.bybit.client import get, records
+from votli.cex.common import Row, positive
+from votli.cex.rest import Call, fields, one, row
+from votli.cex.runtime import UnsupportedError
+
+
+def normalize(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,32}USDT', symbol):
+        raise ValueError('Expected a native Bybit linear USDT symbol')
+    return symbol
+
+
+async def product(path: str, name: str) -> Row:
+    result = await get(Call('/v5/market/' + path, {'category': 'linear', 'symbol': name}))
+    record = one(records(result))
+    if result.get('category') != 'linear' or record.get('symbol') != name:
+        raise ValueError('Bybit instrument mismatch')
+    return record
+
+
+async def instrument(symbol: str) -> m.Instrument:
+    item = await product('instruments-info', symbol)
+    if (
+        item.get('contractType') != 'LinearPerpetual'
+        or item.get('status') != 'Trading'
+        or item.get('baseCoin') != symbol[:-4]
+        or item.get('quoteCoin') != 'USDT'
+        or item.get('settleCoin') != 'USDT'
+        or item.get('isPreListing') is not False
+        or item.get('deliveryTime') != '0'
+        or item.get('unifiedMarginTrade') is not True
+    ):
+        raise UnsupportedError(
+            'Expected an active unified Bybit USDT perpetual', capability='instrument'
+        )
+    lot = row(item.get('lotSizeFilter'))
+    minimum = positive(lot.get('minOrderQty'))
+    step = positive(lot.get('qtyStep'))
+    return m.Instrument(
+        venue='bybit',
+        symbol=symbol,
+        base=symbol[:-4],
+        quantity_unit=m.QuantityUnit.BASE,
+        contract_size=None,
+        price_tick=positive(row(item.get('priceFilter')).get('tickSize')),
+        minimum=minimum,
+        step=step,
+        limit_max=positive(lot.get('maxOrderQty')),
+        market_min=minimum,
+        market_step=step,
+        market_max=positive(lot.get('maxMktOrderQty')),
+        min_notional=positive(lot.get('minNotionalValue')),
+    )
+
+
+async def ticker(symbol: str) -> Row:
+    item = await product('tickers', symbol)
+    for key in ('lastPrice', 'markPrice'):
+        positive(item.get(key))
+    return fields(
+        item,
+        'symbol lastPrice markPrice indexPrice bid1Price ask1Price fundingRate nextFundingTime',
+    ) | {'receivedAt': time.time_ns() // 1_000_000}

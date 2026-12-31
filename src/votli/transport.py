@@ -58,7 +58,11 @@ async def session(venue: str) -> AsyncGenerator[None]:
 async def send(method: str, url: str, headers: dict[str, str], body: bytes = b'') -> Response:
     pool = _pool.get()
     target = URL(url, encoded=True)
-    hosts = {'okx': {'openapi.okx.com'}, 'binance': {'api.binance.com', 'fapi.binance.com'}}
+    hosts = {
+        'okx': {'openapi.okx.com'},
+        'binance': {'api.binance.com', 'fapi.binance.com'},
+        'bybit': {'api.bybit.com'},
+    }
     if target.scheme != 'https' or target.host not in hosts[pool.venue] or target.port != 443:
         raise ValueError('Invalid venue origin')
     used = False

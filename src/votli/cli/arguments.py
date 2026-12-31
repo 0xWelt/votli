@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, Never
 import typer
 from typer.main import get_command
 
-from votli import __version__
+from votli import VENUES, __version__
 from votli import models as m
 from votli.cex.base import OPERATIONS, InvalidRequestError
 
@@ -62,7 +62,7 @@ BINANCE = {
 HELP = {
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
-    'unit': 'OKX 默认 contract；Binance 数量必须指定 base',
+    'unit': '原生数量单位，详见 vt capabilities',
     'side': 'buy 买入，sell 卖出',
     'order_type': 'limit 需指定 --price，market 不带价格',
     'position_side': 'long 或 short，平仓指持仓方向',
@@ -118,7 +118,9 @@ def normalize(args: list[str]) -> list[str]:
     return out
 
 
-def register(app: typer.Typer, action: str, model: type[m.Request], *, binance: bool) -> None:
+def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: str) -> None:
+    caps = VENUES[venue].capabilities
+
     def parse(**values: object) -> m.Request:
         for key in ('order_ids', 'tp_pct', 'tp_quantities'):
             raw = values.get(key)
@@ -136,8 +138,10 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, binance: 
         default = ... if field.is_required() else field.default
         annotation: Any = field.annotation
         if name == 'unit':
-            annotation = Literal['base'] if binance else Literal['contract']
-        elif name == 'trigger_type' and not binance:
+            annotation = (
+                Literal['base'] if caps.native_unit == m.QuantityUnit.BASE else Literal['contract']
+            )
+        elif name == 'trigger_type' and caps.dynamic_protection:
             annotation = Literal['last']
         elif name == 'order':
             annotation = list[str]
@@ -149,23 +153,25 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, binance: 
         )
     # Expose only this operation's fields to Typer, never arbitrary **kwargs.
     vars(parse)['__signature__'] = Signature(params)
-    label = BINANCE.get(action, COMMANDS[action]) if binance else COMMANDS[action]
+    label = BINANCE.get(action, COMMANDS[action]) if venue == 'binance' else COMMANDS[action]
+    if not caps.supports(model):
+        label = '不支持此操作'
     app.command(action.replace('_', '-'), help=label)(parse)
 
 
 @cache
-def command(binance: bool) -> Any:
+def command(venue: str) -> Any:
     app = typer.Typer(
         add_completion=False,
         pretty_exceptions_enable=False,
         rich_markup_mode=None,
-        help='vt [--venue okx|binance] 命令。默认 OKX，交易默认预览。--skill-path 定位技能，--version 查看版本。',
+        help=f'vt [--venue {"|".join(VENUES)}] 命令。默认 OKX，交易默认预览。--skill-path 定位技能，--version 查看版本。',
         context_settings={'help_option_names': ['-h', '--help']},
     )
     for name, group in OPERATIONS.items():
         commands = typer.Typer(add_completion=False, rich_markup_mode=None)
         for action, model in group.items():
-            register(commands, action, model, binance=binance)
+            register(commands, action, model, venue=venue)
         app.add_typer(
             commands,
             name=name,
@@ -211,9 +217,9 @@ def arguments(venue: CEX, args: list[str]) -> SimpleNamespace | m.Request:
     if args == ['--skill-path']:
         return SimpleNamespace(action='skill_path')
     try:
-        parsed = command(venue.name == 'binance').main(
+        parsed = command(venue.name).main(
             args=normalize(args),
-            prog_name='vt --venue binance' if venue.name == 'binance' else 'vt',
+            prog_name='vt' if venue.name == 'okx' else f'vt --venue {venue.name}',
             standalone_mode=False,
         )
         if not isinstance(parsed, (m.Request, SimpleNamespace)):
