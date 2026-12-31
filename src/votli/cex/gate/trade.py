@@ -1,0 +1,269 @@
+"""Native hedge-mode orders. Only submit the single requested REST operation."""
+
+from dataclasses import replace
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from votli import models as m
+from votli.cex.common import Row, number, positive
+from votli.cex.gate import market, read
+from votli.cex.gate.client import ORIGIN, PREFIX, Client
+from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.rest import Call, one, row, rows, text
+from votli.cex.runtime import UnsupportedError
+
+
+if TYPE_CHECKING:
+    from decimal import Decimal
+
+
+def signed(value: object) -> Decimal:
+    raw = text(value)
+    return -number(raw[1:]) if raw.startswith('-') else number(raw)
+
+
+def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+    params: Row = {
+        'contract': req.symbol,
+        'text': leg.client_id,
+        'price': leg.price or '0',
+        'tif': 'gtc' if leg.price else 'ioc',
+        'size': ('-' if req.side == 'sell' else '') + text(leg.quantity),
+        'reduce_only': req.action == 'close',
+    }
+    if leg.tp:
+        params['tpsl_tp_trigger_price'] = leg.tp
+    if leg.sl:
+        params['tpsl_sl_trigger_price'] = leg.sl
+    return params
+
+
+def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
+    long = req.position_side == 'long'
+    basis = req.tp_type if leg.tp else req.sl_type
+    return {
+        'order_type': f'plan-close-{req.position_side}-position',
+        'initial': {
+            'contract': req.symbol,
+            'amount': ('-' if long else '') + text(leg.quantity),
+            'price': '0',
+            'tif': 'ioc',
+            'reduce_only': True,
+        },
+        'trigger': {
+            'strategy_type': 0,
+            'price_type': 1 if basis == 'mark' else 0,
+            'price': leg.tp or leg.sl,
+            'rule': 1 if bool(leg.tp) == long else 2,
+        },
+    }
+
+
+def reject(code: object) -> Ack:
+    if code in (
+        'INVALID_PARAM_VALUE',
+        'INVALID_ARGUMENT',
+        'MISSING_REQUIRED_PARAM',
+        'INVALID_KEY',
+        'READ_ONLY',
+        'INVALID_SIGNATURE',
+        'FORBIDDEN',
+        'CONTRACT_NOT_FOUND',
+        'RISK_LIMIT_EXCEEDED',
+        'INSUFFICIENT_AVAILABLE',
+        'ORDER_NOT_FOUND',
+        'ORDER_FINISHED',
+        'TOO_MANY_ORDERS',
+        'POSITION_EMPTY',
+        'ORDER_NOT_OWNED',
+    ):
+        return Ack('rejected', code=str(code))
+    return Ack()
+
+
+def direction(req: m.Directional, current: Row, leg: Leg) -> None:
+    if current.get('pos_margin_mode') != req.margin_mode:
+        raise ValueError('Gate margin mode mismatch')
+    size = signed(current.get('size'))
+    if size and (size > 0) != (req.position_side == 'long'):
+        raise ValueError('Unexpected Gate position direction')
+    if (
+        isinstance(req, m.PlaceAlgoOrder)
+        or (isinstance(req, m.PlaceOrder) and req.action == 'close')
+    ) and positive(leg.quantity) > abs(size):
+        raise ValueError('Insufficient Gate position')
+
+
+def amend_order(order: Row, leg: Leg) -> Row:
+    positive(order.get('price'))
+    result: Row = {}
+    if leg.price:
+        result['price'] = leg.price
+    if leg.quantity:
+        old = signed(order.get('size'))
+        left = abs(signed(order.get('left')))
+        new = positive(leg.quantity)
+        if not old or order.get('is_close') is not False or not 0 < left <= abs(old):
+            raise ValueError('Expected a live Gate limit order with an explicit size')
+        if new <= abs(old) - left:
+            raise ValueError('This size would cancel the remaining order')
+        if order.get('is_reduce_only') is not False and new > abs(old):
+            raise ValueError('Increasing reduce-only size may cancel other orders')
+        result['size'] = ('-' if old < 0 else '') + leg.quantity
+    return result
+
+
+def amend_plan(req: m.AmendAlgoOrder, item: Row, leg: Leg) -> Row:
+    original = row(item.get('initial'))
+    trigger = row(item.get('trigger'))
+    updated = plan(req, leg)
+    new_trigger = row(updated['trigger'])
+    quantity = original.get('amount', original.get('size'))
+    old = signed(str(quantity))
+    if (
+        item.get('order_type') != updated['order_type']
+        or trigger.get('strategy_type') != 0
+        or trigger.get('rule') != new_trigger['rule']
+        or not old
+        or (old > 0) != (req.position_side == 'short')
+        or original.get('is_reduce_only', original.get('reduce_only')) is not True
+        or number(original.get('price'))
+        or original.get('tif') != 'ioc'
+    ):
+        raise ValueError('Incompatible Gate trigger order')
+    return {
+        'order_id': int(req.algo_id),
+        'amount': row(updated['initial'])['amount'],
+        'trigger_price': new_trigger['price'],
+        'price_type': new_trigger['price_type'],
+    }
+
+
+def batch_result(
+    req: m.PlaceBatchOrders | m.CancelOrder, legs: list[Leg], data: object
+) -> list[Ack]:
+    entries = rows(data)
+    if len(entries) != len(legs):
+        return []
+    if isinstance(req, m.CancelOrder):
+        indexed = {read.order_id(item): item for item in entries}
+        if set(indexed) != set(req.order_ids):
+            return []
+        entries = [indexed[k] for k in req.order_ids]
+    # Gate documents placement results in request order. Failed legs may lack text.
+    replies = []
+    for entry, leg in zip(entries, legs, strict=True):
+        ok = entry.get('succeeded')
+        if entry.get('contract', req.symbol) != req.symbol or (
+            leg.client_id and entry.get('text', leg.client_id) != leg.client_id
+        ):
+            return []
+        if ok is False:
+            replies.append(Ack('rejected', code=reject(entry.get('label')).code))
+        elif ok is True and not entry.get('label'):
+            if leg.client_id and (
+                entry.get('text') != leg.client_id or entry.get('contract') != req.symbol
+            ):
+                return []
+            replies.append(Ack('accepted', read.order_id(entry)))
+        else:
+            return []
+    return replies
+
+
+class GateOrders(Orders):
+    venue = 'gate'
+    instrument = staticmethod(market.instrument)
+    ticker = staticmethod(market.ticker)
+    api: Client
+    call: Call
+
+    @staticmethod
+    def new_id() -> str:
+        return 't-' + uuid4().hex[:24]
+
+    def __init__(self, req: m.WriteRequest):
+        super().__init__(req)
+        if isinstance(req, m.PlaceAlgoOrder):
+            # Gate price-triggered orders have no queryable client reference.
+            self.items = [replace(self.items[0], client_id=None)]
+
+    async def prepare(self) -> None:
+        req = self.req
+        self.api = Client()
+        mode = await read.account(self.api)
+        if mode.get('position_mode') != 'dual' or mode.get('in_dual_mode', True) is not True:
+            raise UnsupportedError('Expected Gate dual position mode', capability='hedge_mode')
+        if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceAlgoOrder)):
+            positions = await read.positions(self.api, self.symbol)
+            current = one([p for p in positions if p.get('mode') == 'dual_' + req.position_side])
+            direction(req, current, self.items[0])
+        targets = []
+        for item in self.items:
+            if item.order_id is not None:
+                detail = await read.detail(
+                    self.api, self.symbol, algo=self.algo, ident=item.order_id
+                )
+                if detail['status'] != 'open':
+                    raise ValueError('Gate order no longer open')
+                targets.append(detail)
+        self.call = self.request(targets)
+
+    def request(self, targets: list[Row]) -> Call:
+        req = self.req
+        leg = self.items[0]
+        if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+            batch = isinstance(req, m.PlaceBatchOrders)
+            data = [order(req, i) for i in self.items]
+            return Call(
+                PREFIX + ('batch_orders' if batch else 'orders'),
+                method='POST',
+                payload=data if batch else data[0],
+            )
+        if isinstance(req, m.PlaceAlgoOrder):
+            if isinstance(req, m.AmendAlgoOrder):
+                return Call(
+                    PREFIX + 'price_orders/amend/' + req.algo_id,
+                    method='PUT',
+                    payload=amend_plan(req, targets[0], leg),
+                )
+            return Call(PREFIX + 'price_orders', method='POST', payload=plan(req, leg))
+        if isinstance(req, m.AmendOrder):
+            return Call(
+                PREFIX + 'orders/' + req.order_id,
+                method='PUT',
+                payload=amend_order(targets[0], leg),
+            )
+        if isinstance(req, m.CancelOrder) and len(self.items) > 1:
+            return Call(PREFIX + 'batch_cancel_orders', method='POST', payload=list(req.order_ids))
+        return Call(
+            PREFIX + ('price_orders/' if self.algo else 'orders/') + text(leg.order_id),
+            method='DELETE',
+        )
+
+    async def send(self) -> list[Ack]:
+        status, raw = await self.call.send(ORIGIN, self.api.sign)
+        if status not in (200, 201):
+            ack = reject(row(raw).get('label')) if 400 <= status < 500 else Ack()
+            return [ack] * len(self.items)
+        req = self.req
+        if isinstance(req, (m.PlaceBatchOrders, m.CancelOrder)) and len(self.items) > 1:
+            return batch_result(req, self.items, raw)
+        data = row(raw)
+        leg = self.items[0]
+        oid = read.order_id(data)
+        if (
+            (leg.order_id and leg.order_id != oid)
+            or (leg.client_id and data.get('text') != leg.client_id)
+            or data.get('label')
+        ):
+            return []
+        if not isinstance(req, m.PlaceAlgoOrder):
+            read.scoped(data, self.symbol, algo=self.algo)
+            if data.get('status') not in ('open', 'finished'):
+                return []
+        if isinstance(req, (m.CancelOrder, m.CancelAlgoOrder)) and (
+            data.get('status') != 'finished' or data.get('finish_as') != 'cancelled'
+        ):
+            return []
+        return [Ack('accepted', oid)]

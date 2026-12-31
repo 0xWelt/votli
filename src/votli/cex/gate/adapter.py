@@ -4,7 +4,8 @@ from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.gate import market, read
 from votli.cex.gate.client import Client, client_id
-from votli.cex.runtime import UnsupportedError, emit
+from votli.cex.gate.trade import GateOrders
+from votli.cex.runtime import emit
 
 
 class Gate(CEX):
@@ -26,8 +27,21 @@ class Gate(CEX):
                 m.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
+                m.PlaceOrder,
+                m.PlaceBatchOrders,
+                m.AmendOrder,
+                m.CancelOrder,
+                m.PlaceAlgoOrder,
+                m.AmendAlgoOrder,
+                m.CancelAlgoOrder,
             }
         ),
+        market_order=True,
+        limit_order=True,
+        attached_protection=True,
+        batch_protection=True,
+        batch_limit=10,
+        cancel_limit=20,
         algo_client_lookup=False,
     )
     normalize_symbol = staticmethod(market.normalize)
@@ -51,4 +65,4 @@ class Gate(CEX):
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
-        raise UnsupportedError(args.operation)
+        return await GateOrders(args).run()
