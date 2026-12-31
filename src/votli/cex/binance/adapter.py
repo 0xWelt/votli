@@ -157,6 +157,7 @@ class Binance(Perpetual):
                 m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
+                m.GetRecentTrades,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetMarkPrice,
@@ -183,6 +184,7 @@ class Binance(Perpetual):
         ),
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=1000,
+        recent_trades_limit=1000,
         book_limit=1000,
         book_depths=(5, 10, 20, 50, 100, 500, 1000),
         candle_limit=1500,
@@ -203,6 +205,7 @@ class Binance(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(instrument)

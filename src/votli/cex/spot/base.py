@@ -46,6 +46,7 @@ class Market(Module['Spot']):
     _registry = OPERATIONS
     get_instruments = Operation(m.GetInstruments)
     get_ticker = Operation(m.GetTicker)
+    get_recent_trades = Operation(m.GetRecentTrades)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
 
@@ -72,6 +73,7 @@ class Trade(Module['Spot']):
 
 def supported(
     *,
+    recent_trades_limit: int,
     book_limit: int,
     intervals: dict[str, str],
     limit: int,
@@ -84,6 +86,7 @@ def supported(
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetRecentTrades,
                 m.GetOrderBook,
                 m.GetCandles,
                 s.GetBalance,
@@ -98,6 +101,7 @@ def supported(
         market_sell_units=sell,
         candle_intervals=tuple(intervals),
         candle_limit=limit,
+        recent_trades_limit=recent_trades_limit,
         book_limit=book_limit,
     )
 
@@ -205,9 +209,14 @@ class Spot(CEX):
             tick = await self.ticker(req.symbol)
             positive(tick.get('lastPrice'))
             return {'instId': req.symbol, 'data': [tick], 'base': spec.base, 'quote': spec.quote}
-        if isinstance(req, m.GetOrderBook):
+        if isinstance(req, (m.GetOrderBook, m.GetRecentTrades)):
             spec = await self.instrument(req.symbol)
-            return await self._book(req) | {
+            result = (
+                await self._book(req)
+                if isinstance(req, m.GetOrderBook)
+                else await self._trades(req)
+            )
+            return result | {
                 'quantityUnit': 'base',
                 'baseUnit': spec.base,
                 'quoteUnit': spec.quote,

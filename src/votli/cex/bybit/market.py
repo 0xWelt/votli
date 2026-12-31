@@ -9,7 +9,8 @@ from votli.cex.bybit.client import get, records
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.funding import entry
-from votli.cex.rest import Call, fields, one, row
+from votli.cex.prints import report, trade
+from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
 
 
@@ -164,3 +165,30 @@ async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
     if data.get('s') != req.symbol or data.get('category', category) != category:
         raise ValueError('Unexpected Bybit order book')
     return snapshot(req, data.get('b'), data.get('a'), data.get('ts'), data.get('u'))
+
+
+async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
+    category = 'spot' if spot else 'linear'
+    result = await get(
+        Call(
+            '/v5/market/recent-trade',
+            {'category': category, 'symbol': req.symbol, 'limit': req.limit},
+        )
+    )
+    if result.get('category') != category:
+        raise ValueError('Unexpected Bybit trade category')
+    return report(
+        req,
+        [
+            trade(
+                req,
+                i.get('symbol'),
+                i.get('execId'),
+                i.get('price'),
+                i.get('size'),
+                i.get('side'),
+                i.get('time'),
+            )
+            for i in rows(result.get('list'))
+        ],
+    )

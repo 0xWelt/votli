@@ -30,6 +30,8 @@ class Endpoint:
     method: str = 'GET'
 
 
+PUBLIC_TRADES = Endpoint(MARKET, 'trades', '/fapi/v1/trades')
+SPOT_TRADES = Endpoint(MARKET, 'spot_trades', '/api/v3/trades')
 DEPTH = Endpoint(MARKET, 'depth', '/fapi/v1/depth')
 SPOT_DEPTH = Endpoint(MARKET, 'spot_depth', '/api/v3/depth')
 SPOT_INFO = Endpoint(MARKET, 'spot_exchange_info', '/api/v3/exchangeInfo')
@@ -131,6 +133,8 @@ def validate_wire(expected: Row, params: dict[str, list[str]]) -> None:
 
 
 READS = (
+    PUBLIC_TRADES,
+    SPOT_TRADES,
     DEPTH,
     SPOT_DEPTH,
     SPOT_INFO,

@@ -90,6 +90,10 @@ class GetFundingRateHistory(Symbol):
     limit: int = Field(default=20, ge=1)
 
 
+class GetRecentTrades(Symbol):
+    limit: int = Field(default=20, ge=1)
+
+
 class GetOrderBook(Symbol):
     limit: int = Field(default=5, ge=1)
 
@@ -427,6 +431,7 @@ class CancelAlgoOrder(PositionedWrite):
 MarketRead = (
     GetFundingRate
     | GetFundingRateHistory
+    | GetRecentTrades
     | GetOrderBook
     | GetCandles
     | GetMarkPrice
@@ -464,6 +469,7 @@ class Capabilities(Model):
     position_history_kind: (
         Literal['updates', 'closed_pnl', 'position_history', 'position_close'] | None
     ) = None
+    recent_trades_limit: int = Field(default=0, ge=0)
     book_limit: int = Field(default=0, ge=0)
     book_depths: tuple[int, ...] = ()
     candle_intervals: tuple[str, ...] = ()
@@ -519,14 +525,8 @@ class Capabilities(Model):
             self._check_policy(request)
         elif isinstance(request, SetLeverage):
             self._check_leverage(request)
-        elif isinstance(request, GetFundingRateHistory):
-            _need(request.limit <= self.funding_history_limit, 'funding_history_limit')
-        elif isinstance(request, GetOrderBook):
-            _need(request.limit <= self.book_limit, 'book_limit')
-            _need(not self.book_depths or request.limit in self.book_depths, 'book_depths')
-        elif isinstance(request, GetCandles):
-            _need(request.interval in self.candle_intervals, 'candle_interval')
-            _need(request.limit <= self.candle_limit, 'candle_limit')
+        elif isinstance(request, MarketRead):
+            self._check_market(request)
         elif isinstance(request, AmendOrder) and (
             (request.price is None) != (request.quantity is None)
         ):
@@ -539,6 +539,18 @@ class Capabilities(Model):
             self._check_protection(request)
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
             _need(self.algo_client_lookup, 'algo_client_lookup')
+
+    def _check_market(self, request: MarketRead) -> None:
+        if isinstance(request, GetFundingRateHistory):
+            _need(request.limit <= self.funding_history_limit, 'funding_history_limit')
+        elif isinstance(request, GetRecentTrades):
+            _need(request.limit <= self.recent_trades_limit, 'recent_trades_limit')
+        elif isinstance(request, GetOrderBook):
+            _need(request.limit <= self.book_limit, 'book_limit')
+            _need(not self.book_depths or request.limit in self.book_depths, 'book_depths')
+        elif isinstance(request, GetCandles):
+            _need(request.interval in self.candle_intervals, 'candle_interval')
+            _need(request.limit <= self.candle_limit, 'candle_limit')
 
     def _check_protection(self, request: PlaceAlgoOrder) -> None:
         if request.tp is not None and request.sl is not None:

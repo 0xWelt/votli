@@ -37,6 +37,7 @@ class Gate(Perpetual):
                 m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
+                m.GetRecentTrades,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetMarkPrice,
@@ -67,6 +68,7 @@ class Gate(Perpetual):
         position_history_kind='position_close',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
+        recent_trades_limit=100,
         book_limit=100,
         candle_limit=2000,
         position_modes=('hedge', 'one-way'),
@@ -89,6 +91,7 @@ class Gate(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(market.normalize)

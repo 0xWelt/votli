@@ -8,6 +8,7 @@ from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.funding import entry
+from votli.cex.prints import report, trade
 from votli.cex.rest import Call, fields, one, row, rows, text
 from votli.cex.runtime import UnsupportedError
 
@@ -138,3 +139,27 @@ async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
         )
     data = row(await get(call))
     return snapshot(req, data.get('bids'), data.get('asks'), data.get('ts'))
+
+
+async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
+    params: Row = {'symbol': req.symbol, 'limit': req.limit}
+    call = (
+        Call('/api/v2/spot/market/fills', params)
+        if spot
+        else Call(PREFIX + 'market/fills', params | {'productType': PRODUCT})
+    )
+    return report(
+        req,
+        [
+            trade(
+                req,
+                i.get('symbol'),
+                i.get('tradeId'),
+                i.get('price'),
+                i.get('size'),
+                i.get('side'),
+                i.get('ts'),
+            )
+            for i in rows(await get(call))
+        ],
+    )

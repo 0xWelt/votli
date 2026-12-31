@@ -81,6 +81,10 @@ For `account get-position-history` inspect `positionHistoryKind` in capabilities
 
 Use `market get-order-book --symbol SYMBOL --limit 5` for a single public snapshot on the selected product. Read `bookLimit` and any discrete `bookDepths` first. Each side is best price first. Read `quantityUnit`, `baseUnit` and `quoteUnit` with every level. A missing exchange timestamp or sequence is unknown. Do not trade from an incomplete or crossed snapshot.
 
+## Recent public trades
+
+Use `market get-recent-trades --symbol SYMBOL --limit 20` within `recentTradesLimit`. Rows are newest first in exchange milliseconds. `takerSide` is the aggressor, and sizes use `quantityUnit`. Public trade IDs never prove that an account filled an order. Use private order and fill queries for that.
+
 ## Inspect and reconcile
 
 | Module | Operations | Check |
