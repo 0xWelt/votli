@@ -67,6 +67,7 @@ class BitgetSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         fill_history=True,
+        order_history=True,
         recent_trades_limit=100,
         book_limit=150,
         intervals=INTERVALS,
@@ -139,9 +140,23 @@ class BitgetSpot(Spot):
             for i in items
         ]
 
+    async def order_history(self, symbol: str) -> Row:
+        path = PREFIX + 'trade/history-orders'
+        archive = records.OrderHistory(symbol, path, 'createdMs')
+        await self._collect(archive)
+        return archive.report() | {
+            'scope': 'normal',
+            'warning': 'Normal orders only. Confirm market sell sizes via order detail. Check open and conditional orders separately.',
+        }
+
     async def fill_history(self, symbol: str) -> Row:
-        path = PREFIX + 'trade/fills'
-        archive = records.FillHistory(symbol, path, 'createdMs')
+        archive = records.FillHistory(symbol, PREFIX + 'trade/fills', 'createdMs')
+        await self._collect(archive)
+        return archive.report()
+
+    async def _collect(self, archive: records.OrderHistory | records.FillHistory) -> None:
+        field = 'orderId' if isinstance(archive, records.OrderHistory) else 'tradeId'
+        symbol = archive.symbol
 
         async def page(cursor: str | None) -> tuple[list[Row], str | None]:
             params: Row = {
@@ -150,25 +165,33 @@ class BitgetSpot(Spot):
                 'endTime': archive.end - 1,
                 'limit': 100,
             }
+            if field == 'orderId':
+                params['tpslType'] = 'normal'
             if cursor:
                 params['idLessThan'] = cursor
-            items = rows(await get(Call(path, params), self.api))
-            ids = [int(order_id(records.reference(i, 'tradeId'))) for i in items]
+            items = rows(await get(Call(archive.source, params), self.api))
+            ids = [int(order_id(records.reference(i, field))) for i in items]
             if (
                 len(items) > 100
                 or len(set(ids)) != len(ids)
                 or (cursor and any(i >= int(cursor) for i in ids))
             ):
-                raise ValueError('Invalid Bitget trade page')
+                raise ValueError('Invalid Bitget cash page')
             return items, str(min(ids)) if len(items) == 100 else None
 
         async for items in records.pages(page):
             for item in items:
-                record = fill(item, symbol)
+                record = fill(item, symbol) if field == 'tradeId' else normalize(item, symbol)
+                if (
+                    field == 'orderId'
+                    and item.get('orderType') == 'market'
+                    and item.get('side') == 'sell'
+                ):
+                    # History and order detail document different units for this field.
+                    record['quantityUnit'] = None
                 stamp = records.reference(item, 'cTime')
                 record['createdMs'] = stamp + '000' if len(stamp) == 10 else stamp
                 archive.add(record)
-        return archive.report()
 
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         if isinstance(req, m.GetOrder):
@@ -180,28 +203,9 @@ class BitgetSpot(Spot):
             params = {'symbol': req.symbol, 'limit': req.limit}
             path = 'fills' if isinstance(req, m.GetFills) else 'unfilled-orders'
         items = rows(await get(Call(PREFIX + 'trade/' + path, {**params}), self.api))
-        if any(text(i.get('symbol')).upper() != req.symbol for i in items):
-            raise ValueError('Wrong Bitget spot symbol')
         if isinstance(req, m.GetFills):
             return [fill(i, req.symbol) for i in items]
-        if any(i.get('tpslType', 'normal') != 'normal' for i in items):
-            raise ValueError('Unexpected Bitget strategy order')
-        return [
-            records.order(
-                i,
-                req.symbol,
-                client='clientOid',
-                status='status',
-                quantity='size',
-                filled='baseVolume',
-                states=STATES,
-                unit='quote'
-                if i.get('orderType') == 'market' and i.get('side') == 'buy'
-                else 'base',
-                extra='price priceAvg quoteVolume orderType force',
-            )
-            for i in items
-        ]
+        return [normalize(i, req.symbol) for i in items]
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {
@@ -237,3 +241,19 @@ class BitgetSpot(Spot):
         return await self.submit(
             'cancel-order', {'symbol': symbol, 'orderId': oid, 'tpslType': 'normal'}
         )
+
+
+def normalize(item: Row, symbol: str) -> Row:
+    if text(item.get('symbol')).upper() != symbol or item.get('tpslType', 'normal') != 'normal':
+        raise ValueError('Unexpected Bitget spot order')
+    return records.order(
+        item,
+        symbol,
+        client='clientOid',
+        status='status',
+        quantity='size',
+        filled='baseVolume',
+        states=STATES,
+        unit='quote' if item.get('orderType') == 'market' and item.get('side') == 'buy' else 'base',
+        extra='price priceAvg quoteVolume orderType force cTime uTime',
+    )

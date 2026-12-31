@@ -29,6 +29,7 @@ class MEXCSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         fill_history=True,
+        order_history=True,
         recent_trades_limit=1000,
         book_limit=5000,
         intervals=INTERVALS,
@@ -106,6 +107,18 @@ class MEXCSpot(Spot):
             if not asset or i.get('asset') == asset.upper()
         ]
 
+    async def order_history(self, symbol: str) -> Row:
+        archive = records.OrderHistory(symbol, SPOT + 'allOrders', 'time')
+
+        async def page(start: int, stop: int) -> list[Row]:
+            data = await self.api.get(
+                'allOrders', symbol=symbol, startTime=start, endTime=stop - 1, limit=1000
+            )
+            return [normalize(i, symbol) for i in records.scoped(rows(data), symbol)]
+
+        report = await archive.partition(page, width=7 * 86_400_000, limit=1000)
+        return report | {'scope': 'all'}
+
     async def fill_history(self, symbol: str) -> Row:
         archive = records.FillHistory(symbol, SPOT + 'myTrades', 'time')
 
@@ -134,18 +147,8 @@ class MEXCSpot(Spot):
         else:
             data = rows(await self.api.get('openOrders', symbol=req.symbol))
         return [
-            records.order(
-                i,
-                req.symbol,
-                client='clientOrderId',
-                status='status',
-                quantity='origQty' if 'origQty' in i else 'Qty',
-                filled='executedQty',
-                states=STATES,
-                validate=identifier,
-                extra='price type origQuoteOrderQty cumulativeQuoteQty updateTime',
-            )
-            for i in records.scoped(data, req.symbol)[: getattr(req, 'limit', 1)]
+            normalize(item, req.symbol)
+            for item in records.scoped(data, req.symbol)[: getattr(req, 'limit', 1)]
         ]
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
@@ -206,3 +209,19 @@ def rejection(status: int, item: Row) -> Ack:
     ):
         return Ack('rejected', code=str(code))
     return Ack()
+
+
+def normalize(i: Row, symbol: str) -> Row:
+    quoted = i.get('type') == 'MARKET' and bool(s.optional(i.get('origQuoteOrderQty')))
+    return records.order(
+        i,
+        symbol,
+        client='clientOrderId',
+        status='status',
+        quantity='origQuoteOrderQty' if quoted else ('origQty' if 'origQty' in i else 'Qty'),
+        unit='quote' if quoted else 'base',
+        filled='executedQty',
+        states=STATES,
+        validate=identifier,
+        extra='price type origQuoteOrderQty cumulativeQuoteQty time updateTime',
+    )
