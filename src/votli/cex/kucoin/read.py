@@ -1,12 +1,16 @@
 """Classic account and order queries. Expose only selected scalar fields."""
 
+import time
+from asyncio import sleep
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.common import number
+from votli.cex.common import number, positive
 from votli.cex.fees import rates, schedule
 from votli.cex.kucoin.client import Client
-from votli.cex.rest import decimal_string, fields, one, recent_limit, row, rows, text
+from votli.cex.positions import bounds
+from votli.cex.prices import epoch_ms
+from votli.cex.rest import decimal_string, fields, identifier, one, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError
 
 
@@ -80,7 +84,72 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
+async def fill_history(api: Client, req: m.GetFillHistory) -> Row:
+    path = '/api/v1/fills'
+    start, end = bounds(req, time.time_ns() // 1_000_000)
+    data: list[Row] = []
+    seen: set[str] = set()
+    size = 50
+    total = None
+    page = 1
+    while total is None or len(data) < total:
+        if page > 1:
+            await sleep(0.1)
+        reply = row(
+            await api.get(
+                path, symbol=req.symbol, startAt=start, endAt=end, currentPage=page, pageSize=size
+            )
+        )
+        items = rows(reply.get('items'))
+        count = reply.get('totalNum')
+        if type(count) is not int or not 0 <= count <= 10_000:
+            raise ValueError('Invalid or excessive KuCoin fill count')
+        if total is None:
+            total = count
+        pages = (total + size - 1) // size
+        if (
+            count != total
+            or type(reply.get('currentPage')) is not int
+            or reply.get('currentPage') != page
+            or type(reply.get('pageSize')) is not int
+            or reply.get('pageSize') != size
+            or type(reply.get('totalPage')) is not int
+            or reply.get('totalPage') not in (pages, max(1, pages))
+            or len(items) != min(size, total - len(data))
+        ):
+            raise ValueError('Incomplete or changing KuCoin fill history')
+        for item in items:
+            trade = identifier(text(item.get('tradeId')))
+            identifier(text(item.get('orderId')))
+            if (
+                trade in seen
+                or item.get('symbol') != req.symbol
+                or item.get('side') not in ('buy', 'sell')
+                or item.get('settleCurrency', 'USDT') != 'USDT'
+                or not start <= epoch_ms(item.get('createdAt')) <= end
+            ):
+                raise ValueError('Unexpected KuCoin fill')
+            seen.add(trade)
+            positive(decimal_string(item.get('price')))
+            positive(decimal_string(item.get('size')))
+            number(decimal_string(item.get('fee')).removeprefix('-'))
+            text(item.get('feeCurrency'))
+            data.append(fields(item, FILL + ' settleCurrency tradeType marginMode'))
+        page += 1
+    return {
+        'source': path,
+        'kind': req.kind,
+        'startMs': start,
+        'endMs': end + 1,  # Report the frozen inclusive endAt as an exclusive upper bound.
+        'count': total,
+        'data': data,
+        'warning': 'KuCoin trade history may lag recent fills.',
+    }
+
+
 async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
+    if isinstance(req, m.GetFillHistory):
+        return await fill_history(api, req)
     if isinstance(req, m.GetBalance):
         item = row(await api.get('/api/v1/account-overview', currency=settle))
         if item.get('currency') != settle:
