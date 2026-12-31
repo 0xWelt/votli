@@ -69,6 +69,8 @@ class BitgetSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        amend='both',
+        replaces=True,
         bills=True,
         recent_trades_limit=100,
         book_limit=150,
@@ -281,6 +283,46 @@ class BitgetSpot(Spot):
     async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
         return await self.submit('place-order', payload)
 
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        if current.get('orderType') != 'limit' or current.get('force') != 'gtc':
+            raise ValueError('Expected a regular Bitget GTC limit')
+        if any(
+            s.optional(current.get(k)) for k in ('presetTakeProfitPrice', 'presetStopLossPrice')
+        ):
+            raise ValueError('Cannot preserve an attached order in this edit')
+        return text(current.get('price')), False
+
+    def replacement_client(self, payload: Row, current: Row | None) -> str:
+        client = text(payload.get('newClientOid'))
+        if current and current.get('clOrdId') == client:
+            raise ValueError('Bitget replacement requires a new client ID')
+        return client
+
+    def amendment(self, req: s.AmendOrder, _current: Row | None) -> Row:
+        return {
+            'symbol': req.symbol,
+            'orderId': req.order_id,
+            'newClientOid': self.new_id(),
+            'price': text(req.price),
+            'size': text(req.quantity),
+        }
+
+    async def replace(self, req: s.AmendOrder, payload: Row, client: str) -> Ack:
+        status, raw = await Call(
+            PREFIX + 'trade/cancel-replace-order', method='POST', payload=payload
+        ).send(ORIGIN, self.api.sign)
+        reply = row(raw)
+        if status != 200 or reply.get('code') != '00000':
+            return Ack()
+        data = row(reply.get('data'))
+        if (
+            data.get('success') != 'success'
+            or data.get('clientOid') != client
+            or data.get('symbol', req.symbol) != req.symbol
+        ):
+            return Ack()
+        return Ack('accepted', order_id(text(data.get('orderId'))), '00000')
+
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.submit(
             'cancel-order', {'symbol': symbol, 'orderId': oid, 'tpslType': 'normal'}
@@ -299,5 +341,5 @@ def normalize(item: Row, symbol: str) -> Row:
         filled='baseVolume',
         states=STATES,
         unit='quote' if item.get('orderType') == 'market' and item.get('side') == 'buy' else 'base',
-        extra='price priceAvg quoteVolume orderType force cTime uTime',
+        extra='price priceAvg quoteVolume orderType force cTime uTime presetTakeProfitPrice presetStopLossPrice',
     )

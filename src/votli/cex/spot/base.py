@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 
     from votli.cex.base import Registry
 
+REPLACEMENT = 'The venue cancels and replaces in one request. The old order can be canceled even if replacement fails. Verify both orders and cumulative fills. Do not retry automatically.'
+
 type SingleWrite = s.PlaceOrder | s.CancelOrder | s.AmendOrder
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
@@ -92,6 +94,7 @@ def supported(
     order_history: bool = False,
     bills: bool = False,
     amend: Literal['partial', 'both', 'reduce'] | None = None,
+    replaces: bool = False,
     book_depths: tuple[int, ...] = (),
 ) -> s.Capabilities:
     return s.Capabilities(
@@ -116,6 +119,7 @@ def supported(
                 *([m.GetOrderHistory] if order_history else []),
             }
         ),
+        amend_replaces_order=replaces,
         partial_amend=amend in ('partial', 'reduce'),
         amend_reduction_only=amend == 'reduce',
         market_buy_units=buy,
@@ -371,6 +375,53 @@ class Spot(CEX):
         elif isinstance(req, s.AmendOrder):
             plan['current'] = await self.check_change(spec, req)
 
+    def replacement_client(self, payload: Row, current: Row | None, /) -> str | None:
+        raise NotImplementedError
+
+    async def replace(self, req: s.AmendOrder, payload: Row, client: str, /) -> Ack:
+        raise NotImplementedError
+
+    def plan_change(self, req: s.AmendOrder, plan: Row) -> tuple[Row, str | None]:
+        current = row(plan['current']) if req.submit else None
+        payload = self.amendment(req, current)
+        plan.update(
+            ordId=req.order_id,
+            amendment=self.preview_order(payload),
+            price=req.price,
+            newTotal=req.quantity,
+            quantityUnit='base',
+            amendReplacesOrder=self.capabilities.amend_replaces_order,
+            warning='A fill can race this edit. Verify the final order and cumulative fills.',
+        )
+        client = None
+        if self.capabilities.amend_replaces_order:
+            client = self.replacement_client(payload, current)
+            if client is not None or req.submit:
+                self.validate_client(text(client))
+            plan.update(replacementClientId=client, warning=REPLACEMENT)
+        return payload, client
+
+    def replacement_report(self, req: s.AmendOrder, ack: Ack, client: str | None) -> int:
+        if ack.status != 'accepted' or not ack.order_id or ack.order_id == req.order_id:
+            ack = Ack()
+        prefix = f'vt --venue {self.name} --product spot trade get-order --symbol {req.symbol} '
+        lookup = prefix + (
+            f'--order-id {ack.order_id}' if ack.order_id else f'--client-id {client}'
+        )
+        emit(
+            instId=req.symbol,
+            originalOrdId=req.order_id,
+            ordId=ack.order_id,
+            clOrdId=client,
+            status=ack.status,
+            code=ack.code,
+            amendReplacesOrder=True,
+            originalLookup=prefix + f'--order-id {req.order_id}',
+            lookup=lookup,
+            warning=REPLACEMENT,
+        )
+        return receipt_exit(ack.status)
+
     async def write(self, req: SingleWrite) -> int:
         placing = isinstance(req, s.PlaceOrder)
         client = self.new_id() if placing else None
@@ -395,15 +446,7 @@ class Spot(CEX):
             )
         elif isinstance(req, s.AmendOrder):
             oid = req.order_id
-            payload = self.amendment(req, row(plan['current']) if req.submit else None)
-            plan.update(
-                ordId=oid,
-                amendment=self.preview_order(payload),
-                price=req.price,
-                newTotal=req.quantity,
-                quantityUnit='base',
-                warning='A fill can race this edit. Verify the final order and cumulative fills.',
-            )
+            payload, client = self.plan_change(req, plan)
         else:
             plan['ordId'] = oid
         emit(**plan, status='preview')
@@ -414,7 +457,11 @@ class Spot(CEX):
             if isinstance(req, s.PlaceOrder):
                 ack = await self.place(req, payload, text(client))
             elif isinstance(req, s.AmendOrder):
-                ack = await self.amend(req, payload)
+                ack = (
+                    await self.replace(req, payload, client)
+                    if client
+                    else await self.amend(req, payload)
+                )
             else:
                 ack = await self.cancel(req.symbol, text(oid))
         except asyncio.CancelledError:
@@ -435,6 +482,8 @@ class Spot(CEX):
         return self.report(req, ack, oid, client)
 
     def report(self, req: SingleWrite, ack: Ack, oid: str | None, client: str | None) -> int:
+        if isinstance(req, s.AmendOrder) and self.capabilities.amend_replaces_order:
+            return self.replacement_report(req, ack, client)
         if isinstance(req, s.AmendOrder) and ack.status == 'accepted' and ack.order_id != oid:
             ack = Ack()
         oid = ack.order_id or oid

@@ -1,20 +1,15 @@
 """Classic spot trading accounts and high-frequency order API."""
 
-from typing import TYPE_CHECKING
-
 from votli import models as m
 from votli.cex.common import Row, number, positive
 from votli.cex.kucoin import market
 from votli.cex.kucoin.client import Client, public
 from votli.cex.kucoin.read import fees
+from votli.cex.orders import Ack
 from votli.cex.rest import Call, fields, identifier, row, rows, text
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
-
-
-if TYPE_CHECKING:
-    from votli.cex.orders import Ack
 
 
 ORDERS = '/api/v1/hf/orders'
@@ -55,6 +50,8 @@ class KuCoinSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        amend='partial',
+        replaces=True,
         bills=True,
         recent_trades_limit=100,
         book_limit=100,
@@ -261,6 +258,33 @@ class KuCoinSpot(Spot):
             Call(ORDERS, method='POST', payload=payload), req.symbol, client=client
         )
 
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        if current.get('type') != 'limit' or current.get('tradeType') != 'TRADE':
+            raise ValueError('Expected a KuCoin cash limit')
+        return text(current.get('price')), current.get('postOnly') is True
+
+    def replacement_client(self, _payload: Row, current: Row | None) -> str | None:
+        return text(current.get('clOrdId')) if current else None
+
+    def amendment(self, req: s.AmendOrder, _current: Row | None) -> Row:
+        payload: Row = {'symbol': req.symbol, 'orderId': req.order_id}
+        if req.price is not None:
+            payload['newPrice'] = req.price
+        if req.quantity is not None:
+            payload['newSize'] = req.quantity
+        return payload
+
+    async def replace(self, req: s.AmendOrder, payload: Row, client: str) -> Ack:
+        call = Call(ORDERS + '/alter', method='POST', payload=payload)
+        status, raw = await call.send(self.api.origin, self.api.sign)
+        reply = row(raw)
+        if status != 200 or reply.get('code') != '200000':
+            return Ack()
+        data = row(reply.get('data'))
+        if data.get('clientOid') != client or data.get('symbol', req.symbol) != req.symbol:
+            return Ack()
+        return Ack('accepted', identifier(text(data.get('newOrderId'))), '200000')
+
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.api.write(
             Call(ORDERS + '/' + oid, {'symbol': symbol}, method='DELETE'), symbol, oid=oid
@@ -281,5 +305,5 @@ def normalize(item: Row, symbol: str) -> Row:
         filled='dealSize',
         states={state: state},
         validate=identifier,
-        extra='price type dealFunds fee feeCurrency createdAt updatedAt lastUpdatedAt',
+        extra='price type dealFunds fee feeCurrency createdAt updatedAt lastUpdatedAt postOnly tradeType',
     )
