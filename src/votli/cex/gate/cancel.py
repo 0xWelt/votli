@@ -1,0 +1,43 @@
+from typing import TYPE_CHECKING
+
+from votli.cex.cancel import CancelAll
+from votli.cex.gate import read
+from votli.cex.gate.client import ORIGIN, PREFIX, Client
+from votli.cex.gate.trade import reject
+from votli.cex.rest import Call, row, rows
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+
+
+class NativeCancel(CancelAll):
+    def __init__(self, req: m.CancelAllOrders):
+        super().__init__(req)
+        self.api = Client()
+        self.algo = self.kind == 'algo'
+        self.path = 'price_orders' if self.algo else 'orders'
+
+    async def pending(self) -> tuple[list[str], bool]:
+        orders = rows(await self.api.get(self.path, contract=self.symbol, status='open', limit=100))
+        if any(o.get('status') != 'open' for o in orders):
+            raise ValueError('Unexpected Gate order status')
+        return [read.order_id(read.scoped(o, self.symbol, algo=self.algo)) for o in orders], len(
+            orders
+        ) >= 100
+
+    async def send(self) -> str:
+        status, raw = await Call(
+            PREFIX + self.path, {'contract': self.symbol}, method='DELETE'
+        ).send(ORIGIN, self.api.sign)
+        if 400 <= status < 500:
+            return reject(row(raw).get('label')).status
+        if status != 200:
+            return 'unknown'
+        orders = rows(raw)
+        ids = {read.order_id(read.scoped(o, self.symbol, algo=self.algo)) for o in orders}
+        if len(ids) != len(orders) or any(
+            o.get('status') != 'finished' or o.get('finish_as') != 'cancelled' for o in orders
+        ):
+            return 'unknown'
+        return 'accepted'

@@ -127,6 +127,12 @@ Check the current reference before approval. Both the initial and final checks m
 
 Use the returned `lookup`. For Bitget independent triggers add `--trigger` to `get-open-algo-orders` or `get-algo-order` to select normal plans. Its default protection query excludes them. Gate price orders have no client lookup. Verify expiry, the triggered child order, fills and position separately. To cancel a pending independent trigger with separate authority use `trade cancel-algo-order --symbol SYMBOL --algo-id ID --trigger`. Never submit the child yourself.
 
+## Cancel a symbol's open orders
+
+Get explicit approval for one symbol and the exact order class. Preview `trade cancel-all-orders --symbol SYMBOL --order-kind KIND`. Check `cancelAllKinds` first. `ordinary` selects regular orders. `algo` includes native conditional orders and may remove TP/SL or trailing protection. Bitget `trigger` selects independent normal plans only. Only Bybit supports `all` here and can include every class for the symbol. Stop above its 500-order ceiling. OKX has no equivalent immediate per-swap command in this adapter. Do not substitute a timer, broader scope or a loop.
+
+Check the scope immediately before approval. A native cancellation can include orders arriving during the request. The snapshot lists observed IDs and may be truncated. `unchanged` means no request was needed. `scopeEmpty` describes the observed list, not the fate of individual orders. Verify fills, exposure and remaining protection separately. Stop on partial or uncertain outcomes.
+
 ## Machine-readable results
 
 Parse stdout once as JSON, even on errors. Successful help, `--version` and `--skill-path` use plain text. Keep stderr separate for prompts and immediate live previews. The final object retains earlier previews and changes in `events`. Check `schemaVersion` (1), `venue`, `action`, `ok`, `status`, `exitCode` and `error`. An unresolved venue or operation can be null. Route failures by `error.code`, never by localized messages or the exchange's own `code`.

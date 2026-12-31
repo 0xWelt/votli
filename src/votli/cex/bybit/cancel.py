@@ -1,0 +1,66 @@
+from typing import TYPE_CHECKING
+
+from votli.cex.bybit import read
+from votli.cex.bybit.client import ORIGIN, Client
+from votli.cex.bybit.trade import rejected
+from votli.cex.cancel import CancelAll
+from votli.cex.rest import Call, identifier, row, rows, text
+from votli.cex.runtime import UnsupportedError
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+    from votli.cex.common import Row
+
+
+class NativeCancel(CancelAll):
+    def __init__(self, req: m.CancelAllOrders):
+        super().__init__(req)
+        self.api = Client()
+        self.payload: Row = {'category': 'linear', 'symbol': self.symbol}
+        if self.kind != 'all':
+            self.payload['orderFilter'] = 'StopOrder' if self.kind == 'algo' else 'Order'
+
+    async def pending(self) -> tuple[list[str], bool]:
+        ids = []
+        params = self.payload | {'openOnly': 0, 'limit': 50}
+        cursors = set()
+        while True:
+            result = await self.api.get('order/realtime', **params)
+            records = read.scoped(result, self.symbol)
+            for order in records:
+                algo = order.get('stopOrderType') not in ('', 'UNKNOWN', None)
+                if self.kind != 'all' and algo != (self.kind == 'algo'):
+                    raise ValueError('Unexpected Bybit order class')
+                ids.append(identifier(text(order.get('orderId'))))
+            cursor = result.get('nextPageCursor')
+            if len(ids) > 500 or (len(ids) == 500 and cursor):
+                raise UnsupportedError(
+                    'Bybit may cancel a random subset above 500 orders',
+                    capability='cancel_all_limit',
+                )
+            if cursor in ('', None):
+                return ids, False
+            if not records or text(cursor) in cursors:
+                raise ValueError('Incomplete Bybit cancel scope')
+            cursors.add(cursor)
+            params['cursor'] = cursor
+
+    async def send(self) -> str:
+        status, raw = await Call('/v5/order/cancel-all', method='POST', payload=self.payload).send(
+            ORIGIN, self.api.sign
+        )
+        reply = row(raw)
+        code = reply.get('retCode')
+        if status != 200 or type(code) is not int or code != 0:
+            return rejected(code).status if status < 500 else 'unknown'
+        result = row(reply.get('result'))
+        if result.get('success') != '1':
+            return 'unknown'
+        orders = rows(result.get('list'))
+        ids = {identifier(text(o.get('orderId'))) for o in orders}
+        if len(ids) != len(orders) or any(
+            o.get('symbol', self.symbol) != self.symbol for o in orders
+        ):
+            return 'unknown'
+        return 'accepted'

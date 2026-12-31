@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'cancel_all_orders': '按指定产品代码及订单类别原生全撤，可能包括保护单',
     'place_trigger_order': '预览独立的价格触发开仓或平仓，明确触发方向及成交方式',
     'get_position_mode': '查询当前持仓模式及原生作用范围',
     'set_position_mode': '预览切换持仓模式，显式指定影响范围',
@@ -70,6 +71,7 @@ HELP = {
     'check': '仅核验公开规格和行情',
     'unit': '原生数量单位，详见 vt capabilities',
     'side': 'buy 买入，sell 卖出',
+    'order_kind': '必选。按合约全撤普通单、策略单、独立触发单或所有类型，以 cancelAllKinds 为准',
     'order_type': 'limit 需指定 --price，market 不带价格',
     'position_mode': '订单要求的当前账户模式，默认 hedge。one-way 不会自动切换账户',
     'leverage': '目标杠杆倍数，使用正十进制数',

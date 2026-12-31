@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from contextvars import Token
 
+    from votli.cex.cancel import CancelAll
     from votli.cex.settings import Settings
     from votli.cex.trigger import Trigger
 
@@ -95,6 +96,7 @@ class Account(Module):
 
 
 class Trade(Module):
+    cancel_all_orders = Operation(m.CancelAllOrders)
     place_trigger_order = Operation(m.PlaceTriggerOrder)
     place_order = Operation(m.PlaceOrder)
     place_batch_orders = Operation(m.PlaceBatchOrders)
@@ -118,6 +120,7 @@ class CEX(ABC):
     name: ClassVar[str]
     capabilities: ClassVar[m.Capabilities]
     settings: ClassVar[type[Settings]]
+    cancellation: ClassVar[type[CancelAll]]
     trigger: ClassVar[type[Trigger]]
     validate_order_id = staticmethod(order_id)
 
@@ -249,20 +252,16 @@ class CEX(ABC):
                 self.validate_client_id(client)
 
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+        if isinstance(request, m.CancelAllOrders):
+            from votli.cex.cancel import cancel_all
+
+            return await cancel_all(self, request)
         if isinstance(request, m.PlaceTriggerOrder):
             return await self.trigger(request).run(self.name)
-        if isinstance(request, (m.GetPositionMode, m.SetPositionMode)):
-            from votli.cex.settings import position_setting
+        if isinstance(request, m.SettingRequest):
+            from votli.cex.settings import setting
 
-            return await position_setting(self, request)
-        if isinstance(request, (m.GetMarginMode, m.SetMarginMode)):
-            from votli.cex.settings import margin_setting
-
-            return await margin_setting(self, request)
-        if isinstance(request, (m.GetLeverage, m.SetLeverage)):
-            from votli.cex.settings import operate
-
-            return await operate(self, request)
+            return await setting(self, request)
         if isinstance(request, m.GetInstruments):
             from votli.cex.catalog import discover
 
@@ -359,18 +358,7 @@ class CEX(ABC):
         events: list[Row] = []
 
         def record(event: Row) -> None:
-            if not isinstance(
-                request,
-                (
-                    m.GetPermissions,
-                    m.SetLeverage,
-                    m.GetLeverage,
-                    m.GetMarginMode,
-                    m.SetMarginMode,
-                    m.GetPositionMode,
-                    m.SetPositionMode,
-                ),
-            ):
+            if not isinstance(request, (m.GetPermissions, m.SettingRequest, m.CancelAllOrders)):
                 event['quantityUnit'] = self.capabilities.native_unit.value
             if 'action' in event:
                 event['action'] = request.operation

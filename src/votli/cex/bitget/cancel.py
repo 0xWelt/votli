@@ -1,0 +1,52 @@
+from typing import TYPE_CHECKING
+
+from votli.cex.bitget import read
+from votli.cex.bitget.client import ORIGIN, PREFIX, PRODUCT, Client
+from votli.cex.bitget.trade import reject
+from votli.cex.cancel import CancelAll
+from votli.cex.rest import Call, row, rows, text
+from votli.cex.runtime import order_id
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+    from votli.cex.common import Row
+
+
+class NativeCancel(CancelAll):
+    def __init__(self, req: m.CancelAllOrders):
+        super().__init__(req)
+        self.api = Client()
+        self.trigger = self.kind == 'trigger'
+
+    async def pending(self) -> tuple[list[str], bool]:
+        records, capped = await read.pending(
+            self.api, self.symbol, 100, algo=self.trigger, trigger=self.trigger
+        )
+        return [order_id(text(r.get('orderId'))) for r in records], capped
+
+    async def send(self) -> str:
+        # cancel-all-orders has product scope. These endpoints bind a symbol.
+        path = 'cancel-plan-order' if self.trigger else 'batch-cancel-orders'
+        payload: Row = {'symbol': self.symbol, 'productType': PRODUCT, 'marginCoin': 'USDT'}
+        if self.trigger:
+            payload['planType'] = 'normal_plan'
+        status, raw = await Call(PREFIX + 'order/' + path, method='POST', payload=payload).send(
+            ORIGIN, self.api.sign
+        )
+        reply = row(raw)
+        if status >= 500:
+            return 'unknown'
+        if status != 200 or reply.get('code') != '00000':
+            return reject(reply.get('code')).status
+        data = row(reply.get('data'))
+        ok = rows(data.get('successList'))
+        failed = rows(data.get('failureList'))
+        ids = {order_id(text(r.get('orderId'))) for r in ok + failed}
+        if len(ids) != len(ok) + len(failed) or any(
+            r.get('symbol', self.symbol) != self.symbol for r in ok + failed
+        ):
+            return 'unknown'
+        if failed:
+            return 'partial' if ok else 'rejected'
+        return 'accepted'

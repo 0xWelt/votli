@@ -56,7 +56,13 @@ CANCEL_ALGO = Endpoint(TRADE, 'cancel_algo_order', '/fapi/v1/algoOrder', 'DELETE
 SET_LEVERAGE = Endpoint(ACCOUNT, 'set_leverage', '/fapi/v1/leverage', 'POST')
 SET_MARGIN = Endpoint(ACCOUNT, 'set_margin_mode', '/fapi/v1/marginType', 'POST')
 SET_POSITION_MODE = Endpoint(ACCOUNT, 'set_position_mode', '/fapi/v1/positionSide/dual', 'POST')
+CANCEL_ALL = Endpoint(TRADE, 'cancel_all_open_orders', '/fapi/v1/allOpenOrders', 'DELETE')
+CANCEL_ALL_ALGOS = Endpoint(
+    TRADE, 'cancel_all_algo_open_orders', '/fapi/v1/algoOpenOrders', 'DELETE'
+)
 WRITES = (
+    CANCEL_ALL,
+    CANCEL_ALL_ALGOS,
     SET_POSITION_MODE,
     SET_MARGIN,
     SET_LEVERAGE,
@@ -130,6 +136,8 @@ READS = (
     KEY,
 )
 REQUIRED = {
+    CANCEL_ALL: {'symbol'},
+    CANCEL_ALL_ALGOS: {'symbol'},
     SET_POSITION_MODE: {'dual_side_position'},
     SET_MARGIN: {'symbol', 'margin_type'},
     SET_LEVERAGE: {'symbol', 'leverage'},

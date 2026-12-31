@@ -1,0 +1,92 @@
+"""Single native cancellation by symbol. Observe the same scope before and after."""
+
+import asyncio
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
+
+from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+    from votli.cex.base import CEX
+    from votli.cex.common import Row
+
+
+class CancelAll(ABC):
+    def __init__(self, req: m.CancelAllOrders):
+        self.kind = req.order_kind
+        self.symbol = req.symbol
+
+    @abstractmethod
+    async def pending(self) -> tuple[list[str], bool]: ...
+
+    @abstractmethod
+    async def send(self) -> str: ...
+
+    async def snapshot(self) -> Row:
+        ids, capped = await self.pending()
+        if len(ids) != len(set(ids)) or (capped and not ids):
+            raise ValueError('Invalid open order snapshot')
+        return {'count': len(ids), 'orderIds': ids, 'possiblyTruncated': capped}
+
+
+async def cancel_all(venue: CEX, req: m.CancelAllOrders) -> int:
+    kind = req.order_kind
+    follow = {
+        'ordinary': 'get-open-orders --ordinary-only',
+        'trigger': 'get-open-algo-orders --trigger',
+        'algo': 'get-open-algo-orders',
+        'all': 'get-open-orders',
+    }
+    plan: Row = {
+        'venue': venue.name,
+        'action': req.operation,
+        'instId': req.symbol,
+        'scope': 'symbol',
+        'orderKind': kind,
+        'warning': 'Includes matching orders arriving before processing. Protection may be lost. Check fills and positions. Never automatically retry.',
+        'lookup': f'vt --venue {venue.name} trade {follow[kind]} --symbol {req.symbol}',
+        'productChecked': req.submit or req.check,
+    }
+    if req.submit or req.check:
+        await venue.market.get_instrument(req.symbol)
+    if not req.submit:
+        emit(**plan, status='preview')
+        return 0
+    require_terminal()
+    api = venue.cancellation(req)
+    before = await api.snapshot()
+    if not before['count']:
+        emit(**plan, status='unchanged', before=before, scopeEmpty=True)
+        return 0
+    require_terminal()
+    emit(**plan, status='preview', before=before)
+    status = 'unknown'
+    after: Row | None = None
+    try:
+        status = await api.send()
+        if status in ('accepted', 'partial'):
+            after = await api.snapshot()
+            if status == 'accepted' and after['count']:
+                status = 'unknown'
+    except (
+        ValueError,
+        TypeError,
+        ArithmeticError,
+        KeyError,
+        IndexError,
+        RejectedError,
+        OSError,
+        EOFError,
+        KeyboardInterrupt,
+        asyncio.CancelledError,
+    ):
+        status = 'unknown'
+    emit(
+        **plan,
+        status=status,
+        after=after,
+        scopeEmpty=not after['count'] if after is not None else None,
+    )
+    return receipt_exit(status)
