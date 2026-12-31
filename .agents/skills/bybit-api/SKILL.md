@@ -22,3 +22,5 @@ Bybit accepts a single native create, amend, cancel or batch call per write. Mar
 Position index 0 selects one-way. Index 1 selects the long hedge position and 2 the short hedge position.
 
 [V5 depth](https://bybit-exchange.github.io/docs/v5/market/orderbook) uses `spot` or `linear`. Match the returned symbol before reading prices.
+
+[Recent public trades](https://bybit-exchange.github.io/docs/v5/market/recent-trade) return `execId`. Spot supports at most 60 prints per request.

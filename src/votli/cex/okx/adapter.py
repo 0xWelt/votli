@@ -394,6 +394,7 @@ class OKX(Perpetual):
                 m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
+                m.GetRecentTrades,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetMarkPrice,
@@ -424,6 +425,7 @@ class OKX(Perpetual):
         position_history_kind='updates',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=400,
+        recent_trades_limit=500,
         book_limit=400,
         candle_limit=300,
         position_modes=('hedge', 'one-way'),
@@ -452,6 +454,7 @@ class OKX(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(instrument)

@@ -24,3 +24,5 @@ Use the [Votli workflow](../votli/SKILL.md). Confirm the venue and position mode
 Use BOTH for one-way orders and LONG or SHORT for hedge mode. Never send a reduceOnly flag in hedge mode.
 
 Depth and bookTicker are different. Spot depth has a sequence but no exchange timestamp. Check `bookDepths` for USDⓈ-M.
+
+For spot and [USDⓈ-M trades](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Recent-Trades-List), `isBuyerMaker=true` means the taker sold.

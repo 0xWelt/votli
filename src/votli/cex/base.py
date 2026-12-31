@@ -53,6 +53,9 @@ class CEX(ABC):
             await self.pool.session.close()
             self.pool = None
 
+    async def _trades(self, req: m.GetRecentTrades) -> Row:
+        raise NotImplementedError
+
     async def _book(self, req: m.GetOrderBook) -> Row:
         raise NotImplementedError
 
@@ -107,6 +110,7 @@ class Operation[**P]:
 class Market(Module['Perpetual']):
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
+    get_recent_trades = Operation(m.GetRecentTrades)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
     get_mark_price = Operation(m.GetMarkPrice)
@@ -278,6 +282,8 @@ class Perpetual(CEX):
         from votli.cex.prices import reference_price
 
         spec = await self._instrument(request.symbol)
+        if isinstance(request, m.GetRecentTrades):
+            return await self._trades(request) | {'baseUnit': spec.base, 'quoteUnit': spec.quote}
         if isinstance(request, m.GetOrderBook):
             return await self._book(request) | {'baseUnit': spec.base, 'quoteUnit': spec.quote}
         if isinstance(request, (m.GetFundingRate, m.GetFundingRateHistory)):

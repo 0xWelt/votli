@@ -45,7 +45,12 @@ STATES = {
 class BitgetSpot(Spot):
     name = 'bitget'
     capabilities = supported(
-        book_limit=150, intervals=INTERVALS, limit=1000, buy=('quote',), sell=('base',)
+        recent_trades_limit=100,
+        book_limit=150,
+        intervals=INTERVALS,
+        limit=1000,
+        buy=('quote',),
+        sell=('base',),
     )
     api: Client
 
@@ -82,6 +87,9 @@ class BitgetSpot(Spot):
             )
         )
         return fields(item, 'bidPr askPr ts') | {'lastPrice': item.get('lastPr')}
+
+    async def _trades(self, req: m.GetRecentTrades) -> Row:
+        return await market.trades(req, spot=True)
 
     async def _book(self, req: m.GetOrderBook) -> Row:
         return await market.book(req, spot=True)

@@ -20,3 +20,5 @@ Verify single or dual mode before sending. A positive signed size buys and a neg
 Preserve signed size and reduce-only semantics in single mode. Split positions are unsupported.
 
 [Futures depth](https://www.gate.com/docs/developers/apiv4/en/futures/) reports contract sizes and update times in seconds. Spot timestamps use milliseconds.
+
+Public [futures trades](https://www.gate.com/docs/developers/apiv4/en/futures/) use signed contracts and fractional seconds. [Spot trades](https://www.gate.com/docs/developers/apiv4/en/spot/) have explicit side and fractional milliseconds.

@@ -32,6 +32,7 @@ def reject(response: api.Reply, body: Row) -> Ack:
 class BinanceSpot(Spot):
     name = 'binance'
     capabilities = supported(
+        recent_trades_limit=1000,
         book_limit=5000,
         intervals=market.INTERVALS,
         limit=1000,
@@ -96,6 +97,9 @@ class BinanceSpot(Spot):
             api.row(await api.get(api.SPOT_TICKER, symbol=symbol), symbol),
             'lastPrice bidPrice askPrice closeTime',
         )
+
+    async def _trades(self, req: m.GetRecentTrades) -> Row:
+        return await market.trades(req, spot=True)
 
     async def _book(self, req: m.GetOrderBook) -> Row:
         return await market.book(req, spot=True)

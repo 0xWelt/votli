@@ -8,6 +8,7 @@ from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.funding import entry
 from votli.cex.gate.client import PREFIX, get
+from votli.cex.prints import report, trade
 from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
 
@@ -147,3 +148,25 @@ async def book(req: m.GetOrderBook) -> Row:
 
     update = number(str(data.get('update')))
     return snapshot(req, side('bids'), side('asks'), int(update * 1000), data.get('id'))
+
+
+async def trades(req: m.GetRecentTrades) -> Row:
+    data = rows(await get(Call(PREFIX + 'trades', {'contract': req.symbol, 'limit': req.limit})))
+    result = []
+    for i in data:
+        size = str(i.get('size'))
+        side = 'sell' if size.startswith('-') else 'buy'
+        # Futures create_time is in seconds, even on responses whose create_time_ms mirrors it.
+        timestamp = int(number(str(i.get('create_time'))) * 1000)
+        result.append(
+            trade(
+                req,
+                i.get('contract'),
+                i.get('id'),
+                i.get('price'),
+                size.removeprefix('-'),
+                side,
+                timestamp,
+            )
+        )
+    return report(req, result)

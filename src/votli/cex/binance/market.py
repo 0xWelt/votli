@@ -9,6 +9,7 @@ from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.funding import entry
+from votli.cex.prints import report, trade
 from votli.cex.runtime import UnsupportedError
 
 
@@ -282,3 +283,28 @@ async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
     return snapshot(
         req, data.get('bids'), data.get('asks'), data.get('E'), data.get('lastUpdateId')
     )
+
+
+async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
+    data = api.rows(
+        await api.get(
+            api.SPOT_TRADES if spot else api.PUBLIC_TRADES, symbol=req.symbol, limit=req.limit
+        )
+    )
+    result = []
+    for i in data:
+        maker = i.get('isBuyerMaker')
+        if type(maker) is not bool:
+            raise ValueError('Missing buyer maker flag')
+        result.append(
+            trade(
+                req,
+                i.get('symbol', req.symbol),
+                i.get('id'),
+                i.get('price'),
+                i.get('qty'),
+                'sell' if maker else 'buy',
+                i.get('time'),
+            )
+        )
+    return report(req, result)

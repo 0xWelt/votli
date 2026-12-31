@@ -7,6 +7,7 @@ from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.funding import entry
 from votli.cex.okx import client as api
+from votli.cex.prints import report, trade
 
 
 if TYPE_CHECKING:
@@ -66,3 +67,22 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
 async def book(req: m.GetOrderBook) -> Row:
     data = api.one(await api.get(api.BOOK, instId=req.symbol, sz=str(req.limit)))
     return snapshot(req, data.get('bids'), data.get('asks'), data.get('ts'), data.get('seqId'))
+
+
+async def trades(req: m.GetRecentTrades) -> Row:
+    data = await api.get(api.PUBLIC_TRADES, instId=req.symbol, limit=str(req.limit))
+    return report(
+        req,
+        [
+            trade(
+                req,
+                i.get('instId'),
+                i.get('tradeId'),
+                i.get('px'),
+                i.get('sz'),
+                i.get('side'),
+                i.get('ts'),
+            )
+            for i in data
+        ],
+    )

@@ -6,10 +6,11 @@ from uuid import uuid4
 from votli import models as m
 from votli.cex.book import snapshot
 from votli.cex.candles import candle
-from votli.cex.common import Row, positive
+from votli.cex.common import Row, number, positive
 from votli.cex.gate.client import ORIGIN, Client, client_id
 from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack
+from votli.cex.prints import report, trade
 from votli.cex.rest import Call, fields, one, row, rows, text
 from votli.cex.runtime import RejectedError, order_id
 from votli.cex.spot import models as s
@@ -43,7 +44,12 @@ class GateSpot(Spot):
     fill_warning = 'Gate spot trade history can include other funding accounts. Match the order ID before attributing a cash fill.'
     separator = '_'
     capabilities = supported(
-        book_limit=100, intervals=INTERVALS, limit=1000, buy=('quote',), sell=('base',)
+        recent_trades_limit=100,
+        book_limit=100,
+        intervals=INTERVALS,
+        limit=1000,
+        buy=('quote',),
+        sell=('base',),
     )
     validate_client = staticmethod(client_id)
     api: Client
@@ -90,6 +96,24 @@ class GateSpot(Spot):
             )
         )
         return fields(item, 'highest_bid lowest_ask') | {'lastPrice': item.get('last')}
+
+    async def _trades(self, req: m.GetRecentTrades) -> Row:
+        data = rows(await get('trades', {'currency_pair': req.symbol, 'limit': req.limit}))
+        return report(
+            req,
+            [
+                trade(
+                    req,
+                    i.get('currency_pair'),
+                    i.get('id'),
+                    i.get('price'),
+                    i.get('amount'),
+                    i.get('side'),
+                    int(number(i.get('create_time_ms'))),
+                )
+                for i in data
+            ],
+        )
 
     async def _book(self, req: m.GetOrderBook) -> Row:
         data = row(
