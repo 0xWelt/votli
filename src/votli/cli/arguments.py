@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, Never
 import typer
 from typer.main import get_command
 
-from votli import PRODUCTS, VENUES, __version__
+from votli import ALL_VENUES, PRODUCTS, __version__
 from votli import models as m
 from votli.cex.base import OPERATIONS, InvalidRequestError
 from votli.cex.runtime import UnsupportedError
@@ -304,7 +304,7 @@ def command(venue: str, product: str = 'usdt_perpetual') -> Any:
         add_completion=False,
         pretty_exceptions_enable=False,
         rich_markup_mode=None,
-        help=f'vt [--venue {"|".join(VENUES)}] [--product usdt_perpetual|spot] 命令。默认 OKX 永续，交易默认预览。--skill-path 定位技能，--version 查看版本。',
+        help=f'vt [--venue {"|".join(ALL_VENUES)}] [--product {"|".join(PRODUCTS)}] 命令。默认 OKX 永续，交易默认预览。--skill-path 定位技能，--version 查看版本。',
         context_settings={'help_option_names': ['-h', '--help']},
     )
     for name, group in adapter.operations.items():

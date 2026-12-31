@@ -13,7 +13,7 @@ Run `vt capabilities` offline for all venues or select one with `--venue`. Read 
 
 ## Select the product
 
-Confirm the exchange and product explicitly. `vt --venue VENUE` defaults to USDT perpetuals. Select cash with `vt --venue VENUE --product spot` before the module. Keep the flag on every follow-up, including lookups and cancellation. The same symbol can address two different products. Login, logout and local status operate at the venue level without a product selector. Never transfer approval between products.
+Confirm the exchange and product explicitly. Use `vt --product spot capabilities` for the cash registry. A venue can offer spot without USDT perpetuals. Always specify the product on orders for such venues. `vt --venue VENUE` defaults to USDT perpetuals. Select cash with `vt --venue VENUE --product spot` before the module. Keep the flag on every follow-up, including lookups and cancellation. The same symbol can address two different products. Login, logout and local status operate at the venue level without a product selector. Never transfer approval between products.
 
 ### Cash spot
 
@@ -27,6 +27,12 @@ vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --
 Preview an ordinary unleveraged order. Keep every live write behind explicit user approval, including cancellation. No contract, margin, borrowing, attached protection or position flags are available here. `--check` uses public rules only. Price-dependent filters and available funds can still cause rejection. Check available balances, open orders, recent fills and active requests first.
 
 Use `account get-balance` with an optional `--asset`. OKX and Bybit balances may reflect a unified wallet. Never treat wallet equity as spendable cash. Use `trade get-open-orders`, `trade get-order` with one `--order-id` or `--client-id`, and `trade get-fills`. Verify symbol, ID, funds and execution. Treat a missing unit as unknown. A venue's spot execution history can include other funding modes. Where `fundingModeVerified` is false, cross-check the order before attributing fills. Use `trade cancel-order --symbol SYMBOL --order-ids ID` for one separately authorized active cash order. Acknowledgement does not prove a fill. Follow the returned lookup on an uncertain result and never resubmit automatically.
+
+### Coinbase Advanced Trade
+
+Use `vt --venue coinbase --product spot` with an exact pair such as `BTC-USD`. A market buy takes `--unit base` or `--unit quote`. A market sell takes `--unit base`. Limit orders use base quantity. The fee query gives the portfolio spot tier. Candle quote volume is unavailable. Public trades report the aggressor, opposite Coinbase's maker side.
+
+The owner uses `vt --venue coinbase login` with a CDP ECDSA key name and single-line PEM with literal `\n` separators. Never request the values. Reconcile an unknown receipt by the original client ID against order history. Failure to find it is inconclusive.
 
 ## Confirm perpetual intent
 

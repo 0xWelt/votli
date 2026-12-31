@@ -1,0 +1,12 @@
+---
+name: coinbase-api
+description: Check Coinbase Advanced Trade public spot markets, CDP signing, cash quantities and order reconciliation when developing Votli.
+---
+
+# Coinbase Advanced Trade
+
+Follow the [Votli workflow](../votli/SKILL.md). Use ephemeral synthetic keys and intercepted requests. Never access credentials or private APIs in development.
+
+- Check the [REST specification](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/advanced-trade-spec.yaml) against the [API overview](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/introduction). Keep the market endpoints public. Inspect product status and the exact pair. Check the [maker-side convention](https://docs.cdp.coinbase.com/coinbase-app/introduction/changelog) for public trades.
+- Use [CDP ECDSA signing](https://docs.cdp.coinbase.com/coinbase-app/authentication-authorization/api-key-authentication). Bind a fresh short-lived JWT to the method, host and path. Keep signed headers out of diagnostics.
+- Check [order configuration](https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/guides/orders). Native orders and one-ID cancellation acknowledgements require identity checks. The order-ID path requires an exchange ID. Search paginated cash history for an exact client ID when necessary.

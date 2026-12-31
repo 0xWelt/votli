@@ -13,7 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from votli import VENUES, envfile
+from votli import ALL_VENUES, envfile
 from votli.cex.okx import client as okx
 
 from tests.helpers import CLIENT_ID, FAKES, LONG, PRODUCT, reply, run, success
@@ -353,9 +353,9 @@ def test_cancel_choice(
 def test_all_venues_choose_and_remove_independently(
     wire: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert VENUES.keys() == envfile.FIELDS.keys()
+    assert set(ALL_VENUES) == envfile.FIELDS.keys()
     configured = {}
-    for index, venue in enumerate(VENUES, 1):
+    for index, venue in enumerate(ALL_VENUES, 1):
         expected = ('fake-' + venue, 'fake-secret-' + venue, 'fake-pass-' + venue, '2')[
             : len(envfile.FIELDS[venue])
         ]
@@ -367,7 +367,7 @@ def test_all_venues_choose_and_remove_independently(
         assert not any(value in output.out + output.err for value in expected[:3])
         configured[venue] = expected
         assert {name: envfile.selected(name) for name in envfile.configured()} == configured
-    for venue in VENUES:
+    for venue in ALL_VENUES:
         assert run(f'--venue {venue} logout', '') == 0
         configured.pop(venue)
         assert {name: envfile.selected(name) for name in envfile.configured()} == configured

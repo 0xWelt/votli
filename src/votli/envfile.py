@@ -74,6 +74,7 @@ FIELDS = {
     'mexc': ('api_key', 'secret_key'),
     'kucoin': ('api_key', 'secret_key', 'passphrase', 'key_version'),
     'htx': ('api_key', 'secret_key'),
+    'coinbase': ('api_key', 'secret_key'),
 }
 type Sections = dict[str, dict[str, str]]
 
@@ -127,10 +128,15 @@ def decode(data: bytes | None) -> Sections:
                 raise ValueError
             if venue == 'kucoin' and values['key_version'] not in ('2', '3'):
                 raise ValueError
-            if any(
-                not isinstance(v, str) or not re.fullmatch(r'[!-~]+', v) for v in values.values()
-            ):
-                raise ValueError
+            for key, value in values.items():
+                # A single-line PEM may contain spaces and literal backslash-n separators.
+                pattern = (
+                    r'[!-~][ -~]*[!-~]'
+                    if venue == 'coinbase' and key == 'secret_key'
+                    else r'[!-~]+'
+                )
+                if not isinstance(value, str) or not re.fullmatch(pattern, value):
+                    raise ValueError
     except KeyError, ValueError, RecursionError:
         raise ValueError('~/.votli/config.toml 格式或凭据无效，未改动') from None
     return sections

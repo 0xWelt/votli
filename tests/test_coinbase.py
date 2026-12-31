@@ -1,0 +1,278 @@
+"""Coinbase Advanced Trade signatures and order identity with ephemeral test keys."""
+
+import json
+from urllib.parse import urlsplit
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from votli import UnsupportedError, create_exchange, envfile
+from votli.cex.coinbase.spot import CoinbaseSpot
+
+from tests.helpers import run
+from tests.rest_helpers import Wire
+
+
+C = '--venue coinbase '
+S = C + '--product spot '
+BUY = (
+    S
+    + 'trade place-order --symbol BTC-USD --side buy --unit quote --quantity 15 --order-type market'
+)
+LIMIT = (
+    S
+    + 'trade place-order --symbol BTC-USD --side sell --unit base --quantity 0.1 --order-type limit --price 100'
+)
+SYMBOL = 'BTC-USD'
+TIME = '2026-01-01T00:00:01.012000Z'
+SPEC = {
+    'product_id': SYMBOL,
+    'product_type': 'SPOT',
+    'status': 'online',
+    'price': '100',
+    'is_disabled': False,
+    'trading_disabled': False,
+    'cancel_only': False,
+    'post_only': False,
+    'limit_only': False,
+    'auction_mode': False,
+    'view_only': False,
+    'base_currency_id': 'BTC',
+    'quote_currency_id': 'USD',
+    'price_increment': '0.1',
+    'base_increment': '0.001',
+    'quote_increment': '0.01',
+    'base_min_size': '0.001',
+    'base_max_size': '20',
+    'quote_min_size': '1',
+    'quote_max_size': '2000',
+}
+OID = '11111111-1111-4111-8111-111111111111'
+CID = '22222222-2222-4222-8222-222222222222'
+SUCCESS = {'order_id': OID, 'client_order_id': CID, 'product_id': SYMBOL, 'side': 'BUY'}
+ORDER = SUCCESS | {
+    'product_type': 'SPOT',
+    'status': 'OPEN',
+    'filled_size': '0',
+    'size_in_quote': True,
+    'order_configuration': {'market_market_ioc': {'quote_size': '15'}},
+}
+TICK = {
+    'trade_id': '11',
+    'product_id': SYMBOL,
+    'side': 'SELL',
+    'time': TIME,
+    'price': '101',
+    'size': '1',
+}
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    monkeypatch.setattr(CoinbaseSpot, 'new_id', staticmethod(lambda: CID))
+    return Wire(monkeypatch, 'coinbase', 'api.coinbase.com')
+
+
+@pytest.fixture
+def key() -> ec.EllipticCurvePublicKey:
+    private = ec.generate_private_key(ec.SECP256R1())
+    pem = private.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    ).decode()
+    envfile.save(
+        'coinbase', lambda: ('organizations/test/apiKeys/offline', pem.replace('\n', '\\n'))
+    )
+    return private.public_key()
+
+
+def test_product_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert isinstance(create_exchange('coinbase', product='spot'), CoinbaseSpot)
+    with pytest.raises(UnsupportedError):
+        create_exchange('coinbase')
+    assert run(C + 'capabilities', '') == 0
+    assert json.loads(capsys.readouterr().out)['product'] == 'spot'
+    assert run(C + 'status', '') == 0
+    capsys.readouterr()
+    assert run(C + 'trade place-order --symbol BTC-USD') == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'not_sent'
+    assert result['error']['capability'] == 'product'
+    assert run(C + '--product usdt_perpetual capabilities', '') == 3
+    assert run(BUY.replace('side buy', 'side sell'), '') == 3
+    assert not api.calls
+
+
+def test_public_feeds(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(
+        {'products': [SPEC], 'pagination': {'has_next': False}},
+        SPEC,
+        SPEC,
+        SPEC,
+        {'trades': [TICK, TICK | {'trade_id': '12', 'side': 'BUY'}]},
+        SPEC,
+        {
+            'pricebook': {
+                'product_id': SYMBOL,
+                'time': TIME,
+                'asks': [TICK],
+                'bids': [TICK | {'price': '100'}],
+            }
+        },
+        SPEC,
+        {
+            'candles': [
+                {
+                    'start': '1700000000',
+                    'open': '1',
+                    'close': '2',
+                    'high': '2',
+                    'low': '1',
+                    'volume': '3',
+                }
+            ]
+        },
+    )
+    for op in (
+        'get-instruments',
+        'get-ticker --symbol BTC-USD',
+        'get-recent-trades --symbol BTC-USD',
+        'get-order-book --symbol BTC-USD',
+        'get-candles --symbol BTC-USD',
+    ):
+        assert run(S + 'market ' + op, '') == 0
+        result = json.loads(capsys.readouterr().out)
+        if 'trades' in op:
+            assert [i['takerSide'] for i in result['data']] == ['buy', 'sell']
+        if 'candles' in op:
+            assert result['data'][0]['quoteVolume'] is None
+    assert all('Authorization' not in c[2] for c in api.calls)
+
+
+@pytest.mark.parametrize(
+    'field', ['cancel_only', 'post_only', 'trading_disabled', 'limit_only', 'auction_mode']
+)
+def test_product_status(api: Wire, field: str) -> None:
+    api.reply(SPEC | {field: True})
+    assert run(BUY, '--check') != 0
+    assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ('policy', 'kind'),
+    [
+        (' --post-only', 'limit_limit_gtc'),
+        (' --time-in-force fok', 'limit_limit_fok'),
+        (' --time-in-force ioc', 'sor_limit_ioc'),
+    ],
+)
+def test_limit(api: Wire, policy: str, kind: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(LIMIT + policy, '') == 0
+    cfg = json.loads(capsys.readouterr().out)['order']['order_configuration']
+    assert cfg[kind]['base_size'] == '0.1'
+    assert cfg[kind]['limit_price'] == '100'
+    assert not api.calls
+
+
+def verify(api: Wire, key: ec.EllipticCurvePublicKey) -> None:
+    nonces = set()
+    for method, url, h, _ in api.calls:
+        if '/market/' in url:
+            assert 'Authorization' not in h
+            continue
+        token = h['Authorization'].removeprefix('Bearer ')
+        header = jwt.get_unverified_header(token)
+        assert header['nonce'] not in nonces
+        nonces.add(header['nonce'])
+        claims = jwt.decode(token, key, algorithms=['ES256'], issuer='cdp')
+        assert claims['exp'] - claims['nbf'] == 120
+        assert claims['sub'] == header['kid']
+        assert claims['uri'] == method + ' api.coinbase.com' + urlsplit(url).path
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        ({'success': True, 'success_response': SUCCESS}, 0),
+        ({'success': True, 'success_response': SUCCESS | {'client_order_id': 'wrong'}}, 6),
+        ({'success': False, 'error_response': {'error': 'INVALID_PRODUCT_ID'}}, 4),
+        ({'success': False, 'error_response': {'error': 'unknown'}}, 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_receipt(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    reply: object,
+    code: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    api.reply(SPEC, reply)
+    assert run(BUY) == code
+    out = capsys.readouterr()
+    assert 'apiKeys' not in out.out + out.err
+    assert 'PRIVATE KEY' not in out.out + out.err
+    assert len(api.calls) == 2
+    assert api.calls[-1][0] == 'POST'
+    assert api.body()['order_configuration'] == {'market_market_ioc': {'quote_size': '15'}}
+    if code == 6:
+        api.reply(
+            {'orders': [], 'cursor': 'next', 'has_next': True},
+            {'orders': [ORDER], 'has_next': False},
+        )
+        assert run(json.loads(out.out)['lookup'].removeprefix('vt '), '') == 0
+        assert api.params()['cursor'] == ['next']
+        assert json.loads(capsys.readouterr().out)['data'][0]['quantityUnit'] == 'quote'
+    verify(api, key)
+
+
+def test_cancel(api: Wire, key: ec.EllipticCurvePublicKey) -> None:
+    api.reply(SPEC, {'order': ORDER}, {'results': [{'success': True, 'order_id': OID}]})
+    cmd = S + 'trade cancel-order --symbol BTC-USD --order-ids ' + OID
+    assert run(cmd) == 0
+    assert api.body() == {'order_ids': [OID]}
+    api.reply(SPEC, {'order': ORDER | {'product_type': 'FUTURE'}})
+    assert run(cmd) == 1
+    assert len(api.calls) == 5
+    verify(api, key)
+
+
+def test_private(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str]
+) -> None:
+    value = {'currency': 'BTC', 'value': '1'}
+    account = {
+        'currency': 'BTC',
+        'available_balance': value,
+        'hold': value,
+        'active': True,
+        'name': 'PRIVATE',
+    }
+    api.reply(
+        {'accounts': [], 'has_next': True, 'cursor': 'opaque'},
+        {'accounts': [account], 'has_next': False},
+        SPEC,
+        {'fee_tier': {'maker_fee_rate': '0.004', 'taker_fee_rate': '0.005'}},
+        {'orders': [ORDER]},
+        {'fills': [TICK | {'trade_type': 'FILL', 'order_id': OID}]},
+    )
+    for cmd in (
+        'account get-balance',
+        'account get-fee-rates --symbol BTC-USD',
+        'trade get-open-orders --symbol BTC-USD',
+        'trade get-fills --symbol BTC-USD',
+    ):
+        assert run(S + cmd, '') == 0
+        assert 'PRIVATE' not in capsys.readouterr().out
+    verify(api, key)
+
+
+def test_invalid_key(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    assert run(S + 'account get-balance', '') == 1
+    assert not api.calls
+    result = capsys.readouterr()
+    assert 'fake-' not in result.out + result.err
