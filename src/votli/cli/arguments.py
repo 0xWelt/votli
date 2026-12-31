@@ -170,6 +170,9 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
         if action == 'amend_order' and caps.amend_replaces_order:
             return '交易所原生撤单换单，原单可能已撤而新单失败，需核对两单'
         return {
+            'get_open_algo_orders': '查询指定类型的现货策略单',
+            'get_algo_order': '核对单笔现货策略单',
+            'cancel_algo_order': '撤销一笔现货策略单',
             'place_algo_order': '独立现货止盈止损，方向是实际买卖方向，仅用基础币数量',
             'place_order': '现货买卖，显式指定基础币或计价币数量',
             'get_balance': '查询现货账户资产',
@@ -326,6 +329,9 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         ): 'LIMIT STOP，挂出限价单，止损触发后由交易所重新定价，方向见 bracketSides',
         (s.PlaceOrder, 'tp_type'): '现货止盈触发依据',
         (s.PlaceOrder, 'sl_type'): '现货止损触发依据',
+        (s.GetAlgoOrder, 'algo_type'): '现货策略类型，须与原委托一致',
+        (s.GetOpenAlgoOrders, 'algo_type'): '现货策略类型',
+        (s.CancelAlgoOrder, 'algo_type'): '现货策略类型，须与原委托一致',
         (s.AmendOrder, 'quantity'): '新总量，含已成交部分',
         (s.AmendOrder, 'unit'): '修改数量须指定 base',
         (
@@ -443,6 +449,8 @@ def register(
             (m.PlaceTrailingStop, 'price_match'): caps.trailing_price_matches,
             (m.PlaceTrailingStop, 'trigger_type'): caps.trailing_trigger_types,
         }.get((model, name))
+        if isinstance(caps, s.Capabilities) and name == 'algo_type':
+            choices = caps.cash_algo_types
         # Still parse unsupported inputs so callers get a structured capability error.
         binding = typer.Option(
             default,

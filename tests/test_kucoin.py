@@ -331,3 +331,114 @@ def test_cash_history(api: Wire) -> None:
         'trade get-order --client-id ABC123 --symbol BTC-USDT',
     ):
         assert run(S + cmd, '') == 0
+
+
+KC_EXIT = S + 'trade place-algo-order --symbol BTC-USDT --side sell --unit base --quantity 1 '
+KC_DETAIL = S + 'trade get-algo-order --symbol BTC-USDT --algo-type stop --algo-id vs1'
+KC_OPEN = S + 'trade get-open-algo-orders --symbol BTC-USDT --algo-type stop'
+KC_CANCEL = S + 'trade cancel-algo-order --symbol BTC-USDT --algo-type stop --algo-id vs1'
+KC_STOP = {
+    'id': 'vs1',
+    'clientOid': 'cash1',
+    'symbol': 'BTC-USDT',
+    'status': 'NEW',
+    'stop': 'loss',
+    'tradeType': 'TRADE',
+    'type': 'limit',
+    'side': 'sell',
+    'size': '1.00000000000000000000',
+    'price': '89',
+    'stopPrice': '90',
+    'userId': 'sensitive',
+}
+
+
+@pytest.mark.parametrize('args', ['--sl 90 --sl-limit 89', '--tp 110'])
+@pytest.mark.parametrize('case', ['accepted', 'uncertain'])
+def test_native_cash_stop(
+    api: Wire, args: str, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    api.reply(
+        good(SPOT),
+        good({'price': '100'}),
+        good({'orderId': 'vs1'}) if case == 'accepted' else TimeoutError(),
+    )
+    assert run(KC_EXIT + args) == (0 if case == 'accepted' else 6)
+    result = json.loads(capsys.readouterr().out)
+    assert result['algoType'] == 'stop'
+    assert result['protectionVerified'] is False
+    assert len(api.calls) == 3
+    assert api.calls[-1][1].endswith('/api/v1/stop-order')
+    body = api.body()
+    assert body['stop'] == ('entry' if '--tp' in args else 'loss')
+    assert body['tradeType'] == 'TRADE'
+    assert body['size'] == '1'
+    assert body['type'] == ('market' if '--tp' in args else 'limit')
+    assert ('price' in body) == ('--sl' in args)
+    stop = KC_STOP | body | {'clientOid': result['algoClOrdId']}
+    api.reply(good(stop if case == 'accepted' else [stop]))
+    assert run(result['lookup'].removeprefix('vt '), '') == 0
+    readback = capsys.readouterr().out
+    assert 'sensitive' not in readback
+    item = json.loads(readback)['data'][0]
+    assert item['algoId'] == 'vs1'
+    assert item['state'] == 'live'
+    assert item['quantityUnit'] == 'base'
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        (good({'cancelledOrderIds': ['vs1']}), 0),
+        (good({'cancelledOrderIds': ['vs1', 'vs2']}), 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_cash_stop_cancel(
+    api: Wire, reply: object, code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    api.reply(good(SPOT), good(KC_STOP), reply)
+    assert run(KC_CANCEL) == code
+    output = json.loads(capsys.readouterr().out)
+    assert output['lookup'].removeprefix('vt ') == KC_DETAIL
+    assert [c[0] for c in api.calls] == ['GET', 'GET', 'DELETE']
+    assert api.calls[-1][1].endswith('/api/v1/stop-order/vs1')
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'tradeType': 'MARGIN_TRADE'},
+        {'symbol': 'ETH-USDT'},
+        {'id': 'other'},
+        {'status': 'TRIGGERED'},
+        {'stopTriggerTime': 123},
+    ],
+)
+def test_invalid_cash_stop(api: Wire, change: dict[str, object]) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    api.reply(good(SPOT), good(KC_STOP | change))
+    assert run(KC_CANCEL) == 1
+    assert len(api.calls) == 2
+
+
+def test_cash_stop_list(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    page = {'items': [KC_STOP], 'pageSize': 20, 'currentPage': 1, 'totalNum': 1}
+    api.reply(
+        good(page),
+        good(page | {'totalNum': 2, 'items': [KC_STOP, KC_STOP]}),
+        good(page | {'totalNum': 2}),
+    )
+    assert run(KC_OPEN, '') == 0
+    assert api.params()['tradeType'] == ['TRADE']
+    assert json.loads(capsys.readouterr().out)['possiblyTruncated'] is False
+    assert run(KC_OPEN, '') == 1
+    assert run(KC_OPEN, '') == 1
+    assert run(KC_OPEN.replace('stop', 'unknown'), '') != 0

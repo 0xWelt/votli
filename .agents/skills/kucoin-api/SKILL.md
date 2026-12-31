@@ -43,3 +43,5 @@ Query the [HF ledger](https://www.kucoin.com/docs-new/rest/account-info/account-
 Match [HF batch](https://www.kucoin.com/docs-new/rest/spot-trading/orders/batch-add-orders) results by clientOid. Some failures omit their ID. Never associate their free text with a specific order.
 
 Use only [HF cancellation by symbol](https://www.kucoin.com/docs-new/rest/spot-trading/orders/cancel-all-orders-by-symbol) for ordinary cash limits. Re-read pending orders before claiming completion.
+
+For [cash stops](https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-stop-order), use TRADE and the actual crossing direction. Entry means at or above and loss means at or below. Reconcile by [stop ID](https://www.kucoin.com/docs-new/rest/spot-trading/orders/get-stop-order-by-orderld) or client reference. Check the account type before cancellation.

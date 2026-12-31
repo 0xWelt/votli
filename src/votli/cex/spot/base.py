@@ -26,7 +26,7 @@ from votli.cex.runtime import (
     receipt_exit,
     require_terminal,
 )
-from votli.cex.spot import batch
+from votli.cex.spot import algos, batch
 from votli.cex.spot import models as s
 from votli.cex.spot.cancel import CashCancel
 
@@ -74,6 +74,9 @@ class Trade(Module['Spot']):
     _registry = OPERATIONS
     place_order = Operation(s.PlaceOrder)
     place_algo_order = Operation(s.PlaceAlgoOrder)
+    get_algo_order = Operation(s.GetAlgoOrder)
+    get_open_algo_orders = Operation(s.GetOpenAlgoOrders)
+    cancel_algo_order = Operation(s.CancelAlgoOrder)
     place_batch_orders = Operation(s.PlaceBatchOrders)
     amend_batch_orders = Operation(s.AmendBatchOrders)
     amend_order = Operation(s.AmendOrder)
@@ -103,6 +106,8 @@ class Features(TypedDict, total=False):
     buy_bracket: bool
     exits: tuple[Literal['market', 'limit'], ...]
     oco: bool
+    algo_types: tuple[str, ...]
+    algo_client: bool
     attached: Literal['market-or-limit', 'limit']
     attached_tif: tuple[m.TimeInForce, ...]
     attached_buy: tuple[s.Unit, ...]
@@ -145,6 +150,11 @@ def supported(
                 *([s.GetBills] if features.get('bills') else []),
                 s.PlaceOrder,
                 *([s.PlaceAlgoOrder] if features.get('exits') else []),
+                *(
+                    [s.GetAlgoOrder, s.GetOpenAlgoOrders, s.CancelAlgoOrder]
+                    if features.get('algo_types')
+                    else []
+                ),
                 *([s.PlaceBatchOrders] if features.get('batch_limit') else []),
                 *([s.AmendBatchOrders] if features.get('amend_batch_limit') else []),
                 *([s.AmendOrder] if amend else []),
@@ -157,6 +167,8 @@ def supported(
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
+        cash_algo_types=features.get('algo_types', ()),
+        algo_client_lookup=features.get('algo_client', False),
         exit_order_types=features.get('exits', ()),
         exit_trigger_types=('last',) if features.get('exits') else (),
         oco=features.get('oco', False),
@@ -196,6 +208,7 @@ class Spot(CEX):
     fill_warning: ClassVar[str] = ''
     batch_read_delay: ClassVar[float] = 0.0
     validate_id = staticmethod(order_id)
+    validate_algo_id = staticmethod(identifier)
     validate_client = staticmethod(identifier)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -279,6 +292,8 @@ class Spot(CEX):
             self.normalize(req.symbol)
         if isinstance(req, m.Write) and req.submit and req.check:
             raise ValueError('Cannot submit and check together')
+        if isinstance(req, (s.GetOpenAlgoOrders, s.GetAlgoOrder, s.CancelAlgoOrder)):
+            algos.validate(self, req)
         if isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder)):
             req.validate_order()
         if isinstance(req, s.AmendOrder):
@@ -347,6 +362,11 @@ class Spot(CEX):
             ):
                 raise ValueError('Wrong spot asset in balance response')
             return {'data': balances}
+        return await self._order_read(req)
+
+    async def _order_read(self, req: m.Request) -> Row:
+        if isinstance(req, (s.GetOpenAlgoOrders, s.GetAlgoOrder)):
+            return await algos.read(self, req)
         if isinstance(req, (m.GetOrder, s.GetOpenOrders, m.GetFills)):
             entries = await self.orders(req)
             output: Row = {'instId': req.symbol, 'data': entries}
@@ -519,6 +539,15 @@ class Spot(CEX):
         )
         return receipt_exit(ack.status)
 
+    def algo_kind(self, _req: s.PlaceAlgoOrder, /) -> str | None:
+        return None
+
+    async def algo_orders(self, req: s.AlgoQuery, /) -> list[Row]:
+        raise NotImplementedError
+
+    async def cancel_algo(self, req: s.CancelAlgoOrder, /) -> Ack:
+        raise NotImplementedError
+
     def algo_payload(self, req: s.PlaceAlgoOrder, client: str, /) -> Row:
         raise NotImplementedError
 
@@ -548,6 +577,9 @@ class Spot(CEX):
             quantity=req.quantity,
             clOrdId=client,
         )
+        if isinstance(req, s.PlaceAlgoOrder) and (kind := self.algo_kind(req)):
+            plan['algoType'] = kind
+            plan['algoClOrdId'] = plan.pop('clOrdId')
         return payload
 
     async def write(self, req: SingleWrite) -> int:
@@ -605,6 +637,8 @@ class Spot(CEX):
         return self.report(req, ack, oid, client)
 
     def report(self, req: SingleWrite, ack: Ack, oid: str | None, client: str | None) -> int:
+        if isinstance(req, s.PlaceAlgoOrder) and (kind := self.algo_kind(req)):
+            return algos.report(self, req.symbol, kind, ack, client=client)
         if isinstance(req, s.AmendOrder) and self.capabilities.amend_replaces_order:
             return self.replacement_report(req, ack, client)
         if isinstance(req, s.AmendOrder) and ack.status == 'accepted' and ack.order_id != oid:
@@ -665,6 +699,8 @@ class Spot(CEX):
         with self.scope(), capture.set(record), localcontext(prec=80):
             if isinstance(request, m.CancelAllOrders):
                 code = await cancel_all(self, request)
+            elif isinstance(request, s.CancelAlgoOrder):
+                code = await algos.cancel(self, request)
             elif isinstance(request, (s.PlaceBatchOrders, s.AmendBatchOrders)) or (
                 isinstance(request, s.CancelOrder) and len(request.order_ids) > 1
             ):

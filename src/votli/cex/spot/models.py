@@ -28,6 +28,24 @@ class GetOpenOrders(m.Recent):
     pass
 
 
+class GetOpenAlgoOrders(m.Recent):
+    algo_type: str
+
+
+class GetAlgoOrder(m.Symbol):
+    algo_type: str
+    algo_id: str | None = None
+    algo_client_id: str | None = None
+
+
+class CancelAlgoOrder(m.Symbol, m.Write):
+    algo_type: str
+    algo_id: str
+
+
+type AlgoQuery = GetOpenAlgoOrders | GetAlgoOrder
+
+
 class CancelOrder(m.Symbol, m.Write):
     order_ids: tuple[str, ...]
 
@@ -195,6 +213,7 @@ class Capabilities(m.Capabilities):
     attached_limit_required: bool = False
     buy_bracket: bool = False
     bracket_sides: tuple[Literal['buy', 'sell'], ...] = ()
+    cash_algo_types: tuple[str, ...] = ()
     exit_order_types: tuple[Literal['market', 'limit'], ...] = ()
     exit_trigger_types: tuple[Literal['last'], ...] = ()
     attached_market_buy_units: tuple[Unit, ...] = ()
@@ -282,6 +301,19 @@ class Capabilities(m.Capabilities):
 
     def check(self, request: m.Request) -> None:
         super().check(request)
+        if isinstance(request, (GetOpenAlgoOrders, GetAlgoOrder, CancelAlgoOrder)):
+            if request.algo_type not in self.cash_algo_types:
+                raise UnsupportedError(
+                    'Unsupported cash strategy type', capability='cash_algo_types'
+                )
+            if (
+                isinstance(request, GetAlgoOrder)
+                and request.algo_client_id
+                and not self.algo_client_lookup
+            ):
+                raise UnsupportedError(
+                    'Cash strategy requires an exchange ID', capability='algo_client_lookup'
+                )
         if isinstance(request, PlaceAlgoOrder):
             self.check_algo(request)
         if isinstance(request, AmendOrder):
@@ -297,8 +329,10 @@ class Capabilities(m.Capabilities):
             self.check_batch(request)
         if isinstance(request, m.Recent) and not 1 <= request.limit <= self.recent_limit:
             raise UnsupportedError('Spot page size outside range', capability='recent_limit')
-        if not isinstance(request, PlaceOrder):
-            return
+        if isinstance(request, PlaceOrder):
+            self.check_placement(request)
+
+    def check_placement(self, request: PlaceOrder) -> None:
         if request.attached:
             self.check_exits(request)
         units = self.market_buy_units if request.side == 'buy' else self.market_sell_units

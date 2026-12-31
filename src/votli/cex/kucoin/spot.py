@@ -1,9 +1,11 @@
 """Classic spot trading accounts and high-frequency order API."""
 
+import re
+
 from votli import models as m
 from votli.cex.common import Row, number, positive
 from votli.cex.kucoin import market
-from votli.cex.kucoin.client import Client, public
+from votli.cex.kucoin.client import Client, public, rejection
 from votli.cex.kucoin.read import fees
 from votli.cex.orders import Ack, Leg
 from votli.cex.rest import Call, fields, identifier, row, rows, text
@@ -13,6 +15,7 @@ from votli.cex.spot.base import Spot, supported
 
 
 ORDERS = '/api/v1/hf/orders'
+STOPS = '/api/v1/stop-order'
 
 
 def status(item: Row) -> str:
@@ -48,6 +51,9 @@ class KuCoinSpot(Spot):
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)
     capabilities = supported(
+        exits=('market', 'limit'),
+        algo_types=('stop',),
+        algo_client=True,
         fill_history=True,
         order_history=True,
         cancel_all_kinds=('ordinary',),
@@ -243,6 +249,74 @@ class KuCoinSpot(Spot):
             for item in records.scoped(data, req.symbol)[: getattr(req, 'limit', 1)]
         ]
 
+    def algo_kind(self, _req: s.PlaceAlgoOrder) -> str:
+        return 'stop'
+
+    def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
+        (leg,) = req.legs()
+        order: Row = {
+            'clientOid': client,
+            'symbol': req.symbol,
+            'tradeType': 'TRADE',
+            'side': req.side,
+            'size': req.quantity,
+            'type': 'limit' if leg.limit else 'market',
+            'stopPrice': leg.trigger,
+            'stop': 'entry' if leg.above else 'loss',
+        }
+        if leg.limit:
+            order.update(price=leg.limit, timeInForce='GTC')
+        return order
+
+    async def place_algo(self, req: s.PlaceAlgoOrder, payload: Row, client: str) -> Ack:
+        return await self.api.write(
+            Call(STOPS, method='POST', payload=payload), req.symbol, client=client
+        )
+
+    async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
+        if isinstance(req, s.GetOpenAlgoOrders):
+            page = row(
+                await self.api.get(
+                    STOPS, symbol=req.symbol, tradeType='TRADE', currentPage=1, pageSize=req.limit
+                )
+            )
+            items = rows(page.get('items'))
+            total = page.get('totalNum')
+            if (
+                type(page.get('currentPage')) is not int
+                or page['currentPage'] != 1
+                or type(page.get('pageSize')) is not int
+                or page['pageSize'] != req.limit
+                or type(total) is not int
+                or len(items) != min(req.limit, total)
+            ):
+                raise ValueError('Incomplete KuCoin stop page')
+        elif req.algo_id:
+            items = [row(await self.api.get(STOPS + '/' + req.algo_id))]
+        else:
+            items = rows(
+                await self.api.get(
+                    STOPS + '/queryOrderByClientOid',
+                    symbol=req.symbol,
+                    clientOid=req.algo_client_id,
+                )
+            )
+        return [stop_record(item, req.symbol) for item in records.scoped(items, req.symbol)]
+
+    async def cancel_algo(self, req: s.CancelAlgoOrder) -> Ack:
+        call = Call(STOPS + '/' + req.algo_id, method='DELETE')
+        status, raw = await call.send(self.api.origin, self.api.sign)
+        reply = row(raw)
+        if status != 200 or reply.get('code') != '200000':
+            return rejection(status, reply.get('code'))
+        data = row(reply.get('data'))
+        if (
+            data.get('cancelledOrderIds') != [req.algo_id]
+            or data.get('symbol', req.symbol) != req.symbol
+        ):
+            return Ack()
+        return Ack('accepted', req.algo_id, '200000')
+
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {
             'type': req.order_type,
@@ -346,3 +420,44 @@ def normalize(item: Row, symbol: str) -> Row:
         validate=identifier,
         extra='price type dealFunds fee feeCurrency createdAt updatedAt lastUpdatedAt postOnly tradeType',
     )
+
+
+def positive_amount(value: str) -> bool:
+    # Strategy records include fixed 20-decimal padding.
+    if not re.fullmatch(r'[0-9]{1,18}(?:\.[0-9]{1,24})?', value):
+        raise ValueError('Invalid KuCoin amount')
+    return bool(value.strip('0.'))
+
+
+def stop_record(item: Row, symbol: str) -> Row:
+    if (
+        item.get('tradeType') != 'TRADE'
+        or item.get('side') not in ('buy', 'sell')
+        or item.get('stop') not in ('entry', 'loss')
+    ):
+        raise ValueError('Expected one KuCoin cash trigger')
+    status = text(item.get('status'))
+    if not positive_amount(text(item.get('stopPrice'))):
+        raise ValueError('Missing KuCoin trigger')
+    live = status == 'NEW' and item.get('stopTriggerTime') in (None, 0, '0')
+    size = text(item.get('size') or '0')
+    base = positive_amount(size)
+    if not base and not positive_amount(text(item.get('funds'))):
+        raise ValueError('Expected native order amount')
+    return {
+        'instId': symbol,
+        'algoId': identifier(text(item.get('id'))),
+        'algoClOrdId': identifier(text(item.get('clientOid'))) if item.get('clientOid') else None,
+        'algoType': 'stop',
+        'state': 'live'
+        if live
+        else 'triggered'
+        if status == 'TRIGGERED'
+        else 'canceled'
+        if status in ('CANCELLED', 'CANCELED')
+        else 'unknown',
+        'nativeStatus': status,
+        'triggerDirection': 'up' if item['stop'] == 'entry' else 'down',
+        'quantityUnit': 'base' if base else 'quote',
+        **fields(item, 'side size funds price type stopPrice stopTriggerTime orderTime orderId'),
+    }
