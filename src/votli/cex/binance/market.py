@@ -225,3 +225,8 @@ async def check(symbol: str, action: str, items: list[Row]) -> Row:
     for item in items:
         check_item(item, terms, action, terms.get('markPrice'))
     return terms
+
+
+async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    item = api.row(await api.get(api.MARK, symbol=symbol), symbol)
+    return item.get('indexPrice' if index else 'markPrice'), item.get('time')

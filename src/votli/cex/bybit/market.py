@@ -96,3 +96,8 @@ async def instruments() -> list[Row]:
         query['cursor'] = cursor
         seen.add(cursor)
     raise ValueError('Instrument pagination limit reached')
+
+
+async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    item = await product('tickers', symbol)
+    return item.get('indexPrice' if index else 'markPrice'), None

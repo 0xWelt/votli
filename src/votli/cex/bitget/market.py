@@ -74,3 +74,8 @@ async def ticker(symbol: str) -> Row:
 
 async def instruments() -> list[Row]:
     return rows(await get(Call(PREFIX + 'market/contracts', {'productType': PRODUCT})))
+
+
+async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    item = await product('ticker', symbol)
+    return item.get('indexPrice' if index else 'markPrice'), item.get('ts')

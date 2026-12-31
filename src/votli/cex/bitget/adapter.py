@@ -18,6 +18,8 @@ class Bitget(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetMarkPrice,
+                m.GetIndexPrice,
                 m.GetPermissions,
                 m.GetBalance,
                 m.GetPositions,
@@ -47,6 +49,7 @@ class Bitget(CEX):
         cancel_limit=50,
         algo_client_lookup=True,
     )
+    _reference = staticmethod(market.reference)
     normalize_symbol = staticmethod(market.normalize)
     validate_client_id = staticmethod(identifier)
     _instrument = staticmethod(market.instrument)

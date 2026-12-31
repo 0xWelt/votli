@@ -18,6 +18,8 @@ class Bybit(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetMarkPrice,
+                m.GetIndexPrice,
                 m.GetPermissions,
                 m.GetBalance,
                 m.GetPositions,
@@ -48,6 +50,7 @@ class Bybit(CEX):
         batch_limit=20,
         cancel_limit=20,
     )
+    _reference = staticmethod(market.reference)
     normalize_symbol = staticmethod(market.normalize)
     validate_order_id = staticmethod(identifier)
     validate_client_id = staticmethod(identifier)

@@ -137,6 +137,8 @@ class Binance(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetMarkPrice,
+                m.GetIndexPrice,
                 m.GetPermissions,
                 m.GetBalance,
                 m.GetPositions,
@@ -162,6 +164,7 @@ class Binance(CEX):
         batch_limit=5,
         cancel_limit=10,
     )
+    _reference = staticmethod(market.reference)
     normalize_symbol = staticmethod(instrument)
     validate_client_id = staticmethod(client_id)
     _permissions = staticmethod(check_account)

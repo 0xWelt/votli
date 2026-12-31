@@ -62,6 +62,9 @@ class Operation[**P]:
 
 
 class Market(Module):
+    get_mark_price = Operation(m.GetMarkPrice)
+    get_index_price = Operation(m.GetIndexPrice)
+
     async def get_instrument(self, symbol: str) -> m.Instrument:
         self._exchange.capabilities.require(m.GetInstrument)
         with self._exchange.scope(), localcontext(prec=80):
@@ -137,6 +140,10 @@ class CEX(ABC):
     @staticmethod
     @abstractmethod
     async def _instrument(symbol: str) -> m.Instrument: ...
+
+    @staticmethod
+    async def _reference(symbol: str, *, index: bool) -> tuple[object, object]:
+        raise NotImplementedError
 
     @staticmethod
     def _parse_instrument(data: Row, /) -> m.Instrument:
@@ -247,6 +254,15 @@ class CEX(ABC):
                 from votli.cex.catalog import discover
 
                 record(discover(self._parse_instrument, request, await self._instruments()))
+                code = 0
+            elif isinstance(request, (m.GetMarkPrice, m.GetIndexPrice)):
+                from votli.cex.prices import reference_price
+
+                await self._instrument(request.symbol)
+                price, timestamp = await self._reference(
+                    request.symbol, index=isinstance(request, m.GetIndexPrice)
+                )
+                record(reference_price(request, price, timestamp))
                 code = 0
             elif isinstance(request, m.GetPermissions):
                 code = await self._permissions()
