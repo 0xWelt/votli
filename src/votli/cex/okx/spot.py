@@ -1,13 +1,15 @@
 """OKX cash spot. Always send the requested target currency on market orders."""
 
+from asyncio import sleep
+
 from votli import models as m
-from votli.cex.common import Row, positive
+from votli.cex.common import Row, number, positive
 from votli.cex.okx import client as api
 from votli.cex.okx import market
 from votli.cex.okx.fees import fees
 from votli.cex.orders import Ack
 from votli.cex.rest import credential, fields, one, rows, text
-from votli.cex.runtime import client_id
+from votli.cex.runtime import client_id, order_id
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
@@ -22,6 +24,19 @@ STATES = {
 }
 
 
+def fill(item: Row, symbol: str) -> Row:
+    return records.fill(
+        item,
+        symbol,
+        trade='tradeId',
+        price='fillPx',
+        qty='fillSz',
+        side=text(item.get('side')),
+        order_key='ordId',
+        extra='ts fee feeCcy billId fillTime execType',
+    )
+
+
 class OKXSpot(Spot):
     name = 'okx'
     separator = '-'
@@ -31,6 +46,7 @@ class OKXSpot(Spot):
         book_limit=400,
         intervals=market.INTERVALS,
         limit=300,
+        fill_history=True,
         buy=('base', 'quote'),
         sell=('base', 'quote'),
     )
@@ -96,19 +112,7 @@ class OKXSpot(Spot):
         if any(i.get('instType') != 'SPOT' for i in items):
             raise ValueError('Not OKX spot')
         if isinstance(req, m.GetFills):
-            return [
-                records.fill(
-                    i,
-                    req.symbol,
-                    trade='tradeId',
-                    price='fillPx',
-                    qty='fillSz',
-                    side=text(i.get('side')),
-                    order_key='ordId',
-                    extra='ts fee feeCcy',
-                )
-                for i in items
-            ]
+            return [fill(i, req.symbol) for i in items]
         if any(i.get('tdMode') != 'cash' for i in items):
             raise ValueError('Not an OKX cash order')
         return [
@@ -126,6 +130,34 @@ class OKXSpot(Spot):
             )
             for i in items
         ]
+
+    async def fill_history(self, symbol: str) -> Row:
+        archive = records.FillHistory(symbol, api.FILL_HISTORY, 'ts')
+        query = {
+            'instType': 'SPOT',
+            'instId': symbol,
+            'begin': str(archive.start),
+            'end': str(archive.end - 1),
+            'limit': '100',
+        }
+        for _ in range(100):
+            page = await api.get(api.FILL_HISTORY, self.auth, **query)
+            if len(page) > 100:
+                raise ValueError('Oversized OKX spot fills page')
+            for item in records.scoped(page, symbol, 'instId'):
+                if item.get('instType') != 'SPOT' or item.get('tdMode', 'cash') != 'cash':
+                    raise ValueError('Unexpected OKX spot fill product')
+                cursor = order_id(text(item.get('billId')))
+                if 'after' in query and int(cursor) >= int(query['after']):
+                    raise ValueError('Non-decreasing OKX spot fills cursor')
+                text(item.get('feeCcy'))
+                number(text(item.get('fee')).removeprefix('-'))
+                query['after'] = cursor
+                archive.add(fill(item, symbol))
+            if len(page) < 100:
+                return archive.report(sort_by='fillTime')
+            await sleep(0.55)
+        raise ValueError('OKX spot fills page limit reached')
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         order: Row = {

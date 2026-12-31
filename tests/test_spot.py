@@ -81,7 +81,10 @@ def test_spot_capabilities(api: Wire, capsys: pytest.CaptureFixture[str]) -> Non
     assert 'positionModes' not in data
     for group, ops in data['commands'].items():
         for verb, op in ops.items():
-            assert op['supported'] == (verb.replace('-', '_') in OPERATIONS[group])
+            model = OPERATIONS[group].get(verb.replace('-', '_'))
+            assert op['supported'] == (model in SPOT_VENUES[v].capabilities.operations)
+    if not data['commands']['trade']['get-fill-history']['supported']:
+        assert run(fx.prefix(v) + 'trade get-fill-history --symbol ' + fx.SYMBOLS[v], '') == 3
     assert not api.calls
 
 

@@ -12,7 +12,7 @@ from votli import models as m
 from votli.cex import candles
 from votli.cex.base import CEX, InvalidRequestError, Module, Operation
 from votli.cex.catalog import discover
-from votli.cex.common import Row, positive
+from votli.cex.common import Row, export_history, positive
 from votli.cex.orders import Ack
 from votli.cex.rest import identifier, one, text
 from votli.cex.runtime import (
@@ -70,6 +70,7 @@ class Trade(Module['Spot']):
     get_order = Operation(m.GetOrder)
     get_open_orders = Operation(s.GetOpenOrders)
     get_fills = Operation(m.GetFills)
+    get_fill_history = Operation(m.GetFillHistory)
 
 
 def supported(
@@ -83,6 +84,7 @@ def supported(
     tif: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok'),
     post_only: bool = True,
     fees: bool = True,
+    fill_history: bool = False,
     book_depths: tuple[int, ...] = (),
 ) -> s.Capabilities:
     return s.Capabilities(
@@ -101,6 +103,7 @@ def supported(
                 m.GetOrder,
                 s.GetOpenOrders,
                 m.GetFills,
+                *([m.GetFillHistory] if fill_history else []),
             }
         ),
         market_buy_units=buy,
@@ -173,6 +176,9 @@ class Spot(CEX):
     @abstractmethod
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]: ...
 
+    async def fill_history(self, symbol: str) -> Row:
+        raise NotImplementedError
+
     @staticmethod
     def new_id() -> str:
         return uuid4().hex
@@ -244,6 +250,11 @@ class Spot(CEX):
             await self.instrument(req.symbol)
             return await self._fees(req.symbol, spot=True)
         self.authorize()
+        if isinstance(req, m.GetFillHistory):
+            archive = await self.fill_history(req.symbol)
+            if self.fill_warning:
+                archive.update(fundingModeVerified=False, warning=self.fill_warning)
+            return archive
         if isinstance(req, s.GetBalance):
             balances = await self.balance(req.asset)
             assets = [s.asset(i.get('asset')) for i in balances]
@@ -361,6 +372,8 @@ class Spot(CEX):
 
         def record(event: Row) -> None:
             event.update(venue=self.name, product=self.product, action=request.operation)
+            if isinstance(request, m.GetFillHistory):
+                event = export_history(event, request.export_dir)
             if isinstance(request, s.PlaceOrder):
                 event['quantityUnit'] = request.unit
             events.append(deepcopy(event))

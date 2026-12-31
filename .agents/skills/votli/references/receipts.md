@@ -28,4 +28,6 @@ Treat missing, malformed or inconsistent output after submission as unknown. Nev
 | `trade get-open-orders` and `trade get-open-algo-orders` | Inspect ordinary and conditional orders separately. Check `triggerFilter` and `trailingFilter` before using `--trigger` or `--trailing`. Check `possiblyTruncated` and warnings. |
 | `trade get-fills` and `trade get-fill-history` | Match recent fills or paged history by symbol, side, IDs, time and filled quantity. Verify fees, balances, remaining exposure and active protection. |
 
-Check the returned history window before reporting totals. Multiple fills can share an order ID. Absence from a page cannot establish rejection. If the receipt is ambiguous or execution and coverage cannot be verified, pause and report what remains unknown.
+Check the returned window before reporting totals. Spot fill history includes `startMs` and excludes `endMs` on `windowField`. Record time can differ from execution time. Keep executions separate even if they share an order or timestamp. Preserve fee signs and currencies. When `fundingModeVerified` is false, verify the parent order before attributing cash trades.
+
+Absence from a page cannot establish rejection. If execution or coverage is unclear, pause and report what remains unknown.

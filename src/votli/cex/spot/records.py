@@ -1,9 +1,11 @@
 """Validate product identity and keep private fields on a strict allowlist."""
 
+import time
 from typing import TYPE_CHECKING
 
 from votli.cex.common import Row, number, positive
-from votli.cex.rest import fields, text
+from votli.cex.prices import epoch_ms
+from votli.cex.rest import fields, identifier, text
 from votli.cex.runtime import order_id
 
 
@@ -91,3 +93,43 @@ def fill(
         'sz': size,
         'quantityUnit': 'base',
     }
+
+
+class FillHistory:
+    """Freeze a seven-day UTC window and require distinct, scoped spot fills."""
+
+    def __init__(self, symbol: str, source: str, timestamp: str) -> None:
+        self.symbol = symbol
+        self.source = source
+        self.timestamp = timestamp
+        self.end = time.time_ns() // 1_000_000
+        self.start = self.end - 7 * 86_400_000
+        self.data: dict[tuple[str, str], Row] = {}
+
+    def add(self, record: Row) -> None:
+        key = text(record['ordId']), identifier(text(record['tradeId']))
+        stamp = epoch_ms(record.get(self.timestamp))
+        if (
+            record.get('instId') != self.symbol
+            or key in self.data
+            or not self.start <= stamp < self.end
+        ):
+            raise ValueError('Duplicate or out-of-scope spot fill')
+        self.data[key] = record
+
+    def report(self, *, sort_by: str | None = None) -> Row:
+        return {
+            'kind': 'fills',
+            'source': self.source,
+            'instId': self.symbol,
+            'quantityUnit': 'base',
+            'windowField': self.timestamp,
+            'startMs': self.start,
+            'endMs': self.end,
+            'count': len(self.data),
+            'data': sorted(
+                self.data.values(),
+                key=lambda r: epoch_ms(r.get(sort_by or self.timestamp)),
+                reverse=True,
+            ),
+        }
