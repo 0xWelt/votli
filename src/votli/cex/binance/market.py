@@ -166,8 +166,9 @@ def check_item(item: Row, terms: Row, action: str, mark: object = None) -> None:
     tif = terms['timeInForce']
     if not isinstance(types, list) or kind not in types:
         raise UnsupportedError('Binance 未列出该委托类型')
-    if kind == 'LIMIT' and (not isinstance(tif, list) or 'GTC' not in tif):
-        raise UnsupportedError('Binance 未列出 GTC')
+    policy = item.get('timeInForce', 'GTC')
+    if kind == 'LIMIT' and (not isinstance(tif, list) or policy not in tif):
+        raise UnsupportedError(f'Binance 未列出 {policy}')
     market = kind != 'LIMIT'
     if market and 'MARKET' not in types:
         raise UnsupportedError('Binance 未列出市价单能力')

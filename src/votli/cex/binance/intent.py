@@ -39,9 +39,9 @@ def ordinary(
     if args.one_way and args.action == 'close':
         item['reduceOnly'] = True
     if price is not None:
-        item.update(
-            px=native_number(price), timeInForce='GTC', selfTradePreventionMode='EXPIRE_TAKER'
-        )
+        item.update(px=native_number(price), timeInForce='GTX' if args.post_only else 'GTC')
+        if not args.post_only:
+            item['selfTradePreventionMode'] = 'EXPIRE_TAKER'
     return item
 
 

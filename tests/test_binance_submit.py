@@ -506,3 +506,19 @@ def test_net_stop(
     submit(exchange, capsys, PROTECT + ' --position-mode one-way', 0 if acknowledged else 6)
     assert exchange.calls[-1][2]['reduceOnly'] == 'true'
     assert exchange.calls[-1][2]['positionSide'] == 'BOTH'
+
+
+@pytest.mark.parametrize('policy', ['GTX', 'GTC'])
+def test_maker_policy(exchange: Exchange, capsys: pytest.CaptureFixture[str], policy: str) -> None:
+    info = {'symbols': [product(timeInForce=['GTX'])]}
+    exchange.respond(
+        info, CONFIG, MARGIN, info, ACK | {'timeInForce': policy, 'selfTradePreventionMode': 'NONE'}
+    )
+    submit(exchange, capsys, LIMIT + ' --post-only', 0 if policy == 'GTX' else 6)
+    assert exchange.calls[-1][2]['timeInForce'] == 'GTX'
+    assert 'selfTradePreventionMode' not in exchange.calls[-1][2]
+
+
+def test_no_gtx(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    exchange.respond(INFO)
+    submit(exchange, capsys, LIMIT + ' --post-only', 3, sent=False)

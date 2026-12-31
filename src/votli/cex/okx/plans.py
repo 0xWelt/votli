@@ -9,6 +9,9 @@ from votli.cex.okx.order import RatioProtection, check_size, ladder, order, pric
 
 def targets(args: m.WriteRequest, terms: Row) -> list[Row]:
     items = build(args, terms)
+    if isinstance(args, m.LimitPolicy) and args.post_only:
+        for item in items:
+            item['ordType'] = 'post_only'
     if args.one_way and isinstance(args, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceLadder)):
         for item in items:
             item['posSide'] = 'net'

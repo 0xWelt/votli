@@ -25,7 +25,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         data['side'] = req.side
         data['reduceOnly'] = 'YES' if req.action == 'close' else 'NO'
     if leg.price:
-        data.update(price=leg.price, force='gtc')
+        data.update(price=leg.price, force='post_only' if req.post_only else 'gtc')
     if leg.tp:
         data['presetStopSurplusPrice'] = leg.tp
     if leg.sl:
@@ -227,13 +227,14 @@ class BitgetOrders(Orders):
                     else current.get('tradeSide') != 'open'
                 )
                 or current.get('orderType') != 'limit'
+                or current.get('force') != 'gtc'
                 or any(
                     current.get(k) not in ('', '0', None)
                     for k in ('presetStopSurplusPrice', 'presetStopLossPrice')
                 )
             ):
                 raise UnsupportedError(
-                    'Only unprotected, unfilled limit entries can be replaced',
+                    'Only unprotected, unfilled GTC limit entries can be replaced',
                     capability='amend_order',
                 )
             if self.req.one_way:

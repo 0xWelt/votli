@@ -179,6 +179,7 @@ class Binance(CEX):
         market_order=True,
         partial_amend=True,
         limit_order=True,
+        post_only=True,
         algo_client_lookup=True,
         batch_limit=5,
         cancel_limit=10,

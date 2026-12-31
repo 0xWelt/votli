@@ -192,6 +192,8 @@ class CEX(ABC):
         if isinstance(request, m.Write) and request.submit and request.check:
             raise ValueError('Cannot submit and check together')
         if isinstance(request, m.PlaceOrder):
+            if request.post_only and request.order_type != 'limit':
+                raise ValueError('Post-only requires a limit order')
             if (request.order_type == 'limit') != (request.price is not None):
                 raise ValueError('Only limit orders require a price')
             protected = any(
@@ -340,6 +342,8 @@ class CEX(ABC):
                     event['cancelPreview'] = preview + ' --position-mode one-way'
             if isinstance(request, m.PlaceOrder):
                 event['effect'] = request.action
+            if isinstance(request, m.LimitPolicy) and request.post_only:
+                event['postOnly'] = True
             if isinstance(request, m.Archive):
                 if isinstance(request, m.GetPositionHistory):
                     from votli.cex.positions import position_history

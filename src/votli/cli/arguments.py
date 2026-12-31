@@ -59,6 +59,7 @@ COMMANDS = {
     'get_fills': '最近成交',
 }
 HELP = {
+    'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
     'unit': '原生数量单位，详见 vt capabilities',
@@ -99,6 +100,7 @@ def normalize(args: list[str]) -> list[str]:
                 fail('选项重复，请只指定一次')
             seen.add(flag)
             if flag in {
+                '--post-only',
                 '--submit',
                 '--check',
                 '--ordinary-only',

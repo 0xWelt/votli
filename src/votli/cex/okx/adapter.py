@@ -413,6 +413,7 @@ class OKX(CEX):
         position_modes=('hedge', 'one-way'),
         market_order=True,
         limit_order=True,
+        post_only=True,
         algo_client_lookup=True,
         attached_protection=True,
         batch_protection=True,

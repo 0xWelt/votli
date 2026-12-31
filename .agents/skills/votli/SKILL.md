@@ -101,6 +101,8 @@ Read `marginModeScope`. Use `account get-margin-mode --symbol SYMBOL` for a symb
 - Bybit fixed attachments use Partial mode and the actual filled size. A paired position stop uses one native partial trading-stop request without a group ID. Inspect both legs, their sizes and binding in open conditional orders. Never retry on missing IDs. Only amend individual closing stops. Order acknowledgements are asynchronous. Verify the final state before acting again.
 - Binance has no equivalent attached protection, ladder, OCO or in-place strategy edit here. Stop on unsupported requests. Never synthesize orders, cancel and replace, or switch venues.
 
+Use `--post-only` only on limit orders. It applies to every batch or ladder leg. Check `postOnly` and verify each order by ID. A crossing order may be rejected or cancelled. Never remove the flag or resubmit automatically. A Bitget replacement needs confirmed GTC.
+
 ## Machine-readable results
 
 Parse stdout once as JSON, even on errors. Successful help, `--version` and `--skill-path` use plain text. Keep stderr separate for prompts and immediate live previews. The final object retains earlier previews and changes in `events`. Check `schemaVersion` (1), `venue`, `action`, `ok`, `status`, `exitCode` and `error`. An unresolved venue or operation can be null. Route failures by `error.code`, never by localized messages or the exchange's own `code`.

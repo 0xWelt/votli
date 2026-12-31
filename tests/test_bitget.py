@@ -43,6 +43,7 @@ ORDER: Row = {
     'marginCoin': 'USDT',
     'tradeSide': 'open',
     'orderType': 'limit',
+    'force': 'gtc',
     'side': 'sell',
 }
 PLAN: Row = ORDER | {
@@ -349,3 +350,10 @@ def test_receipt_failure(ready: Wire, response: object, rc: int) -> None:
     ready.reply(response)
     assert run(OPEN) == rc
     assert len([c for c in ready.calls if c[0] == 'POST']) == 1
+
+
+@pytest.mark.parametrize('force', ['post_only', None])
+def test_no_implicit_gtc_replacement(ready: Wire, force: str | None) -> None:
+    ready.reply(reply(ORDER | {'force': force}))
+    assert run(AMEND) == 3
+    assert all(c[0] == 'GET' for c in ready.calls)
