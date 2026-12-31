@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -236,3 +237,100 @@ def test_ledger_partial(api: Wire, second: object) -> None:
     assert run(BILLS + ' --export-dir .', '') == 1
     assert len(api.calls) == 2
     assert not list(Path.cwd().glob('vt-*.json'))
+
+
+POSITIONS = f'--venue kucoin account get-position-history --symbol {SYM}'
+CLOSED: dict[str, object] = {
+    'symbol': SYM,
+    'settleCurrency': 'USDT',
+    'closeId': '150',
+    'openTime': FIRST - 200,
+    'closeTime': MS,
+    'side': 'SHORT',
+    'pnl': '8.8',
+    'tradeFee': '0.012',
+    'fundingFee': '-0.22',
+    'positionSide': 'BOTH',
+    'type': 'CLOSE_SHORT',
+    'userId': 'private',
+}
+
+
+def test_closes(
+    api: Wire, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(read, 'POSITION_PAGE', 2)
+    api.reply(
+        page(CLOSED, CLOSED | {'closeId': '151'}, totalNum=3, totalPage=2, pageSize=2),
+        page(
+            CLOSED | {'closeId': '149', 'closeTime': FIRST},
+            currentPage=2,
+            totalNum=3,
+            totalPage=2,
+            pageSize=2,
+        ),
+        page(CLOSED | {'closeId': '148', 'closeTime': FIRST - 1}, pageSize=2),
+    )
+    lo = FIRST - 100
+    assert run(POSITIONS + f' --start-time {lo} --end-time {MS + 1} --export-dir .', '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['historyKind'] == 'position_history'
+    assert report['windowField'] == 'closeTime'
+    assert report['count'] == 4
+    raw = Path(report['file']).read_text()
+    assert 'userId' not in raw
+    entries = json.loads(raw)['data']
+    assert [item['closeId'] for item in entries] == ['150', '151', '149', '148']
+    assert entries[0]['pnl'] == '8.8'
+    assert entries[0]['tradeFee'] == '0.012'
+    assert entries[0]['fundingFee'] == '-0.22'
+    assert len(api.calls) == 3
+    for i, (method, url, *_) in enumerate(api.calls):
+        assert method == 'GET'
+        assert '/api/v1/history-positions?' in url
+        assert api.params(i) == {
+            'from': [str(lo if i == 2 else FIRST)],
+            'to': [str(FIRST - 1 if i == 2 else MS)],
+            'symbol': [SYM],
+            'limit': ['2'],
+            'pageId': ['2' if i == 1 else '1'],
+        }
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {'symbol': 'ALTUSDTM'},
+        {'settleCurrency': 'USDC'},
+        {'closeId': ' '},
+        {'closeTime': FIRST - 1},
+        {'openTime': MS + 1},
+        {'fundingFee': 'na'},
+    ],
+)
+def test_invalid_closes(api: Wire, bad: dict[str, object]) -> None:
+    api.reply(page(CLOSED | bad, pageSize=200))
+    assert run(POSITIONS + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))
+
+
+def test_closes_retention_and_duplicates(api: Wire) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run(POSITIONS + f' --start-time {MS - 100 * 86_400_000} --end-time {MS}', '')
+    assert exc.value.code == 2
+    assert not api.calls
+    api.reply(page(CLOSED, CLOSED, pageSize=200))
+    assert run(POSITIONS, '') == 1
+    assert api.params(0)['limit'] == ['200']
+
+
+def test_position_calendar_month(monkeypatch: pytest.MonkeyPatch, api: Wire) -> None:
+    now = int(datetime(2024, 5, 31, tzinfo=UTC).timestamp()) * 1000 + 115
+    earliest = int(datetime(2024, 2, 29, tzinfo=UTC).timestamp()) * 1000 + 115
+    monkeypatch.setattr(read.time, 'time_ns', lambda: now * 1_000_000)
+    with pytest.raises(SystemExit):
+        run(POSITIONS + f' --start-time {earliest - 1} --end-time {earliest + 1000}', '')
+    assert not api.calls
+    api.reply(page(pageSize=200))
+    assert run(POSITIONS + f' --start-time {earliest} --end-time {earliest + 1000}', '') == 0
+    assert api.params(0)['from'] == [str(earliest)]

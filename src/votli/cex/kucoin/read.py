@@ -2,6 +2,8 @@
 
 import time
 from asyncio import sleep
+from calendar import monthrange
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from votli import models as m
@@ -84,6 +86,26 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
+def numbered(reply: Row, page: int, size: int, expected: int | None) -> tuple[list[Row], int]:
+    items = rows(reply.get('items'))
+    count = reply.get('totalNum')
+    if type(count) is not int or not 0 <= count <= 10_000:
+        raise ValueError('Invalid or excessive KuCoin history count')
+    pages = (count + size - 1) // size
+    if (
+        (expected is not None and count != expected)
+        or type(reply.get('currentPage')) is not int
+        or reply.get('currentPage') != page
+        or type(reply.get('pageSize')) is not int
+        or reply.get('pageSize') != size
+        or type(reply.get('totalPage')) is not int
+        or reply.get('totalPage') not in (pages, max(1, pages))
+        or len(items) != min(size, count - (page - 1) * size)
+    ):
+        raise ValueError('Incomplete or changing KuCoin history')
+    return items, count
+
+
 async def fill_history(api: Client, req: m.GetFillHistory) -> Row:
     path = '/api/v1/fills'
     start, end = bounds(req, time.time_ns() // 1_000_000)
@@ -100,24 +122,7 @@ async def fill_history(api: Client, req: m.GetFillHistory) -> Row:
                 path, symbol=req.symbol, startAt=start, endAt=end, currentPage=page, pageSize=size
             )
         )
-        items = rows(reply.get('items'))
-        count = reply.get('totalNum')
-        if type(count) is not int or not 0 <= count <= 10_000:
-            raise ValueError('Invalid or excessive KuCoin fill count')
-        if total is None:
-            total = count
-        pages = (total + size - 1) // size
-        if (
-            count != total
-            or type(reply.get('currentPage')) is not int
-            or reply.get('currentPage') != page
-            or type(reply.get('pageSize')) is not int
-            or reply.get('pageSize') != size
-            or type(reply.get('totalPage')) is not int
-            or reply.get('totalPage') not in (pages, max(1, pages))
-            or len(items) != min(size, total - len(data))
-        ):
-            raise ValueError('Incomplete or changing KuCoin fill history')
+        items, total = numbered(reply, page, size, total)
         for item in items:
             trade = identifier(text(item.get('tradeId')))
             identifier(text(item.get('orderId')))
@@ -144,6 +149,85 @@ async def fill_history(api: Client, req: m.GetFillHistory) -> Row:
         'count': total,
         'data': data,
         'warning': 'KuCoin trade history may lag recent fills.',
+    }
+
+
+POSITION_PAGE = 200
+
+
+def check_retention(req: m.GetPositionHistory) -> None:
+    if window := req.window():
+        ms = time.time_ns() // 1_000_000
+        now = datetime.fromtimestamp(ms // 1000, UTC)
+        # Subtract three calendar months, clipping month-end dates such as May 31.
+        year, month = divmod(now.year * 12 + (now.month - 1) - 3, 12)
+        first = now.replace(
+            year=year, month=month + 1, day=min(now.day, monthrange(year, month + 1)[1])
+        )
+        if window[0] < int(first.timestamp()) * 1000 + ms % 1000:
+            raise ValueError('KuCoin position history retains at most three months')
+
+
+def closed_position(item: Row, symbol: str, lo: int, hi: int) -> Row:
+    closed = epoch_ms(item.get('closeTime'))
+    if (
+        item.get('symbol') != symbol
+        or item.get('settleCurrency') != 'USDT'
+        or not lo <= closed <= hi
+        or epoch_ms(item.get('openTime')) > closed
+    ):
+        raise ValueError('Unexpected KuCoin position or close time')
+    text(item.get('type'))
+    result = fields(
+        item,
+        'closeId symbol settleCurrency leverage type openTime closeTime openPrice closePrice marginMode positionSide side',
+    )
+    for key in ('pnl', 'tradeFee', 'fundingFee', 'tax', 'realisedGrossCost', 'withdrawPnl'):
+        if key in item or key == 'pnl':
+            value = decimal_string(item.get(key))
+            number(value.removeprefix('-'))
+            result[key] = value
+    return result
+
+
+async def position_history(api: Client, req: m.GetPositionHistory) -> Row:
+    path = '/api/v1/history-positions'
+    start, end = bounds(req, time.time_ns() // 1_000_000)
+    width = 7 * 86_400_000
+    data: dict[str, Row] = {}
+    calls = 0
+    for hi in range(end, start - 1, -width):
+        lo = max(start, hi - width + 1)
+        total = None
+        page = 1
+        while total is None or (page - 1) * POSITION_PAGE < total:
+            if calls >= 256:
+                raise ValueError('Excessive KuCoin position pagination')
+            if calls:
+                await sleep(0.1)
+            calls += 1
+            reply = row(
+                await api.get(
+                    path,
+                    symbol=req.symbol,
+                    **{'from': lo, 'to': hi},
+                    limit=POSITION_PAGE,
+                    pageId=page,
+                )
+            )
+            entries, total = numbered(reply, page, POSITION_PAGE, total)
+            for item in entries:
+                key = identifier(text(item.get('closeId')))
+                if key in data:
+                    raise ValueError('Duplicate KuCoin close ID')
+                data[key] = closed_position(item, req.symbol, lo, hi)
+            page += 1
+    return {
+        'source': path,
+        'startMs': start,
+        'endMs': end + 1,
+        'windowField': 'closeTime',
+        'data': sorted(data.values(), key=lambda r: epoch_ms(r['closeTime']), reverse=True),
     }
 
 
@@ -218,11 +302,19 @@ async def bills(api: Client, req: m.GetBills) -> Row:
     }
 
 
-async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
+async def archive(api: Client, req: m.Archive) -> Row:
+    if isinstance(req, m.GetPositionHistory):
+        return await position_history(api, req)
     if isinstance(req, m.GetBills):
         return await bills(api, req)
     if isinstance(req, m.GetFillHistory):
         return await fill_history(api, req)
+    raise UnsupportedError(req.operation)
+
+
+async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
+    if isinstance(req, m.Archive):
+        return await archive(api, req)
     if isinstance(req, m.GetBalance):
         item = row(await api.get('/api/v1/account-overview', currency=settle))
         if item.get('currency') != settle:
