@@ -1,0 +1,34 @@
+# Account
+
+## Local setup
+
+Check `vt status` or `vt --venue VENUE status` offline. A configured key still needs verification. The owner runs `vt login` or `vt logout` in a trusted terminal without `--product`. Omit `--venue` for the interactive selector. Enter cancels.
+
+Credentials are plaintext in `~/.votli/config.toml`. Never inspect the file or handle secrets. Logout removes only the selected local entry. The exchange key remains active.
+
+If the CLI moves, run `vt skill install` to refresh the directory link, then reload the agent. `vt skill uninstall` removes the managed link.
+
+## Authorized reads
+
+| Command | What to verify |
+| --- | --- |
+| `account get-permissions` | Check authentication and reported permissions separately from product eligibility. |
+| `account get-balance` | Distinguish available funds from equity. Select `--asset` when `balanceAssetRequired` is true. |
+| `account get-positions` | Match symbol, side, mode, margin and available size. Account for pending closes and active protection. |
+| `account get-max-order-size` | Read `maxSizeScope` and supply the requested price, leverage, margin mode or side. A signed estimate reserves no capacity. |
+| `account get-fee-rates` | Interpret decimal rates using `scope` and `positiveMeans`. Verify actual charges in fills or bills. |
+| `account get-bills` | Inspect the paged ledger. Separate trading results from adjustments and fees. |
+| `account get-position-history` | Compare `positionHistoryKind` with `historyKind`. Updates, closes and realized PnL describe different events. Never reconstruct position cycles from fills. |
+
+For a custom history window provide both `--start-time` (inclusive) and `--end-time` (exclusive) in UTC milliseconds. Preserve the native timestamps and check for truncation. Use `--export-dir` only with permission and a private directory.
+
+## Changes need separate approval
+
+Confirm the target and any `--scope` (symbol, product or account). Inspect current values and blocking orders or positions before previewing a change. Never clear orders or change settings as a side effect of a trade.
+
+- `account get-position-mode` and `account set-position-mode` inspect or switch between hedge and one-way. Check `positionModeScope` and `positionModeReference`. A symbol used for a read may identify a wider write scope.
+- `account get-margin-mode` and `account set-margin-mode` cover cross and isolated margin. Read `marginModeScope`. A mode selected per order does not imply an account default.
+- `account get-leverage` and `account set-leverage` read both sides or set `--leverage` for the selected margin mode. Check `isolatedHedgeLeverage` and whether the value applies to one or both sides.
+- `account adjust-isolated-margin` adds or reduces collateral on an existing isolated position. Give `--direction` and a positive `--amount` in the settlement asset. Verify the expected margin change and unchanged position size.
+
+Inspect `verified` and read back the affected state after acceptance. Never repeat a relative adjustment on an uncertain result.

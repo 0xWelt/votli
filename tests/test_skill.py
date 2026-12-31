@@ -1,11 +1,14 @@
 """The installed tool must expose a self-contained skill outside the checkout."""
 
+import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import __version__, cli
+from votli import PRODUCTS, __version__, cli
+from votli.cex.base import OPERATIONS
 
 from tests.helpers import run
 
@@ -21,18 +24,43 @@ def test_skill_path(wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:
     assert path.name == 'votli'
     skill = (path / 'SKILL.md').read_text()
     assert skill.startswith('---\nname: votli\ndescription:')
-    assert '../' not in skill
-    assert 'uv run' not in skill
-    for line in skill.splitlines():
-        if line.startswith('vt '):
-            assert '--submit' not in line
-            assert '--check' not in line
-            if '--help' in line:
-                with pytest.raises(SystemExit) as result:
-                    run(line[3:], '')
-                assert result.value.code == 0
-            else:
-                assert run(line[3:], '') == 0
+    links = set(re.findall(r'\]\((references/[^)]+)\)', skill))
+    references = {doc.relative_to(path).as_posix() for doc in (path / 'references').rglob('*.md')}
+    assert references
+    assert links == references
+    wire.credentials.assert_not_called()
+    wire.connect.assert_not_called()
+
+
+def test_skill_covers_products_and_commands() -> None:
+    references = (cli.skill_path() / 'references').rglob('*.md')
+    guides = '\n'.join(path.read_text() for path in references)
+    for product in PRODUCTS:
+        assert f'`{product}`' in guides
+    for module, operations in OPERATIONS.items():
+        documented = set(re.findall(rf'`{module} ([a-z-]+)`', guides))
+        assert documented == {name.replace('_', '-') for name in operations}
+
+
+@pytest.mark.parametrize('document', sorted(cli.skill_path().rglob('*.md')), ids=lambda p: p.name)
+def test_skill_examples(document: Path, wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:
+    body = document.read_text()
+    assert '../' not in body
+    assert 'uv run' not in body
+    for command in re.findall(r'^vt (.+)$', body, re.MULTILINE):
+        assert '--submit' not in command
+        assert '--check' not in command
+        if '--help' in command:
+            with pytest.raises(SystemExit) as result:
+                run(command, '')
+            assert result.value.code == 0
+            capsys.readouterr()
+        else:
+            assert run(command, '') == 0
+            response = json.loads(capsys.readouterr().out)
+            assert response['status'] == (
+                'ok' if response['action'] == 'capabilities' else 'preview'
+            )
     wire.credentials.assert_not_called()
     wire.connect.assert_not_called()
 

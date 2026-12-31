@@ -1,0 +1,36 @@
+# Orders
+
+## Place an order
+
+Use `trade place-order` for one order. Use `--order-type limit` with `--price` or `--order-type market` without a price. Verify `limitOrder` or `marketOrder`, the exact side and native size. An entry without protection parameters is unprotected. State this in the preview. Never omit requested protection.
+
+For a limit order choose at most one of `--time-in-force` and `--post-only`. Check `timeInForce` and `postOnly`. GTC stays open until filled or cancelled. IOC cancels any unfilled remainder. FOK requires a full fill or expires. A crossing post-only order can be cancelled or rejected.
+
+Offline example of discovering the arguments and previewing a cash order. Never submit the example.
+
+```sh
+vt --venue okx --product spot capabilities
+vt --venue okx --product spot trade place-order --help
+vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --order-type limit --unit base --quantity 0.001 --price 100000 --post-only
+```
+
+## Batch entries
+
+- `trade place-batch-orders` takes repeated `--order PRICE QUANTITY` rows. Check `batchLimit` and `batchProtection` before using `--order PRICE QUANTITY TP SL`.
+- `trade place-ladder` calculates equally spaced price levels locally and sends one native entry batch. Supply `--lot` for offline sizing. Verify the quantities and total across levels.
+
+Both open positions. The execution policy applies to every leg. Match each receipt independently. Never replay a partially accepted batch.
+
+## Amend, cancel or exit
+
+Each change needs explicit approval. Check open quantities and fills immediately beforehand.
+
+| Command | Scope and checks |
+| --- | --- |
+| `trade amend-order` | Identify the limit order with `--order-id`. Quantity means the new total including fills. Check `partialAmend` and `amendReplacesOrder`. An edit can lose queue priority. A replacement requires approval and verification of both IDs. |
+| `trade amend-batch-orders` | Supply distinct `--order ID PRICE TOTAL` rows for one symbol within `amendBatchLimit`. Use `-` for one unchanged field only when partial edits are supported. |
+| `trade cancel-order` | Supply the exact approved ordinary `--order-ids` within `cancelLimit`. Strategy IDs are separate. |
+| `trade cancel-all-orders` | Confirm one symbol and `--order-kind`. Check `cancelAllKinds` and `cancelAllLimit`. Orders arriving during the request or protective stops may be affected. |
+| `trade close-position` | Confirm a whole-position market exit, side, modes and `closePositionMethod`. Omit size, unit and protection. Never substitute a full exit for a partial one. |
+
+Verify each order, fills, remaining exposure and active protection. `scopeEmpty` and `positionFlat` describe observations only. Neither establishes what happened to a particular order.

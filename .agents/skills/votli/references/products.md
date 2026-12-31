@@ -1,0 +1,32 @@
+# Products and sizing
+
+Before sizing, check the native `--symbol`, base, quote, settlement and trading status against the current instrument rules. Respect tick size, quantity step and bounds. Never carry approval, quantities or IDs across products, even if the symbol matches.
+
+## Choose the product
+
+| `--product` | What to verify |
+| --- | --- |
+| `spot` | An unleveraged cash pair. Check spendable balances and pending orders. Omit position, margin and protection flags. |
+| `usdt_perpetual`, `usdc_perpetual` | Confirm the settlement currency and contract multiplier for the requested exposure. |
+| `coin_perpetual` | Verify the settlement coin and the contract face value. |
+| `usdt_futures`, `coin_futures` | Check the exact delivery series and `expires_at` in UTC milliseconds. Never roll a date or substitute a perpetual. |
+| `option` | Match `underlying`, `expires_at`, `strike_price`, `strike_currency` and `option_type`. Quote `--price` in `premium_currency` and check `price_bands` at that premium. Buying a put to open is a long position. |
+
+For inverse contracts, multiply the contract count by `contract_size` to get face notional in `contract_value_currency`. For dated products recheck active terms with `--check`. An offline preview cannot verify expiry or liquidity.
+
+## Choose the quantity
+
+- Use a positive `--quantity` for a single sized order. Give `--unit` explicitly even when `unitRequiredForQuantity` is false. Votli does not convert units. For a notional request agree on the reference price, rounding and tolerance before proceeding.
+- For spot read `limitUnits`, `marketBuyUnits` or `marketSellUnits` for the selected side and order type. `base` denotes asset quantity. `quote` denotes the amount to spend or receive.
+- For derivatives use `nativeUnit` (`contract` or `base`) consistently across an order, batch or tier schedule. Check `entryLeverageRequired` for entries. Omit quantity units on reads.
+
+## Choose the derivative direction
+
+Match `--position-mode` and `--margin-mode` to the account and check `positionModes` and `orderMarginModes`. Specify `--position-mode one-way` for net positions, including on changes and cancellations that take this flag. The order default is hedge. Never switch account mode to fit an order.
+
+| `--position-side` | Open with `--side` | Close with `--side` |
+| --- | --- | --- |
+| `long` | `buy` | `sell` |
+| `short` | `sell` | `buy` |
+
+For a sized close check `reduceOnly` and request `--reduce-only` with the closing side. Inspect `effect`, `reduceOnlyRequested` and `reduceOnlyVia` in the preview. Stop if the intended reduction cannot be guaranteed. A net position can change before a resting order fills. Recheck exposure after execution.
