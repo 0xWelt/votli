@@ -1,6 +1,6 @@
 ---
 name: votli
-description: Use the vt CLI for OKX, Binance or Bybit USDT perpetuals, native order previews, authorized account checks and reconciliation of trading receipts.
+description: Use the vt CLI for OKX, Binance, Bybit or Bitget USDT perpetuals, native order previews, authorized account checks and reconciliation of trading receipts.
 ---
 
 # Votli
@@ -15,7 +15,7 @@ Run `vt capabilities` offline for all venues or select one with `--venue`. Read 
 
 Separate public data, authorized private reads, offline previews and explicitly approved live actions. Confirm venue, symbol, side, position side, margin mode, order type, quantity, unit, prices and protection. Never carry credentials, IDs, quantities or approval between venues.
 
-Use `vt --venue <venue> <module> <operation>`. Always name the venue even though the default is OKX. Put options after the operation. Use the full native `--symbol`. For quantities, use `--unit contract` on OKX and `--unit base` on Binance and Bybit. One unit covers the entire order, batch or tier schedule. Check contract size, increments, bounds and totals. Confirm reference price, rounding and tolerance for any requested notional. Votli never converts units. Omit units on queries.
+Use `vt --venue <venue> <module> <operation>`. Always name the venue even though the default is OKX. Put options after the operation. Use the full native `--symbol`. For quantities, use `--unit contract` on OKX and `--unit base` on Binance, Bybit and Bitget. One unit covers the entire order, batch or tier schedule. Check contract size, increments, bounds and totals. Confirm reference price, rounding and tolerance for any requested notional. Votli never converts units. Omit units on queries.
 
 In hedge mode, verify the preview's `effect` for each single order.
 
@@ -50,6 +50,8 @@ vt --venue binance trade place-order --symbol BTCUSDT --side buy --position-side
 | trade | `get-open-orders`, `get-open-algo-orders` | Check both ordinary and strategy orders, remaining quantities and `possiblyTruncated` |
 | trade | `get-order`, `get-algo-order` | Use one matching ID. Ordinary orders take `--order-id` or `--client-id`. Strategies take `--algo-id` or `--algo-client-id` |
 | trade | `get-fills`, `get-fill-history` | Recent fills or paginated history. Verify timestamps and ID scope |
+
+Bitget uses Classic V2 USDT-FUTURES, not UTA V3. Use native symbols such as BTCUSDT. It requires an API key, secret and passphrase. Paged histories cover seven days. The conditional order queries cover the native profit_loss family. Check margin mode and hedge mode per symbol.
 
 Bybit uses native `BTCUSDT` symbols and V5 unified accounts with HMAC keys. History covers seven days. Position history is closed PnL only. Key permissions do not prove the position mode for a particular instrument. Inspect `positionIdx` per symbol (1 long, 2 short, 0 one-way). Treat the absence of an order in recent and historical reads as inconclusive.
 

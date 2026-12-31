@@ -1,0 +1,187 @@
+"""Native classic futures reads, scoped to one USDT symbol."""
+
+import time
+from typing import TYPE_CHECKING
+
+from votli import models as m
+from votli.cex.bitget.client import Client, get
+from votli.cex.rest import Call, fields, identifier, one, recent_limit, row, rows, text
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
+ORDER = (
+    'symbol orderId clientOid orderType size price priceAvg baseVolume side tradeSide posSide '
+    'state status posMode marginMode marginCoin force reduceOnly presetStopSurplusPrice '
+    'presetStopLossPrice planStatus planType triggerPrice triggerType executePrice executeOrderId cTime uTime'
+)
+POSITION = (
+    'symbol posMode marginMode marginCoin holdSide total available locked leverage '
+    'openPriceAvg markPrice liquidationPrice unrealizedPL achievedProfits'
+)
+FILL = 'symbol tradeId orderId price baseVolume quoteVolume side profit tradeSide posSide cTime'
+CLOSED = 'symbol positionId holdSide openAvgPrice closeAvgPrice openTotalPos closeTotalPos pnl netProfit totalFunding openFee closeFee ctime utime'
+BILL = 'symbol billId amount fee businessType coin balance cTime'
+
+
+async def permissions(api: Client) -> Row:
+    data = row(await get(Call('/api/v2/spot/account/info'), api))
+    flags = data.get('authorities')
+    if not isinstance(flags, list) or not all(isinstance(flag, str) for flag in flags):
+        raise ValueError('Missing key authorities')
+    trade = 'coow' in flags
+    return {
+        'authenticated': True,
+        'canTrade': trade,
+        'perm': 'trade' if trade else 'read_only' if 'coor' in flags else 'unknown',
+        'positionRead': bool({'cpow', 'cpor'}.intersection(flags)),
+    }
+
+
+def scoped(data: object, symbol: str) -> list[Row]:
+    items = rows(data)
+    if any(
+        text(item.get('symbol')).upper() != symbol
+        or text(item.get('marginCoin', 'USDT')).upper() != 'USDT'
+        for item in items
+    ):
+        raise ValueError('Bitget symbol mismatch')
+    return items
+
+
+async def positions(api: Client, symbol: str) -> list[Row]:
+    return scoped(
+        await api.get('position/single-position', symbol=symbol, marginCoin='USDT'), symbol
+    )
+
+
+async def detail(
+    api: Client,
+    symbol: str,
+    *,
+    algo: bool,
+    order_id: str | None,
+    client_id: str | None = None,
+    active_only: bool = False,
+) -> Row:
+    key = 'orderId' if order_id else 'clientOid'
+    value = order_id or client_id
+    params = {'symbol': symbol, key: value}
+    if algo:
+        params['planType'] = 'profit_loss'
+        data = row(await api.get('order/orders-plan-pending', **params))
+        found = scoped(data.get('entrustedList'), symbol)
+        if not found and not active_only:
+            data = row(await api.get('order/orders-plan-history', **params))
+            found = scoped(data.get('entrustedList'), symbol)
+        item = one(found)
+    else:
+        item = one(scoped([await api.get('order/detail', **params)], symbol))
+    if (
+        item.get(key) != value
+        or not item.get('orderId')
+        or not item.get('planStatus' if algo else 'state')
+    ):
+        raise ValueError('Mismatched Bitget order reference')
+    return item
+
+
+async def pending(api: Client, symbol: str, limit: int, *, algo: bool) -> tuple[list[Row], bool]:
+    params: Row = {'symbol': symbol, 'limit': limit}
+    if algo:
+        params['planType'] = 'profit_loss'
+    data = row(
+        await api.get('order/orders-plan-pending' if algo else 'order/orders-pending', **params)
+    )
+    entries = scoped(data.get('entrustedList'), symbol)
+    return [fields(i, ORDER) for i in entries], len(entries) >= limit
+
+
+def fill(item: Row) -> Row:
+    result = fields(item, FILL)
+    if item.get('feeDetail') is not None:
+        result['feeDetail'] = [
+            fields(i, 'feeCoin totalFee deduction') for i in rows(item['feeDetail'])
+        ]
+    return result
+
+
+async def history(api: Client, req: m.Archive) -> Row:
+    end = time.time_ns() // 1_000_000
+    params: Row = {'limit': 100, 'startTime': end - 7 * 86_400_000 + 1, 'endTime': end}
+    if isinstance(req, m.GetBills):
+        path, group = 'account/bill', 'bills'
+    else:
+        params['symbol'] = req.symbol
+        path, group = (
+            ('position/history-position', 'list')
+            if isinstance(req, m.GetPositionHistory)
+            else ('order/fill-history', 'fillList')
+        )
+    result: list[Row] = []
+    cursors: set[str] = set()
+    for _ in range(100):
+        data = row(await api.get(path, **params))
+        if isinstance(req, m.GetBills):
+            entries = rows(data.get(group))
+            result.extend(
+                fields(i, BILL)
+                for i in entries
+                if i.get('coin') == 'USDT' and str(i.get('symbol')).upper() == req.symbol
+            )
+        else:
+            entries = scoped(data.get(group), req.symbol)
+            result.extend(fill(i) if group == 'fillList' else fields(i, CLOSED) for i in entries)
+        if len(entries) < 100:
+            return {'source': path, 'data': result, 'windowDays': 7, 'possiblyTruncated': False}
+        cursor = identifier(text(data.get('endId')))
+        if cursor in cursors:
+            raise ValueError('Repeated Bitget cursor')
+        cursors.add(cursor)
+        params['idLessThan'] = cursor
+    raise ValueError('Bitget history page limit reached')
+
+
+async def query(api: Client, req: m.ReadRequest) -> Row:
+    if isinstance(req, m.GetBalance):
+        data = rows(await api.get('account/accounts'))
+        return {
+            'data': [
+                fields(i, 'marginCoin locked available accountEquity unrealizedPL')
+                for i in data
+                if i.get('marginCoin') == 'USDT'
+            ]
+        }
+    if isinstance(req, m.GetTicker):
+        raise TypeError('Use public ticker')
+    if isinstance(req, m.GetPositions):
+        return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
+    if isinstance(req, m.Archive):
+        return await history(api, req)
+    if isinstance(req, (m.GetOrder, m.GetAlgoOrder)):
+        if isinstance(req, m.GetOrder):
+            record = await detail(
+                api, req.symbol, algo=False, order_id=req.order_id, client_id=req.client_id
+            )
+        else:
+            record = await detail(
+                api, req.symbol, algo=True, order_id=req.algo_id, client_id=req.algo_client_id
+            )
+        return {'data': [fields(record, ORDER)]}
+    limit = recent_limit(req.limit, 100)
+    if isinstance(req, m.GetFills):
+        entries = scoped(
+            row(await api.get('order/fills', symbol=req.symbol, limit=limit)).get('fillList'),
+            req.symbol,
+        )
+        return {'data': [fill(i) for i in entries], 'possiblyTruncated': len(entries) >= limit}
+    data, truncated = await pending(
+        api, req.symbol, limit, algo=isinstance(req, m.GetOpenAlgoOrders)
+    )
+    if isinstance(req, m.GetOpenOrders) and not req.ordinary_only:
+        stops, more = await pending(api, req.symbol, limit, algo=True)
+        data.extend(stops)
+        truncated = truncated or more
+    return {'data': data, 'possiblyTruncated': truncated}

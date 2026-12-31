@@ -1,0 +1,67 @@
+"""Bitget Classic USDT futures instruments and ticker."""
+
+import re
+
+from votli import models as m
+from votli.cex.bitget.client import PREFIX, PRODUCT, get
+from votli.cex.common import Row, positive
+from votli.cex.rest import Call, fields, one, rows, text
+from votli.cex.runtime import UnsupportedError
+
+
+def normalize(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,32}USDT', symbol):
+        raise ValueError('Expected a native USDT-FUTURES symbol')
+    return symbol
+
+
+async def product(path: str, symbol: str) -> Row:
+    data = await get(Call(PREFIX + 'market/' + path, {'productType': PRODUCT, 'symbol': symbol}))
+    item = one(rows(data))
+    if item.get('symbol') != symbol:
+        raise ValueError('Unexpected Bitget instrument')
+    return item
+
+
+async def instrument(symbol: str) -> m.Instrument:
+    data = await product('contracts', symbol)
+    coins = data.get('supportMarginCoins')
+    if (
+        data.get('symbolType') != 'perpetual'
+        or data.get('symbolStatus') != 'normal'
+        or data.get('baseCoin') != symbol[:-4]
+        or data.get('quoteCoin') != 'USDT'
+        or not isinstance(coins, list)
+        or 'USDT' not in coins
+        or data.get('offTime') not in ('-1', '', '0')
+    ):
+        raise UnsupportedError('Expected an active perpetual', capability='instrument')
+    decimals = text(data.get('pricePlace'))
+    if not re.fullmatch('[0-9]|1[0-8]', decimals):
+        raise ValueError('Invalid price precision')
+    step = positive(data.get('sizeMultiplier'))
+    minimum = positive(data.get('minTradeNum'))
+    return m.Instrument(
+        venue='bitget',
+        symbol=symbol,
+        base=symbol[:-4],
+        quantity_unit=m.QuantityUnit.BASE,
+        contract_size=None,
+        price_tick=positive(data.get('priceEndStep')).scaleb(-int(decimals)),
+        step=step,
+        minimum=minimum,
+        limit_max=positive(data.get('maxOrderQty')),
+        market_step=step,
+        market_min=minimum,
+        market_max=positive(data.get('maxMarketOrderQty')),
+        min_notional=positive(data.get('minTradeUSDT')),
+    )
+
+
+async def ticker(symbol: str) -> Row:
+    data = await product('ticker', symbol)
+    positive(data.get('lastPr'))
+    positive(data.get('markPrice'))
+    return fields(data, 'symbol markPrice indexPrice bidPr askPr fundingRate ts') | {
+        'lastPrice': data['lastPr']
+    }
