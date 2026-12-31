@@ -1,0 +1,128 @@
+"""USDT-M V5 signed reads. Keep native IDs, position side and margin mode."""
+
+from typing import TYPE_CHECKING
+
+from votli import models as m
+from votli.cex.htx.client import Client
+from votli.cex.rest import fields, one, recent_limit, row, rows
+from votli.cex.runtime import UnsupportedError, order_id
+from votli.cex.settings import Settings, mode, state
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+ORDER = 'contract_code contract_type order_id client_order_id side position_side margin_mode volume trade_volume type state price time_in_force trade_avg_price reduce_only tp_trigger_price sl_trigger_price tp_type sl_type tp_order_price sl_order_price tp_trigger_price_type sl_trigger_price_type created_time updated_time'
+POSITION = 'contract_code position_side direction margin_mode volume available lever_rate contract_type margin_currency open_avg_price liquidation_price profit_unreal mark_price updated_time'
+FILL = 'contract_code trade_id order_id client_order_id side position_side margin_mode trade_price trade_volume trade_fee fee_currency profit created_time role'
+ALGO = (
+    ORDER
+    + ' algo_id algo_client_order_id trigger_price trigger_price_type callback_rate activation_price'
+)
+
+
+def client_id(value: str) -> str:
+    if int(order_id(value)) > 9223372036854775807:
+        raise ValueError('HTX client ID out of range')
+    return value
+
+
+async def active_mode(api: Client) -> str:
+    data = row(await api.get('/v5/position/mode'))
+    return mode(data.get('position_mode'), 'dual_side', 'single_side')
+
+
+async def scoped(api: Client, path: str, symbol: str, **params: object) -> list[Row]:
+    items = rows(await api.get('/v5/' + path, contract_code=symbol, **params))
+    if any(
+        i.get('contract_code') != symbol or i.get('contract_type', 'swap') != 'swap' for i in items
+    ):
+        raise ValueError('Unexpected HTX contract')
+    return items
+
+
+class NativeSettings(Settings):
+    position_product = 'USDT-M'
+
+    async def position_info(self, _symbol: str) -> Row:
+        return {'positionMode': await active_mode(Client())}
+
+    async def leverage(self, symbol: str, margin_mode: str) -> Row:
+        api = Client()
+        selected = await active_mode(api)
+        items = await scoped(api, 'position/lever', symbol, margin_mode=margin_mode)
+
+        def side(which: str) -> object:
+            key = 'both' if selected == 'one-way' else which
+            return one(
+                [
+                    i
+                    for i in items
+                    if i.get('margin_mode') == margin_mode and i.get('position_side') == key
+                ]
+            ).get('lever_rate')
+
+        return state(selected, margin_mode, side('long'), side('short'))
+
+
+async def detail(api: Client, symbol: str, oid: str | None, client: str | None = None) -> Row:
+    params = {'order_id': oid} if oid else {'client_order_id': client}
+    item = row(await api.get('/v5/trade/order', contract_code=symbol, **params))
+    if (
+        item.get('contract_code') != symbol
+        or (oid and str(item.get('order_id')) != oid)
+        or (client and str(item.get('client_order_id')) != client)
+    ):
+        raise ValueError('Mismatched HTX order')
+    return item
+
+
+async def stops(api: Client, req: m.GetOpenAlgoOrders) -> Row:
+    limit = recent_limit(req.limit, 100)
+    kinds = (
+        ['trailing_stop'] if req.trailing else ['trigger'] if req.trigger else ['tp', 'sl', 'tpsl']
+    )
+    result = []
+    for kind in kinds:
+        data = await scoped(api, 'algo/order/opens', req.symbol, type=kind, limit=limit)
+        if len(data) > limit or any(i.get('type') != kind for i in data):
+            raise ValueError('HTX algo scope mismatch')
+        result.extend(fields(i, ALGO) for i in data)
+    return {'scope': kinds, 'data': result[:limit], 'possiblyTruncated': len(result) >= limit}
+
+
+async def query(api: Client, req: m.ReadRequest) -> Row:
+    if isinstance(req, m.GetBalance):
+        data = row(await api.get('/v5/account/balance'))
+        return {
+            'data': [
+                fields(
+                    i,
+                    'currency equity available isolated_available profit_unreal initial_margin maintenance_margin',
+                )
+                for i in rows(data.get('details'))
+            ]
+        }
+    if isinstance(req, m.GetPositions):
+        return {
+            'data': [
+                fields(i, POSITION) for i in await scoped(api, 'trade/position/opens', req.symbol)
+            ]
+        }
+    if isinstance(req, m.GetOrder):
+        return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
+    if isinstance(req, m.GetOpenAlgoOrders):
+        return await stops(api, req)
+    if not isinstance(req, (m.GetOpenOrders, m.GetFills)):
+        raise UnsupportedError(req.operation)
+    limit = recent_limit(req.limit, 100)
+    fills = isinstance(req, m.GetFills)
+    items = await scoped(
+        api, 'trade/order/details' if fills else 'trade/order/opens', req.symbol, limit=limit
+    )
+    if len(items) > limit:
+        raise ValueError('Unexpected HTX page size')
+    return {
+        'data': [fields(i, FILL if fills else ORDER) for i in items],
+        'possiblyTruncated': len(items) == limit,
+    }

@@ -1,0 +1,194 @@
+"""Separate market routes for HTX spot, linear futures and native indexes."""
+
+import re
+
+from votli import models as m
+from votli.cex.book import snapshot
+from votli.cex.candles import candle
+from votli.cex.common import Row, positive
+from votli.cex.funding import entry
+from votli.cex.htx.client import public
+from votli.cex.interest import observation
+from votli.cex.prices import epoch_ms
+from votli.cex.prints import report, trade
+from votli.cex.rest import decimal_string, one, row, rows, text
+from votli.cex.spot.models import precision
+
+
+CONTRACT = '/linear-swap-api/v1/swap_contract_info'
+MARKET = '/linear-swap-ex/market/'
+INTERVALS = {
+    '1m': '1min',
+    '5m': '5min',
+    '15m': '15min',
+    '30m': '30min',
+    '1h': '60min',
+    '4h': '4hour',
+    '1d': '1day',
+    '1w': '1week',
+    '1M': '1mon',
+}
+
+
+def normalize(symbol: str) -> str:
+    if not re.fullmatch(r'[A-Z0-9]{1,32}-USDT', symbol):
+        raise ValueError('Expected an HTX USDT perpetual')
+    return symbol
+
+
+def parse(item: Row) -> m.Instrument:
+    symbol = normalize(text(item.get('contract_code')))
+    base = text(item.get('symbol'))
+    if (
+        symbol != base + '-USDT'
+        or item.get('trade_partition') != 'USDT'
+        or item.get('business_type') != 'swap'
+        or item.get('contract_type') != 'swap'
+        or item.get('contract_status') != 1
+        or item.get('delivery_time')
+    ):
+        raise ValueError('Not a listed HTX USDT perpetual')
+    minimum = positive(decimal_string(item.get('min_order_volume')))
+    step = precision(item.get('volume_precision'))
+    return m.Instrument(
+        venue='htx',
+        symbol=symbol,
+        base=base,
+        quantity_unit=m.QuantityUnit.CONTRACT,
+        contract_size=positive(decimal_string(item.get('contract_size'))),
+        price_tick=positive(decimal_string(item.get('price_tick'))),
+        minimum=minimum,
+        step=step,
+        limit_max=None,
+        market_min=minimum,
+        market_step=step,
+        market_max=None,
+    )
+
+
+async def instruments() -> list[Row]:
+    return rows((await public(CONTRACT, business_type='swap')).get('data'))
+
+
+async def instrument(symbol: str) -> m.Instrument:
+    spec = parse(one(rows((await public(CONTRACT, contract_code=symbol)).get('data'))))
+    if spec.symbol != symbol:
+        raise ValueError('HTX instrument mismatch')
+    return spec
+
+
+async def quotes(path: str, symbol: str, *, spot: bool = False, **params: object) -> Row:
+    if spot:
+        return await public('/market/' + path, spot=True, symbol=symbol.lower(), **params)
+    return await public(MARKET + path, spot=False, contract_code=symbol, **params)
+
+
+async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    if index:
+        item = one(
+            rows((await public('/linear-swap-api/v1/swap_index', contract_code=symbol)).get('data'))
+        )
+        if item.get('contract_code') != symbol:
+            raise ValueError('Index symbol mismatch')
+        return decimal_string(item.get('index_price')), item.get('index_ts')
+    raw = await public(
+        '/index/market/history/linear_swap_mark_price_kline',
+        contract_code=symbol,
+        period='1min',
+        size=1,
+    )
+    bar = one(rows(raw.get('data')))
+    return decimal_string(bar.get('close')), str(bar.get('id')) + '000'
+
+
+async def ticker(symbol: str, *, spot: bool = False) -> Row:
+    reply = await quotes('detail/merged', symbol, spot=spot)
+    tick = row(reply.get('tick'))
+    data: Row = {
+        'lastPrice': decimal_string(tick.get('close')),
+        'timestamp': epoch_ms(tick.get('ts', reply.get('ts'))),
+    }
+    if not spot:
+        mark, stamp = await reference(symbol, index=False)
+        data.update(markPrice=mark, markBarStart=epoch_ms(stamp), markSource='1min_close')
+    return data
+
+
+async def interest(symbol: str) -> Row:
+    raw = await public('/v5/market/open_interest', contract_code=symbol)
+    data = row(raw.get('data'))
+    return observation(
+        symbol,
+        data.get('contract_code'),
+        data.get('volume'),
+        raw.get('ts'),
+        baseAmount=data.get('amount'),
+        quoteValue=data.get('value'),
+    )
+
+
+async def funding(symbol: str, limit: int | None) -> list[Row]:
+    path = '/v5/market/funding_rate'
+    reply = (
+        await public(path, contract_code=symbol)
+        if limit is None
+        else await public(path + '_history', contract_code=symbol, limit=limit)
+    )
+    items = rows(reply.get('data'))
+    if any(i.get('contract_code') != symbol for i in items):
+        raise ValueError('Funding symbol mismatch')
+    return [
+        entry(
+            i.get('funding_rate'),
+            i.get('funding_time'),
+            'funding_rate',
+            kind='latest' if limit is None else 'settled',
+        )
+        for i in items
+    ]
+
+
+async def candles(symbol: str, interval: str, limit: int, *, spot: bool = False) -> list[Row]:
+    raw = await quotes('history/kline', symbol, spot=spot, period=INTERVALS[interval], size=limit)
+    keys = (
+        'open',
+        'high',
+        'low',
+        'close',
+        'amount' if spot else 'vol',
+        'vol' if spot else 'trade_turnover',
+    )
+    return [
+        candle([str(i.get('id')) + '000', *[decimal_string(i.get(k)) for k in keys]])
+        for i in rows(raw.get('data'))
+    ]
+
+
+async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
+    reply = await quotes('depth', req.symbol, spot=spot, type='step0')
+    tick = row(reply.get('tick'))
+    bids, asks = tick.get('bids'), tick.get('asks')
+    if type(bids) is not list or type(asks) is not list:
+        raise ValueError('Missing HTX depth')
+    return snapshot(req, bids[: req.limit], asks[: req.limit], tick.get('ts'), tick.get('version'))
+
+
+async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
+    data = await quotes('history/trade', req.symbol, spot=spot, size=req.limit)
+    items = [i for batch in rows(data.get('data')) for i in rows(batch.get('data'))]
+    items.sort(key=lambda i: epoch_ms(i.get('ts')), reverse=True)
+    return report(
+        req,
+        [
+            trade(
+                req,
+                req.symbol,
+                i.get('trade-id' if spot else 'id'),
+                i.get('price'),
+                i.get('amount'),
+                i.get('direction'),
+                i.get('ts'),
+            )
+            for i in items[: req.limit]
+        ],
+    )

@@ -42,7 +42,7 @@ class Instrument(Model):
     price_tick: Decimal
     minimum: Decimal
     step: Decimal
-    limit_max: Decimal
+    limit_max: Decimal | None
     market_max: Decimal | None
     market_step: Decimal | None
     market_min: Decimal | None

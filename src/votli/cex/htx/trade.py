@@ -1,0 +1,118 @@
+"""One V5 futures order with optional native trigger prices."""
+
+import secrets
+
+from votli import models as m
+from votli.cex.common import Row, number, positive
+from votli.cex.htx import market, read
+from votli.cex.htx.client import Client
+from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.rest import decimal_string, one, row
+from votli.cex.runtime import UnsupportedError, order_id
+
+
+def payload(req: m.PlaceOrder, leg: Leg) -> Row:
+    data: Row = {
+        'contract_code': req.symbol,
+        'side': req.side,
+        'margin_mode': req.margin_mode,
+        'position_side': 'both' if req.one_way else req.position_side,
+        'type': 'post_only' if req.post_only else req.order_type,
+        'client_order_id': leg.client_id,
+        'volume': leg.quantity,
+    }
+    if leg.price:
+        data['price'] = leg.price
+        if not req.post_only:
+            data['time_in_force'] = req.tif
+    if req.one_way:
+        data['reduce_only'] = int(req.action == 'close')
+    for name, trigger, source, price in (
+        ('tp', leg.tp, req.tp_type, req.tp_limit),
+        ('sl', leg.sl, req.sl_type, req.sl_limit),
+    ):
+        if trigger:
+            data['price_protect'] = False
+            data[name + '_trigger_price'] = trigger
+            data[name + '_trigger_price_type'] = 'market' if source == 'mark' else 'last'
+            data[name + '_type'] = 'limit' if price else 'market'
+            if price:
+                data[name + '_order_price'] = price
+    return data
+
+
+async def check_position(api: Client, req: m.PlaceOrder) -> None:
+    items = await read.scoped(api, 'trade/position/opens', req.symbol)
+    expected = 'buy' if req.position_side == 'long' else 'sell'
+    selected = [i for i in items if i.get('margin_mode') == req.margin_mode]
+    target = 'both' if req.one_way else req.position_side
+    if req.action == 'open':
+        if any(
+            i.get('position_side') != 'both'
+            or (number(decimal_string(i.get('volume'))) and i.get('direction') != expected)
+            for i in selected
+        ):
+            raise ValueError('Conflicting HTX net position')
+        return
+    pos = one([i for i in selected if i.get('position_side') == target])
+    if pos.get('direction') != expected or positive(req.quantity) > number(
+        decimal_string(pos.get('available'))
+    ):
+        raise ValueError('Insufficient HTX position')
+
+
+class HTXOrders(Orders):
+    venue = 'htx'
+    instrument = staticmethod(market.instrument)
+    ticker = staticmethod(market.ticker)
+    api: Client
+    data: Row
+
+    @staticmethod
+    def new_id() -> str:
+        return str(secrets.randbelow(9223372036854775807) + 1)
+
+    def preview(self, terms: Row) -> Row:
+        plan = super().preview(terms)
+        if isinstance(self.req, m.PlaceOrder):
+            plan.update(nativeOrder=payload(self.req, self.items[0]), orderCeilingChecked=False)
+        return plan
+
+    async def prepare(self) -> None:
+        self.api = Client()
+        req = self.req
+        if await read.active_mode(self.api) != req.position_mode:
+            raise ValueError('HTX position mode mismatch')
+        if isinstance(req, m.PlaceOrder):
+            if req.one_way or req.action == 'close':
+                await check_position(self.api, req)
+            self.data = payload(req, self.items[0])
+        elif isinstance(req, m.CancelOrder):
+            oid = req.order_ids[0]
+            item = await read.detail(self.api, req.symbol, oid)
+            if item.get('state') not in ('new', 'partially_filled') or item.get(
+                'position_side'
+            ) not in (('both',) if req.one_way else ('long', 'short')):
+                raise ValueError('Expected a matching open order')
+            self.data = {'contract_code': req.symbol, 'order_id': oid}
+        else:
+            raise UnsupportedError(req.operation)
+
+    async def send(self) -> list[Ack]:
+        cancel = isinstance(self.req, m.CancelOrder)
+        path = '/v5/trade/cancel_order' if cancel else '/v5/trade/order'
+        status, reply = await self.api.request(path, self.data)
+        if status != 200 or reply.get('code') != 200:
+            if status < 500 and reply.get('code') in (1066, 1067):
+                return [Ack('rejected', code=str(reply['code']))]
+            return [Ack()]
+        item = row(reply.get('data'))
+        oid = order_id(decimal_string(item.get('order_id')))
+        leg = self.items[0]
+        if (
+            (cancel and leg.order_id != oid)
+            or (not cancel and str(item.get('client_order_id')) != leg.client_id)
+            or item.get('contract_code', self.symbol) != self.symbol
+        ):
+            return [Ack()]
+        return [Ack('accepted', oid, '200')]

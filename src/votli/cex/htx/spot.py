@@ -1,0 +1,232 @@
+"""HTX cash spot. Resolve the working spot account without exposing its ID."""
+
+from votli import models as m
+from votli.cex.common import Row, number, positive
+from votli.cex.fees import rates, schedule
+from votli.cex.htx import market
+from votli.cex.htx.client import Client, public
+from votli.cex.orders import Ack
+from votli.cex.rest import decimal_string, one, row, rows, text
+from votli.cex.runtime import order_id
+from votli.cex.spot import models as s
+from votli.cex.spot import records
+from votli.cex.spot.base import Spot, supported
+
+
+PATH = '/v1/order/orders/'
+STATES = {
+    'submitted': 'live',
+    'partial-filled': 'partially_filled',
+    'filled': 'filled',
+    'partial-canceled': 'canceled',
+    'canceled': 'canceled',
+}
+
+
+def size(item: Row, key: str) -> str:
+    return decimal_string(item.get(key))
+
+
+def side(item: Row) -> str:
+    return text(item.get('type')).split('-', 1)[0]
+
+
+def receipt(status: int, reply: Row, oid: str | None = None) -> Ack:
+    if status == 200 and reply.get('status') == 'ok':
+        actual = order_id(decimal_string(reply.get('data')))
+        if not oid or actual == oid:
+            return Ack('accepted', actual)
+    code = reply.get('err-code')
+    if (
+        status < 500
+        and reply.get('status') == 'error'
+        and code
+        in (
+            'order-value-min-error',
+            'order-limitorder-price-error',
+            'order-accountbalance-error',
+            'order-amounttoobig',
+            'invalid-parameter',
+        )
+    ):
+        return Ack('rejected', code=str(code))
+    return Ack()
+
+
+class HTXSpot(Spot):
+    name = 'htx'
+    capabilities = supported(
+        recent_trades_limit=100,
+        book_limit=100,
+        intervals=market.INTERVALS,
+        limit=1000,
+        buy=('quote',),
+        sell=('base',),
+    )
+    api: Client
+    fill_warning = 'Verify the account source on each HTX fill. Margin fills are excluded.'
+
+    def authorize(self) -> None:
+        self.api = Client(spot=True)
+
+    @staticmethod
+    async def _fees(symbol: str, *, spot: bool) -> Row:
+        data = one(
+            rows(
+                await Client(spot=spot).get(
+                    '/v2/reference/transact-fee-rate', symbols=symbol.lower()
+                )
+            )
+        )
+        if data.get('symbol') != symbol.lower():
+            raise ValueError('Unexpected HTX fee symbol')
+        return schedule(symbol, [rates(data.get('actualMakerRate'), data.get('actualTakerRate'))])
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        items = rows((await public('/v1/common/symbols', spot=True)).get('data'))
+        return [i for i in items if not symbol or i.get('symbol') == symbol.lower()]
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        if entry.get('state') != 'online' or entry.get('api-trading') != 'enabled':
+            raise ValueError('Unavailable HTX spot pair')
+        pair: Row = {
+            key: text(entry.get(key)).upper()
+            for key in ('symbol', 'base-currency', 'quote-currency')
+        }
+        minimum = positive(size(entry, 'min-order-value'))
+        return s.Instrument(
+            **cls.pair(pair, 'symbol', 'base-currency', 'quote-currency'),
+            price_tick=s.precision(entry.get('price-precision')),
+            step=s.precision(entry.get('amount-precision')),
+            quote_step=s.precision(entry.get('value-precision')),
+            minimum=positive(size(entry, 'limit-order-min-order-amt')),
+            limit_max=positive(size(entry, 'limit-order-max-order-amt')),
+            market_min=positive(size(entry, 'sell-market-min-order-amt')),
+            market_max=positive(size(entry, 'sell-market-max-order-amt')),
+            min_notional=minimum,
+            market_min_notional=minimum,
+            market_max_notional=positive(size(entry, 'buy-market-max-order-value')),
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        return await market.ticker(symbol, spot=True)
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        return await market.book(req, spot=True)
+
+    async def _trades(self, req: m.GetRecentTrades) -> Row:
+        return await market.trades(req, spot=True)
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        return await market.candles(req.symbol, req.interval, req.limit, spot=True)
+
+    async def account_id(self) -> str:
+        data = rows(await self.api.get('/v1/account/accounts'))
+        account = one([i for i in data if i.get('type') == 'spot' and i.get('state') == 'working'])
+        return order_id(decimal_string(account.get('id')))
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        account = await self.account_id()
+        item = row(await self.api.get(f'/v1/account/accounts/{account}/balance'))
+        if str(item.get('id')) != account or item.get('type') != 'spot':
+            raise ValueError('HTX account mismatch')
+        result: dict[str, Row] = {}
+        for entry in rows(item.get('list')):
+            name = s.asset(entry.get('currency')).upper()
+            if asset and name != asset.upper():
+                continue
+            kind = text(entry.get('type'))
+            key = {'trade': 'free', 'frozen': 'locked'}.get(kind)
+            if key:
+                account_row = result.setdefault(name, {'asset': name})
+                if key in account_row:
+                    raise ValueError('Duplicate HTX balance')
+                account_row[key] = format(number(entry.get('balance')), 'f')
+        return list(result.values())
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        symbol = req.symbol.lower()
+        if isinstance(req, m.GetFills):
+            data = rows(await self.api.get('/v1/order/matchresults', symbol=symbol, size=req.limit))
+            return [
+                records.fill(
+                    i,
+                    req.symbol,
+                    trade='trade-id',
+                    order_key='order-id',
+                    price='price',
+                    qty='filled-amount',
+                    side=side(i),
+                    extra='filled-fees fee-currency created-at role source',
+                )
+                for i in records.scoped(data, symbol)
+                if text(i.get('source')).startswith('spot-')
+            ]
+        account = await self.account_id()
+        if isinstance(req, m.GetOrder):
+            data = [
+                row(
+                    await self.api.get(PATH + req.order_id)
+                    if req.order_id
+                    else await self.api.get(PATH + 'getClientOrder', clientOrderId=req.client_id)
+                )
+            ]
+        else:
+            data = rows(
+                await self.api.get(
+                    '/v1/order/openOrders', symbol=symbol, size=req.limit, **{'account-id': account}
+                )
+            )
+        if any(str(i.get('account-id')) != account for i in data):
+            raise ValueError('Order belongs to a different account')
+        return [
+            records.order(
+                i | {'side': side(i)},
+                req.symbol,
+                key='id',
+                client='client-order-id',
+                status='state',
+                quantity='amount',
+                filled='filled-amount' if 'filled-amount' in i else 'field-amount',
+                states=STATES,
+                unit='quote' if i.get('type') == 'buy-market' else 'base',
+                extra='source price type created-at filled-cash-amount field-cash-amount',
+            )
+            for i in records.scoped(data, symbol)
+        ]
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        typ = (
+            'market'
+            if req.order_type == 'market'
+            else 'limit-maker'
+            if req.post_only
+            else {'gtc': 'limit', 'fok': 'limit-fok', 'ioc': 'ioc'}[req.tif]
+        )
+        data: Row = {
+            'symbol': req.symbol.lower(),
+            'amount': req.quantity,
+            'source': 'spot-api',
+            'type': req.side + '-' + typ,
+            'client-order-id': client,
+        }
+        if req.price:
+            data['price'] = req.price
+        return data
+
+    async def preflight(self, req: s.PlaceOrder | s.CancelOrder, plan: Row) -> None:
+        await super().preflight(req, plan)
+        if req.submit and isinstance(req, s.PlaceOrder):
+            self.spot_id = await self.account_id()
+
+    async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
+        status, reply = await self.api.request(
+            PATH + 'place', payload | {'account-id': self.spot_id}
+        )
+        return receipt(status, reply)
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        self.normalize(symbol)
+        status, reply = await self.api.request(PATH + oid + '/submitcancel', {})
+        return receipt(status, reply, oid)

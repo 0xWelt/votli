@@ -17,7 +17,7 @@ Confirm the exchange and product explicitly. `vt --venue VENUE` defaults to USDT
 
 ### Cash spot
 
-Start with `vt --product spot capabilities`. Check `limitUnits`, `marketBuyUnits`, `marketSellUnits` and the actual pair's rules. Search with `market get-instruments` and use the exact spot symbol for `get-instrument`, `get-ticker` and `get-candles`. Do not guess a quote currency. Inspect `base` and `quote`. Always pass `--unit`. Limit quantity is in base units. For a market order, base names an asset quantity, quote names the amount to spend or receive. Bitget, Gate and MEXC require quote for a market buy and base for a market sell. Never convert or silently switch units.
+Start with `vt --product spot capabilities`. Check `limitUnits`, `marketBuyUnits`, `marketSellUnits` and the actual pair's rules. Search with `market get-instruments` and use the exact spot symbol for `get-instrument`, `get-ticker` and `get-candles`. Do not guess a quote currency. Inspect `base` and `quote`. Always pass `--unit`. Limit quantity is in base units. For a market order, base names an asset quantity, quote names the amount to spend or receive. Bitget, Gate, MEXC and HTX require quote for a market buy and base for a market sell. Never convert or silently switch units.
 
 ```sh
 vt --venue binance --product spot trade place-order --symbol BTCUSDT --side buy --order-type market --unit quote --quantity 20
@@ -32,7 +32,7 @@ Use `account get-balance` with an optional `--asset`. OKX and Bybit balances may
 
 Separate public data, authorized private reads, offline previews and explicitly approved live actions. Confirm venue, symbol, side, position side, margin mode, order type, quantity, unit, prices and protection. Never carry credentials, IDs, quantities or approval between venues.
 
-Use `vt --venue <venue> <module> <operation>`. Always name the venue even though the default is OKX. Put options after the operation. Use the full native `--symbol`. Use `--unit contract` on OKX, Gate, MEXC and KuCoin. Quantities on Binance, Bybit and Bitget require `--unit base`. One unit covers the entire order, batch or tier schedule. Check contract size, increments, bounds and totals. Confirm reference price, rounding and tolerance for any requested notional. Votli never converts units. Omit units on queries.
+Use `vt --venue <venue> <module> <operation>`. Always name the venue even though the default is OKX. Put options after the operation. Use the full native `--symbol`. Use `--unit contract` on OKX, Gate, MEXC, KuCoin and HTX. Quantities on Binance, Bybit and Bitget require `--unit base`. One unit covers the entire order, batch or tier schedule. Check contract size, increments, bounds and totals. Confirm reference price, rounding and tolerance for any requested notional. Votli never converts units. Omit units on queries.
 
 In either position mode, verify the preview's `effect` for each single order.
 
@@ -169,6 +169,12 @@ Check both `possiblyTruncated` and the warning on open orders. A contract open-o
 ### KuCoin Classic
 
 Use `XBTUSDTM` for the native BTC perpetual and `BTC-USDT` for spot. Ask the owner to use the key version (2 or 3) shown in their key settings during login. Never infer it from the endpoint version. For futures entries, `entryLeverageRequired` means an explicit whole `--leverage` is mandatory. Omit leverage for closes. Confirm the existing margin and position modes. A fixed attached TP and SL share one source, last by default. Inspect open stops and fills separately. Funding history covers the latest 30 days at most. Spot balances cover the trading account.
+
+### HTX
+
+Use `BTC-USDT` with USDT-M V5 and `BTCUSDT` with spot. The futures contract catalog supplies a minimum and a step. A null maximum means the public check cannot verify the per-order ceiling. The HTX mark is the latest one-minute mark candle close, timestamped at bar start. Verify the current position mode. A futures order may attach fixed TP or SL with market or limit execution. Use `get-open-algo-orders` to inspect TP, SL and paired orders. Select `--trigger` or `--trailing` for those distinct lists. Check the truncation flag. Execution details cover up to three days.
+
+Use the working spot account only. A spot receipt must resolve to that account before cancellation. Check fill source and remember that a client ID can expire earlier than the exchange order ID.
 
 ## Fixed protection
 
