@@ -38,3 +38,5 @@ The [Classic execution endpoints](https://www.bitget.com/docs/catalog/classic-co
 Use `USDC-FUTURES`, `marginCoin=USDC` and `PERP` symbols together. Check [contract details](https://www.bitget.com/api-doc/contract/market/Get-All-Symbols-Contracts) and never substitute `USDT-FUTURES`.
 
 [Classic cash fills](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Fills) page by `idLessThan` using the trade ID. Preserve the native fee breakdown and timestamps. Check `createdMs` for the archive window.
+
+Follow [spot order history](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-History-Orders) with normal-order filtering and the order ID cursor. Its market sell size documentation differs from [order detail](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Order-Info). Verify the unit by ID.

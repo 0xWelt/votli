@@ -54,6 +54,7 @@ class KuCoinSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         fill_history=True,
+        order_history=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=market.CASH,
@@ -114,6 +115,41 @@ class KuCoinSpot(Spot):
             if i.get('type') == 'trade' and (not asset or i.get('currency') == asset.upper())
         ]
 
+    async def order_history(self, symbol: str) -> Row:
+        path = ORDERS + '/done'
+        archive = records.OrderHistory(symbol, path, 'lastUpdatedAt')
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            params: Row = {
+                'symbol': symbol,
+                'startAt': archive.start,
+                'endAt': archive.end - 1,
+                'limit': 100,
+            }
+            if cursor:
+                params['lastId'] = cursor
+            data = row(await self.api.get(path, **params))
+            items = rows(data.get('items'))
+            if len(items) > 100:
+                raise ValueError('Oversized KuCoin order page')
+            if len(items) < 100:
+                return items, None
+            # HF done uses a numeric cursor independent of the exchange order ID.
+            token = records.reference(data, 'lastId')
+            if not token.isascii() or not token.isdigit() or int(token) <= 0:
+                raise ValueError('Invalid KuCoin done cursor')
+            return items, token
+
+        async for items in records.pages(page):
+            for item in records.scoped(items, symbol):
+                if item.get('active') is not False or item.get('tradeType') != 'TRADE':
+                    raise ValueError('Unexpected KuCoin closed spot order')
+                archive.add(normalize(item, symbol))
+        return archive.report() | {
+            'scope': 'completed',
+            'warning': 'Closed orders by update time. Cancellations are retained for two days and fills for seven. Check active orders separately.',
+        }
+
     async def fill_history(self, symbol: str) -> Row:
         path = '/api/v1/hf/fills'
         archive = records.FillHistory(symbol, path, 'createdAt')
@@ -154,26 +190,10 @@ class KuCoinSpot(Spot):
             data = [row(await self.api.get(ORDERS + '/' + key, symbol=req.symbol))]
         else:
             data = rows(await self.api.get(ORDERS + '/active', symbol=req.symbol))
-        result = []
-        for item in records.scoped(data, req.symbol)[: getattr(req, 'limit', 1)]:
-            state = status(item)
-            quote = item.get('type') == 'market' and not number(item.get('size'))
-            result.append(
-                records.order(
-                    item | {'status': state},
-                    req.symbol,
-                    key='id',
-                    client='clientOid',
-                    status='status',
-                    quantity='funds' if quote else 'size',
-                    unit='quote' if quote else 'base',
-                    filled='dealSize',
-                    states={state: state},
-                    validate=identifier,
-                    extra='price type dealFunds fee feeCurrency createdAt updatedAt',
-                )
-            )
-        return result
+        return [
+            normalize(item, req.symbol)
+            for item in records.scoped(data, req.symbol)[: getattr(req, 'limit', 1)]
+        ]
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {
@@ -196,3 +216,21 @@ class KuCoinSpot(Spot):
         return await self.api.write(
             Call(ORDERS + '/' + oid, {'symbol': symbol}, method='DELETE'), symbol, oid=oid
         )
+
+
+def normalize(item: Row, symbol: str) -> Row:
+    state = status(item)
+    quote = item.get('type') == 'market' and not number(item.get('size'))
+    return records.order(
+        item | {'status': state},
+        symbol,
+        key='id',
+        client='clientOid',
+        status='status',
+        quantity='funds' if quote else 'size',
+        unit='quote' if quote else 'base',
+        filled='dealSize',
+        states={state: state},
+        validate=identifier,
+        extra='price type dealFunds fee feeCurrency createdAt updatedAt lastUpdatedAt',
+    )

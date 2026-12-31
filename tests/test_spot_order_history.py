@@ -15,6 +15,8 @@ from votli import create_exchange
 from votli.cex.spot import records
 
 from tests import spot_fixtures as fx
+from tests import test_kucoin as ku
+from tests import test_mexc as mx
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -189,3 +191,150 @@ def test_order_history_python(monkeypatch: pytest.MonkeyPatch) -> None:
             assert result.final['windowField'] == 'cTime'
 
     asyncio.run(check())
+
+
+def bitget(oid: int) -> Row:
+    return fx.record('bitget') | {
+        'orderId': str(oid),
+        'cTime': str(START + oid),
+        'tpslType': 'normal',
+        'status': 'filled',
+        'orderType': 'market',
+        'size': '0.1',
+        'baseVolume': '0.2',
+        'userId': 'sensitive',
+    }
+
+
+def test_bitget_order_ids(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = private(monkeypatch, 'bitget')
+    api.reply(
+        fx.bitget([bitget(i) for i in range(2, 102)]), fx.bitget([bitget(1) | {'side': 'sell'}])
+    )
+    assert run(command('bitget'), '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 101
+    assert report['data'][0]['quantityUnit'] == 'quote'
+    assert report['data'][-1]['quantityUnit'] is None
+    assert 'sensitive' not in str(report)
+    assert api.params(1)['idLessThan'] == ['2']
+    assert api.params(1)['tpslType'] == ['normal']
+    assert urlsplit(api.calls[0][1]).path == '/api/v2/spot/trade/history-orders'
+
+
+def ku_order(oid: int) -> Row:
+    return ku.SO | {
+        'id': 'A' + str(oid),
+        'cancelExist': True,
+        'active': False,
+        'tradeType': 'TRADE',
+        'type': 'market',
+        'size': '0',
+        'funds': '12',
+        'dealSize': '0.1',
+        'createdAt': START - 1000,
+        'lastUpdatedAt': START + oid,
+        'remark': 'sensitive',
+    }
+
+
+KU_ORDERS = ku.S + 'trade get-order-history --symbol BTC-USDT'
+MX_ORDERS = mx.S + 'trade get-order-history --symbol BTCUSDT'
+
+
+def test_kucoin_done_cursor(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'kucoin', 'api.kucoin.com')
+    api.login()
+    api.reply(
+        ku.good({'items': [ku_order(i) for i in range(101, 1, -1)], 'lastId': 51234}),
+        ku.good({'items': [ku_order(1)]}),
+    )
+    assert run(KU_ORDERS, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 101
+    assert report['windowField'] == 'lastUpdatedAt'
+    assert report['data'][0]['state'] == 'canceled'
+    assert report['data'][0]['quantityUnit'] == 'quote'
+    assert report['data'][0]['sz'] == '12'
+    assert report['data'][0]['accFillSz'] == '0.1'
+    assert 'two days' in report['warning']
+    assert 'sensitive' not in str(report)
+    assert api.params(1)['lastId'] == ['51234']
+    assert api.params(1)['endAt'] == [str(END - 1)]
+    assert urlsplit(api.calls[0][1]).path == '/api/v1/hf/orders/done'
+
+
+def test_mexc_quotes(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = Wire(monkeypatch, 'mexc', 'api.mexc.com')
+    api.login()
+    api.reply(
+        [
+            mx.SO
+            | {
+                'time': START,
+                'origQty': '0',
+                'type': 'MARKET',
+                'origQuoteOrderQty': '2',
+                'status': 'PARTIALLY_CANCELED',
+                'executedQty': '0.02',
+                'comment': 'sensitive',
+            }
+        ]
+    )
+    assert run(MX_ORDERS, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    item = report['data'][0]
+    assert item['quantityUnit'] == 'quote'
+    assert item['sz'] == '2'
+    assert item['fillUnit'] == 'base'
+    assert item['state'] == 'canceled'
+    assert 'sensitive' not in str(report)
+    assert urlsplit(api.calls[0][1]).path == '/api/v3/allOrders'
+    assert api.params()['startTime'] == [str(START)]
+    assert api.params()['endTime'] == [str(END - 1)]
+
+
+@pytest.mark.parametrize(
+    ('venue', 'host', 'cmd', 'page'),
+    [
+        ('mexc', 'api.mexc.com', MX_ORDERS, [mx.SO | {'time': END}]),
+        ('mexc', 'api.mexc.com', MX_ORDERS, [mx.SO | {'time': START, 'symbol': 'ETHUSDT'}]),
+        (
+            'bitget',
+            'api.bitget.com',
+            command('bitget'),
+            fx.bitget([bitget(1) | {'tpslType': 'tpsl'}]),
+        ),
+        ('bitget', 'api.bitget.com', command('bitget'), fx.bitget([bitget(1)] * 100)),
+        (
+            'kucoin',
+            'api.kucoin.com',
+            KU_ORDERS,
+            ku.good({'items': [ku_order(1) | {'tradeType': 'MARGIN_TRADE'}]}),
+        ),
+        (
+            'kucoin',
+            'api.kucoin.com',
+            KU_ORDERS,
+            ku.good({'items': [ku_order(1) | {'active': True}]}),
+        ),
+        (
+            'kucoin',
+            'api.kucoin.com',
+            KU_ORDERS,
+            ku.good({'items': [ku_order(i) for i in range(1, 101)], 'lastId': 'A1'}),
+        ),
+    ],
+)
+def test_foreign_and_invalid(
+    monkeypatch: pytest.MonkeyPatch, venue: str, host: str, cmd: str, page: object
+) -> None:
+    api = Wire(monkeypatch, venue, host)
+    api.login()
+    api.reply(page)
+    assert run(cmd + ' --export-dir .', '') == 1
+    assert not list(Path().glob('*.json'))
