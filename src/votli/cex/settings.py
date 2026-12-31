@@ -12,7 +12,7 @@ from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exi
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from votli.cex.base import CEX
+    from votli.cex.base import Perpetual
 
 
 def leverage(value: object) -> str:
@@ -115,7 +115,7 @@ async def change(
     return receipt_exit(result.status)
 
 
-async def operate(venue: CEX, req: m.GetLeverage | m.SetLeverage) -> int:
+async def operate(venue: Perpetual, req: m.GetLeverage | m.SetLeverage) -> int:
     adapter = venue.settings
     plan: Row = {
         'venue': venue.name,
@@ -164,7 +164,7 @@ async def operate(venue: CEX, req: m.GetLeverage | m.SetLeverage) -> int:
     )
 
 
-def scoped_symbol(venue: CEX, scope: str | None, symbol: str | None) -> str:
+def scoped_symbol(venue: Perpetual, scope: str | None, symbol: str | None) -> str:
     from votli.cex.base import InvalidRequestError
 
     if scope in ('symbol', 'order'):
@@ -181,7 +181,7 @@ def scoped_symbol(venue: CEX, scope: str | None, symbol: str | None) -> str:
     return ''
 
 
-async def margin_setting(venue: CEX, req: m.GetMarginMode | m.SetMarginMode) -> int:
+async def margin_setting(venue: Perpetual, req: m.GetMarginMode | m.SetMarginMode) -> int:
     scope = venue.capabilities.margin_mode_scope
     if isinstance(req, m.SetMarginMode) and req.scope != scope:
         raise UnsupportedError(f'Required scope is {scope}', capability='margin_mode_scope')
@@ -217,7 +217,7 @@ async def margin_setting(venue: CEX, req: m.GetMarginMode | m.SetMarginMode) -> 
     )
 
 
-async def position_setting(venue: CEX, req: m.GetPositionMode | m.SetPositionMode) -> int:
+async def position_setting(venue: Perpetual, req: m.GetPositionMode | m.SetPositionMode) -> int:
     caps = venue.capabilities
     scope = caps.position_mode_scope
     if isinstance(req, m.SetPositionMode) and req.scope != scope:
@@ -261,7 +261,7 @@ async def position_setting(venue: CEX, req: m.GetPositionMode | m.SetPositionMod
     )
 
 
-async def setting(venue: CEX, request: m.SettingRequest) -> int:
+async def setting(venue: Perpetual, request: m.SettingRequest) -> int:
     if isinstance(request, (m.GetPositionMode, m.SetPositionMode)):
         return await position_setting(venue, request)
     if isinstance(request, (m.GetMarginMode, m.SetMarginMode)):

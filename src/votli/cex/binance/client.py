@@ -30,6 +30,16 @@ class Endpoint:
     method: str = 'GET'
 
 
+SPOT_INFO = Endpoint(MARKET, 'spot_exchange_info', '/api/v3/exchangeInfo')
+SPOT_TICKER = Endpoint(MARKET, 'spot_ticker', '/api/v3/ticker/24hr')
+SPOT_BARS = Endpoint(MARKET, 'spot_bars', '/api/v3/klines')
+SPOT_ACCOUNT = Endpoint(ACCOUNT, 'spot_account', '/api/v3/account')
+SPOT_ORDER = Endpoint(TRADE, 'spot_order', '/api/v3/order')
+SPOT_OPEN = Endpoint(TRADE, 'spot_open', '/api/v3/openOrders')
+SPOT_FILLS = Endpoint(TRADE, 'spot_fills', '/api/v3/myTrades')
+SPOT_PLACE = Endpoint(TRADE, 'spot_place', '/api/v3/order', 'POST')
+SPOT_CANCEL = Endpoint(TRADE, 'spot_cancel', '/api/v3/order', 'DELETE')
+
 FUNDING = Endpoint(MARKET, 'funding_rate_history', '/fapi/v1/fundingRate')
 CANDLES = Endpoint(MARKET, 'klines', '/fapi/v1/klines')
 INFO = Endpoint(MARKET, 'exchange_information', '/fapi/v1/exchangeInfo')
@@ -61,6 +71,8 @@ CANCEL_ALL_ALGOS = Endpoint(
     TRADE, 'cancel_all_algo_open_orders', '/fapi/v1/algoOpenOrders', 'DELETE'
 )
 WRITES = (
+    SPOT_PLACE,
+    SPOT_CANCEL,
     CANCEL_ALL,
     CANCEL_ALL_ALGOS,
     SET_POSITION_MODE,
@@ -117,6 +129,13 @@ def validate_wire(expected: Row, params: dict[str, list[str]]) -> None:
 
 
 READS = (
+    SPOT_INFO,
+    SPOT_TICKER,
+    SPOT_BARS,
+    SPOT_ACCOUNT,
+    SPOT_ORDER,
+    SPOT_OPEN,
+    SPOT_FILLS,
     FUNDING,
     CANDLES,
     INFO,
@@ -136,6 +155,8 @@ READS = (
     KEY,
 )
 REQUIRED = {
+    SPOT_PLACE: {'symbol', 'side', 'type', 'new_client_order_id', 'new_order_resp_type'},
+    SPOT_CANCEL: {'symbol', 'order_id'},
     CANCEL_ALL: {'symbol'},
     CANCEL_ALL_ALGOS: {'symbol'},
     SET_POSITION_MODE: {'dual_side_position'},
@@ -179,7 +200,9 @@ async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params:
         raise NotSentError('Binance 请求与凭据不匹配')
     if endpoint in WRITES and not REQUIRED[endpoint].issubset(params):
         raise NotSentError('Binance 请求缺少字段')
-    root = WALLET if endpoint == KEY else FUTURES
+    if endpoint == SPOT_PLACE and (('quantity' in params) == ('quote_order_qty' in params)):
+        raise NotSentError('Specify one native spot size')
+    root = WALLET if endpoint == KEY or endpoint.path.startswith('/api/v3/') else FUTURES
     headers: dict[str, str] = {}
     query = encode(params)
     if endpoint in WRITES:

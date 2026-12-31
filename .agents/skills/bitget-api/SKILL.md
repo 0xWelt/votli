@@ -1,9 +1,15 @@
 ---
 name: bitget-api
-description: Use for Bitget Classic USDT futures, account queries, one-way and hedge-mode orders and reconciliation.
+description: Use for Bitget Classic cash spot and USDT perpetual orders, market rules, authorized account queries and receipt checks.
 ---
 
 # Bitget Classic V2
+
+## Cash spot
+
+Use `--venue bitget --product spot` for Classic spot. Market buys require quote amounts. Market sells and limits use base size. Preserve the native coin name even if its exchange symbol is uppercase. [Market](https://www.bitget.com/docs/catalog/classic-spot-market/classic-spot-market) · [Orders](https://www.bitget.com/docs/catalog/classic-spot-trade/classic-spot-trade) · [Assets](https://www.bitget.com/docs/catalog/classic-spot-account/classic-spot-account)
+
+## USDT perpetuals
 
 Follow the [Votli skill](../votli/SKILL.md). Select `--venue bitget` for Classic USDT-FUTURES. Check `vt --venue bitget capabilities` before composing an operation. Stop if the account uses an incompatible API. Never read or enter the passphrase. Confirm the symbol, position mode, margin mode and exact quantity. Pending conditional reads cover profit_loss orders, not other trigger families.
 

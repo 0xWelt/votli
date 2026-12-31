@@ -9,7 +9,7 @@ from votli.cex.runtime import RejectedError, emit, receipt_exit, require_termina
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.base import CEX
+    from votli.cex.base import Perpetual
     from votli.cex.common import Row
 
 
@@ -31,7 +31,7 @@ class CancelAll(ABC):
         return {'count': len(ids), 'orderIds': ids, 'possiblyTruncated': capped}
 
 
-async def cancel_all(venue: CEX, req: m.CancelAllOrders) -> int:
+async def cancel_all(venue: Perpetual, req: m.CancelAllOrders) -> int:
     kind = req.order_kind
     follow = {
         'ordinary': 'get-open-orders --ordinary-only',

@@ -1,7 +1,7 @@
 """Native Bitget USDT perpetual adapter."""
 
 from votli import models as m
-from votli.cex.base import CEX
+from votli.cex.base import Perpetual
 from votli.cex.bitget import market, read
 from votli.cex.bitget.cancel import NativeCancel
 from votli.cex.bitget.client import Client
@@ -13,7 +13,7 @@ from votli.cex.rest import identifier
 from votli.cex.runtime import emit
 
 
-class Bitget(CEX):
+class Bitget(Perpetual):
     name = 'bitget'
     settings = NativeSettings
     closing = NativeClose

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from decimal import Decimal
 
     from votli import models as m
-    from votli.cex.base import CEX
+    from votli.cex.base import Perpetual
     from votli.cex.common import Row
 
 
@@ -37,7 +37,7 @@ class Close(ABC):
     @abstractmethod
     async def send(self) -> Ack: ...
 
-    async def run(self, venue: CEX) -> int:
+    async def run(self, venue: Perpetual) -> int:
         req = self.req
         prefix = f'vt --venue {venue.name}'
         warning = 'Closes the entire selected position as it exists at execution. Check remaining orders, protection and fills separately. Never automatically retry.'

@@ -9,9 +9,11 @@ from typing import TYPE_CHECKING, Any, Literal, Never
 import typer
 from typer.main import get_command
 
-from votli import VENUES, __version__
+from votli import PRODUCTS, VENUES, __version__
 from votli import models as m
 from votli.cex.base import OPERATIONS, InvalidRequestError
+from votli.cex.runtime import UnsupportedError
+from votli.cex.spot import models as s
 
 
 if TYPE_CHECKING:
@@ -70,6 +72,7 @@ HELP = {
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
+    'asset': '按现货资产筛选，如 BTC',
     'unit': '原生数量单位，详见 vt capabilities',
     'side': 'buy 买入，sell 卖出',
     'order_kind': '必选。按合约全撤普通单、策略单、独立触发单或所有类型，以 cancelAllKinds 为准',
@@ -139,6 +142,16 @@ def normalize(args: list[str]) -> list[str]:
 def description(action: str, model: type[m.Request], caps: m.Capabilities) -> str:
     if not caps.supports(model):
         return '不支持此操作'
+    if isinstance(caps, s.Capabilities):
+        return {
+            'place_order': '现货买卖，显式指定基础币或计价币数量',
+            'get_balance': '查询现货账户资产',
+            'get_instrument': '现货交易对规格',
+            'get_instruments': '搜索现货交易对',
+            'get_open_orders': '查询现货普通挂单',
+            'get_ticker': '现货行情',
+            'cancel_order': '按订单号撤销一笔普通现货单',
+        }.get(action, COMMANDS[action])
     label = COMMANDS[action]
     if model is m.PlaceOrder and not caps.attached_protection:
         label = '原生限价或市价开平仓，无附带保护'
@@ -181,8 +194,9 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     return name != 'algo_client_id' or caps.algo_client_lookup
 
 
-def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: str) -> None:
-    caps = VENUES[venue].capabilities
+def register(
+    app: typer.Typer, action: str, model: type[m.Request], *, caps: m.Capabilities
+) -> None:
 
     def parse(**values: object) -> m.Request:
         for key in ('order_ids', 'tp_pct', 'tp_quantities'):
@@ -200,7 +214,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: st
     for name, field in model.model_fields.items():
         default = ... if field.is_required() else field.default
         annotation: Any = field.annotation
-        if name == 'unit':
+        if name == 'unit' and model is not s.PlaceOrder:
             annotation = (
                 Literal['base'] if caps.native_unit == m.QuantityUnit.BASE else Literal['contract']
             )
@@ -211,6 +225,8 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: st
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
         hint = HELP.get(name)
+        if model is s.PlaceOrder and name == 'unit':
+            hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
         if model is m.PlaceTriggerOrder and name == 'trigger_type':
             hint = '条件单价格依据，标记价或最新成交价'
         if model is m.SetPositionMode and name == 'position_mode':
@@ -233,37 +249,36 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: st
 
 
 @cache
-def command(venue: str) -> Any:
+def command(venue: str, product: str = 'usdt_perpetual') -> Any:
+    adapter = PRODUCTS[product][venue]
     app = typer.Typer(
         add_completion=False,
         pretty_exceptions_enable=False,
         rich_markup_mode=None,
-        help=f'vt [--venue {"|".join(VENUES)}] 命令。默认 OKX，交易默认预览。--skill-path 定位技能，--version 查看版本。',
+        help=f'vt [--venue {"|".join(VENUES)}] [--product usdt_perpetual|spot] 命令。默认 OKX 永续，交易默认预览。--skill-path 定位技能，--version 查看版本。',
         context_settings={'help_option_names': ['-h', '--help']},
     )
-    for name, group in OPERATIONS.items():
+    for name, group in adapter.operations.items():
         commands = typer.Typer(add_completion=False, rich_markup_mode=None)
         for action, model in group.items():
-            register(commands, action, model, venue=venue)
+            register(commands, action, model, caps=adapter.capabilities)
         app.add_typer(
             commands,
             name=name,
-            help={'market': '行情和合约规格', 'account': '账户和持仓', 'trade': '委托、策略和成交'}[
-                name
-            ],
+            help={'market': '行情和产品规格', 'account': '账户', 'trade': '委托和成交'}[name],
         )
 
-    @app.command(help=COMMANDS['skill'])
+    @app.command(help=COMMANDS['skill'], hidden=product == 'spot')
     def skill(operation: Literal['install', 'uninstall']) -> SimpleNamespace:
         if operation not in ('install', 'uninstall'):
             fail()
         return SimpleNamespace(action='skill', operation=operation)
 
-    @app.command(help=COMMANDS['login'])
+    @app.command(help=COMMANDS['login'], hidden=product == 'spot')
     def login() -> SimpleNamespace:
         return SimpleNamespace(action='login')
 
-    @app.command(help=COMMANDS['logout'])
+    @app.command(help=COMMANDS['logout'], hidden=product == 'spot')
     def logout() -> SimpleNamespace:
         return SimpleNamespace(action='logout')
 
@@ -271,7 +286,7 @@ def command(venue: str) -> Any:
     def capabilities() -> SimpleNamespace:
         return SimpleNamespace(action='capabilities')
 
-    @app.command(help=COMMANDS['status'])
+    @app.command(help=COMMANDS['status'], hidden=product == 'spot')
     def status() -> SimpleNamespace:
         return SimpleNamespace(action='status')
 
@@ -281,6 +296,10 @@ def command(venue: str) -> Any:
 def arguments(venue: CEX, args: list[str]) -> SimpleNamespace | m.Request:
     if not args:
         fail()
+    if len(args) >= 2 and args[0] in OPERATIONS:
+        op = args[1].replace('-', '_')
+        if op in OPERATIONS[args[0]] and op not in venue.operations.get(args[0], {}):
+            raise UnsupportedError('Unavailable for the selected product', capability=op)
     for flag in ('--version', '--skill-path'):
         if flag in args and args != [flag]:
             fail()
@@ -290,9 +309,12 @@ def arguments(venue: CEX, args: list[str]) -> SimpleNamespace | m.Request:
     if args == ['--skill-path']:
         return SimpleNamespace(action='skill_path')
     try:
-        parsed = command(venue.name).main(
+        prefix = 'vt' if venue.name == 'okx' else f'vt --venue {venue.name}'
+        if venue.product == 'spot':
+            prefix += ' --product spot'
+        parsed = command(venue.name, venue.product).main(
             args=normalize(args),
-            prog_name='vt' if venue.name == 'okx' else f'vt --venue {venue.name}',
+            prog_name=prefix,
             standalone_mode=False,
         )
         if not isinstance(parsed, (m.Request, SimpleNamespace)):

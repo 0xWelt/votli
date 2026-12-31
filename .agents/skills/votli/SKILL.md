@@ -1,6 +1,6 @@
 ---
 name: votli
-description: Use the vt CLI for OKX, Binance, Bybit, Bitget or Gate USDT perpetuals, native order previews, authorized account checks and reconciliation of trading receipts.
+description: Use the vt CLI for OKX, Binance, Bybit, Bitget or Gate cash spot and USDT perpetuals, native order previews, authorized account checks and reconciliation of trading receipts.
 ---
 
 # Votli
@@ -11,7 +11,24 @@ Run `vt --version` and stop unless it identifies Votli. Inspect `vt --help` and 
 
 Run `vt capabilities` offline for all venues or select one with `--venue`. Read `venues[venue].commands[module][operation]` using CLI names. Check `supported` and `access` (`public_read`, `private_read` or `write`) before choosing a command. A supported command may lack a requested feature. Inspect `nativeUnit`, `unitRequiredForQuantity`, `batchLimit`, `cancelLimit` and protection flags such as `attachedProtection` and `oco`. Check `marketOrder`, `limitOrder`, `batchProtection` and `algoClientLookup` separately. `partialAmend` permits changing price or total quantity alone. `amendReplacesOrder` warns that an edit creates a replacement. Creating an OCO does not imply `amendOco` support. Stop if the requested capability is missing. On exit 3, `error.capability` identifies the unavailable feature or operation in snake_case. This describes the installed adapter only. It does not check a contract, access an account or authorize trading.
 
-## Confirm intent
+## Select the product
+
+Confirm the exchange and product explicitly. `vt --venue VENUE` defaults to USDT perpetuals. Select cash with `vt --venue VENUE --product spot` before the module. Keep the flag on every follow-up, including lookups and cancellation. The same symbol can address two different products. Login, logout and local status operate at the venue level without a product selector. Never transfer approval between products.
+
+### Cash spot
+
+Start with `vt --product spot capabilities`. Check `limitUnits`, `marketBuyUnits`, `marketSellUnits` and the actual pair's rules. Search with `market get-instruments` and use the exact spot symbol for `get-instrument`, `get-ticker` and `get-candles`. Do not guess a quote currency. Inspect `base` and `quote`. Always pass `--unit`. Limit quantity is in base units. For a market order, base names an asset quantity, quote names the amount to spend or receive. Bitget and Gate require quote for a market buy and base for a market sell. Never convert or silently switch units.
+
+```sh
+vt --venue binance --product spot trade place-order --symbol BTCUSDT --side buy --order-type market --unit quote --quantity 20
+vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --order-type limit --unit base --quantity 0.001 --price 100000 --post-only
+```
+
+Preview an ordinary unleveraged order. Keep every live write behind explicit user approval, including cancellation. No contract, margin, borrowing, attached protection or position flags are available here. `--check` uses public rules only. Price-dependent filters and available funds can still cause rejection. Check available balances, open orders, recent fills and active requests first.
+
+Use `account get-balance` with an optional `--asset`. OKX and Bybit balances may reflect a unified wallet. Never treat wallet equity as spendable cash. Use `trade get-open-orders`, `trade get-order` with one `--order-id` or `--client-id`, and `trade get-fills`. Verify symbol, ID, funds and execution. Treat a missing unit as unknown. A venue's spot execution history can include other funding modes. Where `fundingModeVerified` is false, cross-check the order before attributing fills. Use `trade cancel-order --symbol SYMBOL --order-ids ID` for one separately authorized active cash order. Acknowledgement does not prove a fill. Follow the returned lookup on an uncertain result and never resubmit automatically.
+
+## Confirm perpetual intent
 
 Separate public data, authorized private reads, offline previews and explicitly approved live actions. Confirm venue, symbol, side, position side, margin mode, order type, quantity, unit, prices and protection. Never carry credentials, IDs, quantities or approval between venues.
 

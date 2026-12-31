@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from votli import envfile
 from votli import models as m
-from votli.cex.base import CEX
+from votli.cex.base import Perpetual
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, read, receipt
 from votli.cex.binance.cancel import NativeCancel
@@ -133,7 +133,7 @@ async def trade(args: m.WriteRequest) -> int:
     return exit_code
 
 
-class Binance(CEX):
+class Binance(Perpetual):
     name = 'binance'
     settings = NativeSettings
     cancellation = NativeCancel

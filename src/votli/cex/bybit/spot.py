@@ -1,0 +1,208 @@
+"""Bybit V5 spot, restricted to unleveraged orders in the unified account."""
+
+from votli import models as m
+from votli.cex.bybit import market
+from votli.cex.bybit.client import ORIGIN, Client, get
+from votli.cex.bybit.trade import rejected
+from votli.cex.candles import arrays
+from votli.cex.common import Row, positive
+from votli.cex.orders import Ack, Leg
+from votli.cex.rest import Call, fields, identifier, one, row, rows, text
+from votli.cex.spot import models as s
+from votli.cex.spot import records
+from votli.cex.spot.base import Spot, supported
+
+
+STATES = {
+    'New': 'live',
+    'PartiallyFilled': 'partially_filled',
+    'Filled': 'filled',
+    'Cancelled': 'canceled',
+    'PartiallyFilledCanceled': 'canceled',
+    'Rejected': 'rejected',
+    'Deactivated': 'canceled',
+}
+
+
+def spot(page: Row) -> list[Row]:
+    if page.get('category') != 'spot':
+        raise ValueError('Unexpected Bybit category')
+    return rows(page.get('list'))
+
+
+def normalize(item: Row, symbol: str) -> Row:
+    if item.get('isLeverage') != '0':
+        raise ValueError('Expected a Bybit cash order')
+    unit = (
+        {'baseCoin': 'base', 'quoteCoin': 'quote'}.get(str(item.get('marketUnit')))
+        if item.get('orderType') == 'Market'
+        else 'base'
+    )
+    return records.order(
+        item,
+        symbol,
+        client='orderLinkId',
+        status='orderStatus',
+        quantity='qty',
+        filled='cumExecQty',
+        states=STATES,
+        validate=identifier,
+        unit=unit,
+        extra='price orderType timeInForce marketUnit cumExecValue avgPrice',
+    )
+
+
+class BybitSpot(Spot):
+    name = 'bybit'
+    fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
+    capabilities = supported(
+        intervals=market.INTERVALS, limit=1000, buy=('base', 'quote'), sell=('base', 'quote')
+    )
+    validate_id = staticmethod(identifier)
+    api: Client
+
+    def authorize(self) -> None:
+        self.api = Client()
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        page = await get(
+            Call(
+                '/v5/market/instruments-info',
+                {'category': 'spot', **({'symbol': symbol} if symbol else {})},
+            )
+        )
+        if page.get('nextPageCursor'):
+            raise ValueError('Incomplete Bybit spot instruments')
+        return spot(page)
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        if entry.get('status') != 'Trading':
+            raise ValueError('Not a live spot pair')
+        lot = row(entry.get('lotSizeFilter'))
+        step = positive(lot.get('basePrecision'))
+        minimum = positive(lot.get('minOrderAmt'))
+        return s.Instrument(
+            **cls.pair(entry, 'symbol', 'baseCoin', 'quoteCoin'),
+            price_tick=positive(row(entry.get('priceFilter')).get('tickSize')),
+            step=step,
+            minimum=step,
+            limit_max=positive(lot.get('maxLimitOrderQty')),
+            maker_max=s.optional(lot.get('postOnlyMaxLimitOrderSize')),
+            market_max=positive(lot.get('maxMarketOrderQty')),
+            quote_step=positive(lot.get('quotePrecision')),
+            min_notional=minimum,
+            market_min_notional=minimum,
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        page = await get(Call('/v5/market/tickers', {'symbol': symbol, 'category': 'spot'}))
+        return fields(one(records.scoped(spot(page), symbol)), 'lastPrice bid1Price ask1Price')
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        page = await get(
+            Call(
+                '/v5/market/kline',
+                {
+                    'symbol': req.symbol,
+                    'category': 'spot',
+                    'interval': market.INTERVALS[req.interval],
+                    'limit': req.limit,
+                },
+            )
+        )
+        if page.get('category') != 'spot' or page.get('symbol') != req.symbol:
+            raise ValueError('Unexpected spot candle instrument')
+        return arrays(page.get('list'))
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        result = await self.api.get(
+            'account/wallet-balance', accountType='UNIFIED', **({'coin': asset} if asset else {})
+        )
+        account = one(rows(result.get('list')))
+        if account.get('accountType') != 'UNIFIED':
+            raise ValueError('Wrong Bybit account')
+        return [
+            fields(i, 'walletBalance locked spotBorrow') | {'asset': i.get('coin')}
+            for i in rows(account.get('coin'))
+        ]
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        params: Row = {'category': 'spot', 'symbol': req.symbol}
+        if isinstance(req, m.GetFills):
+            page = await self.api.get('execution/list', **params, limit=req.limit)
+            return [
+                records.fill(
+                    i,
+                    req.symbol,
+                    trade='execId',
+                    price='execPrice',
+                    qty='execQty',
+                    side=text(i.get('side')),
+                    validate=identifier,
+                    extra='execTime execFee feeCurrency execValue',
+                )
+                for i in records.scoped(spot(page), req.symbol)
+            ]
+        params['orderFilter'] = 'Order'
+        if isinstance(req, m.GetOrder):
+            params.update(
+                {'orderId': req.order_id} if req.order_id else {'orderLinkId': req.client_id}
+            )
+        else:
+            params.update(openOnly=0, limit=req.limit)
+        page = await self.api.get('order/realtime', **params)
+        data = records.scoped(spot(page), req.symbol)
+        if isinstance(req, m.GetOrder) and not data:
+            data = records.scoped(spot(await self.api.get('order/history', **params)), req.symbol)
+        return [normalize(item, req.symbol) for item in data]
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        data: Row = {
+            'category': 'spot',
+            'symbol': req.symbol,
+            'side': req.side.title(),
+            'qty': req.quantity,
+            'orderType': req.order_type.title(),
+            'orderLinkId': client,
+            'isLeverage': 0,
+            'orderFilter': 'Order',
+        }
+        if req.order_type == 'market':
+            data['marketUnit'] = req.unit + 'Coin'
+        else:
+            data.update(
+                price=req.price, timeInForce='PostOnly' if req.post_only else req.tif.upper()
+            )
+        return data
+
+    async def submit(self, path: str, payload: Row, leg: Leg) -> Ack:
+        status, raw = await Call('/v5/order/' + path, method='POST', payload=payload).send(
+            ORIGIN, self.api.sign
+        )
+        data = row(raw)
+        code = data.get('retCode')
+        if status != 200 or type(code) is not int or code != 0:
+            return rejected(code) if status < 500 else Ack()
+        result = row(data.get('result'))
+        if (
+            result.get('category', 'spot') != 'spot'
+            or result.get('symbol', payload['symbol']) != payload['symbol']
+        ):
+            return Ack()
+        oid = identifier(text(result.get('orderId')))
+        if (leg.order_id and oid != leg.order_id) or (
+            leg.client_id and result.get('orderLinkId') != leg.client_id
+        ):
+            return Ack()
+        return Ack('accepted', oid, '0')
+
+    async def place(self, _req: s.PlaceOrder, payload: Row, client: str) -> Ack:
+        return await self.submit('create', payload, Leg(client_id=client))
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        return await self.submit(
+            'cancel',
+            {'category': 'spot', 'symbol': symbol, 'orderId': oid, 'orderFilter': 'Order'},
+            Leg(order_id=oid),
+        )

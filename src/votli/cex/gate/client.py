@@ -28,7 +28,7 @@ class Client:
         stamp = str(time.time_ns() // 1_000_000_000)
         message = '\n'.join((method, path, query, hashlib.sha512(body).hexdigest(), stamp))
         return {
-            **DECIMAL,
+            **(DECIMAL if path.startswith(PREFIX) else {}),
             'KEY': self.key,
             'Timestamp': stamp,
             'SIGN': hmac.digest(self.secret.encode(), message.encode(), 'sha512').hex(),

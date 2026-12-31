@@ -66,6 +66,12 @@ jobs:
               vt --venue "$venue" trade place-order --symbol "$symbol" --side buy --position-side short \
                 --margin-mode cross --unit "$unit" --quantity 1 --order-type market | \
                 jq -e --arg v "$venue" --arg u "$unit" '.ok and .status == "preview" and .venue == $v and .quantityUnit == $u'
+              if [ "$venue" = okx ]; then symbol=BTC-USDT; fi
+              vt --venue "$venue" --product spot capabilities | jq -e --arg v "$venue" \
+                '.ok and .product == "spot" and .venues[$v].commands.trade["place-order"].supported and (.venues[$v].commands.trade["close-position"].supported | not)'
+              vt --venue "$venue" --product spot trade place-order --symbol "$symbol" --side buy \
+                --unit quote --quantity 20 --order-type market | \
+                jq -e --arg v "$venue" '.ok and .status == "preview" and .product == "spot" and .venue == $v and .quantityUnit == "quote" and .scope == "cash"'
             done
             mkdir -p "$RUNNER_TEMP/isolated-home"
             HOME="$RUNNER_TEMP/isolated-home" vt skill install
