@@ -145,6 +145,7 @@ class Ack:
 
 
 class Orders(ABC):
+    lookup_suffix: str = ''
     venue: ClassVar[str]
     instrument: ClassVar[Callable[[str], Awaitable[m.Instrument]]]
     ticker: ClassVar[Callable[[str], Awaitable[Row]]]
@@ -270,7 +271,7 @@ class Orders(ABC):
                     option = 'id' if self.algo else 'order-id'
                     flag = option if oid else 'client-id'
                     ref['lookup'] = (
-                        f'{prefix}get-{which}order --symbol {self.symbol} --{which}{flag} {oid or leg.client_id}'
+                        f'{prefix}get-{which}order --symbol {self.symbol} --{which}{flag} {oid or leg.client_id}{self.lookup_suffix}'
                     )
                 else:
                     ref['lookup'] = f'{prefix}get-open-{which}orders --symbol {self.symbol}'

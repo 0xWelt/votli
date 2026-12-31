@@ -11,6 +11,7 @@ from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, read, receipt
 from votli.cex.binance.fields import client_id
 from votli.cex.binance.settings import NativeSettings
+from votli.cex.binance.trigger import NativeTrigger
 from votli.cex.common import number, positive, references
 from votli.cex.runtime import UnsupportedError, emit, hidden_input, require_terminal
 
@@ -132,6 +133,7 @@ async def trade(args: m.WriteRequest) -> int:
 class Binance(CEX):
     name = 'binance'
     settings = NativeSettings
+    trigger = NativeTrigger
     capabilities = m.Capabilities(
         position_mode_scope='account',
         position_mode_reference=False,
@@ -159,6 +161,7 @@ class Binance(CEX):
                 m.GetPositions,
                 m.GetBills,
                 m.PlaceOrder,
+                m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.GetOrder,
                 m.GetOpenOrders,
@@ -179,6 +182,7 @@ class Binance(CEX):
         market_order=True,
         partial_amend=True,
         limit_order=True,
+        trigger_direction='explicit',
         post_only=True,
         reduce_only=True,
         hedge_reduce_only_via='position-side',

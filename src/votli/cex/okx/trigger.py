@@ -1,0 +1,68 @@
+import time
+from typing import TYPE_CHECKING
+
+from votli.cex.common import positive
+from votli.cex.okx import algos, queries
+from votli.cex.okx import client as api
+from votli.cex.okx.order import check_size, price, product_terms
+from votli.cex.orders import Ack, amount
+from votli.cex.trigger import Trigger
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+
+
+class NativeTrigger(Trigger):
+    auth: api.Auth
+
+    def __init__(self, req: m.PlaceTriggerOrder):
+        super().__init__(req)
+        self.payload = {
+            'instId': self.symbol,
+            'tdMode': req.margin_mode,
+            'side': req.side,
+            'posSide': 'net' if req.one_way else req.position_side,
+            'ordType': 'trigger',
+            'sz': amount(req.quantity),
+            'triggerPx': self.trigger,
+            'triggerPxType': req.trigger_type,
+            'orderPx': amount(req.price) if req.price is not None else '-1',
+            'algoClOrdId': self.client_id,
+        }
+        if req.one_way and req.action == 'close':
+            self.payload['reduceOnly'] = True
+
+    async def check(self) -> str:
+        product = api.one(await api.get(api.INSTRUMENTS, instType='SWAP', instId=self.symbol))
+        spec = product_terms(self.symbol, product, action=self.req.action)
+        check_size(self.req.quantity, spec, market=self.req.order_type == 'market')
+        if positive(self.req.quantity) > positive(product.get('maxTriggerSz')):
+            raise ValueError('Above OKX trigger limit')
+        price(self.trigger, spec)
+        if self.req.price is not None:
+            price(self.req.price, spec)
+        if self.mark:
+            tick = api.one(await queries.scoped(api.MARK, self.symbol, instType='SWAP'))
+        else:
+            tick = api.one(await queries.scoped(api.TICKER, self.symbol))
+        if abs(time.time_ns() // 1_000_000 - positive(tick.get('ts'))) > 10000:
+            raise ValueError('Stale trigger price')
+        return self.check_direction(tick.get('markPx' if self.mark else 'last'))
+
+    async def prepare(self) -> None:
+        from votli.cex.okx.adapter import credentials, verify_mode
+
+        self.auth = credentials('OKX')
+        await verify_mode(self.child, self.auth)
+        if self.req.action == 'close':
+            await algos.check_capacity(self.req, self.auth, self.payload, None)
+
+    async def send(self) -> Ack:
+        response = await api.post(api.ALGO, self.auth, [self.payload], receipt={})
+        data = algos.outcome(self.payload, response)
+        return Ack(
+            str(data['status']),
+            str(data['algoId']) if 'algoId' in data else None,
+            str(data['sCode']),
+        )

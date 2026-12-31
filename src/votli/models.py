@@ -133,6 +133,7 @@ class GetOpenOrders(Recent):
 
 
 class GetOpenAlgoOrders(Recent):
+    trigger: bool = False
     action: ClassVar = 'algos'
 
 
@@ -170,6 +171,7 @@ class GetOrder(Symbol):
 
 
 class GetAlgoOrder(Symbol):
+    trigger: bool = False
     action: ClassVar = 'algo-detail'
     algo_id: str | None = None
     algo_client_id: str | None = None
@@ -276,6 +278,28 @@ class LimitPolicy(Model):
         return self.time_in_force or 'gtc'
 
 
+class PlaceTriggerOrder(Single):
+    side: Literal['buy', 'sell']
+    order_type: Literal['market', 'limit']
+    price: Amount | None = None
+    trigger_type: Literal['last', 'mark']
+    trigger_direction: Literal['up', 'down']
+    trigger_price: Amount
+    reduce_only: bool = False
+
+    @property
+    def action(self) -> str:
+        return 'open' if self.side == side(self.position_side, opening=True) else 'close'
+
+    def underlying(self) -> PlaceOrder:
+        # Reuse validation of the child. This is never an executable fallback.
+        return PlaceOrder.model_validate(
+            self.model_dump(
+                exclude={'trigger_direction', 'trigger_price', 'trigger_type', 'submit', 'check'}
+            )
+        )
+
+
 class PlaceOrder(Single, LimitPolicy):
     reduce_only: bool = False
     side: Literal['buy', 'sell']
@@ -345,6 +369,7 @@ class AmendAlgoOrder(PlaceAlgoOrder):
 
 
 class CancelAlgoOrder(PositionedWrite):
+    trigger: bool = False
     action: ClassVar = 'cancel-algo'
     algo_id: str
 
@@ -387,6 +412,8 @@ class Capabilities(Model):
     isolated_hedge_leverage: Literal['shared', 'per-side', 'both-or-side'] | None = None
     market_order: bool = False
     limit_order: bool = False
+    trigger_filter: bool = False
+    trigger_direction: Literal['explicit', 'inferred'] | None = None
     reduce_only: bool = False
     hedge_reduce_only_via: Literal['position-side', 'trade-side', 'flag'] | None = None
     time_in_force: tuple[TimeInForce, ...] = ()
@@ -413,7 +440,12 @@ class Capabilities(Model):
 
     def check(self, request: Request) -> None:
         self.require(type(request))
-        if isinstance(request, LimitPolicy):
+        if isinstance(request, (GetOpenAlgoOrders, GetAlgoOrder)) and request.trigger:
+            _need(self.trigger_filter, 'trigger_filter')
+        if isinstance(request, PlaceTriggerOrder):
+            _need(self.trigger_direction is not None, 'trigger_direction')
+            self._check_order(request.underlying())
+        elif isinstance(request, LimitPolicy):
             self._check_policy(request)
         elif isinstance(request, SetLeverage):
             self._check_leverage(request)

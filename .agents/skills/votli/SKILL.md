@@ -107,6 +107,18 @@ Use `--post-only` only on limit orders. It applies to every batch or ladder leg.
 
 For limit orders, `--time-in-force gtc|ioc|fok` applies to every leg. GTC is the default. Choose it or `--post-only`, never both. IOC may fill partially before the remainder expires. FOK must fill in full or expire without a fill. Check fills on every leg even after a successful acknowledgement.
 
+## Native price triggers
+
+Use `trade place-trigger-order` for a single conditional entry or exit. Specify `--trigger-type last|mark`, `--trigger-direction up|down`, `--trigger-price` and `--order-type market|limit`. Only a limit child takes `--price`. Provide the same symbol, side, position side, position mode, margin mode, quantity and unit as for an ordinary order. Use `--reduce-only` for a close. A trigger does not attach protective legs.
+
+```sh
+vt --venue bybit trade place-trigger-order --symbol BTCUSDT --side buy --position-side long --margin-mode cross --quantity 0.002 --unit base --trigger-type mark --trigger-direction up --trigger-price 105000 --order-type limit --price 105100
+```
+
+Check the current reference before approval. Both the initial and final checks must leave the level ahead. OKX and Bitget infer direction when accepting the order, so a crossing in transit remains possible. Binance uses STOP or TAKE_PROFIT according to direction and side. These names alone do not imply a close. Verify exposure again after a one-way trigger fires.
+
+Use the returned `lookup`. For Bitget independent triggers add `--trigger` to `get-open-algo-orders` or `get-algo-order` to select normal plans. Its default protection query excludes them. Gate price orders have no client lookup. Verify expiry, the triggered child order, fills and position separately. To cancel a pending independent trigger with separate authority use `trade cancel-algo-order --symbol SYMBOL --algo-id ID --trigger`. Never submit the child yourself.
+
 ## Machine-readable results
 
 Parse stdout once as JSON, even on errors. Successful help, `--version` and `--skill-path` use plain text. Keep stderr separate for prompts and immediate live previews. The final object retains earlier previews and changes in `events`. Check `schemaVersion` (1), `venue`, `action`, `ok`, `status`, `exitCode` and `error`. An unresolved venue or operation can be null. Route failures by `error.code`, never by localized messages or the exchange's own `code`.

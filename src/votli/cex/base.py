@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from contextvars import Token
 
     from votli.cex.settings import Settings
+    from votli.cex.trigger import Trigger
 
 
 class InvalidRequestError(ValueError):
@@ -94,6 +95,7 @@ class Account(Module):
 
 
 class Trade(Module):
+    place_trigger_order = Operation(m.PlaceTriggerOrder)
     place_order = Operation(m.PlaceOrder)
     place_batch_orders = Operation(m.PlaceBatchOrders)
     place_ladder = Operation(m.PlaceLadder)
@@ -116,6 +118,7 @@ class CEX(ABC):
     name: ClassVar[str]
     capabilities: ClassVar[m.Capabilities]
     settings: ClassVar[type[Settings]]
+    trigger: ClassVar[type[Trigger]]
     validate_order_id = staticmethod(order_id)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -187,6 +190,8 @@ class CEX(ABC):
 
     def validate(self, request: m.Request) -> None:
         """Reject contradictory intent before transport or credential access."""
+        if isinstance(request, m.PlaceTriggerOrder):
+            self.validate(request.underlying())
         if isinstance(request, m.GetPositionHistory):
             request.window()
         if isinstance(request, m.Write) and request.submit and request.check:
@@ -242,6 +247,8 @@ class CEX(ABC):
                 self.validate_client_id(client)
 
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+        if isinstance(request, m.PlaceTriggerOrder):
+            return await self.trigger(request).run(self.name)
         if isinstance(request, (m.GetPositionMode, m.SetPositionMode)):
             from votli.cex.settings import position_setting
 
@@ -301,7 +308,7 @@ class CEX(ABC):
             event['positionMode'] = request.position_mode
             if isinstance(preview := event.get('cancelPreview'), str):
                 event['cancelPreview'] = preview + ' --position-mode one-way'
-        if isinstance(request, m.PlaceOrder):
+        if isinstance(request, (m.PlaceOrder, m.PlaceTriggerOrder)):
             event['effect'] = request.action
             if request.reduce_only:
                 event['reduceOnlyRequested'] = True

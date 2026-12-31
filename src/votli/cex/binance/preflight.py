@@ -105,12 +105,15 @@ async def strategy_snapshot(auth: BinanceAuth, symbol: str, item: Row, *, net: b
         or 'actualOrdId' in row
         or row['ordType'] not in ('stop', 'stop_market', 'take_profit', 'take_profit_market')
         or (
-            not row['reduceOnly']
-            if net
-            else row['side'] != side(str(row['posSide']), opening=False)
+            not item.get('trigger')
+            and (
+                not row['reduceOnly']
+                if net
+                else row['side'] != side(str(row['posSide']), opening=False)
+            )
         )
     ):
-        raise UnsupportedError('只撤销未触发的单个平仓止盈或止损策略')
+        raise UnsupportedError('仅撤销待触发策略，独立触发单需要 --trigger')
     orders = await read.pending(auth, symbol, strategy=True)
     listed = read.one([r for r in orders if r['algoId'] == item['algoId']])
     # Query and list responses have distinct optional metadata.

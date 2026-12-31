@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'place_trigger_order': '预览独立的价格触发开仓或平仓，明确触发方向及成交方式',
     'get_position_mode': '查询当前持仓模式及原生作用范围',
     'set_position_mode': '预览切换持仓模式，显式指定影响范围',
     'get_margin_mode': '查询保证金模式与实际作用范围',
@@ -61,6 +62,9 @@ COMMANDS = {
 HELP = {
     'time_in_force': '限价单有效期，默认 gtc，与 --post-only 互斥',
     'reduce_only': '要求只减仓，须显式选择平仓方向。双向模式的原生规则见 capabilities',
+    'trigger_price': '条件单触发价，须与委托价格分开指定',
+    'trigger_direction': 'up 上穿，down 下穿',
+    'trigger': '操作价格触发单。Bitget 查询 normal_plan 时也需此标志',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
@@ -103,6 +107,7 @@ def normalize(args: list[str]) -> list[str]:
             seen.add(flag)
             if flag in {
                 '--reduce-only',
+                '--trigger',
                 '--post-only',
                 '--submit',
                 '--check',
@@ -149,6 +154,8 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
 def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     if not caps.supports(model):
         return False
+    if name == 'trigger' and model in (m.GetOpenAlgoOrders, m.GetAlgoOrder):
+        return caps.trigger_filter
     if model is m.PlaceOrder:
         if name in ('tp', 'sl'):
             return caps.attached_protection
@@ -182,13 +189,15 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: st
             annotation = (
                 Literal['base'] if caps.native_unit == m.QuantityUnit.BASE else Literal['contract']
             )
-        elif name == 'trigger_type' and caps.dynamic_protection:
+        elif model is m.PlaceOrder and name == 'trigger_type' and caps.dynamic_protection:
             annotation = Literal['last']
         elif name == 'order':
             annotation = list[str]
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
         hint = HELP.get(name)
+        if model is m.PlaceTriggerOrder and name == 'trigger_type':
+            hint = '条件单价格依据，标记价或最新成交价'
         if model is m.SetPositionMode and name == 'position_mode':
             hint = '目标持仓模式，影响范围由 --scope 和交易所决定'
         if name == 'position_side' and model is m.SetLeverage:

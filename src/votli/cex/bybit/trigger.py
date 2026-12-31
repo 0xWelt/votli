@@ -1,0 +1,22 @@
+from typing import TYPE_CHECKING
+
+from votli.cex.bybit.trade import BybitOrders, basis
+from votli.cex.rest import Call, row
+from votli.cex.trigger import CheckedTrigger
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+
+
+class NativeTrigger(CheckedTrigger[BybitOrders]):
+    def __init__(self, req: m.PlaceTriggerOrder):
+        super().__init__(req)
+        self.orders = BybitOrders(self.child)
+        self.client_id = self.orders.items[0].client_id
+        self.payload = row(self.orders.call.payload) | {
+            'triggerDirection': 1 if self.up else 2,
+            'triggerBy': basis(req.trigger_type),
+            'triggerPrice': self.trigger,
+        }
+        self.orders.call = Call('/v5/order/create', method='POST', payload=self.payload)

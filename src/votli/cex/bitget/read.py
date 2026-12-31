@@ -66,18 +66,21 @@ async def detail(
     order_id: str | None,
     client_id: str | None = None,
     active_only: bool = False,
+    trigger: bool = False,
 ) -> Row:
     key = 'orderId' if order_id else 'clientOid'
     value = order_id or client_id
     params = {'symbol': symbol, key: value}
     if algo:
-        params['planType'] = 'profit_loss'
+        params['planType'] = 'normal_plan' if trigger else 'profit_loss'
         data = row(await api.get('order/orders-plan-pending', **params))
         found = scoped(data.get('entrustedList'), symbol)
         if not found and not active_only:
             data = row(await api.get('order/orders-plan-history', **params))
             found = scoped(data.get('entrustedList'), symbol)
         item = one(found)
+        if (item.get('planType') == 'normal_plan') != trigger:
+            raise ValueError('Mismatched Bitget plan type')
     else:
         item = one(scoped([await api.get('order/detail', **params)], symbol))
     if (
@@ -89,14 +92,18 @@ async def detail(
     return item
 
 
-async def pending(api: Client, symbol: str, limit: int, *, algo: bool) -> tuple[list[Row], bool]:
+async def pending(
+    api: Client, symbol: str, limit: int, *, algo: bool, trigger: bool = False
+) -> tuple[list[Row], bool]:
     params: Row = {'symbol': symbol, 'limit': limit}
     if algo:
-        params['planType'] = 'profit_loss'
+        params['planType'] = 'normal_plan' if trigger else 'profit_loss'
     data = row(
         await api.get('order/orders-plan-pending' if algo else 'order/orders-pending', **params)
     )
     entries = scoped(data.get('entrustedList'), symbol)
+    if trigger and any(i.get('planType') != 'normal_plan' for i in entries):
+        raise ValueError('Mismatched Bitget plan type')
     return [fields(i, ORDER) for i in entries], len(entries) >= limit
 
 
@@ -168,7 +175,12 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
             )
         else:
             record = await detail(
-                api, req.symbol, algo=True, order_id=req.algo_id, client_id=req.algo_client_id
+                api,
+                req.symbol,
+                algo=True,
+                order_id=req.algo_id,
+                client_id=req.algo_client_id,
+                trigger=req.trigger,
             )
         return {'data': [fields(record, ORDER)]}
     limit = recent_limit(req.limit, 100)
@@ -179,10 +191,15 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
         )
         return {'data': [fill(i) for i in entries], 'possiblyTruncated': len(entries) >= limit}
     data, truncated = await pending(
-        api, req.symbol, limit, algo=isinstance(req, m.GetOpenAlgoOrders)
+        api,
+        req.symbol,
+        limit,
+        algo=isinstance(req, m.GetOpenAlgoOrders),
+        trigger=isinstance(req, m.GetOpenAlgoOrders) and req.trigger,
     )
     if isinstance(req, m.GetOpenOrders) and not req.ordinary_only:
-        stops, more = await pending(api, req.symbol, limit, algo=True)
-        data.extend(stops)
-        truncated = truncated or more
+        for trigger in (False, True):
+            stops, more = await pending(api, req.symbol, limit, algo=True, trigger=trigger)
+            data.extend(stops)
+            truncated = truncated or more
     return {'data': data, 'possiblyTruncated': truncated}

@@ -196,11 +196,12 @@ class BybitOrders(Orders):
             ):
                 raise UnsupportedError('Bybit position mode mismatch', capability='position_mode')
             if self.algo:
-                if (
-                    current.get('orderStatus') != 'Untriggered'
-                    or current.get('reduceOnly') is not True
+                if current.get('orderStatus') != 'Untriggered' or (
+                    current.get('stopOrderType') != 'Stop'
+                    if isinstance(req, m.CancelAlgoOrder) and req.trigger
+                    else current.get('reduceOnly') is not True
                 ):
-                    raise ValueError('Expected an untriggered reduce-only order')
+                    raise ValueError('Expected an untriggered order of the requested kind')
                 if isinstance(req, m.AmendAlgoOrder) and (
                     current.get('stopOrderType') != 'Stop'
                     or current.get('orderType') != 'Market'
