@@ -17,6 +17,8 @@ class Gate(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetMarkPrice,
+                m.GetIndexPrice,
                 m.GetPermissions,
                 m.GetBalance,
                 m.GetPositions,
@@ -46,6 +48,7 @@ class Gate(CEX):
         cancel_limit=20,
         algo_client_lookup=False,
     )
+    _reference = staticmethod(market.reference)
     normalize_symbol = staticmethod(market.normalize)
     validate_client_id = staticmethod(client_id)
     _instrument = staticmethod(market.instrument)

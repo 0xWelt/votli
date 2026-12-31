@@ -82,6 +82,14 @@ class GetInstrument(Symbol):
     pass
 
 
+class GetMarkPrice(Symbol):
+    pass
+
+
+class GetIndexPrice(Symbol):
+    pass
+
+
 class GetTicker(Symbol):
     action: ClassVar = 'ticker'
 

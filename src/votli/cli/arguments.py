@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'get_mark_price': '查询交易所原生标记价',
+    'get_index_price': '查询交易所原生指数价',
     'skill': '管理 Votli 用户级 Agent Skill',
     'login': '选择交易所并更新明文配置，--venue 跳过选择',
     'logout': '选择并移除该所本地配置，--venue 跳过选择',

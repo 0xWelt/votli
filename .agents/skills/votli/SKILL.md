@@ -46,6 +46,8 @@ vt --venue binance trade place-order --symbol BTCUSDT --side buy --position-side
 
 Use `market get-instruments` for the current venue. Filter by exact `--base BTC` or a case-insensitive `--search BTC` substring of the native symbol. Both filters can be combined. `excluded` counts entries outside the supported product or with unusable rules. Verify `get-instrument` again before trading. A catalog entry does not imply account eligibility.
 
+Use `market get-mark-price` or `market get-index-price` with `--symbol` for a specific price source. Check `source`, `price`, `timestamp` (venue milliseconds, null when unavailable) and `receivedAt` (local milliseconds). A receipt time alone does not prove quote freshness.
+
 ## Inspect and reconcile
 
 | Module | Operations | Check |

@@ -6,7 +6,7 @@ from votli import envfile
 from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.common import Row, identify, positive, references
-from votli.cex.okx import algos, history, plans, queries, split
+from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import instrument, product_terms, protection
 from votli.cex.runtime import (
@@ -351,6 +351,8 @@ class OKX(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetMarkPrice,
+                m.GetIndexPrice,
                 m.GetPermissions,
                 m.GetBalance,
                 m.GetPositions,
@@ -385,6 +387,7 @@ class OKX(CEX):
         batch_limit=20,
         cancel_limit=20,
     )
+    _reference = staticmethod(market.reference)
     normalize_symbol = staticmethod(instrument)
     validate_client_id = staticmethod(client_id)
     _permissions = staticmethod(check_account)

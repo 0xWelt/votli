@@ -53,13 +53,18 @@ def parse_instrument(data: Row) -> m.Instrument:
     )
 
 
-async def ticker(symbol: str) -> Row:
+async def quote(symbol: str) -> Row:
     data = one(rows(await get(Call(PREFIX + 'tickers', {'contract': symbol}))))
     if data.get('contract') != symbol:
         raise ValueError('Gate ticker mismatch')
+    return data
+
+
+async def ticker(symbol: str) -> Row:
+    data = await quote(symbol)
     positive(data.get('last'))
     positive(data.get('mark_price'))
-    return fields(data, 'contract index_price funding_rate highest_bid lowest_ask') | {
+    return fields(data, 'contract index_price funding_rate highest_bid lowest_ask cur_time') | {
         'lastPrice': data['last'],
         'markPrice': data['mark_price'],
     }
@@ -67,3 +72,8 @@ async def ticker(symbol: str) -> Row:
 
 async def instruments() -> list[Row]:
     return rows(await get(Call(PREFIX + 'contracts')))
+
+
+async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    item = await quote(symbol)
+    return item.get('index_price' if index else 'mark_price'), item.get('cur_time')
