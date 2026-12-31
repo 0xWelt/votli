@@ -48,3 +48,5 @@ Use [finished spot orders](https://www.gate.com/docs/developers/apiv4/en/spot/#l
 [Spot account history](https://www.gate.com/docs/developers/apiv4/en/spot/#query-spot-account-transaction-history) takes seconds and returns millisecond entries. Prefer the account code and keep account changes separate from trade totals.
 
 [Patch a cash limit](https://www.gate.com/docs/developers/apiv4/en/spot/#amend-single-order) with explicit account and currency pair. Keep the new total above cumulative fills and check the returned order. Never use an empty protection object for an ordinary edit.
+
+Check the native [batch fields](https://www.gate.com/docs/developers/apiv4/en/spot/#batch-place-orders) separately for placement, amendment and cancellation. Each leg must identify the cash account and currency pair. Match results by text or exchange ID.

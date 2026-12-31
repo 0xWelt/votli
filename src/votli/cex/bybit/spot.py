@@ -7,7 +7,7 @@ from votli.cex.bybit import market
 from votli.cex.bybit.client import ORIGIN, Client, get
 from votli.cex.bybit.fees import fees
 from votli.cex.bybit.read import next_cursor
-from votli.cex.bybit.trade import rejected
+from votli.cex.bybit.trade import receipt, rejected
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack, Leg
@@ -78,6 +78,9 @@ class BybitSpot(Spot):
         order_history=True,
         bills=True,
         amend='partial',
+        batch_limit=10,
+        amend_batch_limit=10,
+        cancel_limit=10,
         recent_trades_limit=60,
         book_limit=1000,
         intervals=market.INTERVALS,
@@ -340,6 +343,39 @@ class BybitSpot(Spot):
 
     async def amend(self, req: s.AmendOrder, payload: Row) -> Ack:
         return await self.submit('amend', payload, Leg(order_id=req.order_id))
+
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+        action = (
+            'create'
+            if isinstance(req, s.PlaceBatchOrders)
+            else 'amend'
+            if isinstance(req, s.AmendBatchOrders)
+            else 'cancel'
+        )
+        entries = [{k: v for k, v in body.items() if k != 'category'} for body in bodies]
+        call = Call(
+            '/v5/order/' + action + '-batch',
+            method='POST',
+            payload={'category': 'spot', 'request': entries},
+        )
+        status, raw = await call.send(ORIGIN, self.api.sign)
+        data = row(raw)
+        code = data.get('retCode')
+        if status != 200 or type(code) is not int or code != 0:
+            return [rejected(code)] * len(legs) if status < 500 and not data.get('result') else []
+        result = row(data.get('result'))
+        items = rows(result.get('list'))
+        details = rows(row(data.get('retExtInfo')).get('list'))
+        if (
+            result.get('category', 'spot') != 'spot'
+            or len(items) != len(legs)
+            or len(details) != len(items)
+        ):
+            return []
+        return [
+            receipt(leg, item, detail.get('code'), req.symbol, product='spot')
+            for leg, item, detail in zip(legs, items, details, strict=True)
+        ]
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.submit(

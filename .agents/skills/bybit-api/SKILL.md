@@ -52,3 +52,5 @@ Use [order history](https://bybit-exchange.github.io/docs/v5/order/order-list) w
 For [unified account transactions](https://bybit-exchange.github.io/docs/v5/account/transaction-log), filter category and currency on every page. A positive fee is an expense. Spot category alone cannot establish cash funding.
 
 [Amend](https://bybit-exchange.github.io/docs/v5/order/amend-order) an unleveraged spot limit using the exchange ID. Success is an asynchronous receipt. Re-read the order before relying on the new price or size.
+
+For [batch entries](https://bybit-exchange.github.io/docs/v5/order/batch-place), [edits](https://bybit-exchange.github.io/docs/v5/order/batch-amend) and [cancellations](https://bybit-exchange.github.io/docs/v5/order/batch-cancel), bind each spot order reference to the corresponding extended result code.
