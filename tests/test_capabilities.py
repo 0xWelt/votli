@@ -1,0 +1,99 @@
+"""The offline command catalog follows the actual CEX bindings and venue flags."""
+
+import json
+from typing import TYPE_CHECKING
+from unittest.mock import Mock
+
+import pytest
+from pydantic.alias_generators import to_camel
+
+from votli import VENUES, envfile, transport
+from votli import models as m
+from votli.cex.base import OPERATIONS
+
+from tests.helpers import run, success
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@pytest.fixture(autouse=True)
+def no_access(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> Iterator[None]:
+    forbidden = Mock(side_effect=AssertionError('Unexpected I/O'))
+    for name in ('directory', 'project', 'load', 'load_binance', 'configured'):
+        monkeypatch.setattr(envfile, name, forbidden)
+    monkeypatch.setattr(transport, 'Pool', forbidden)
+    yield
+    forbidden.assert_not_called()
+    wire.credentials.assert_not_called()
+    wire.confirm.assert_not_called()
+    wire.connect.assert_not_called()
+
+
+def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run('capabilities', '') == 0
+    streams = capsys.readouterr()
+    assert not streams.err
+    data = json.loads(streams.out)
+    venues = data.pop('venues')
+    assert data == success('capabilities', None) | {
+        'defaultVenue': 'okx',
+        'scope': 'adapter',
+        'product': 'usdt_perpetual',
+        'orderPositionMode': 'hedge',
+        'accountChecked': False,
+        'instrumentChecked': False,
+    }
+    assert venues.keys() == VENUES.keys()
+    for name, adapter in VENUES.items():
+        entry = venues[name]
+        assert run(f'--venue {name} capabilities', '') == 0
+        assert json.loads(capsys.readouterr().out) == data | {
+            'venue': name,
+            'venues': {name: entry},
+        }
+        for key, value in adapter.capabilities.model_dump(mode='json').items():
+            assert entry[to_camel(key)] == value
+        assert entry['unitRequiredForQuantity'] == (name == 'binance')
+        assert entry['nativeUnit'] == ('contract' if name == 'okx' else 'base')
+        assert entry['commands'].keys() == OPERATIONS.keys()
+        unsupported = set()
+        for module, group in OPERATIONS.items():
+            commands = entry['commands'][module]
+            assert set(commands) == {action.replace('_', '-') for action in group}
+            for action, model in group.items():
+                op = commands[action.replace('_', '-')]
+                assert op['action'] == action
+                if issubclass(model, m.Write):
+                    assert op['access'] == 'write'
+                else:
+                    assert op['access'] == ('public_read' if module == 'market' else 'private_read')
+                if not op['supported']:
+                    unsupported.add(action)
+        assert unsupported == (
+            {'get_position_history', 'amend_algo_order', 'place_ladder'}
+            if name == 'binance'
+            else set()
+        )
+
+
+@pytest.mark.parametrize(
+    'command',
+    [
+        'capabilities --submit',
+        '--venue=binance capabilities --check',
+        'capabilities --venue okx',
+        '--venue invalid capabilities',
+        'capabilities trade place-order',
+        'capabilities --symbol BTCUSDT',
+        'capabilities --migrate',
+    ],
+)
+def test_invalid_usage(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run(command, '')
+    assert exc.value.code == 2
+    error = json.loads(capsys.readouterr().out)
+    assert error['error']['code'] == 'invalid_arguments'
+    assert 'venues' not in error

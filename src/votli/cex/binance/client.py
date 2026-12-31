@@ -1,0 +1,202 @@
+"""Binance signed REST. No redirect, fallback or automatic replay."""
+
+import hmac
+import json
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlencode
+
+from votli import transport
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+    from votli.envfile import BinanceAuth
+
+FUTURES = 'https://fapi.binance.com'
+WALLET = 'https://api.binance.com'
+MARKET = 'market'
+ACCOUNT = 'account'
+TRADE = 'trade'
+PERMISSIONS = 'permissions'
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    api: str
+    operation: str
+    path: str
+    method: str = 'GET'
+
+
+INFO = Endpoint(MARKET, 'exchange_information', '/fapi/v1/exchangeInfo')
+MARK = Endpoint(MARKET, 'mark_price', '/fapi/v1/premiumIndex')
+PRICE = Endpoint(MARKET, 'symbol_price_ticker_v2', '/fapi/v2/ticker/price')
+BOOK = Endpoint(MARKET, 'symbol_order_book_ticker', '/fapi/v1/ticker/bookTicker')
+CONFIG = Endpoint(ACCOUNT, 'futures_account_configuration', '/fapi/v1/accountConfig')
+BALANCE = Endpoint(ACCOUNT, 'futures_account_balance_v3', '/fapi/v3/balance')
+SYMBOL = Endpoint(ACCOUNT, 'symbol_configuration', '/fapi/v1/symbolConfig')
+INCOME = Endpoint(ACCOUNT, 'get_income_history', '/fapi/v1/income')
+POSITIONS = Endpoint(TRADE, 'position_information_v3', '/fapi/v3/positionRisk')
+PENDING = Endpoint(TRADE, 'current_all_open_orders', '/fapi/v1/openOrders')
+ALGOS = Endpoint(TRADE, 'current_all_algo_open_orders', '/fapi/v1/openAlgoOrders')
+ORDER = Endpoint(TRADE, 'query_order', '/fapi/v1/order')
+ALGO = Endpoint(TRADE, 'query_algo_order', '/fapi/v1/algoOrder')
+FILLS = Endpoint(TRADE, 'account_trade_list', '/fapi/v1/userTrades')
+PLACE = Endpoint(TRADE, 'new_order', '/fapi/v1/order', 'POST')
+BATCH = Endpoint(TRADE, 'place_multiple_orders', '/fapi/v1/batchOrders', 'POST')
+PROTECT = Endpoint(TRADE, 'new_algo_order', '/fapi/v1/algoOrder', 'POST')
+AMEND = Endpoint(TRADE, 'modify_order', '/fapi/v1/order', 'PUT')
+CANCEL = Endpoint(TRADE, 'cancel_order', '/fapi/v1/order', 'DELETE')
+CANCEL_BATCH = Endpoint(TRADE, 'cancel_multiple_orders', '/fapi/v1/batchOrders', 'DELETE')
+CANCEL_ALGO = Endpoint(TRADE, 'cancel_algo_order', '/fapi/v1/algoOrder', 'DELETE')
+WRITES = (PLACE, BATCH, PROTECT, AMEND, CANCEL, CANCEL_BATCH, CANCEL_ALGO)
+KEY = Endpoint(PERMISSIONS, 'get_api_key_permission', '/sapi/v1/account/apiRestrictions')
+
+
+def unique(pairs: list[tuple[str, object]]) -> Row:
+    result: Row = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Binance 响应包含重复字段')
+        result[key] = value
+    return result
+
+
+def invalid_constant(_value: str) -> None:
+    raise ValueError('Binance 响应包含非有限数值')
+
+
+@dataclass(frozen=True, repr=False)
+class Reply:
+    status: int
+    data: object
+
+
+class NotSentError(ValueError):
+    """Request rejected locally before any network operation."""
+
+
+def validate_wire(expected: Row, params: dict[str, list[str]]) -> None:
+    """Fail closed if encoding changes a signed field, type or unit."""
+    if any(len(v) != 1 for v in params.values()):
+        raise ValueError('Binance 重复的请求字段')
+    actual = {k: v[0] for k, v in params.items() if k not in ('signature', 'timestamp')}
+    allowed = {}
+    for key, value in expected.items():
+        head, *tail = key.split('_')
+        name = head + ''.join(word.capitalize() for word in tail)
+        allowed[name] = (
+            json.dumps(value, separators=(',', ':')) if isinstance(value, list) else str(value)
+        )
+    if allowed != actual:
+        raise ValueError('Binance 序列化结果不一致')
+
+
+READS = (
+    INFO,
+    MARK,
+    PRICE,
+    BOOK,
+    CONFIG,
+    BALANCE,
+    SYMBOL,
+    INCOME,
+    POSITIONS,
+    PENDING,
+    ALGOS,
+    ORDER,
+    ALGO,
+    FILLS,
+    KEY,
+)
+REQUIRED = {
+    PLACE: {'symbol', 'side', 'type', 'position_side', 'quantity', 'new_client_order_id'},
+    BATCH: {'batch_orders'},
+    CANCEL: {'symbol', 'order_id'},
+    CANCEL_BATCH: {'symbol', 'order_id_list'},
+    CANCEL_ALGO: {'algo_id'},
+    AMEND: {'symbol', 'order_id', 'price', 'quantity', 'side'},
+    PROTECT: {
+        'symbol',
+        'side',
+        'type',
+        'position_side',
+        'quantity',
+        'algo_type',
+        'trigger_price',
+        'client_algo_id',
+        'working_type',
+    },
+}
+
+
+def encode(params: Row) -> str:
+    fields: dict[str, str] = {}
+    for key, value in params.items():
+        first, *rest = key.split('_')
+        name = first + ''.join(word.capitalize() for word in rest)
+        if name in fields or name in {'signature', 'timestamp'}:
+            raise NotSentError('重复或保留的请求字段')
+        fields[name] = (
+            json.dumps(value, separators=(',', ':')) if isinstance(value, list) else str(value)
+        )
+    return urlencode(fields)
+
+
+async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params: object) -> Reply:
+    if endpoint not in (*READS, *WRITES) or (endpoint.api == MARKET) != (auth is None):
+        raise NotSentError('Binance 请求与凭据不匹配')
+    if endpoint in WRITES and not REQUIRED[endpoint].issubset(params):
+        raise NotSentError('Binance 请求缺少字段')
+    root = WALLET if endpoint == KEY else FUTURES
+    headers: dict[str, str] = {}
+    query = encode(params)
+    if endpoint in WRITES:
+        try:
+            validate_wire(params, parse_qs(query, keep_blank_values=True, strict_parsing=True))
+        except ValueError:
+            raise NotSentError('Binance 请求发出前校验失败') from None
+    signature = ''
+    if auth:
+        headers['X-MBX-APIKEY'] = auth.key
+        query += ('&' if query else '') + f'timestamp={time.time_ns() // 1_000_000}'
+        signature = hmac.digest(auth.secret.encode(), query.encode(), 'sha256').hex()
+        query += '&signature=' + signature
+    url = root + endpoint.path + ('?' + query if query else '')
+    try:
+        response = await transport.send(endpoint.method, url, headers)
+        data = json.loads(
+            response.content, object_pairs_hook=unique, parse_constant=invalid_constant
+        )
+        if auth:
+            body = json.dumps(data, ensure_ascii=False)
+            for secret in (auth.key, auth.secret, signature):
+                quoted = json.dumps(secret, ensure_ascii=False)
+                if quoted in body or (len(secret) >= 8 and quoted[1:-1] in body):
+                    raise ValueError('拒绝含凭据的响应')
+        return Reply(response.status, data)
+    except Exception:
+        raise ValueError('Binance 请求失败或响应无法核实') from None
+
+
+async def get(endpoint: Endpoint, auth: BinanceAuth | None = None, **params: object) -> object:
+    if endpoint.method != 'GET':
+        raise ValueError('只读查询必须使用 GET')
+    result = await request(endpoint, auth, **params)
+    if result.status != 200 or (isinstance(result.data, dict) and 'code' in result.data):
+        raise ValueError('Binance 拒绝查询或响应异常')
+    return result.data
+
+
+def row(value: object, symbol: str | None = None) -> Row:
+    if not isinstance(value, dict) or not value or (symbol and value.get('symbol') != symbol):
+        raise ValueError('Binance 响应缺失或合约不符')
+    return value
+
+
+def rows(value: object, symbol: str | None = None) -> list[Row]:
+    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+        raise ValueError('Binance 列表响应无效')
+    return [row(item, symbol) for item in value]

@@ -1,0 +1,173 @@
+"""Authorise one native action against fresh exchange state, without changing settings."""
+
+import time
+from typing import TYPE_CHECKING
+
+from votli.cex.binance import client as api
+from votli.cex.binance import market, read, request
+from votli.cex.binance.intent import CAUTION, native_number, targets
+from votli.cex.common import Row, identify, number, positive, remaining, side
+from votli.cex.runtime import UnsupportedError, emit
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+    from votli.envfile import BinanceAuth
+
+
+async def verify_mode(auth: BinanceAuth, symbol: str, requested: object) -> None:
+    config = api.row(await api.get(api.CONFIG, auth))
+    if config.get('dualSidePosition') is not True:
+        raise UnsupportedError('Binance 提交仅支持双向持仓，未修改账户模式')
+    if config.get('canTrade') is not True:
+        raise ValueError('无法确认 Binance 账户可交易')
+    if requested is not None:
+        if requested == 'isolated' and config.get('multiAssetsMargin') is not False:
+            raise UnsupportedError('逐仓须确认单资产模式，未修改设置')
+        if (await read.margin(auth, symbol)) != requested:
+            raise ValueError('指定保证金模式与合约设置不一致，未修改设置')
+
+
+def hedge_only(rows: list[Row]) -> None:
+    if any(row['posSide'] not in ('long', 'short') for row in rows):
+        raise ValueError('Binance 查询未确认双向持仓')
+
+
+async def capacity(auth: BinanceAuth, symbol: str, item: Row) -> None:
+    positions = await read.positions(auth, symbol)
+    hedge_only(positions)
+    pos = read.one([r for r in positions if r['posSide'] == item['posSide']])
+    available = positive(pos['pos'])
+    ordinary = await read.pending(auth, symbol)
+    strategies = await read.pending(auth, symbol, strategy=True)
+    hedge_only(ordinary + strategies)
+    for row in ordinary + strategies:
+        if row['posSide'] != item['posSide'] or row['side'] != item['side']:
+            continue
+        if row['closePosition']:
+            raise ValueError('已有动态全平委托，无法核实可用数量')
+        available -= remaining(row) if 'ordId' in row else positive(row['sz'])
+    # An intervening fill can shrink both the position and the open list.
+    fresh = await read.positions(auth, symbol)
+    hedge_only(fresh)
+    after = read.one([r for r in fresh if r['posSide'] == item['posSide']])
+    if positive(after['pos']) != positive(pos['pos']):
+        raise ValueError('核验期间仓位数量变化，未发送')
+    if positive(item['sz']) > available:
+        raise ValueError('扣除普通单与独立策略平仓余量后，剩余仓位不足')
+
+
+def amendment(current: Row, change: Row) -> Row:
+    if (
+        current['ordType'] != 'limit'
+        or current.get('origType') != 'LIMIT'
+        or current.get('timeInForce') != 'GTC'
+        or current.get('priceMatch') != 'NONE'
+        or current['side'] != side(str(current['posSide']), opening=True)
+        or current['reduceOnly']
+        or current['closePosition']
+    ):
+        raise UnsupportedError('Binance 只改普通 GTC 限价开仓单')
+    remaining(current)
+    px = native_number(change.get('newPx', current['px']))
+    size = native_number(change.get('newSz', current['sz']))
+    if positive(size) <= number(current['accFillSz']):
+        raise ValueError('修改后总量必须大于已成交量')
+    if positive(px) == positive(current['px']) and positive(size) == positive(current['sz']):
+        raise ValueError('价格和数量均未变动')
+    return change | {'newPx': px, 'newSz': size}
+
+
+async def strategy_snapshot(auth: BinanceAuth, symbol: str, item: Row) -> Row:
+    row = await read.detail(auth, symbol, order_id=str(item['algoId']), strategy=True)
+    hedge_only([row])
+    if (
+        row['state'] != 'live'
+        or 'actualOrdId' in row
+        or row['ordType'] not in ('stop', 'stop_market', 'take_profit', 'take_profit_market')
+        or row['side'] != side(str(row['posSide']), opening=False)
+    ):
+        raise UnsupportedError('只撤销未触发的单个平仓止盈或止损策略')
+    orders = await read.pending(auth, symbol, strategy=True)
+    listed = read.one([r for r in orders if r['algoId'] == item['algoId']])
+    # Query and list responses have distinct optional metadata.
+    keys = (
+        'algoClOrdId',
+        'ordType',
+        'side',
+        'posSide',
+        'state',
+        'sz',
+        'closePosition',
+        'reduceOnly',
+        'uTime',
+        'priceProtect',
+        'slTriggerPx',
+        'slOrdPx',
+        'slTriggerPxType',
+        'tpTriggerPx',
+        'tpOrdPx',
+        'tpTriggerPxType',
+    )
+    if any(row.get(k) != listed.get(k) for k in keys):
+        raise ValueError('Binance 策略详情与待触发列表不符')
+    return row
+
+
+async def snapshots(auth: BinanceAuth, symbol: str, action: str, items: list[Row]) -> list[Row]:
+    if action == 'cancel-algo':
+        return [(await strategy_snapshot(auth, symbol, items[0]))]
+    if action == 'amend':
+        rows = [(await read.detail(auth, symbol, order_id=str(items[0]['ordId'])))]
+    else:
+        pending = await read.pending(auth, symbol)
+        rows = [
+            read.one([row for row in pending if row['ordId'] == item['ordId']]) for item in items
+        ]
+    hedge_only(rows)
+    return rows
+
+
+async def changing(auth: BinanceAuth, symbol: str, action: str, items: list[Row]) -> list[Row]:
+    current = await snapshots(auth, symbol, action, items)
+    prepared = []
+    for old, change in zip(current, items, strict=True):
+        if action == 'cancel-algo':
+            prepared.append(change | {'sourceClientId': old['algoClOrdId']})
+            continue
+        updated = amendment(old, change) if action == 'amend' else change
+        expected = {k: old[k] for k in ('side', 'posSide', 'ordType', 'sz', 'px', 'accFillSz')}
+        prepared.append(updated | expected | {'sourceClientId': old['clOrdId']})
+    emit(venue='binance', action=action, current=current, change=prepared, warning=CAUTION[action])
+    if (await snapshots(auth, symbol, action, items)) != current:
+        raise ValueError('Binance 订单在复核期间变化，未发送')
+    return prepared
+
+
+def stable(terms: Row) -> Row:
+    return {
+        k: v for k, v in terms.items() if k not in ('triggerReference', 'markPrice', 'quoteTime')
+    }
+
+
+async def prepare(
+    auth: BinanceAuth, args: m.WriteRequest, items: list[Row], terms: Row
+) -> tuple[list[Row], api.Endpoint, Row]:
+    start = time.monotonic()
+    symbol = args.symbol
+    action = args.action
+    seed = str(items[0].get('clOrdId') or items[0].get('algoClOrdId', ''))
+    if identify(targets(args), seed) != items:
+        raise ValueError('Binance 预览与交易参数不符')
+    (await verify_mode(auth, symbol, items[0].get('tdMode')))
+    if action in ('close', 'protect'):
+        (await capacity(auth, symbol, items[0]))
+    if action in ('cancel', 'amend', 'cancel-algo'):
+        items = await changing(auth, symbol, action, items)
+    fresh = await market.check(symbol, action, items)
+    if stable(fresh) != stable(terms):
+        raise ValueError('Binance 产品规格已变化，请重新核对')
+    if time.monotonic() - start > 10:
+        raise ValueError('Binance 提交前复核超过 10 秒，请重新核对')
+    endpoint, params = request.build(action, items)
+    return items, endpoint, params

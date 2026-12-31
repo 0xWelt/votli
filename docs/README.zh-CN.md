@@ -1,0 +1,38 @@
+<h1 align="center">
+  <img src="logo.jpg" alt="" width="64" height="64" valign="middle" /> Votli
+</h1>
+
+<p align="center">
+  <a href="https://github.com/0xWelt/votli/stargazers"><img src="https://img.shields.io/github/stars/0xWelt/votli?style=flat" alt="GitHub Stars" /></a>
+  <a href="https://github.com/0xWelt/votli/actions/workflows/lint.yml"><img src="https://github.com/0xWelt/votli/actions/workflows/lint.yml/badge.svg?branch=main" alt="Lint" /></a>
+  <a href="https://github.com/0xWelt/votli/actions/workflows/pytest.yml"><img src="https://github.com/0xWelt/votli/actions/workflows/pytest.yml/badge.svg?branch=main" alt="Pytest" /></a>
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-3.14-3776ab" alt="Python 3.14" /></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-lightgrey" alt="License MIT" /></a>
+</p>
+
+<p align="center"><sub><a href="../README.md">English</a></sub></p>
+
+## 支持的交易所
+
+<p>
+  <a href="https://www.okx.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.okx.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> OKX</kbd></a> &nbsp;
+  <a href="https://www.binance.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.binance.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Binance</kbd></a>
+</p>
+
+## 安装
+
+在仓库根目录使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Python 3.14 安装。
+
+```sh
+uv tool install .
+vt --version
+vt skill install
+```
+
+本地开发用 `uv tool install -e .`。Skill 安装到 `~/.agents/skills/votli/`（macOS / Linux）。安装后重新加载 Agent。
+
+安装器将 `~/.agents/skills/votli` 整个目录软链接到工具自带的 Skill。工具路径变化后重新运行 `vt skill install`。用 `vt skill uninstall` 仅移除链接。
+
+---
+
+[参与贡献](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md) · [MIT](../LICENSE) © 2026 0xWelt

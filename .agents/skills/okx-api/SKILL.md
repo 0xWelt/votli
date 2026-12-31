@@ -1,0 +1,15 @@
+---
+name: okx-api
+description: Use for OKX USDT swap quotes, authorized reads, order previews, explicitly approved actions and protection checks.
+---
+
+# OKX API
+
+Follow the [Votli workflow](../votli/SKILL.md). Confirm all terms first. Specify `--unit contract` for quantities. ANTUSDT and ANTHROPICUSDT mean ANTHROPIC-USDT-SWAP only. Reject legacy ANT, XANT and spot instruments. Use full IDs such as MINIMAX-USDT-SWAP and ZHIPU-USDT-SWAP. Check current contract identity, trading state, increments and transition flags. Do not infer capabilities from an asset name.
+
+- Preview a ladder with `vt --venue okx trade place-ladder --symbol BTC-USDT-SWAP --start 98 --end 100 --unit contract --quantity 0.005 --count 3 --lot 0.001 --side buy --position-side long --margin-mode isolated --tp 110 --sl 90`. Use `--check` for public rules. Check both size limits for market protection.
+- Market percentage protection uses the actual average fill and last price. Confirm each tier and the stop. Preserve full trigger precision and check execution, protectionStatus and algo IDs after full fill. Never assume protection for partial fills.
+- Count each independent condition once and each OCO pair once. Inspect pending orders and strategies for truncation. Use `trade get-algo-order` with the strategy ID. Page with `trade get-fill-history`, `account get-bills` and `account get-position-history`.
+- Require explicit private authorization for each live plan. Stop before credential input, stale data, possible duplicates or changed conditions. Never bypass owner-only checks. Reconcile unknown receipts without retrying. Match rawResponse.data by ID and preserve msg, sMsg and subCode as diagnostic data only.
+
+[Products](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) · [Signatures](https://www.okx.com/docs-v5/en/#overview-rest-authentication-signature) · [Orders](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order) · [Batch](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) · [Cancel](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-cancel-multiple-orders) · [Amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order)

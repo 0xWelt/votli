@@ -1,0 +1,248 @@
+"""Shared asynchronous CEX lifecycle and request validation."""
+
+from abc import ABC, abstractmethod
+from copy import deepcopy
+from decimal import localcontext
+from inspect import signature
+from typing import TYPE_CHECKING, ClassVar, Self, overload
+
+from votli import models as m
+from votli import transport
+from votli.cex.common import Row, export_history, side
+from votli.cex.runtime import capture, order_id
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+    from contextvars import Token
+
+
+class InvalidRequestError(ValueError):
+    """A command-level validation failure before any requests are sent."""
+
+
+class Module:
+    def __init__(self, exchange: CEX):
+        self._exchange = exchange
+
+
+OPERATIONS: dict[str, dict[str, type[m.Request]]] = {'market': {'get_instrument': m.GetInstrument}}
+
+
+class Operation[**P]:
+    """Expose a validated request as an async method with the same keyword arguments."""
+
+    def __init__(self, model: Callable[P, m.Request]):
+        if not isinstance(model, type) or not issubclass(model, m.Request):
+            raise TypeError('Expected a request model')
+        self.model = model
+
+    def __set_name__(self, owner: type[Module], name: str) -> None:
+        self.name = name
+        OPERATIONS.setdefault(owner.__name__.lower(), {})[name] = self.model
+
+    @overload
+    def __get__(self, module: None, owner: type[Module]) -> Self: ...
+
+    @overload
+    def __get__(self, module: Module, owner: type[Module]) -> Callable[P, Awaitable[m.Result]]: ...
+
+    def __get__(
+        self, module: Module | None, owner: type[Module]
+    ) -> Self | Callable[P, Awaitable[m.Result]]:
+        if module is None:
+            return self
+
+        async def call(*args: P.args, **kwargs: P.kwargs) -> m.Result:
+            return await module._exchange.execute(self.model(*args, **kwargs))
+
+        call.__name__ = self.name
+        vars(call)['__signature__'] = signature(self.model).replace(return_annotation=m.Result)
+        return call
+
+
+class Market(Module):
+    async def get_instrument(self, symbol: str) -> m.Instrument:
+        with self._exchange.scope(), localcontext(prec=80):
+            return await self._exchange._instrument(self._exchange.normalize_symbol(symbol))
+
+    get_ticker = Operation(m.GetTicker)
+
+
+class Account(Module):
+    get_permissions = Operation(m.GetPermissions)
+    get_balance = Operation(m.GetBalance)
+    get_positions = Operation(m.GetPositions)
+    get_position_history = Operation(m.GetPositionHistory)
+    get_bills = Operation(m.GetBills)
+
+
+class Trade(Module):
+    place_order = Operation(m.PlaceOrder)
+    place_batch_orders = Operation(m.PlaceBatchOrders)
+    place_ladder = Operation(m.PlaceLadder)
+    get_order = Operation(m.GetOrder)
+    get_open_orders = Operation(m.GetOpenOrders)
+    amend_order = Operation(m.AmendOrder)
+    cancel_order = Operation(m.CancelOrder)
+    place_algo_order = Operation(m.PlaceAlgoOrder)
+    get_algo_order = Operation(m.GetAlgoOrder)
+    get_open_algo_orders = Operation(m.GetOpenAlgoOrders)
+    amend_algo_order = Operation(m.AmendAlgoOrder)
+    cancel_algo_order = Operation(m.CancelAlgoOrder)
+    get_fills = Operation(m.GetFills)
+    get_fill_history = Operation(m.GetFillHistory)
+
+
+class CEX(ABC):
+    """A session belongs to one exchange. Opening it performs no account lookup."""
+
+    name: ClassVar[str]
+    capabilities: ClassVar[m.Capabilities]
+
+    def __init__(self, *, sink: Callable[[Row], None] | None = None):
+        self.sink = sink
+        self.pool: transport.Pool | None = None
+        self.market = Market(self)
+        self.account = Account(self)
+        self.trade = Trade(self)
+
+    async def __aenter__(self) -> Self:
+        if self.pool is not None:
+            raise RuntimeError('Already open')
+        self.pool = transport.Pool(self.name)
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        if self.pool is not None:
+            await self.pool.session.close()
+            self.pool = None
+
+    def scope(self) -> Token[transport.Pool]:
+        if self.pool is None:
+            raise RuntimeError('Open the exchange with async with')
+        return transport.bind(self.pool)
+
+    @staticmethod
+    @abstractmethod
+    def normalize_symbol(symbol: str) -> str: ...
+
+    @staticmethod
+    @abstractmethod
+    def validate_client_id(value: str) -> str: ...
+
+    @staticmethod
+    @abstractmethod
+    def configure() -> int: ...
+
+    @staticmethod
+    @abstractmethod
+    async def _instrument(symbol: str) -> m.Instrument: ...
+
+    @staticmethod
+    @abstractmethod
+    async def _permissions() -> int: ...
+
+    @staticmethod
+    @abstractmethod
+    async def _read(args: m.ReadRequest) -> int: ...
+
+    @staticmethod
+    @abstractmethod
+    async def _write(args: m.WriteRequest) -> int: ...
+
+    def validate(self, request: m.Request) -> None:
+        """Reject contradictory intent before transport or credential access."""
+        if isinstance(request, m.Write) and request.submit and request.check:
+            raise ValueError('Cannot submit and check together')
+        if isinstance(request, m.PlaceOrder):
+            if (request.order_type == 'limit') != (request.price is not None):
+                raise ValueError('Only limit orders require a price')
+            protected = any(
+                v is not None
+                for v in (
+                    request.tp,
+                    request.sl,
+                    request.tp_pct,
+                    request.tp_quantities,
+                    request.sl_pct,
+                    request.trigger_type,
+                )
+            )
+            if request.action == 'close' and (protected or request.no_protection):
+                raise ValueError('Cannot attach protection to a close')
+            if self.capabilities.attached_protection and request.no_protection and protected:
+                raise ValueError('Conflicting protection')
+        if isinstance(request, (m.PlaceBatchOrders, m.PlaceLadder)) and request.side != side(
+            request.position_side, opening=True
+        ):
+            raise ValueError('Only opening orders are supported for batches and ladders')
+        if isinstance(request, m.Sized):
+            request.validate_unit(self.capabilities.native_unit)
+        self._validate_ids(request)
+
+    def _validate_ids(self, request: m.Request) -> None:
+        if isinstance(request, m.CancelOrder):
+            for value in request.order_ids:
+                order_id(value)
+        if isinstance(request, m.AmendOrder):
+            order_id(request.order_id)
+        if isinstance(request, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
+            order_id(request.algo_id)
+        if isinstance(request, (m.GetOrder, m.GetAlgoOrder)):
+            if isinstance(request, m.GetOrder):
+                identifier, client = request.order_id, request.client_id
+            else:
+                identifier, client = request.algo_id, request.algo_client_id
+            if (identifier is None) == (client is None):
+                raise ValueError('Specify one order reference')
+            if identifier is not None:
+                order_id(identifier)
+            elif client is not None:
+                self.validate_client_id(client)
+
+    async def execute(self, request: m.Request) -> m.Result:
+        # Pydantic model_copy and model_construct intentionally skip field validation.
+        request = type(request).model_validate(request)
+        try:
+            self.validate(request)
+            if isinstance(request, m.Symbol):
+                request = request.model_copy(
+                    update={'symbol': self.normalize_symbol(request.symbol)}
+                )
+        except ValueError as exc:
+            raise InvalidRequestError(str(exc)) from None
+        if isinstance(request, m.GetInstrument):
+            with self.scope(), localcontext(prec=80):
+                spec = await self._instrument(request.symbol)
+            data = spec.model_dump(mode='json')
+            if self.sink:
+                self.sink(deepcopy(data))
+            return m.Result(venue=self.name, action=request.operation, code=0, events=(data,))
+        if isinstance(request, m.Sized):
+            request.quantities(self.capabilities.native_unit)
+        events: list[Row] = []
+
+        def record(event: Row) -> None:
+            if not isinstance(request, m.GetPermissions):
+                event['quantityUnit'] = self.capabilities.native_unit.value
+            if 'action' in event:
+                event['action'] = request.operation
+            if isinstance(request, m.PlaceOrder):
+                event['effect'] = request.action
+            if isinstance(request, m.Archive):
+                event = export_history(event, request.export_dir)
+            events.append(deepcopy(event))
+            if self.sink:
+                self.sink(deepcopy(event))
+
+        with self.scope(), capture.set(record), localcontext(prec=80):
+            if isinstance(request, m.GetPermissions):
+                code = await self._permissions()
+            elif isinstance(request, m.WriteRequest):
+                code = await self._write(request)
+            elif isinstance(request, m.ReadRequest):
+                code = await self._read(request)
+            else:
+                raise TypeError('Unsupported request')
+        return m.Result(venue=self.name, action=request.operation, code=code, events=tuple(events))

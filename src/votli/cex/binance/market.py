@@ -1,0 +1,219 @@
+"""Anonymous product checks. Never use precision digits as a trading increment."""
+
+import time
+
+from votli.cex.binance import client as api
+from votli.cex.binance.fields import milliseconds, token
+from votli.cex.common import Row, number, positive
+from votli.cex.runtime import UnsupportedError
+
+
+CATEGORIES = {
+    'PERPETUAL': ('COIN', 'INDEX'),
+    # This is the exact contractType published by exchangeInfo.
+    'TRADIFI_PERPETUAL': (
+        'EQUITY',
+        'HK_EQUITY',
+        'KR_EQUITY',
+        'TW_EQUITY',
+        'CN_EQUITY',
+        'COMMODITY',
+        'FX',
+        'PREMARKET',
+    ),
+}
+
+
+async def product(symbol: str) -> Row:
+    products = api.rows(api.row(await api.get(api.INFO)).get('symbols'))
+    matches = [p for p in products if p.get('symbol') == symbol]
+    if len(matches) != 1:
+        raise UnsupportedError('找不到唯一的 Binance USDT 永续合约')
+    p = matches[0]
+    underlying = p.get('underlyingType')
+    category = p.get('contractType')
+    valid = isinstance(category, str) and underlying in CATEGORIES.get(category, ())
+    now = time.time_ns() // 1_000_000
+    if (
+        not valid
+        or p.get('pair') != symbol
+        or p.get('baseAsset') != symbol[:-4]
+        or p.get('marginAsset') != 'USDT'
+        or p.get('quoteAsset') != 'USDT'
+        or p.get('status') != 'TRADING'
+        or not milliseconds(p.get('onboardDate')) <= now < milliseconds(p.get('deliveryDate'))
+    ):
+        raise UnsupportedError('Binance 合约身份、交易状态或有效期不符')
+    return p
+
+
+async def quote(symbol: str, endpoint: api.Endpoint) -> Row:
+    data = api.row((await api.get(endpoint, symbol=symbol)), symbol)
+    stamp = milliseconds(data.get('time'))
+    if abs(time.time_ns() // 1_000_000 - stamp) > 10_000:
+        raise ValueError('Binance 报价超出 10 秒时效')
+    return data
+
+
+async def ticker(symbol: str) -> Row:
+    (await product(symbol))
+    price = await quote(symbol, api.PRICE)
+    book = await quote(symbol, api.BOOK)
+    positive(price.get('price'))
+    if positive(book.get('bidPrice')) >= positive(book.get('askPrice')):
+        raise ValueError('Binance 盘口买卖价异常')
+    return {
+        'last': price['price'],
+        'ts': str(price['time']),
+        'bidPx': book['bidPrice'],
+        'askPx': book['askPrice'],
+        'bookTs': str(book['time']),
+    }
+
+
+def rules(p: Row, action: str) -> Row:
+    terms: Row = {
+        k: p[k]
+        for k in ('baseAsset', 'contractType', 'underlyingType', 'onboardDate', 'deliveryDate')
+    }
+    if action in ('cancel', 'cancel-algo'):
+        return terms
+    filters: dict[str, Row] = {}
+    for row in api.rows(p.get('filters')):
+        name = token(row.get('filterType'))
+        if name in filters:
+            raise ValueError('Binance 返回重复过滤器')
+        filters[name] = row
+    for key in ('orderTypes', 'timeInForce'):
+        values = p.get(key)
+        if not isinstance(values, list) or not values:
+            raise ValueError('Binance 缺少产品委托能力')
+        terms[key] = sorted({token(v) for v in values})
+    populate_limits(terms, filters)
+    return terms
+
+
+def populate_limits(terms: Row, filters: dict[str, Row]) -> None:
+    price = filters.get('PRICE_FILTER', {})
+    lot = filters.get('LOT_SIZE', {})
+    for key, source in (
+        ('minPrice', price),
+        ('maxPrice', price),
+        ('tickSize', price),
+        ('minQty', lot),
+        ('maxQty', lot),
+        ('stepSize', lot),
+    ):
+        if source is lot:
+            positive(source.get(key))
+        else:
+            number(source.get(key))
+        terms[key] = source[key]
+    for name, field in (
+        ('MIN_NOTIONAL', 'notional'),
+        ('PERCENT_PRICE', 'multiplierUp'),
+        ('PERCENT_PRICE', 'multiplierDown'),
+    ):
+        if name not in filters and name == 'PERCENT_PRICE':
+            continue
+        raw = filters.get(name, {})
+        positive(raw.get(field))
+        terms[field] = raw[field]
+    if 'multiplierUp' in terms and not positive(terms['multiplierDown']) <= 1 <= positive(
+        terms['multiplierUp']
+    ):
+        raise ValueError('Binance 标记价范围异常')
+    if 'MARKET_LOT_SIZE' in filters:
+        for k in ('minQty', 'maxQty', 'stepSize'):
+            value = filters['MARKET_LOT_SIZE'].get(k)
+            positive(value)
+            terms['market_' + k] = value
+    if 'POSITION_RISK_CONTROL' in filters:
+        control = filters['POSITION_RISK_CONTROL'].get('positionControlSide')
+        if control not in ('NONE', 'BOTH', 'LONG', 'SHORT'):
+            raise ValueError('Binance 开仓限制无法核实')
+        terms['positionControlSide'] = control
+
+
+def grid(value: object, lo: object, hi: object, step: object) -> None:
+    actual = positive(value)
+    low, high, inc = number(lo), number(hi), number(step)
+    if actual < low or (high and actual > high) or (inc and (actual - low) % inc):
+        raise ValueError('报价或数量超出 Binance 限值或未对齐步长')
+
+
+def check_quantity(qty: object, terms: Row, *, market: bool) -> None:
+    for prefix in ('', 'market_') if market else ('',):
+        if prefix + 'stepSize' not in terms:
+            raise UnsupportedError('缺少 Binance 市价数量规格')
+        grid(qty, terms[prefix + 'minQty'], terms[prefix + 'maxQty'], terms[prefix + 'stepSize'])
+
+
+def check_item(item: Row, terms: Row, action: str, mark: object = None) -> None:
+    opening = action in ('open', 'batch', 'amend')
+    kind = str(item.get('nativeType', item.get('ordType', 'limit'))).upper()
+    types = terms['orderTypes']
+    tif = terms['timeInForce']
+    if not isinstance(types, list) or kind not in types:
+        raise UnsupportedError('Binance 未列出该委托类型')
+    if kind == 'LIMIT' and (not isinstance(tif, list) or 'GTC' not in tif):
+        raise UnsupportedError('Binance 未列出 GTC')
+    market = kind != 'LIMIT'
+    if market and 'MARKET' not in types:
+        raise UnsupportedError('Binance 未列出市价单能力')
+    control = terms.get('positionControlSide', 'NONE')
+    if opening and (
+        control == 'BOTH' or ('posSide' in item and control == str(item['posSide']).upper())
+    ):
+        raise UnsupportedError('当前方向受交易所开仓限制')
+    size = item.get('newSz', item.get('sz'))
+    px = item.get('newPx', item.get('px'))
+    if size is not None:
+        check_quantity(size, terms, market=market)
+    for value in (px, item.get('tpTriggerPx'), item.get('slTriggerPx')):
+        if value is not None:
+            grid(value, terms['minPrice'], terms['maxPrice'], terms['tickSize'])
+    reference = mark if market else px
+    if (
+        opening
+        and reference is not None
+        and size is not None
+        and positive(size) * positive(reference) < positive(terms['notional'])
+    ):
+        raise ValueError('开仓低于最小名义金额')
+    if px is not None and 'multiplierUp' in terms and 'side' in item:
+        ref = positive(mark)
+        if (item['side'] == 'buy' and positive(px) > ref * positive(terms['multiplierUp'])) or (
+            item['side'] == 'sell' and positive(px) < ref * positive(terms['multiplierDown'])
+        ):
+            raise ValueError('限价超出 Binance 标记价允许范围')
+
+
+async def trigger_reference(symbol: str, item: Row) -> Row:
+    tp = 'tpTriggerPx' in item
+    leg = 'tp' if tp else 'sl'
+    mark = item[leg + 'TriggerPxType'] == 'mark'
+    data = await quote(symbol, api.MARK if mark else api.PRICE)
+    current = data.get('markPrice' if mark else 'price')
+    trigger = positive(item[leg + 'TriggerPx'])
+    above = (item['posSide'] == 'long') == tp
+    if (above and trigger <= positive(current)) or (not above and trigger >= positive(current)):
+        raise ValueError('Binance 行情已触及或越过触发价')
+    return {'triggerReference': current, 'quoteTime': data['time']}
+
+
+async def check(symbol: str, action: str, items: list[Row]) -> Row:
+    terms = rules((await product(symbol)), action)
+    if action in ('cancel', 'cancel-algo'):
+        return terms
+    if action == 'protect':
+        terms.update(await trigger_reference(symbol, items[0]))
+    elif (action == 'open' and items[0]['ordType'] == 'market') or (
+        'multiplierUp' in terms and any('px' in i for i in items)
+    ):
+        data = await quote(symbol, api.MARK)
+        positive(data.get('markPrice'))
+        terms.update(markPrice=data['markPrice'], quoteTime=data['time'])
+    for item in items:
+        check_item(item, terms, action, terms.get('markPrice'))
+    return terms

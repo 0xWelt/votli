@@ -1,0 +1,91 @@
+# Pytest — 运行全部单元测试并生成覆盖率报告
+name: Pytest
+
+on:
+  workflow_call:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv lock --check
+      - run: uv run --exact --extra dev --frozen pytest
+      - name: Rehearse release from tracked files without publishing
+        run: |
+          export LC_ALL=C
+          diff <(grep -E '^uv tool|^vt ' README.md) <(grep -E '^uv tool|^vt ' docs/README.zh-CN.md)
+          mkdir "$RUNNER_TEMP/source-tree"
+          git archive HEAD | tar xf - -C "$RUNNER_TEMP/source-tree"
+          uv build "$RUNNER_TEMP/source-tree" --out-dir "$PWD/dist"
+          uv build "$RUNNER_TEMP/source-tree" --wheel --out-dir "$RUNNER_TEMP/direct"
+          cmp dist/*.whl "$RUNNER_TEMP"/direct/*.whl
+          git ls-files -- ':!.env.example' | sort > "$RUNNER_TEMP/source"
+          tar tzf dist/*.tar.gz | cut -d/ -f2- | grep -vx PKG-INFO | sort | diff "$RUNNER_TEMP/source" -
+          {
+            git ls-files src/votli | cut -d/ -f2-
+            git ls-files .agents/skills/votli/ | sed 's|^[.]agents/|votli/|'
+            for entry in METADATA WHEEL entry_points.txt licenses/LICENSE RECORD; do
+              echo "votli.dist-info/$entry"
+            done
+          } | sort > "$RUNNER_TEMP/wheel"
+          unzip -Z1 dist/*.whl | sed -E 's/^votli-[^/]+\.dist-info\//votli.dist-info\//' | sort | diff "$RUNNER_TEMP/wheel" -
+          unzip -p dist/*.whl '*/licenses/LICENSE' | cmp LICENSE -
+          unzip -p dist/*.whl '*/METADATA' | grep -Fx 'License-Expression: MIT'
+          sha256sum dist/*
+      - name: Verify standalone vt and bundled Agent Skill
+        run: |
+          export UV_TOOL_DIR="$RUNNER_TEMP/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/bin"
+          export PATH="$UV_TOOL_BIN_DIR:$PATH"
+          unset UV_PROJECT_ENVIRONMENT
+          root="$PWD"
+          smoke() (
+            cd "$RUNNER_TEMP"
+            vt --version
+            "$UV_TOOL_DIR/votli/bin/python" -c "from votli import Binance, CEX, OKX; assert issubclass(OKX, CEX) and issubclass(Binance, CEX)"
+            vt capabilities | jq -e '.ok and (.venues.okx.nativeUnit == "contract") and (.venues.binance.nativeUnit == "base")'
+            vt --venue binance capabilities | jq -e '.ok and (.venues | keys == ["binance"])'
+            vt --venue okx trade place-order --help > /dev/null
+            mkdir -p "$RUNNER_TEMP/isolated-home"
+            HOME="$RUNNER_TEMP/isolated-home" vt skill install
+            test -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"
+            test "$(readlink "$RUNNER_TEMP/isolated-home/.agents/skills/votli")" = "$(vt --skill-path)"
+            diff -r "$RUNNER_TEMP/isolated-home/.agents/skills/votli/" "$root/.agents/skills/votli/"
+            test ! -e .agents
+            vt --venue binance trade place-order --symbol BTCUSDT --side buy --position-side short --margin-mode cross --unit base --quantity 0.001 --order-type market
+          )
+          uv tool install --python 3.14 dist/*.whl
+          smoke
+          uv tool uninstall votli
+          uv tool install --python 3.14 -e .
+          smoke
+          HOME="$RUNNER_TEMP/isolated-home" vt skill uninstall
+          test ! -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"
+          test "$(vt --skill-path)" = "$root/.agents/skills/votli"
+      - name: Check stable release tag and package version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          test -f "dist/votli-${TAG#v}.tar.gz"
+          test -f "dist/votli-${TAG#v}-py3-none-any.whl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'release'
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1

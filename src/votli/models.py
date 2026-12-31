@@ -1,0 +1,294 @@
+"""Shared command contracts. Preserve native decimal spelling until adapter validation."""
+
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated, ClassVar, Literal
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic.alias_generators import to_snake
+
+from votli.cex.common import positive, side
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True, strict=True, hide_input_in_errors=True)
+
+
+class QuantityUnit(StrEnum):
+    CONTRACT = 'contract'
+    BASE = 'base'
+
+    @property
+    def requires_explicit(self) -> bool:
+        return self == QuantityUnit.BASE
+
+
+class Quantity(Model):
+    unit: QuantityUnit
+    value: Decimal = Field(gt=0, allow_inf_nan=False)
+
+
+class Instrument(Model):
+    venue: str
+    symbol: str
+    base: str
+    quote: str = 'USDT'
+    settle: str = 'USDT'
+    quantity_unit: QuantityUnit
+    contract_size: Decimal | None
+    min_notional: Decimal | None = None
+    stop_max: Decimal | None = None
+    price_tick: Decimal
+    minimum: Decimal
+    step: Decimal
+    limit_max: Decimal
+    market_max: Decimal | None
+    market_step: Decimal | None
+    market_min: Decimal | None
+
+
+class Result(Model):
+    venue: str
+    action: str
+    code: int
+    events: tuple[dict[str, object], ...]
+
+    @property
+    def final(self) -> dict[str, object]:
+        return self.events[-1]
+
+
+class Request(Model):
+    """A native operation. Keep business fields identical for Python and Typer."""
+
+    model_config = ConfigDict(revalidate_instances='always')
+
+    @property
+    def operation(self) -> str:
+        return to_snake(type(self).__name__)
+
+
+class Symbol(Request):
+    symbol: str
+
+
+class GetInstrument(Symbol):
+    pass
+
+
+class GetTicker(Symbol):
+    action: ClassVar = 'ticker'
+
+
+class GetPermissions(Request):
+    pass
+
+
+class GetBalance(Request):
+    action: ClassVar = 'balance'
+
+
+class GetPositions(Symbol):
+    action: ClassVar = 'positions'
+
+
+class Recent(Symbol):
+    limit: int = 20
+
+
+class GetFills(Recent):
+    action: ClassVar = 'fills'
+
+
+class GetOpenOrders(Recent):
+    action: ClassVar = 'pending'
+    ordinary_only: bool = False
+
+
+class GetOpenAlgoOrders(Recent):
+    action: ClassVar = 'algos'
+
+
+class Archive(Symbol):
+    action: ClassVar = 'history'
+    kind: ClassVar[str]
+    export_dir: str | None = None
+
+
+class GetFillHistory(Archive):
+    kind = 'fills'
+
+
+class GetPositionHistory(Archive):
+    kind = 'positions'
+
+
+class GetBills(Archive):
+    kind = 'bills'
+
+
+class GetOrder(Symbol):
+    action: ClassVar = 'detail'
+    order_id: str | None = None
+    client_id: str | None = None
+
+
+class GetAlgoOrder(Symbol):
+    action: ClassVar = 'algo-detail'
+    algo_id: str | None = None
+    algo_client_id: str | None = None
+
+
+class Write(Symbol):
+    submit: bool = False
+    check: bool = False
+
+
+def decimal_text(value: object) -> object:
+    """Accept exact Python decimals as well as the CLI's original decimal spelling."""
+    if not isinstance(value, Decimal):
+        return value
+    if not value.is_finite() or value.adjusted() >= 18 or int(value.as_tuple().exponent) < -18:
+        raise ValueError('Invalid decimal precision')
+    return format(value, 'f')
+
+
+type Amount = Annotated[str | Decimal, BeforeValidator(decimal_text)]
+
+
+class Sized(Write):
+    unit: Literal['contract', 'base'] | None = None
+
+    def validate_unit(self, native: QuantityUnit) -> None:
+        values = self.values()
+        if (
+            self.unit is None
+            and native.requires_explicit
+            and (values or isinstance(self, PlaceBatchOrders))
+        ):
+            raise ValueError('Binance 数量须明确指定 --unit base')
+        if self.unit and self.unit != native:
+            raise ValueError('不支持数量单位换算')
+
+    def quantities(self, native: QuantityUnit) -> tuple[Quantity, ...]:
+        self.validate_unit(native)
+        return tuple(Quantity(unit=native, value=positive(v)) for v in self.values())
+
+    def values(self) -> tuple[Amount, ...]:
+        raise NotImplementedError
+
+
+class Directional(Sized):
+    position_side: Literal['long', 'short']
+    margin_mode: Literal['cross', 'isolated']
+
+
+class Single(Directional):
+    quantity: Amount
+
+    def values(self) -> tuple[Amount, ...]:
+        return (self.quantity,)
+
+
+class PlaceOrder(Single):
+    side: Literal['buy', 'sell']
+    order_type: Literal['market', 'limit']
+    price: Amount | None = None
+    no_protection: bool = False
+    tp: Amount | None = None
+    sl: Amount | None = None
+    tp_pct: tuple[Amount, ...] | None = None
+    tp_quantities: tuple[Amount, ...] | None = None
+    sl_pct: Amount | None = None
+    trigger_type: Literal['last', 'mark'] | None = None
+
+    @property
+    def action(self) -> str:
+        return 'open' if self.side == side(self.position_side, opening=True) else 'close'
+
+    def values(self) -> tuple[Amount, ...]:
+        return (self.quantity, *(self.tp_quantities or ()))
+
+
+class PlaceLadder(Single):
+    action: ClassVar = 'ladder'
+    side: Literal['buy', 'sell']
+    start: Amount
+    end: Amount
+    count: int
+    tp: Amount | None = None
+    sl: Amount | None = None
+    lot: Amount | None = None
+
+
+class PlaceBatchOrders(Directional):
+    action: ClassVar = 'batch'
+    side: Literal['buy', 'sell']
+    order: tuple[tuple[Amount, ...], ...]
+    no_protection: bool = False
+
+    def values(self) -> tuple[Amount, ...]:
+        return tuple(row[1] for row in self.order if len(row) >= 2)
+
+
+class AmendOrder(Sized):
+    action: ClassVar = 'amend'
+    order_id: str
+    price: Amount | None = None
+    quantity: Amount | None = None
+
+    def values(self) -> tuple[Amount, ...]:
+        return () if self.quantity is None else (self.quantity,)
+
+
+class CancelOrder(Write):
+    action: ClassVar = 'cancel'
+    order_ids: tuple[str, ...]
+
+
+class PlaceAlgoOrder(Single):
+    action: ClassVar[str] = 'protect'
+    tp: Amount | None = None
+    sl: Amount | None = None
+    tp_type: Literal['last', 'mark'] | None = None
+    sl_type: Literal['last', 'mark'] | None = None
+
+
+class AmendAlgoOrder(PlaceAlgoOrder):
+    action: ClassVar[str] = 'amend-algo'
+    algo_id: str
+
+
+class CancelAlgoOrder(Write):
+    action: ClassVar = 'cancel-algo'
+    algo_id: str
+
+
+ReadRequest = (
+    GetTicker
+    | GetBalance
+    | GetPositions
+    | GetOpenOrders
+    | GetOrder
+    | GetOpenAlgoOrders
+    | GetAlgoOrder
+    | GetFills
+    | Archive
+)
+AlgoWrite = PlaceAlgoOrder | CancelAlgoOrder
+WriteRequest = PlaceOrder | PlaceLadder | PlaceBatchOrders | AmendOrder | CancelOrder | AlgoWrite
+
+
+class Capabilities(Model):
+    """Adapter support only. The selected product and account can be more restrictive."""
+
+    native_unit: QuantityUnit
+    attached_protection: bool
+    dynamic_protection: bool
+    split_take_profit: bool
+    oco: bool
+    ladder: bool
+    amend_algo: bool
+    position_history: bool
+    batch_limit: int
+    cancel_limit: int

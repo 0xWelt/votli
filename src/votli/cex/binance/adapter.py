@@ -1,0 +1,180 @@
+"""Binance USDⓈ-M adapter. Never route a request to another exchange."""
+
+import asyncio
+import re
+import sys
+from typing import TYPE_CHECKING
+
+from votli import envfile
+from votli import models as m
+from votli.cex.base import CEX
+from votli.cex.binance import client as api
+from votli.cex.binance import intent, market, preflight, read, receipt
+from votli.cex.binance.fields import client_id
+from votli.cex.common import number, positive, references
+from votli.cex.runtime import UnsupportedError, emit, hidden_input, require_terminal
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+    from votli.envfile import BinanceAuth
+
+
+def instrument(symbol: str) -> str:
+    if not re.fullmatch(r'[A-Z0-9\u3400-\u4dbf\u4e00-\u9fff]{1,24}USDT', symbol) or symbol in (
+        'XANTUSDT',
+        'ANTHROPICUSDT',
+    ):
+        raise ValueError('需要 Binance 原生 USDT 永续代码，不接受别名')
+    return symbol
+
+
+def prompt(label: str) -> BinanceAuth:
+    return envfile.BinanceAuth(*hidden_input(label, envfile.BINANCE_KEYS))
+
+
+def credentials(label: str) -> BinanceAuth:
+    require_terminal()
+    return envfile.load_binance() or prompt(label)
+
+
+def configure() -> int:
+    require_terminal()
+    sys.stderr.write(
+        '仅新建 ~/.votli/config.toml 中的明文 Binance 配置（0600），不覆盖已有文件。\n'
+    )
+    envfile.create_binance(lambda: prompt('配置'))
+    emit(venue='binance', action='configure', status='created', verified=False)
+    return 0
+
+
+def permissions(result: Row) -> str:
+    fields = {
+        'enableReading': 'read_only',
+        'enableFutures': 'trade',
+        'enableWithdrawals': 'withdraw',
+    }
+    if not all(isinstance(result.get(key), bool) for key in fields):
+        return 'unknown'
+    return ','.join(perm for key, perm in fields.items() if result[key]) or 'none'
+
+
+async def check_account() -> int:
+    auth = credentials('只读核验')
+    config = api.row(await api.get(api.CONFIG, auth))
+    hedge = config.get('dualSidePosition')
+    if hedge is not True and hedge is not False:
+        raise ValueError('Binance 账户未返回有效的持仓模式')
+    mode = 'long_short_mode' if hedge else 'net_mode'
+    try:
+        perm = permissions(api.row(await api.get(api.KEY, auth)))
+    except ValueError:
+        perm = 'unknown'
+    emit(
+        venue='binance',
+        authenticated=True,
+        posMode=mode,
+        perm=perm,
+        supported=hedge is True,
+        canTrade=config.get('canTrade') if isinstance(config.get('canTrade'), bool) else None,
+    )
+    return 0
+
+
+async def query(args: m.ReadRequest) -> int:
+    if isinstance(args, m.GetTicker):
+        emit(
+            venue='binance',
+            action='ticker',
+            instId=args.symbol,
+            data=[(await market.ticker(args.symbol))],
+        )
+    else:
+        read.validate(args)
+        emit(**(await read.query(args, credentials('只读查询'))))
+    return 0
+
+
+def not_sent(args: m.WriteRequest, items: list[Row]) -> None:
+    emit(
+        venue='binance',
+        action=args.action,
+        instId=args.symbol,
+        status='not_sent',
+        results=references(items, 'not_sent'),
+    )
+
+
+async def trade(args: m.WriteRequest) -> int:
+    items = intent.identified(args)
+    if not args.submit:
+        terms = (await market.check(args.symbol, args.action, items)) if args.check else {}
+        emit(**intent.preview(args, items, terms))
+        return 0
+    try:
+        require_terminal()
+        terms = await market.check(args.symbol, args.action, items)
+        emit(**intent.preview(args, items, terms))
+        auth = credentials('Binance 实盘')
+        prepared, endpoint, params = await preflight.prepare(auth, args, items, terms)
+        require_terminal()
+    except UnsupportedError:
+        raise
+    except ValueError, KeyboardInterrupt, EOFError, OSError, asyncio.CancelledError:
+        not_sent(args, items)
+        raise
+    try:
+        reply = await api.request(endpoint, auth, **params)
+        result, exit_code = receipt.report(args.action, prepared, reply)
+    except asyncio.CancelledError:
+        result, _ = receipt.report(args.action, prepared, None)
+        emit(**result)
+        raise
+    except api.NotSentError:
+        not_sent(args, items)
+        raise
+    except ValueError, KeyboardInterrupt, EOFError, OSError:
+        result, exit_code = receipt.report(args.action, prepared, None)
+    emit(**result)
+    return exit_code
+
+
+class Binance(CEX):
+    name = 'binance'
+    capabilities = m.Capabilities(
+        native_unit=m.QuantityUnit.BASE,
+        attached_protection=False,
+        dynamic_protection=False,
+        split_take_profit=False,
+        oco=False,
+        ladder=False,
+        amend_algo=False,
+        position_history=False,
+        batch_limit=5,
+        cancel_limit=10,
+    )
+    normalize_symbol = staticmethod(instrument)
+    validate_client_id = staticmethod(client_id)
+    configure = staticmethod(configure)
+    _permissions = staticmethod(check_account)
+    _read = staticmethod(query)
+    _write = staticmethod(trade)
+
+    @classmethod
+    async def _instrument(cls, symbol: str) -> m.Instrument:
+        t = market.rules(await market.product(symbol), 'close')
+        return m.Instrument(
+            venue=cls.name,
+            symbol=symbol,
+            base=symbol[:-4],
+            quantity_unit=cls.capabilities.native_unit,
+            contract_size=None,
+            min_notional=positive(t['notional']),
+            price_tick=number(t['tickSize']),
+            minimum=positive(t['minQty']),
+            step=positive(t['stepSize']),
+            limit_max=positive(t['maxQty']),
+            market_max=number(t['market_maxQty']) if 'market_maxQty' in t else None,
+            market_step=number(t['market_stepSize']) if 'market_stepSize' in t else None,
+            market_min=number(t['market_minQty']) if 'market_minQty' in t else None,
+        )

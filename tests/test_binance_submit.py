@@ -1,0 +1,463 @@
+"""From CLI to REST request serialization, with the transport always intercepted."""
+
+import json
+import sys
+from typing import TYPE_CHECKING
+from unittest.mock import Mock
+
+import pytest
+
+from votli.cex.binance import client as api
+from votli.cex.binance import intent as binance_intent
+from votli.cex.binance import preflight as binance_preflight
+
+from tests.binance_fixtures import ALGO, MARGIN, ORDER, POSITION, STAMP, SYMBOL, product, quote
+from tests.helpers import CLIENT_ID, FAKES, run
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+    from tests.binance_fixtures import Exchange
+
+BIN = '--venue binance '
+SHORT = 'BTCUSDT --position-side short --margin-mode cross --unit base --quantity 0.005 '
+LIMIT = (
+    'trade place-order --side sell --symbol '
+    + SHORT
+    + '--order-type limit --price 95000 --no-protection'
+)
+BATCH = 'trade place-batch-orders --side sell --symbol BTCUSDT --position-side short --margin-mode cross --unit base --no-protection --order 95000 0.005 --order 96000 0.002'
+CLOSE = 'trade place-order --side buy --symbol ' + SHORT + '--order-type market'
+PROTECT = 'trade place-algo-order --symbol ' + SHORT + '--sl 100000 --sl-type mark'
+TAKE = 'trade place-algo-order --symbol ' + SHORT + '--tp 85000 --tp-type last'
+AMEND = 'trade amend-order --symbol BTCUSDT --order-id 123 --price 95300'
+CANCEL = 'trade cancel-order --symbol BTCUSDT --order-ids 123'
+REMOVE = 'trade cancel-algo-order --symbol BTCUSDT --algo-id 456'
+CONFIG = {'dualSidePosition': True, 'canTrade': True, 'multiAssetsMargin': False}
+INFO = {'symbols': [product()]}
+ACK = ORDER | {'clientOrderId': CLIENT_ID}
+FILL = ACK | {
+    'type': 'MARKET',
+    'origType': 'MARKET',
+    'price': '0',
+    'executedQty': '0.005',
+    'status': 'FILLED',
+    'side': 'BUY',
+    'reduceOnly': True,
+    'timeInForce': 'IOC',
+}
+STOP = ALGO | {'quantity': '0.005', 'clientAlgoId': CLIENT_ID}
+
+
+@pytest.fixture(autouse=True)
+def fixed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(binance_intent, 'uuid4', lambda: Mock(hex=CLIENT_ID))
+
+
+def submit(
+    exchange: Exchange,
+    capsys: pytest.CaptureFixture[str],
+    cmd: str,
+    expected: int = 0,
+    *,
+    sent: bool = True,
+) -> Row:
+    assert run(BIN + cmd) == expected
+    stream = capsys.readouterr()
+    assert all(
+        secret not in stream.out + stream.err for secret in (*FAKES, 'sensitive', 'signature=')
+    )
+    assert not exchange.responses
+    mutations = [c for c in exchange.calls if c[0] != 'GET']
+    if sent:
+        assert mutations == [exchange.calls[-1]]
+        assert exchange.keys[-1] == FAKES[0]
+    else:
+        assert not mutations
+    final = json.loads(stream.out)
+    assert final['exitCode'] == expected
+    assert final['ok'] is (expected == 0)
+    records = [*final['events'], final]
+    if sent:
+        assert records[0]['status'] == 'preview'
+        assert records[0]['environment'] == 'live'
+        assert records[0]['productChecked'] is True
+        assert all(r['venue'] == 'binance' for r in records)
+        assert [json.loads(line) for line in stream.err.splitlines()] == final['events']
+    else:
+        assert records[-1]['status'] == 'not_sent'
+    return records[-1]
+
+
+def test_limit(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    exchange.respond(INFO, CONFIG, MARGIN, INFO, ACK)
+    res = submit(exchange, capsys, LIMIT)
+    assert res['status'] == 'accepted'
+    assert res['ordId'] == '123'
+    assert res['clOrdId'] == CLIENT_ID
+    assert exchange.keys == [None, FAKES[0], FAKES[0], None, FAKES[0]]
+    assert [c[1] for c in exchange.calls] == [
+        '/fapi/v1/exchangeInfo',
+        '/fapi/v1/accountConfig',
+        '/fapi/v1/symbolConfig',
+        '/fapi/v1/exchangeInfo',
+        '/fapi/v1/order',
+    ]
+    assert exchange.calls[-1][2]['positionSide'] == 'SHORT'
+    assert '--venue binance' in str(res['cancelPreview'])
+    assert run(str(res['cancelPreview']).removeprefix('vt '), '') == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview['action'] == 'cancel_order'
+    assert preview['environment'] == 'offline'
+    assert preview['order']['ordId'] == '123'
+    assert len(exchange.calls) == 5
+
+
+def test_market_isolated(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    mark = quote(markPrice='91000')
+    margin = [{'symbol': SYMBOL, 'marginType': 'ISOLATED'}]
+    exchange.respond(
+        INFO, mark, CONFIG, margin, INFO, mark, FILL | {'positionSide': 'LONG', 'reduceOnly': False}
+    )
+    res = submit(
+        exchange,
+        capsys,
+        LIMIT.replace('cross', 'isolated')
+        .replace('short', 'long')
+        .replace('sell', 'buy')
+        .replace('--order-type limit --price 95000', '--order-type market'),
+    )
+    assert res['state'] == 'filled'
+    assert 'cancelPreview' not in res
+    assert exchange.calls[-1][2]['positionSide'] == 'LONG'
+
+
+def test_partial_batch(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    first = CLIENT_ID[:30] + '01'
+    exchange.respond(
+        INFO,
+        CONFIG,
+        MARGIN,
+        INFO,
+        [ACK | {'clientOrderId': first}, {'code': -2019, 'msg': 'Margin is insufficient.'}],
+    )
+    result = submit(exchange, capsys, BATCH, 5)
+    assert result['status'] == 'partial'
+    assert result['error'] == {'code': 'partial', 'message': '仅部分委托受理，请逐笔核对。'}
+    assert str(result['cancelPreview']).endswith(
+        'trade cancel-order --symbol BTCUSDT --order-ids 123'
+    )
+    encoded = json.loads(exchange.calls[-1][2]['batchOrders'])
+    assert [r['newClientOrderId'] for r in encoded] == [first, CLIENT_ID[:30] + '02']
+
+
+def test_close_after_reservations(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    partial = ORDER | {'status': 'PARTIALLY_FILLED', 'side': 'BUY', 'executedQty': '0.004'}
+    remainder = ALGO | {'quantity': '0.001'}
+    exchange.respond(
+        INFO, CONFIG, MARGIN, [POSITION], [partial], [remainder], [POSITION], INFO, FILL
+    )
+    res = submit(exchange, capsys, CLOSE)
+    assert res['status'] == 'accepted'
+    assert res['state'] == 'filled'
+    params = exchange.calls[-1][2]
+    assert params['side'] == 'BUY'
+    assert params['positionSide'] == 'SHORT'
+    assert not {'reduceOnly', 'closePosition', 'price'} & params.keys()
+
+
+@pytest.mark.parametrize('cmd', [PROTECT, TAKE])
+def test_protect(cmd: str, exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    price = quote(markPrice='92000') if cmd == PROTECT else quote(price='92000')
+    response = (
+        STOP
+        if cmd == PROTECT
+        else STOP
+        | {
+            'orderType': 'TAKE_PROFIT_MARKET',
+            'workingType': 'CONTRACT_PRICE',
+            'triggerPrice': '85000',
+        }
+    )
+    exchange.respond(
+        INFO, price, CONFIG, MARGIN, [POSITION], [ORDER], [], [POSITION], INFO, price, response
+    )
+    res = submit(exchange, capsys, cmd)
+    assert res['status'] == 'accepted'
+    assert res['algoId'] == '456'
+    method, path, params = exchange.calls[-1]
+    assert (method, path) == ('POST', '/fapi/v1/algoOrder')
+    assert params['workingType'] == response['workingType']
+    assert params['type'] == response['orderType']
+    assert not {'price', 'closePosition', 'reduceOnly'} & params.keys()
+
+
+@pytest.mark.parametrize(
+    ('options', 'qty', 'price'),
+    [
+        ('--price 95300', '0.005', '95300'),
+        ('--unit base --quantity 0.004', '0.004', '95000'),
+        ('--price 95300 --unit base --quantity 0.003', '0.003', '95300'),
+    ],
+)
+def test_amend(
+    options: str, qty: str, price: str, exchange: Exchange, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exchange.respond(INFO, CONFIG, ORDER, ORDER, INFO, ORDER | {'origQty': qty, 'price': price})
+    result = submit(
+        exchange, capsys, 'trade amend-order --symbol BTCUSDT --order-id 123 ' + options
+    )
+    assert result['status'] == 'accepted'
+    assert result['ordId'] == '123'
+    method, path, params = exchange.calls[-1]
+    assert (method, path) == ('PUT', '/fapi/v1/order')
+    assert params['quantity'] == qty
+    assert params['price'] == price
+    assert 'reduceOnly' not in params
+
+
+@pytest.mark.parametrize('count', [1, 2])
+def test_cancel(count: int, exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    pending = [ORDER, ORDER | {'orderId': 124, 'clientOrderId': 'open.124'}][:count]
+    result = [item | {'status': 'CANCELED'} for item in reversed(pending)]
+    exchange.respond(INFO, CONFIG, pending, pending, INFO, result[0] if count == 1 else result)
+    out = submit(exchange, capsys, CANCEL + (' 124' if count == 2 else ''))
+    assert out['status'] == 'accepted'
+    assert exchange.calls[-1][0] == 'DELETE'
+
+
+def test_cancel_algo(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    exchange.respond(
+        INFO,
+        CONFIG,
+        ALGO,
+        [ALGO],
+        ALGO,
+        [ALGO],
+        INFO,
+        {'algoId': 456, 'clientAlgoId': 'c-456', 'code': '200', 'msg': 'success'},
+    )
+    result = submit(exchange, capsys, REMOVE)
+    assert result['status'] == 'accepted'
+    assert exchange.calls[-1][:2] == ('DELETE', '/fapi/v1/algoOrder')
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'replies', 'expected'),
+    [
+        (LIMIT, [INFO, CONFIG | {'dualSidePosition': False}], 3),
+        (LIMIT, [INFO, CONFIG | {'canTrade': False}], 1),
+        (LIMIT, [INFO, CONFIG | {'canTrade': 'true'}], 1),
+        (LIMIT, [INFO, CONFIG, [{'symbol': SYMBOL, 'marginType': 'ISOLATED'}]], 1),
+        (LIMIT.replace('cross', 'isolated'), [INFO, CONFIG | {'multiAssetsMargin': True}], 3),
+        (LIMIT, [INFO, CONFIG, MARGIN, {'symbols': [product(deliveryDate=4133404800001)]}], 1),
+        (CLOSE, [INFO, CONFIG, MARGIN, []], 1),
+        (CLOSE, [INFO, CONFIG, MARGIN, [POSITION | {'positionSide': 'BOTH'}]], 1),
+        (
+            CLOSE,
+            [
+                INFO,
+                CONFIG,
+                MARGIN,
+                [POSITION],
+                [],
+                [ALGO | {'quantity': '0', 'closePosition': True}],
+            ],
+            1,
+        ),
+        (CLOSE, [INFO, CONFIG, MARGIN, [POSITION], [ORDER | {'side': 'BUY'}], [], [POSITION]], 1),
+        (
+            CLOSE,
+            [INFO, CONFIG, MARGIN, [POSITION], [], [ALGO | {'quantity': '0.003'}], [POSITION]],
+            1,
+        ),
+        (
+            CLOSE,
+            [INFO, CONFIG, MARGIN, [POSITION], [], [], [POSITION | {'positionAmt': '-0.006'}]],
+            1,
+        ),
+        (CLOSE, [INFO, CONFIG, MARGIN, [POSITION], [], [ALGO | {'positionSide': 'BOTH'}]], 1),
+        (AMEND, [INFO, CONFIG, ORDER, ORDER | {'updateTime': STAMP + 1}], 1),
+        (AMEND, [INFO, CONFIG, ORDER | {'type': 'MARKET'}], 3),
+        (AMEND, [INFO, CONFIG, ORDER | {'origType': 'STOP'}], 3),
+        (AMEND, [INFO, CONFIG, ORDER | {'timeInForce': 'GTX'}], 3),
+        (AMEND, [INFO, CONFIG, ORDER | {'side': 'BUY'}], 3),
+        (AMEND, [INFO, CONFIG, ORDER | {'reduceOnly': True}], 3),
+        (AMEND, [INFO, CONFIG, ORDER | {'priceMatch': 'QUEUE'}], 3),
+        (AMEND.replace('95300', '95000'), [INFO, CONFIG, ORDER], 1),
+        (
+            AMEND + ' --unit base --quantity 0.001',
+            [INFO, CONFIG, ORDER | {'executedQty': '0.001', 'status': 'PARTIALLY_FILLED'}],
+            1,
+        ),
+        (CANCEL, [INFO, CONFIG, []], 1),
+        (CANCEL, [INFO, CONFIG, [ORDER], []], 1),
+        (CANCEL, [INFO, CONFIG, [ORDER], [ORDER | {'clientOrderId': 'different'}]], 1),
+        (REMOVE, [INFO, CONFIG, ALGO | {'side': 'SELL'}], 3),
+        (REMOVE, [INFO, CONFIG, ALGO, [ALGO | {'quantity': '0.001'}]], 1),
+        (REMOVE, [INFO, CONFIG, ALGO, [ALGO], ALGO | {'algoStatus': 'TRIGGERED'}], 3),
+    ],
+)
+def test_preflight_stops_before_write(
+    cmd: str,
+    replies: list[object],
+    expected: int,
+    exchange: Exchange,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exchange.respond(*replies)
+    submit(exchange, capsys, cmd, expected, sent=False)
+
+
+def test_trigger_crossing_between_checks(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exchange.respond(
+        INFO,
+        quote(markPrice='95000'),
+        CONFIG,
+        MARGIN,
+        [POSITION],
+        [],
+        [],
+        [POSITION],
+        INFO,
+        quote(markPrice='100000'),
+    )
+    submit(exchange, capsys, PROTECT, 1, sent=False)
+
+
+def test_elapsed_limit(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exchange.respond(INFO, CONFIG, MARGIN, INFO)
+    monkeypatch.setattr(binance_preflight, 'time', Mock(monotonic=Mock(side_effect=[0, 10.001])))
+    submit(exchange, capsys, LIMIT, 1, sent=False)
+
+
+def test_no_terminal(
+    exchange: Exchange,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    wire: Mock,
+) -> None:
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    submit(exchange, capsys, LIMIT, 1, sent=False)
+    wire.credentials.assert_not_called()
+
+
+def test_no_network_after_encoding_drift(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exchange.respond(INFO, CONFIG, MARGIN, INFO)
+    monkeypatch.setattr(api, 'validate_wire', Mock(side_effect=ValueError('sensitive')))
+    submit(exchange, capsys, LIMIT, 1, sent=False)
+
+
+@pytest.mark.parametrize(
+    'response',
+    [
+        TimeoutError('sensitive'),
+        KeyboardInterrupt(),
+        b'{"status":',
+        b'{"status":"NEW","status":"REJECTED"}',
+        {'code': -1007, 'msg': 'Unknown error'},
+        ACK | {'orderId': 0},
+        ACK | {'apiKey': FAKES[0]},
+    ],
+)
+def test_lookup_after_unknown(
+    response: object, exchange: Exchange, wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wire.credentials.side_effect = FAKES[:2] * 2
+    exchange.respond(INFO, CONFIG, MARGIN, INFO, response)
+    result = submit(exchange, capsys, LIMIT, 6)
+    assert result['status'] == 'unknown'
+    assert (
+        result['lookup']
+        == f'vt --venue binance trade get-order --symbol BTCUSDT --client-id {CLIENT_ID}'
+    )
+    exchange.respond(ACK)
+    assert run(str(result['lookup']).removeprefix('vt '), '') == 0
+    assert json.loads(capsys.readouterr().out)['action'] == 'get_order'
+    assert exchange.calls[-1][0] == 'GET'
+    assert sum(c[0] != 'GET' for c in exchange.calls) == 1
+
+
+def test_unknown_protection(
+    exchange: Exchange, wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    price = quote(markPrice='91000')
+    wire.credentials.side_effect = FAKES[:2] * 2
+    exchange.respond(
+        INFO, price, CONFIG, MARGIN, [POSITION], [], [], [POSITION], INFO, price, TimeoutError()
+    )
+    result = submit(exchange, capsys, PROTECT, 6)
+    assert str(result['lookup']).endswith(
+        f'trade get-algo-order --symbol BTCUSDT --algo-client-id {CLIENT_ID}'
+    )
+    exchange.respond(STOP)
+    assert run(str(result['lookup']).removeprefix('vt '), '') == 0
+    assert json.loads(capsys.readouterr().out)['action'] == 'get_algo_order'
+    assert exchange.calls[-1][0] == 'GET'
+    assert sum(c[0] != 'GET' for c in exchange.calls) == 1
+
+
+def test_rejected(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    exchange.respond(INFO, CONFIG, MARGIN, INFO)
+    exchange.respond({'code': -2019, 'msg': 'Margin is insufficient.'}, status=400)
+    result = submit(exchange, capsys, LIMIT, 4)
+    assert result['status'] == 'rejected'
+    assert result['code'] == '-2019'
+
+
+def test_fill_total_does_not_go_back(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str]
+) -> None:
+    partial = ORDER | {'status': 'PARTIALLY_FILLED', 'executedQty': '0.002'}
+    exchange.respond(INFO, CONFIG, partial, partial, INFO, ORDER | {'price': '95300'})
+    out = submit(exchange, capsys, AMEND, 6)
+    assert out['status'] == 'unknown'
+    assert str(out['lookup']).endswith('--order-id 123')
+
+
+@pytest.mark.parametrize(
+    ('symbol', 'category', 'kind'),
+    [
+        ('OPENAIUSDT', 'TRADIFI_PERPETUAL', 'PREMARKET'),
+        ('示例USDT', 'PERPETUAL', 'COIN'),
+        ('EXAMPLEUSDT', 'PERPETUAL', 'INDEX'),
+        ('EXAMPLEUSDT', 'TRADIFI_PERPETUAL', 'EQUITY'),
+        ('EXAMPLEUSDT', 'TRADIFI_PERPETUAL', 'HK_EQUITY'),
+        ('EXAMPLEUSDT', 'TRADIFI_PERPETUAL', 'FX'),
+        ('EXAMPLEUSDT', 'TRADIFI_PERPETUAL', 'COMMODITY'),
+    ],
+)
+def test_native_symbol_verified(
+    symbol: str, category: str, kind: str, exchange: Exchange, capsys: pytest.CaptureFixture[str]
+) -> None:
+    info = {'symbols': [product(symbol, contractType=category, underlyingType=kind)]}
+    exchange.respond(info, CONFIG, [MARGIN[0] | {'symbol': symbol}], info, ACK | {'symbol': symbol})
+    result = submit(exchange, capsys, LIMIT.replace(SYMBOL, symbol))
+    assert result['sizeUnit'] == symbol[:-4]
+    assert exchange.calls[-1][2]['symbol'] == symbol
+
+
+@pytest.mark.parametrize(
+    ('contract', 'kind'),
+    [
+        ('PERPETUAL', 'EQUITY'),
+        ('TRADIFI_PERPETUAL', 'UNKNOWN'),
+        ('PERPETUAL', 'UNKNOWN'),
+        ('CURRENT_QUARTER', 'COIN'),
+    ],
+)
+def test_other_markets_rejected(
+    contract: str, kind: str, exchange: Exchange, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    info = {'symbols': [product('EXAMPLEUSDT', contractType=contract, underlyingType=kind)]}
+    exchange.respond(info)
+    r = submit(exchange, capsys, LIMIT.replace(SYMBOL, 'EXAMPLEUSDT'), 3, sent=False)
+    assert not r['supported']
+    wire.credentials.assert_not_called()

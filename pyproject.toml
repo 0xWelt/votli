@@ -1,0 +1,222 @@
+[project]
+name = "votli"
+dynamic = ["version"]
+description = "The trading framework for AI agents."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "typer>=0.33,<1",
+    "pydantic>=2.12,<3",
+    "aiohttp>=3.14.5,<4",
+    "yarl>=1.20,<2",
+]
+
+[project.scripts]
+vt = "votli.cli:main"
+
+[project.urls]
+Repository = "https://github.com/0xWelt/votli"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.4.1",
+    "pytest-cov>=6.2.1",
+    "pre-commit>=4.2.0",
+    "pytest-xdist>=3.8.0",
+    "pytest-timeout>=2.4.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/votli/__init__.py"
+
+[tool.hatch.build]
+dev-mode-dirs = ["src"]
+exclude = ["**/.env*", "/src/votli/**/*.py/**", "/tests/*/**", "/docs/*/**", "**/SKILL.md/**"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/votli/**/*.py", "/tests/*.py", "/.agents/skills/*/SKILL.md",
+    "/.agents/skills/votli/references/", "/.agents/skills/votli/scripts/", "/.agents/skills/votli/assets/",
+    "/.github/**/*.yml", "/.github/**/*.md", "/docs/*.md", "/docs/*.svg", "/docs/*.jpg", "/*.md",
+    "/.gitignore", "/.pre-commit-config.yaml", "/.python-version", "/renovate.json", "/uv.lock",
+]
+
+[tool.hatch.build.targets.wheel]
+include = [
+    "/src/votli/**/*.py", "/.agents/skills/votli/SKILL.md",
+    "/.agents/skills/votli/references/", "/.agents/skills/votli/scripts/", "/.agents/skills/votli/assets/",
+]
+sources = { "src" = "", ".agents/skills/votli" = "votli/skills/votli" }
+
+# Linter tools #################################################################
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+output-format = "full"
+src = ["src", "tests"]
+
+[tool.ruff.format]
+quote-style = "single"
+docstring-code-format = false
+skip-magic-trailing-comma = false
+
+[tool.ruff.lint]
+allowed-confusables = ["，", "。", "：", "？", "！", "、", "（", "）", "；", "“", "”"]
+select = [
+    "FAST",    # FastAPI
+    "YTT",     # flake8-2020
+    "ANN",     # flake8-annotations
+    "ASYNC",   # flake8-async
+    "S",       # flake8-bandit
+    "BLE",     # flake8-blind-except
+    "B",       # flake8-bugbear
+    "COM",     # flake8-commas
+    "C4",      # flake8-comprehensions
+    "DTZ",     # flake8-datetimez
+    "T10",     # flake8-debugger
+    "EM",      # flake8-errmsg
+    "EXE",     # flake8-executable
+    "FA",      # flake8-future-annotations
+    "ISC",     # flake8-implicit-str-concat
+    "LOG",     # flake8-logging
+    "INP",     # flake8-no-pep420
+    "PIE",     # flake8-pie
+    "T20",     # flake8-print
+    "PYI",     # flake8-pyi
+    "PT",      # flake8-pytest-style
+    "Q",       # flake8-quotes
+    "RSE",     # flake8-raise
+    "SIM",     # flake8-simplify
+    "TID",     # flake8-tidy-imports
+    "TC",      # flake8-type-checking
+    "ARG",     # flake8-unused-arguments
+    "I",       # isort
+    "C90",     # mccabe complexity
+    "NPY",     # NumPy-specific rules
+    "PD",      # pandas-vet
+    "N",       # pep8-naming
+    "PERF",    # perflint
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "PGH",     # pygrep-hooks
+    "PL",      # Pylint
+    "UP",      # pyupgrade
+    "FURB",    # refurb
+    "RUF",     # ruff
+    "TRY",     # tryceratops
+]
+preview = true
+explicit-preview-rules = true
+ignore = [
+    "ANN002",  # unannotated-args
+    "ANN003",  # unannotated-kwargs
+    "ANN204",  # missing-return-annotation-for-special-method
+    "ANN401",  # any-type
+    "B027",    # empty-method-without-abstract-decorator
+    "BLE001",  # catch-exception-or-base-exception
+    "C401",    # unnecessary set comprehension
+    "C416",    # unnecessary-comprehension
+    "COM812",  # missing-trailing-comma
+    "EM101",   # string-literal-in-exception
+    "EM102",   # f-string-in-exception
+    "E501",    # line-too-long
+    "N802",    # non-lowercase-function-name
+    "PLC0415", # import-outside-top-level
+    "PLR2004", # magic value used in comparison
+    "PT012",   # pytest-raises-with-multiple-statements
+    "PT028",   # pytest-parameter-with-default-value
+    "RUF005",  # collection-literal-concatenation
+    "RUF052",  # used-dummy-variable
+    "S101",    # assert
+    "S105",    # hardcoded-password-string
+    "S106",    # hardcoded-password-argument
+    "S107",    # hardcoded-password-parameter-default
+    "S108",    # hardcoded-temp-file
+    "S301",    # suspicious-pickle-usage
+    "S311",    # suspicious-non-cryptographic-random-usage
+    "S324",    # hashlib-insecure-hash-function
+    "SIM105",  # suppressible-exception
+    "SIM108",  # if-else-assignment-to-same-variable
+    "TRY003",  # raise-exception-with-message
+    "TRY301",  # raise-within-try
+    "TRY400",  # logging-error-instead-of-exception
+    "UP047",   # type parameters
+    "W505",    # doc-line-too-long
+]
+extend-safe-fixes = [
+    "C408",     # unnecessary-collection-call
+    "E711",     # none-comparison
+    "FURB129",  # readlines-in-for
+    "PERF102",  # incorrect-dict-iterator
+    "PIE810",   # multiple-starts-ends-with
+    "SIM102",   # collapsible-if
+    "TC001",    # typing-only-first-party-import
+    "TC002",    # typing-only-third-party-import
+    "TC003",    # typing-only-standard-library-import
+    "TC004",    # runtime-import-in-type-checking-block
+    "TRY201",   # verbose-raise
+    "UP004",    # useless-object-inheritance
+    "UP008",    # redundant-super-arguments
+    "UP039",    # unnecessary-class-parentheses
+]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = [
+    "F401",    # unused-import
+]
+"tests/**" = [
+    "T201",    # print
+    "INP001",  # implicit-namespace-package (tests don't need __init__.py)
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 17
+
+[tool.ruff.lint.pylint]
+max-args = 15
+max-positional-args = 7
+max-statements = 60
+
+[tool.ruff.lint.isort]
+known-first-party = ["votli"]
+known-local-folder = ["tests"]
+lines-after-imports = 2
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = true
+suppress-dummy-args = true
+suppress-none-returning = true
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+runtime-evaluated-decorators = ["pydantic.validate_call"]
+
+[tool.ruff.lint.flake8-quotes]
+docstring-quotes = "double"
+multiline-quotes = "double"
+inline-quotes = "single"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "parents"
+
+[tool.pytest.ini_options]
+timeout = 30
+addopts = "-n auto --import-mode=importlib --cov=votli --cov-report=term-missing --cov-report=html:htmlcov --tb=short --strict-markers"
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+]
+
+[tool.ty.environment]
+python-version = "3.14"
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+unused-type-ignore-comment = "error"
