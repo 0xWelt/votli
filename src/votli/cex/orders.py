@@ -19,6 +19,7 @@ type Write = (
     m.PlaceOrder
     | m.PlaceBatchOrders
     | m.AmendOrder
+    | m.PlaceBatchAlgoOrders
     | m.AmendBatchOrders
     | m.CancelOrder
     | m.PlaceAlgoOrder
@@ -94,8 +95,9 @@ def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
         return [Leg(order_id=value) for value in req.order_ids]
     if isinstance(req, m.CancelAlgoOrder):
         return [Leg(order_id=req.algo_id)]
-    if isinstance(req, m.AmendBatchOrders):
-        return [legs(change, new_id)[0] for change in req.changes()]
+    if isinstance(req, (m.PlaceBatchAlgoOrders, m.AmendBatchOrders)):
+        changes = req.stops() if isinstance(req, m.PlaceBatchAlgoOrders) else req.changes()
+        return [legs(change, new_id)[0] for change in changes]
     if isinstance(req, m.AmendOrder):
         if req.quantity is None and req.price is None:
             raise ValueError('Specify price or new total quantity')
@@ -147,7 +149,7 @@ class Ack:
     code: str | None = None
 
 
-class Orders[T: m.WriteRequest | m.AmendBatchOrders = m.WriteRequest](ABC):
+class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m.WriteRequest](ABC):
     lookup_suffix: str = ''
     venue: ClassVar[str]
     instrument: ClassVar[Callable[[str], Awaitable[m.Instrument]]]
@@ -158,7 +160,7 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders = m.WriteRequest](ABC):
             raise UnsupportedError('Native ladder unavailable')
         self.req = req
         self.symbol = req.symbol
-        self.algo = isinstance(req, (m.PlaceAlgoOrder, m.CancelAlgoOrder))
+        self.algo = isinstance(req, (m.PlaceAlgoOrder, m.PlaceBatchAlgoOrders, m.CancelAlgoOrder))
         self.items = legs(req, self.new_id)
         for item in self.items:
             if item.price and isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):

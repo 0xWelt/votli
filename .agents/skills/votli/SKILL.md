@@ -167,6 +167,16 @@ vt --venue okx trade amend-batch-orders --symbol BTC-USDT-SWAP --unit contract -
 
 Verify remaining quantity and protection before proceeding. Match results and lookups by ID, check every changed order and never replay the batch.
 
+## Independent conditional orders
+
+For Bybit linear perpetuals, `trade place-batch-algo-orders` places two or more independent reduce-only conditions in one native batch. Each `--order tp|sl TRIGGER QUANTITY [LIMIT]` has a market child unless the optional limit price is supplied. The batch uses a common `--trigger-type last|mark`. Do not use it for OCO. The sum must fit the current position, and existing conditionals can reduce remaining order slots.
+
+```sh
+vt --venue bybit trade place-batch-algo-orders --symbol BTCUSDT --position-side short --margin-mode cross --unit base --trigger-type mark --order tp 40000 0.002 --order sl 61000 0.001 62000
+```
+
+Check `algoBatchLimit`. Verify all legs, positions and fills individually. Siblings remain live when one triggers. Never retry a batch blindly.
+
 ## Native trailing stops
 
 Use `trade place-trailing-stop` for an existing position. Confirm position side, position mode, margin mode, scope and trigger basis. Specify exactly one of `--callback-pct` (1 means 1%) and `--callback-distance` (an absolute price distance). `--activation-price` starts tracking at the given level. Check `trailingScope`, `trailingCallbacks`, `trailingActivationRequired` and `trailingTriggerTypes` first.

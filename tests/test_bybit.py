@@ -414,3 +414,76 @@ def test_limit_stops(ready: Wire, kind: str, capsys: pytest.CaptureFixture[str])
         assert body['tpTriggerBy'] == 'MarkPrice'
         assert body['slTriggerBy'] == 'LastPrice'
     assert sum(c[0] == 'POST' for c in ready.calls) == 1
+
+
+BATCH_STOPS = (
+    PREFIX
+    + 'trade place-batch-algo-orders'
+    + DIRECTION
+    + ' --trigger-type mark --order tp 90000 0.002 --order sl 110000 0.003 110050'
+)
+
+
+@pytest.mark.parametrize('case', ['accepted', 'partial', 'timeout', 'duplicate'])
+def test_native_batch_stops(ready: Wire, case: str, capsys: pytest.CaptureFixture[str]) -> None:
+    account(ready)
+    second = {'orderId': 'def', 'orderLinkId': 'order2'}
+    if case == 'partial':
+        second.pop('orderId')
+    if case == 'duplicate':
+        second['orderId'] = 'abc'
+    response = reply({'list': [{'orderId': 'abc', 'orderLinkId': 'order1'}, second]}) | {
+        'retExtInfo': {'list': [{'code': 0}, {'code': 110007 if case == 'partial' else 0}]}
+    }
+    ready.reply(page(PRODUCT), page(TICKER), TimeoutError() if case == 'timeout' else response)
+    assert run(BATCH_STOPS) == {'accepted': 0, 'partial': 5, 'timeout': 6, 'duplicate': 6}[case]
+    assert not ready.queue
+    out = json.loads(capsys.readouterr().out)
+    assert out['events'][0]['linked'] is False
+    assert len(out['results']) == 2
+    for item in out['results']:
+        if item['status'] in ('accepted', 'unknown'):
+            assert 'get-algo-order' in item['lookup']
+    assert sum(c[0] == 'POST' for c in ready.calls) == 1
+    assert ready.calls[-1][1].endswith('/v5/order/create-batch')
+    requests = ready.body()['request']
+    assert isinstance(requests, list)
+    assert len(requests) == 2
+    assert all(
+        r['reduceOnly'] is True
+        and r['side'] == 'Buy'
+        and r['positionIdx'] == 2
+        and r['triggerBy'] == 'MarkPrice'
+        for r in requests
+    )
+    assert requests[0]['triggerDirection'] == 2
+    assert requests[0]['orderType'] == 'Market'
+    assert requests[1]['triggerDirection'] == 1
+    assert requests[1]['price'] == '110050'
+
+
+def test_batch_size_exceeds_position(ready: Wire) -> None:
+    account(ready)
+    assert run(BATCH_STOPS.replace('0.003', '0.004')) == 1
+    assert all(i[0] == 'GET' for i in ready.calls)
+
+
+def test_batch_stale_trigger(ready: Wire) -> None:
+    account(ready)
+    ready.reply(page(PRODUCT), page(TICKER | {'markPrice': '88000'}))
+    assert run(BATCH_STOPS) == 1
+    assert all(i[0] == 'GET' for i in ready.calls)
+
+
+def test_wrong_batch_intent(api: Wire) -> None:
+    assert run(BATCH_STOPS.replace('bybit', 'binance')) == 3
+    assert run(BATCH_STOPS + ' --order tp 40000 0.001' * 9) == 3
+    for invalid in [
+        BATCH_STOPS.replace('--unit base', ''),
+        BATCH_STOPS.replace(' sl ', ' oco '),
+        BATCH_STOPS.replace('0.002', '0'),
+    ]:
+        with pytest.raises(SystemExit) as error:
+            run(invalid)
+        assert error.value.code == 2
+    assert not api.calls

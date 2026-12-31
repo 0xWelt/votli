@@ -2,6 +2,7 @@
 
 import asyncio
 from abc import ABC, abstractmethod
+from typing import Any
 from uuid import uuid4
 
 from votli import models as m
@@ -146,7 +147,7 @@ class Trigger(Conditional[m.PlaceTriggerOrder]):
         return plan
 
 
-class CheckedTrigger[T: Orders | Orders[m.WriteRequest | m.AmendBatchOrders]](Trigger):
+class CheckedTrigger[T: Orders[Any]](Trigger):
     orders: T
 
     async def check(self) -> str:

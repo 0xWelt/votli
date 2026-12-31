@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'place_batch_algo_orders': '原生批量只减仓策略单，各单独立，不互撤',
     'amend_batch_orders': '原生批量改单，重复 --order ID PRICE TOTAL，保留原值用 -',
     'place_trailing_stop': '原生追踪止损，只用于平仓。回撤比例与价差二选一',
     'get_max_order_size': '查询交易所按当前账户状态估算的最大开仓量',
@@ -227,6 +228,25 @@ def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) ->
     return name != 'algo_client_id' or caps.algo_client_lookup
 
 
+def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
+    hint = HELP.get(name)
+    if model is s.PlaceOrder and name == 'unit':
+        hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
+    if model is m.PlaceTriggerOrder and name == 'trigger_type':
+        hint = '条件单价格依据，标记价或最新成交价'
+    if model is m.SetPositionMode and name == 'position_mode':
+        hint = '目标持仓模式，影响范围由 --scope 和交易所决定'
+    if name == 'position_side' and model is m.SetLeverage:
+        hint = '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage'
+    if name == 'order' and model is m.PlaceBatchAlgoOrders:
+        hint = f'tp|sl TRIGGER QUANTITY [LIMIT]，2 至 {caps.algo_batch_limit} 笔'
+    elif name == 'order' and model is m.AmendBatchOrders:
+        hint = f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。保留原值用 -'
+    elif name == 'order' and caps.batch_protection:
+        hint = HELP[name] + '，可追加 TP SL'
+    return hint
+
+
 def register(
     app: typer.Typer, action: str, model: type[m.Request], *, caps: m.Capabilities
 ) -> None:
@@ -236,7 +256,7 @@ def register(
             raw = values.get(key)
             if isinstance(raw, str):
                 values[key] = tuple(raw.split(' '))
-        if model in (m.PlaceBatchOrders, m.AmendBatchOrders):
+        if model in (m.PlaceBatchOrders, m.PlaceBatchAlgoOrders, m.AmendBatchOrders):
             orders = values.get('order')
             if not isinstance(orders, list) or not orders:
                 fail()
@@ -257,19 +277,7 @@ def register(
             annotation = list[str]
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
-        hint = HELP.get(name)
-        if model is s.PlaceOrder and name == 'unit':
-            hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
-        if model is m.PlaceTriggerOrder and name == 'trigger_type':
-            hint = '条件单价格依据，标记价或最新成交价'
-        if model is m.SetPositionMode and name == 'position_mode':
-            hint = '目标持仓模式，影响范围由 --scope 和交易所决定'
-        if name == 'position_side' and model is m.SetLeverage:
-            hint = '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage'
-        if name == 'order' and model is m.AmendBatchOrders:
-            hint = f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。保留原值用 -'
-        elif name == 'order' and caps.batch_protection:
-            hint = HELP[name] + '，可追加 TP SL'
+        hint = field_help(model, name, caps)
         # Still parse unsupported inputs so callers get a structured capability error.
         binding = typer.Option(
             default, '--' + name.replace('_', '-'), help=hint, hidden=not visible(model, name, caps)

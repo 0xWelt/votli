@@ -20,10 +20,11 @@ if TYPE_CHECKING:
 
 
 MISSING = {
-    'gate': {'get_max_order_size', 'place_ladder'},
-    'bitget': {'amend_batch_orders', 'place_ladder'},
-    'okx': {'set_margin_mode', 'cancel_all_orders'},
+    'gate': {'place_batch_algo_orders', 'get_max_order_size', 'place_ladder'},
+    'bitget': {'place_batch_algo_orders', 'amend_batch_orders', 'place_ladder'},
+    'okx': {'place_batch_algo_orders', 'set_margin_mode', 'cancel_all_orders'},
     'binance': {
+        'place_batch_algo_orders',
         'get_max_order_size',
         'close_position',
         'get_position_history',
