@@ -331,7 +331,11 @@ class Derivative(CEX):
             return await self._fees(request.symbol, spot=False)
         if request.price is not None and positive(request.price) % spec.price_tick:
             raise ValueError('Price does not match tick')
-        return {'instId': spec.symbol, 'estimate': True, 'data': [await self._max_size(request)]}
+        return {
+            'instId': spec.symbol,
+            'estimate': self.capabilities.max_size_scope != 'order_price_type',
+            'data': [await self._max_size(request)],
+        }
 
     async def _trade_action(self, request: m.Request) -> int:
         if isinstance(request, m.PlaceBatchAlgoOrders):

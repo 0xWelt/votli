@@ -66,6 +66,34 @@ def linear_item(items: object, symbol: str) -> Row:
     return item
 
 
+PRICE_TYPES = (
+    'limit',
+    'fok',
+    'ioc',
+    *(
+        kind + suffix
+        for kind in ('opponent', 'lightning', 'optimal_5', 'optimal_10', 'optimal_20')
+        for suffix in ('', '_ioc', '_fok')
+    ),
+)
+
+
+async def max_size(req: m.GetMaxOrderSize) -> Row:
+    kind = text(req.order_price_type)
+    data = row(await linear_read('order_limit', req.symbol, order_price_type=kind))
+    if data.get('order_price_type') != kind:
+        raise ValueError('Unexpected HTX order price type')
+    item = linear_item(data.get('list'), req.symbol)
+    return {
+        'scope': 'single_order',
+        'orderPriceType': kind,
+        'maxOpen': format(number(decimal_string(item.get('open_limit'))), 'f'),
+        'maxClose': format(number(decimal_string(item.get('close_limit'))), 'f'),
+        'remainingCapacityVerified': False,
+        'warning': 'Native ceilings per order. Verify available funds and position limits separately.',
+    }
+
+
 async def fees(symbol: str, *, spot: bool) -> Row:
     if spot:
         raise ValueError('Expected a linear contract')
