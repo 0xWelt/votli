@@ -178,6 +178,37 @@ class KuCoinOrders(Orders):
         ]
 
 
+class NativeBatchStops(Orders[m.PlaceBatchAlgoOrders]):
+    venue = 'kucoin'
+    instrument = staticmethod(market.instrument)
+    ticker = staticmethod(market.ticker)
+
+    def __init__(self, req: m.PlaceBatchAlgoOrders):
+        super().__init__(req)
+        self.entries = [
+            protection(change, item) for change, item in zip(req.stops(), self.items, strict=True)
+        ]
+
+    def preview(self, terms: Row) -> Row:
+        return super().preview(terms) | {'orders': self.entries}
+
+    async def prepare(self) -> None:
+        req = self.req
+        self.api = Client()
+        if (
+            await mode(self.api) != req.position_mode
+            or await margin(self.api, self.symbol) != req.margin_mode
+        ):
+            raise ValueError('KuCoin mode mismatch')
+        size = position_size(req, await read.positions(self.api, self.symbol))
+        if sum(positive(i.quantity) for i in self.items) > size:
+            raise ValueError('Independent KuCoin stops exceed the position')
+
+    async def send(self) -> list[Ack]:
+        call = Call('/api/v1/orders/multi', method='POST', payload=self.entries)
+        return await self.api.batch(call, self.symbol, [text(i.client_id) for i in self.items])
+
+
 class NativeTrigger(CheckedTrigger[KuCoinOrders]):
     def __init__(self, req: m.PlaceTriggerOrder):
         super().__init__(req)
