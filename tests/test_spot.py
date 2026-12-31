@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from unittest.mock import Mock
 
 
-@pytest.fixture(params=list(SPOT_VENUES))
+@pytest.fixture(params=list(fx.SYMBOLS))
 def api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wire:
     v = request.param
     monkeypatch.setattr(SPOT_VENUES[v], 'new_id', staticmethod(lambda: fx.NATIVE[v]))

@@ -113,3 +113,14 @@ def recent_limit(limit: int, maximum: int) -> int:
     if not 1 <= limit <= maximum:
         raise ValueError(f'Limit must be between 1 and {maximum}')
     return limit
+
+
+def decimal_string(value: object) -> str:
+    """Render a native JSON decimal without passing through a binary float."""
+    if isinstance(value, Decimal):
+        if not value.is_finite() or value.adjusted() > 32 or int(value.as_tuple().exponent) < -32:
+            raise ValueError('Invalid exchange decimal')
+        return format(value, 'f')
+    if type(value) is int:
+        return str(value)
+    return text(value)

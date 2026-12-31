@@ -1,0 +1,207 @@
+"""Native MEXC V3 cash orders and receipt checks."""
+
+from votli import models as m
+from votli.cex.candles import arrays
+from votli.cex.common import Row, positive
+from votli.cex.mexc import market
+from votli.cex.mexc.client import SPOT, Client, public
+from votli.cex.mexc.read import fees
+from votli.cex.orders import Ack
+from votli.cex.rest import fields, identifier, row, rows, text
+from votli.cex.spot import models as s
+from votli.cex.spot import records
+from votli.cex.spot.base import Spot, supported
+
+
+INTERVALS = {k: k for k in ('1m', '5m', '15m', '30m', '4h', '1d', '1M')} | {'1h': '60m', '1w': '1W'}
+STATES = {
+    'NEW': 'live',
+    'FILLED': 'filled',
+    'PARTIALLY_FILLED': 'partially_filled',
+    'CANCELED': 'canceled',
+    'PARTIALLY_CANCELED': 'canceled',
+}
+
+
+class MEXCSpot(Spot):
+    name = 'mexc'
+    validate_id = staticmethod(identifier)
+    _fees = staticmethod(fees)
+    capabilities = supported(
+        recent_trades_limit=1000,
+        book_limit=5000,
+        intervals=INTERVALS,
+        limit=500,
+        buy=('quote',),
+        sell=('base',),
+        tif=('gtc',),
+    )
+    api: Client
+
+    def authorize(self) -> None:
+        self.api = Client()
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        query = {'symbol': symbol} if symbol else {}
+        return rows(row(await public(SPOT + 'exchangeInfo', **query)).get('symbols'))
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        enabled = entry.get('orderTypes')
+        sides = {'1': ('buy', 'sell'), '2': ('buy',), '3': ('sell',)}.get(
+            str(entry.get('tradeSideType'))
+        )
+        if (
+            entry.get('status') != '1'
+            or entry.get('isSpotTradingAllowed') is not True
+            or not isinstance(enabled, list)
+            or not sides
+        ):
+            raise ValueError('MEXC cash instrument unavailable')
+        return s.Instrument(
+            **cls.pair(entry, 'symbol', 'baseAsset', 'quoteAsset'),
+            price_tick=s.precision(entry.get('quotePrecision')),
+            step=s.precision(entry.get('baseAssetPrecision')),
+            minimum=positive(entry.get('baseSizePrecision')),
+            quote_step=s.precision(entry.get('quoteAssetPrecision')),
+            min_notional=s.optional(entry.get('quoteAmountPrecision')),
+            max_notional=s.optional(entry.get('maxQuoteAmount')),
+            market_min_notional=s.optional(entry.get('quoteAmountPrecisionMarket')),
+            market_max_notional=s.optional(entry.get('maxQuoteAmountMarket')),
+            order_types=tuple(text(t) for t in enabled),
+            sides=sides,
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        item = row(await public(SPOT + 'ticker/24hr', symbol=symbol))
+        if item.get('symbol') != symbol:
+            raise ValueError('Cash ticker mismatch')
+        return fields(item, 'lastPrice closeTime bidPrice askPrice')
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        return arrays(
+            await public(
+                SPOT + 'klines',
+                symbol=req.symbol,
+                interval=INTERVALS[req.interval],
+                limit=req.limit,
+            ),
+            quote_at=7,
+        )
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        return await market.book(req, spot=True)
+
+    async def _trades(self, req: m.GetRecentTrades) -> Row:
+        return await market.trades(req, spot=True)
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        info = row(await self.api.get('account'))
+        if info.get('accountType') != 'SPOT':
+            raise ValueError('Unexpected MEXC wallet')
+        return [
+            fields(i, 'asset free locked')
+            for i in rows(info.get('balances'))
+            if not asset or i.get('asset') == asset.upper()
+        ]
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        if isinstance(req, m.GetFills):
+            data = records.scoped(
+                rows(await self.api.get('myTrades', symbol=req.symbol, limit=req.limit)), req.symbol
+            )
+            if any(type(i.get('isBuyer')) is not bool for i in data):
+                raise ValueError('Missing MEXC fill side')
+            return [
+                records.fill(
+                    i,
+                    req.symbol,
+                    trade='id',
+                    price='price',
+                    qty='qty',
+                    side='buy' if i['isBuyer'] else 'sell',
+                    validate=identifier,
+                    extra='commission commissionAsset time',
+                )
+                for i in data
+            ]
+        if isinstance(req, m.GetOrder):
+            params = (
+                {'orderId': req.order_id} if req.order_id else {'origClientOrderId': req.client_id}
+            )
+            data = [row(await self.api.get('order', symbol=req.symbol, **params))]
+        else:
+            data = rows(await self.api.get('openOrders', symbol=req.symbol))
+        return [
+            records.order(
+                i,
+                req.symbol,
+                client='clientOrderId',
+                status='status',
+                quantity='origQty' if 'origQty' in i else 'Qty',
+                filled='executedQty',
+                states=STATES,
+                validate=identifier,
+                extra='price type origQuoteOrderQty cumulativeQuoteQty updateTime',
+            )
+            for i in records.scoped(data, req.symbol)[: getattr(req, 'limit', 1)]
+        ]
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        result: Row = {
+            'symbol': req.symbol,
+            'side': req.side.upper(),
+            'type': 'LIMIT_MAKER' if req.post_only else req.order_type.upper(),
+            'newClientOrderId': client,
+            'quantity' if req.unit == 'base' else 'quoteOrderQty': req.quantity,
+        }
+        if req.price is not None:
+            result['price'] = req.price
+        return result
+
+    async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
+        status, raw = await self.api.spot('order', 'POST', **payload)
+        item = row(raw)
+        if (
+            status == 200
+            and 'code' not in item
+            and item.get('symbol') == req.symbol
+            and item.get('clientOrderId', client) == client
+            and item.get('side') == payload['side']
+            and item.get('type') == payload['type']
+        ):
+            return Ack('accepted', identifier(records.reference(item, 'orderId')))
+        return rejection(status, item)
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        status, raw = await self.api.spot('order', 'DELETE', symbol=symbol, orderId=oid)
+        item = row(raw)
+        if (
+            status == 200
+            and 'code' not in item
+            and item.get('symbol') == symbol
+            and item.get('status') in ('CANCELED', 'PARTIALLY_CANCELED')
+            and records.reference(item, 'orderId') == oid
+        ):
+            return Ack('accepted', oid)
+        return rejection(status, item)
+
+
+def rejection(status: int, item: Row) -> Ack:
+    code = item.get('code')
+    if status < 500 and code in (
+        10072,
+        10073,
+        30002,
+        30003,
+        30005,
+        30014,
+        30016,
+        30018,
+        30019,
+        30020,
+        30021,
+        30025,
+    ):
+        return Ack('rejected', code=str(code))
+    return Ack()

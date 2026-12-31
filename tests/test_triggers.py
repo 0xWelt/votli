@@ -100,7 +100,7 @@ def accepted(venue: str, *, close: bool) -> object:
     }[venue]
 
 
-@pytest.fixture(params=list(VENUES))
+@pytest.fixture(params=list(SYMBOLS))
 def api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wire:
     name = request.param
     monkeypatch.setattr('votli.cex.trigger.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID))

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 NET = ' --position-mode one-way'
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 @pytest.mark.parametrize(
     ('pos', 'side', 'effect'),
     [

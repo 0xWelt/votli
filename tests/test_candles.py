@@ -2,8 +2,6 @@ import json
 
 import pytest
 
-from votli import VENUES
-
 from tests import test_bitget, test_bybit
 from tests.helpers import run
 from tests.public import SYMBOLS, public
@@ -31,7 +29,7 @@ def raw(venue: str, ms: int) -> object:
     return [*item, '158']
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 def test_candles(
     venue: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

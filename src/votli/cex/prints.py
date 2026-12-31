@@ -20,17 +20,20 @@ def trade(
     quantity: object,
     side: object,
     timestamp: object,
+    *,
+    allow_missing_id: bool = False,
 ) -> Row:
     if symbol != req.symbol:
         raise ValueError('Unexpected trade symbol')
-    if type(identifier) not in (int, str) or not re.fullmatch(
-        r'[A-Za-z0-9_:-]{1,128}', str(identifier)
+    if not (allow_missing_id and identifier is None) and (
+        type(identifier) not in (int, str)
+        or not re.fullmatch(r'[A-Za-z0-9_:-]{1,128}', str(identifier))
     ):
         raise ValueError('Invalid trade identifier')
     if not isinstance(side, str) or side.lower() not in ('buy', 'sell'):
         raise ValueError('Invalid taker side')
     return {
-        'tradeId': str(identifier),
+        'tradeId': str(identifier) if identifier is not None else None,
         'price': decimal_text(price),
         'quantity': decimal_text(quantity),
         'takerSide': side.lower(),
@@ -39,7 +42,8 @@ def trade(
 
 
 def report(req: m.GetRecentTrades, data: list[Row]) -> Row:
-    if len(data) > req.limit or len({r['tradeId'] for r in data}) != len(data):
+    ids = [r['tradeId'] for r in data if r['tradeId'] is not None]
+    if len(data) > req.limit or len(set(ids)) != len(ids):
         raise ValueError('Unexpected number of trades or duplicate trade IDs')
     return {
         'action': req.operation,

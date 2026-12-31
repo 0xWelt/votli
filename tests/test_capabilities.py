@@ -19,6 +19,41 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
+NATIVE_CASH_AND_SWAPS = {
+    'get_instrument',
+    'get_instruments',
+    'get_ticker',
+    'get_candles',
+    'get_order_book',
+    'get_recent_trades',
+    'get_balance',
+    'get_order',
+    'get_open_orders',
+    'get_fills',
+    'place_order',
+    'cancel_order',
+}
+NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
+    'get_open_interest',
+    'get_mark_price',
+    'get_index_price',
+    'get_funding_rate',
+    'get_funding_rate_history',
+    'get_positions',
+}
+SUPPORTED = {
+    'mexc': NATIVE_SWAPS
+    | {
+        'get_open_algo_orders',
+        'get_fee_rates',
+        'get_permissions',
+        'get_position_mode',
+        'get_leverage',
+        'amend_order',
+    }
+}
+CONTRACT_UNITS = {'okx', 'gate', 'mexc'}
+
 MISSING = {
     'gate': {'place_batch_algo_orders', 'get_max_order_size', 'place_ladder'},
     'bitget': {'place_batch_algo_orders', 'amend_batch_orders', 'place_ladder'},
@@ -72,8 +107,8 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
         }
         for key, value in adapter.capabilities.model_dump(mode='json').items():
             assert entry[to_camel(key)] == value
-        assert entry['unitRequiredForQuantity'] == (name not in {'okx', 'gate'})
-        assert entry['nativeUnit'] == ('contract' if name in {'okx', 'gate'} else 'base')
+        assert entry['unitRequiredForQuantity'] == (name not in CONTRACT_UNITS)
+        assert entry['nativeUnit'] == ('contract' if name in CONTRACT_UNITS else 'base')
         assert entry['commands'].keys() == OPERATIONS.keys()
         unsupported = set()
         for module, group in OPERATIONS.items():
@@ -88,7 +123,12 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
                     assert op['access'] == ('public_read' if module == 'market' else 'private_read')
                 if not op['supported']:
                     unsupported.add(action)
-        assert unsupported == MISSING[name]
+        if name in SUPPORTED:
+            assert {
+                key for items in OPERATIONS.values() for key in items
+            } - unsupported == SUPPORTED[name]
+        else:
+            assert unsupported == MISSING[name]
 
 
 @pytest.mark.parametrize(

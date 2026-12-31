@@ -80,6 +80,10 @@ def supported(
     limit: int,
     buy: tuple[s.Unit, ...],
     sell: tuple[s.Unit, ...],
+    tif: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok'),
+    post_only: bool = True,
+    fees: bool = True,
+    book_depths: tuple[int, ...] = (),
 ) -> s.Capabilities:
     return s.Capabilities(
         operations=frozenset(
@@ -90,7 +94,7 @@ def supported(
                 m.GetRecentTrades,
                 m.GetOrderBook,
                 m.GetCandles,
-                m.GetFeeRates,
+                *([m.GetFeeRates] if fees else []),
                 s.GetBalance,
                 s.PlaceOrder,
                 s.CancelOrder,
@@ -105,6 +109,9 @@ def supported(
         candle_limit=limit,
         recent_trades_limit=recent_trades_limit,
         book_limit=book_limit,
+        time_in_force=tif,
+        post_only=post_only,
+        book_depths=book_depths,
     )
 
 

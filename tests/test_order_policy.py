@@ -23,7 +23,7 @@ def command(venue: str, op: str = 'place-order') -> str:
     return f'--venue {venue} trade {op} --symbol {SYMBOLS[venue]} --side buy --position-side long --margin-mode cross --unit {unit} '
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 @pytest.mark.parametrize('batch', [True, False])
 def test_maker(venue: str, capsys: pytest.CaptureFixture[str], wire: Mock, *, batch: bool) -> None:
     cmd = (
@@ -45,7 +45,7 @@ def test_maker(venue: str, capsys: pytest.CaptureFixture[str], wire: Mock, *, ba
     wire.connect.assert_not_called()
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 def test_maker_requires_limit(venue: str, wire: Mock) -> None:
     with pytest.raises(SystemExit, match='2'):
         run(command(venue) + '--quantity 1 --order-type market --post-only')
@@ -82,7 +82,7 @@ def test_native_policy() -> None:
         assert gt.order(req, item)['tif'] == 'poc'
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 @pytest.mark.parametrize('policy', ['gtc', 'fok', 'ioc'])
 def test_tif_preview(venue: str, policy: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert policy in VENUES[venue].capabilities.time_in_force

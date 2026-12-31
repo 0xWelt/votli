@@ -2,7 +2,6 @@ import json
 
 import pytest
 
-from votli import VENUES
 from votli.cex.book import snapshot
 from votli.models import GetOrderBook
 
@@ -12,7 +11,7 @@ from tests.public import SYMBOLS, public
 from tests.rest_helpers import Wire
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 @pytest.mark.parametrize('spot', [False, True])
 def test_book(
     venue: str, spot: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
