@@ -4,11 +4,12 @@ import json
 
 import pytest
 
+from votli.cex.mexc import read
 from votli.cex.mexc.batch import NativeBatch
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_mexc import LEVEL, SPEC, SYM, TICK, F, good
+from tests.test_mexc import LEVEL, ORDER, SPEC, SYM, TICK, F, good
 
 
 BATCH = (
@@ -123,3 +124,62 @@ def test_net_conflict(api: Wire) -> None:
     )
     assert run(CMD + ' --position-mode one-way') == 1
     assert all(c[0] == 'GET' for c in api.calls)
+
+
+CANCEL = F + 'trade cancel-all-orders --symbol BTC_USDT --order-kind '
+OTHER = ORDER | {'symbol': 'ETH_USDT', 'orderId': '85'}
+PENDING = {'id': '8', 'symbol': SYM, 'state': 1, 'isFinished': 0}
+ACCEPTED = {'success': True, 'code': 0}
+
+
+def test_scope(api: Wire) -> None:
+    for kind in ('ordinary', 'tp-sl'):
+        assert run(CANCEL + kind, '') == 0
+    for kind in ('all', 'algo', 'trigger'):
+        assert run(CANCEL + kind) == 3
+    with pytest.raises(SystemExit):
+        run(CANCEL.replace('BTC_USDT', 'ALL') + 'ordinary')
+    assert not api.calls
+
+
+def test_second_page_only(
+    api: Wire, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(read, 'OPEN_PAGE', 2)
+    first = [OTHER, OTHER | {'orderId': '86'}]
+    api.reply(good(SPEC), good(first), good([ORDER]), ACCEPTED, good(first), good([]))
+    assert run(CANCEL + 'ordinary') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['events'][0]['before']['orderIds'] == ['1234']
+    assert result['scopeEmpty']
+    assert api.params(2)['page_num'] == ['2']
+    assert api.params(5)['page_num'] == ['2']
+    assert api.calls[3][1].endswith('/order/cancel_all')
+    assert json.loads(api.calls[3][3]) == {'symbol': SYM}
+    assert len(api.calls) == 6
+
+
+def test_protection_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(good(SPEC), good([PENDING]), ACCEPTED, good([]))
+    assert run(CANCEL + 'tp-sl') == 0
+    assert '/stoporder/list/orders?' in api.calls[1][1]
+    assert api.calls[2][1].endswith('/stoporder/cancel_all')
+    assert json.loads(api.calls[2][3]) == {'symbol': SYM}
+    assert json.loads(capsys.readouterr().out)['events'][0]['before']['orderIds'] == ['8']
+
+
+@pytest.mark.parametrize(
+    ('replies', 'code'),
+    [
+        ([good([OTHER])], 0),
+        ([good([ORDER, ORDER])], 1),
+        ([good([ORDER]), TimeoutError()], 6),
+        ([good([ORDER]), ACCEPTED, good([ORDER])], 6),
+        ([good([ORDER]), ACCEPTED, TimeoutError()], 6),
+        ([good([ORDER]), ACCEPTED | {'symbol': 'ETH_USDT'}], 6),
+    ],
+)
+def test_verify_cancellation(api: Wire, replies: list[object], code: int) -> None:
+    api.reply(good(SPEC), *replies)
+    assert run(CANCEL + 'ordinary') == code
+    assert sum(call[0] == 'POST' for call in api.calls) == int(code == 6)

@@ -37,6 +37,7 @@ async def cancel_all(venue: Derivative, req: m.CancelAllOrders) -> int:
         'ordinary': 'get-open-orders --ordinary-only',
         'trigger': 'get-open-algo-orders --trigger',
         'algo': 'get-open-algo-orders',
+        'tp-sl': 'get-open-algo-orders',
         'all': 'get-open-orders',
     }
     plan: Row = {

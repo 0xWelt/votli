@@ -590,7 +590,7 @@ class AmendBatchOrders(Sized):
         return tuple(qty for _, _, qty in self.order if qty != '-')
 
 
-CancelKind = Literal['ordinary', 'algo', 'trigger', 'all']
+CancelKind = Literal['ordinary', 'algo', 'trigger', 'tp-sl', 'all']
 
 
 class CancelAllOrders(Write, Symbol):

@@ -216,16 +216,39 @@ async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory) -> 
     }
 
 
+OPEN_PAGE = 100
+
+
+async def pending(api: Client, symbol: str) -> list[Row]:
+    # The open-orders endpoint is account-wide. Don't mistake a first-page miss for empty.
+    seen: set[tuple[str, str]] = set()
+    found: list[Row] = []
+    for page in range(1, 101):
+        if page > 1:
+            await sleep(0.11)
+        data = rows(await api.read('order/list/open_orders', page_num=page, page_size=OPEN_PAGE))
+        if len(data) > OPEN_PAGE:
+            raise ValueError('Oversized MEXC account page')
+        for item in data:
+            key = (text(item.get('symbol')), order_id(str(item.get('orderId'))))
+            if key in seen or type(item.get('state')) is not int or item.get('state') not in (1, 2):
+                raise ValueError('Unexpected pending MEXC order')
+            seen.add(key)
+            if key[0] == symbol:
+                found.append(fields(item, ORDER))
+        if len(data) < OPEN_PAGE:
+            return found
+    raise ValueError('Incomplete MEXC open order listing')
+
+
 async def activity(api: Client, req: m.ReadRequest) -> Row:
     if isinstance(req, m.GetOpenOrders):
-        # This endpoint is account-wide. Never present an unscanned remainder as empty.
         limit = recent_limit(req.limit, 100)
-        data = rows(await api.read('order/list/open_orders', page_num=1, page_size=100))
-        found = [fields(i, ORDER) for i in data if i.get('symbol') == req.symbol]
+        found = await pending(api, req.symbol)
         return {
             'data': found[:limit],
-            'possiblyTruncated': len(data) >= 100 or len(found) > limit,
-            'warning': 'Only ordinary orders in the latest account page. Check stops separately.',
+            'possiblyTruncated': len(found) > limit,
+            'warning': 'Ordinary orders only. Check conditional orders separately.',
         }
     if isinstance(req, (m.GetFillHistory, m.GetPositionHistory)):
         return await archive(api, req)
