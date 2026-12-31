@@ -264,7 +264,11 @@ class Single(Directional):
         return (self.quantity,)
 
 
-class PlaceOrder(Single):
+class LimitPolicy(Model):
+    post_only: bool = False
+
+
+class PlaceOrder(Single, LimitPolicy):
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     price: Amount | None = None
@@ -283,7 +287,7 @@ class PlaceOrder(Single):
         return (self.quantity, *(self.tp_quantities or ()))
 
 
-class PlaceLadder(Single):
+class PlaceLadder(Single, LimitPolicy):
     action: ClassVar = 'ladder'
     side: Literal['buy', 'sell']
     start: Amount
@@ -294,7 +298,7 @@ class PlaceLadder(Single):
     lot: Amount | None = None
 
 
-class PlaceBatchOrders(Directional):
+class PlaceBatchOrders(Directional, LimitPolicy):
     action: ClassVar = 'batch'
     side: Literal['buy', 'sell']
     order: tuple[tuple[Amount, ...], ...]
@@ -374,6 +378,7 @@ class Capabilities(Model):
     isolated_hedge_leverage: Literal['shared', 'per-side', 'both-or-side'] | None = None
     market_order: bool = False
     limit_order: bool = False
+    post_only: bool = False
     attached_protection: bool = False
     batch_protection: bool = False
     dynamic_protection: bool = False
@@ -396,20 +401,15 @@ class Capabilities(Model):
 
     def check(self, request: Request) -> None:
         self.require(type(request))
-
-        if isinstance(request, SetLeverage):
+        if isinstance(request, LimitPolicy):
+            self._check_policy(request)
+        elif isinstance(request, SetLeverage):
             self._check_leverage(request)
         elif isinstance(request, GetFundingRateHistory):
             _need(request.limit <= self.funding_history_limit, 'funding_history_limit')
         elif isinstance(request, GetCandles):
             _need(request.interval in self.candle_intervals, 'candle_interval')
             _need(request.limit <= self.candle_limit, 'candle_limit')
-        elif isinstance(request, PlaceOrder):
-            self._check_order(request)
-        elif isinstance(request, PlaceBatchOrders):
-            _need(len(request.order) <= self.batch_limit, 'batch_limit')
-            if any(len(row) > 2 for row in request.order):
-                _need(self.batch_protection, 'batch_protection')
         elif isinstance(request, AmendOrder) and (
             (request.price is None) != (request.quantity is None)
         ):
@@ -423,6 +423,16 @@ class Capabilities(Model):
                     _need(self.amend_oco, 'amend_oco')
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
             _need(self.algo_client_lookup, 'algo_client_lookup')
+
+    def _check_policy(self, request: LimitPolicy) -> None:
+        if request.post_only:
+            _need(self.post_only, 'post_only')
+        if isinstance(request, PlaceOrder):
+            self._check_order(request)
+        elif isinstance(request, PlaceBatchOrders):
+            _need(len(request.order) <= self.batch_limit, 'batch_limit')
+            if any(len(row) > 2 for row in request.order):
+                _need(self.batch_protection, 'batch_protection')
 
     def _check_leverage(self, request: SetLeverage) -> None:
         by_side = request.margin_mode == 'isolated' and not request.one_way
