@@ -30,7 +30,7 @@ STATES = {
 
 def txid(value: str) -> str:
     # CancelOrder also accepts a numeric group reference. Never pass one here.
-    if not re.fullmatch(r'O[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{6}', value):
+    if not re.fullmatch(r'[A-Z0-9]{6}-[A-Z0-9]{5}-[A-Z0-9]{6}', value):
         raise ValueError('Expected one Kraken spot order txid')
     return value
 

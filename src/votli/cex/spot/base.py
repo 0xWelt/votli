@@ -90,7 +90,7 @@ class Features(TypedDict, total=False):
     replaces: bool
     batch_limit: int
     amend_batch_limit: int
-    cancel_limit: int
+    cancel_limit: int | None
 
 
 def supported(
@@ -392,6 +392,12 @@ class Spot(CEX):
 
     def cancel_payload(self, symbol: str, oid: str) -> Row:
         return {'symbol': symbol, 'orderId': oid}
+
+    async def check_cancellations(self, req: s.CancelOrder) -> None:
+        for index, oid in enumerate(req.order_ids):
+            if index and self.batch_read_delay:
+                await asyncio.sleep(self.batch_read_delay)
+            await self.active(req.symbol, oid)
 
     async def prepare_batch(self, _req: s.Batch) -> None:
         self.authorize()

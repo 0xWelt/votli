@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING
 from votli.cex.common import Row, positive
 from votli.cex.kraken import market, read
 from votli.cex.kraken.client import Client
-from votli.cex.orders import Ack
-from votli.cex.rest import identifier, row, text
+from votli.cex.orders import Ack, Leg
+from votli.cex.rest import identifier, row, rows, text
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
 
@@ -47,6 +47,8 @@ class KrakenSpot(Spot):
         order_history=True,
         amend='partial',
         bills=True,
+        batch_limit=15,
+        cancel_limit=50,
         recent_trades_limit=1000,
         book_limit=500,
         intervals=market.INTERVALS,
@@ -185,9 +187,52 @@ class KrakenSpot(Spot):
             return Ack('accepted', req.order_id, amend_id=identifier(text(result.get('amend_id'))))
         return failure(status, reply.get('error')) if not reply.get('result') else Ack()
 
+    async def check_cancellations(self, req: s.CancelOrder) -> None:
+        result = await self.api.get('QueryOrders', txid=','.join(req.order_ids))
+        if set(result) != set(req.order_ids):
+            raise ValueError('Kraken returned different orders')
+        for oid, raw in result.items():
+            item = row(raw)
+            data = read.parse(item, req.symbol, self.keys[req.symbol], oid)
+            if data.get('state') not in ('live', 'partially_filled') or item.get('group_id'):
+                raise ValueError('Expected independent active cash orders')
+
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+        cancel = isinstance(req, s.CancelOrder)
+        if isinstance(req, s.CancelOrder):
+            status, reply = await self.api.request('CancelOrderBatch', orders=list(req.order_ids))
+        else:
+            items = [{k: v for k, v in i.items() if k != 'pair'} for i in bodies]
+            status, reply = await self.api.request('AddOrderBatch', pair=req.symbol, orders=items)
+        if status != 200 or reply.get('error') != []:
+            return (
+                [failure(status, reply.get('error'))] * len(legs) if not reply.get('result') else []
+            )
+        result = row(reply.get('result'))
+        if cancel:
+            count = result.get('count')
+            if type(count) is not int or count != len(legs):
+                return []
+            return [Ack('accepted', leg.order_id) for leg in legs]
+        responses = rows(result.get('orders'))
+        if len(responses) != len(legs):
+            return []
+        # Kraken specifies that this array is in request order.
+        return [
+            submission(leg, item, req.symbol) for leg, item in zip(legs, responses, strict=True)
+        ]
+
     async def cancel(self, symbol: str, oid: str) -> Ack:
         status, reply = await self.api.request('CancelOrder', pair=symbol, txid=read.txid(oid))
         if status == 200 and reply.get('error') == []:
             count = row(reply.get('result')).get('count')
             return Ack('accepted', oid) if type(count) is int and count == 1 else Ack()
         return failure(status, reply.get('error'))
+
+
+def submission(leg: Leg, item: Row, symbol: str) -> Ack:
+    if item.get('cl_ord_id', leg.client_id) != leg.client_id or item.get('pair', symbol) != symbol:
+        return Ack()
+    if item.get('error'):
+        return Ack() if item.get('txid') else failure(200, [item['error']])
+    return Ack('accepted', read.txid(text(item.get('txid'))))

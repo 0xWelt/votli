@@ -783,7 +783,7 @@ class Capabilities(Model):
     ) = None
     cancel_all_limit: int | None = Field(default=None, gt=0)
     cancel_all_kinds: tuple[CancelKind, ...] = ()
-    cancel_limit: int = Field(default=0, ge=0)
+    cancel_limit: int | None = Field(default=0, ge=0)
 
     def supports(self, model: type[Request]) -> bool:
         return model in self.operations
@@ -828,7 +828,10 @@ class Capabilities(Model):
         elif isinstance(request, CancelAllOrders):
             _need(request.order_kind in self.cancel_all_kinds, 'cancel_all_kinds')
         elif isinstance(request, CancelOrder):
-            _need(len(request.order_ids) <= self.cancel_limit, 'cancel_limit')
+            _need(
+                self.cancel_limit is None or len(request.order_ids) <= self.cancel_limit,
+                'cancel_limit',
+            )
         elif isinstance(request, (PlaceAlgoOrder, PlaceBatchAlgoOrders)):
             self._check_stops(request)
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:

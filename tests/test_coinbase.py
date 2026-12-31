@@ -478,3 +478,31 @@ def test_edit_scope(api: Wire, key: ec.EllipticCurvePublicKey) -> None:
     assert run(EDIT + ' --price 101 --unit base --quantity 0.4') == 1
     assert len(api.calls) == 2
     verify(api, key)
+
+
+@pytest.mark.parametrize('case', ['ok', 'missing', 'duplicate', 'unknown', 'timeout', 'wrong'])
+def test_bulk_cancel(
+    api: Wire, key: ec.EllipticCurvePublicKey, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = '33333333-3333-4333-8333-333333333333'
+    a = {'success': True, 'order_id': OID}
+    b = {
+        'success': case != 'unknown',
+        'order_id': second,
+        'product_id': 'ETH-USD' if case == 'wrong' else SYMBOL,
+    }
+    raw = {'results': [a] if case == 'missing' else [a if case == 'duplicate' else b, a]}
+    api.reply(
+        SPEC,
+        {'order': ORDER},
+        {'order': ORDER | {'order_id': second}},
+        TimeoutError() if case == 'timeout' else raw,
+    )
+    assert run(S + f'trade cancel-order --symbol BTC-USD --order-ids {OID} {second}') == (
+        0 if case == 'ok' else 6
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert [item['ordId'] for item in result['results']] == [OID, second]
+    assert api.body() == {'order_ids': [OID, second]}
+    assert [m for m, *_ in api.calls] == ['GET', 'GET', 'GET', 'POST']
+    verify(api, key)

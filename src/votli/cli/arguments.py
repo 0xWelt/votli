@@ -179,7 +179,9 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
             'amend_order': '仅支持降低独立限价单总数量，保留排队优先级'
             if caps.amend_reduction_only
             else '修改普通现货限价单，数量是含成交部分的新总量',
-            'cancel_order': f'按订单号撤销普通现货单，最多 {caps.cancel_limit} 笔',
+            'cancel_order': f'按订单号撤销普通现货单，最多 {caps.cancel_limit} 笔'
+            if caps.cancel_limit is not None
+            else '按订单号撤销普通现货单，未公布数量上限',
             'place_batch_orders': f'批量现货限价单，2 至 {caps.batch_limit} 笔',
             'amend_batch_orders': f'批量修改现货限价单，2 至 {caps.amend_batch_limit} 笔',
         }.get(action, COMMANDS[action])

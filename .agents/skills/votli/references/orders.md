@@ -29,7 +29,7 @@ Each change needs explicit approval. Check open quantities and fills immediately
 | --- | --- |
 | `trade amend-order` | Identify the limit order with `--order-id`. Quantity means the new total including fills. Check `partialAmend` and `amendReplacesOrder`. For spot size edits pass `--unit base`. Check `amendReductionOnly` and confirm the total exceeds fills. Recheck after any concurrent fills. An edit can lose queue priority. A native replacement can cancel the original even when the new order fails. Obtain approval for replacement and check both `originalLookup` and `lookup`. |
 | `trade amend-batch-orders` | Supply distinct `--order ID PRICE TOTAL` rows for one symbol within `amendBatchLimit`. Use `-` for one unchanged field only when partial edits are supported. |
-| `trade cancel-order` | Supply the exact approved ordinary `--order-ids` within `cancelLimit`. Strategy IDs are separate. |
+| `trade cancel-order` | Supply the exact approved ordinary `--order-ids` within `cancelLimit`. A null value means no published maximum. Strategy IDs are separate. |
 | `trade cancel-all-orders` | Confirm one symbol and `--order-kind`. Check `cancelAllKinds` and `cancelAllLimit`. Orders arriving during the request or protective stops may be affected. |
 | `trade close-position` | Confirm a whole-position market exit, side, modes and `closePositionMethod`. Omit size, unit and protection. Never substitute a full exit for a partial one. |
 

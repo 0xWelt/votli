@@ -17,3 +17,5 @@ For [closed orders](https://docs.kraken.com/api-reference/account-data/get-close
 Resolve one currency via [Assets](https://docs.kraken.com/api-reference/market-data/get-asset-info) before reading [Ledgers](https://docs.kraken.com/api-reference/account-data/get-ledgers-info). The default wallet can contain margin or non-trade events.
 
 Use [AmendOrder](https://docs.kraken.com/api-reference/trading/amend-order) with one txid. Read the resting limit from the order description. Retain the maker constraint on price edits and keep amend_id separate from the order ID.
+
+[Batch placement](https://docs.kraken.com/api-reference/trading/add-order-batch) preserves request order. [Batch cancellation](https://docs.kraken.com/api-reference/trading/cancel-order-batch) returns a count. Check every ID on one pair, never pass user references, and treat short counts as unresolved.
