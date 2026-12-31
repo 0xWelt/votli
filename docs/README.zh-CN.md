@@ -24,15 +24,15 @@
 
 ## 安装
 
-在仓库根目录使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Python 3.14 安装。
+使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Python 3.14 从 [PyPI 安装 Votli](https://pypi.org/project/votli/)。
 
 ```sh
-uv tool install .
+uv tool install --python 3.14 votli
 vt --version
 vt skill install
 ```
 
-本地开发用 `uv tool install -e .`。Skill 安装到 `~/.agents/skills/votli/`（macOS / Linux）。安装后重新加载 Agent。
+本地开发请在仓库根目录运行 `uv tool install -e .`。Skill 安装到 `~/.agents/skills/votli/`（macOS / Linux）。安装后重新加载 Agent。
 
 安装器将 `~/.agents/skills/votli` 整个目录软链接到工具自带的 Skill。工具路径变化后重新运行 `vt skill install`。用 `vt skill uninstall` 仅移除链接。
 
