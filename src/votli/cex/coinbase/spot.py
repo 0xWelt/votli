@@ -32,6 +32,7 @@ class CoinbaseSpot(Spot):
     separator = '-'
     validate_id = staticmethod(identifier)
     capabilities = supported(
+        fill_history=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=market.INTERVALS,
@@ -101,6 +102,9 @@ class CoinbaseSpot(Spot):
 
     async def balance(self, asset: str | None) -> list[Row]:
         return await read.balance(self.api, asset)
+
+    async def fill_history(self, symbol: str) -> Row:
+        return await read.fill_history(self.api, symbol)
 
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         return await read.orders(self.api, req)
