@@ -1,13 +1,14 @@
 """Native futures orders, with optional attached conditional closes in one request."""
 
 from votli import models as m
-from votli.cex.common import Row, number, positive
+from votli.cex.common import Row, number, positive, side
 from votli.cex.kucoin import market, read
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import margin, mode
 from votli.cex.orders import Ack, Leg, Orders
 from votli.cex.rest import Call, decimal_string, one
 from votli.cex.runtime import UnsupportedError
+from votli.cex.trigger import CheckedTrigger
 
 
 def order(req: m.PlaceOrder, leg: Leg) -> Row:
@@ -40,7 +41,37 @@ def order(req: m.PlaceOrder, leg: Leg) -> Row:
     return data
 
 
-def check_position(req: m.PlaceOrder, items: list[Row]) -> None:
+def condition(direction: str, price: object, basis: str | None) -> Row:
+    return {
+        'stop': direction,
+        'stopPrice': format(positive(price), 'f'),
+        'stopPriceType': 'MP' if basis == 'mark' else 'TP',
+    }
+
+
+def protection(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
+    size = positive(leg.quantity)
+    if size % 1:
+        raise ValueError('Expected whole KuCoin contracts')
+    limit = req.tp_limit or req.sl_limit
+    up = (leg.tp is not None) == (req.position_side == 'long')
+    payload: Row = {
+        'symbol': req.symbol,
+        'side': side(req.position_side, opening=False),
+        'type': 'limit' if limit else 'market',
+        'size': int(size),
+        'clientOid': leg.client_id,
+        'positionSide': 'BOTH' if req.one_way else req.position_side.upper(),
+        'marginMode': req.margin_mode.upper(),
+    }
+    if req.one_way:
+        payload['reduceOnly'] = True
+    if limit:
+        payload.update(price=limit, timeInForce='GTC')
+    return payload | condition('up' if up else 'down', leg.tp or leg.sl, req.tp_type or req.sl_type)
+
+
+def check_position(req: m.PlaceOrder | m.PlaceAlgoOrder, items: list[Row]) -> None:
     target = 'BOTH' if req.one_way else req.position_side.upper()
     relevant = [i for i in items if i.get('positionSide') == target]
     if (req.one_way and len(items) != len(relevant)) or len(relevant) > 1:
@@ -58,7 +89,7 @@ def check_position(req: m.PlaceOrder, items: list[Row]) -> None:
         or (req.one_way and qty.startswith('-') != (req.position_side == 'short'))
     ):
         raise ValueError('KuCoin position does not match the request')
-    if req.action == 'close' and positive(req.quantity) > size:
+    if req.action != 'open' and positive(req.quantity) > size:
         raise ValueError('Insufficient KuCoin position')
 
 
@@ -73,6 +104,8 @@ class KuCoinOrders(Orders):
         result = super().preview(terms)
         if isinstance(self.req, m.PlaceOrder):
             result['nativeOrder'] = order(self.req, self.items[0])
+        elif isinstance(self.req, m.PlaceAlgoOrder):
+            result['nativeOrder'] = protection(self.req, self.items[0])
         return result
 
     async def prepare(self) -> None:
@@ -94,12 +127,17 @@ class KuCoinOrders(Orders):
                 raise ValueError('Expected an active order in the selected mode')
             self.call = Call('/api/v1/orders/' + oid, method='DELETE')
             return
-        if not isinstance(req, m.PlaceOrder):
+        if not isinstance(req, (m.PlaceOrder, m.PlaceAlgoOrder)):
             raise UnsupportedError(req.operation)
         if await margin(self.api, self.symbol) != req.margin_mode:
             raise ValueError('KuCoin margin mode mismatch')
-        if req.one_way or req.action == 'close':
+        if req.one_way or req.action != 'open':
             check_position(req, await read.positions(self.api, self.symbol))
+        if isinstance(req, m.PlaceAlgoOrder):
+            self.call = Call(
+                '/api/v1/orders', method='POST', payload=protection(req, self.items[0])
+            )
+            return
         path = '/api/v1/st-orders' if req.tp or req.sl else '/api/v1/orders'
         self.call = Call(path, method='POST', payload=order(req, self.items[0]))
 
@@ -108,3 +146,21 @@ class KuCoinOrders(Orders):
         return [
             await self.api.write(self.call, self.symbol, client=leg.client_id, oid=leg.order_id)
         ]
+
+
+class NativeTrigger(CheckedTrigger[KuCoinOrders]):
+    def __init__(self, req: m.PlaceTriggerOrder):
+        super().__init__(req)
+        self.orders = KuCoinOrders(self.child)
+        self.client_id = self.orders.items[0].client_id
+        self.payload = order(self.child, self.orders.items[0]) | condition(
+            req.trigger_direction, self.trigger, req.trigger_type
+        )
+
+    async def send(self) -> Ack:
+        # The ordinary child is used only for validation and position checks.
+        return await self.orders.api.write(
+            Call('/api/v1/orders', method='POST', payload=self.payload),
+            self.symbol,
+            client=self.client_id,
+        )

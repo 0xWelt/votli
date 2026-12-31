@@ -8,7 +8,7 @@ from votli.cex.base import Derivative
 from votli.cex.kucoin import market, read
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import NativeSettings
-from votli.cex.kucoin.trade import KuCoinOrders
+from votli.cex.kucoin.trade import KuCoinOrders, NativeTrigger
 from votli.cex.products import native_contract
 from votli.cex.runtime import UnsupportedError, client_id, emit
 
@@ -22,6 +22,7 @@ class KuCoin(Derivative):
     quote_currency = 'USDT'
     dated = False
     settings = NativeSettings
+    trigger = NativeTrigger
     capabilities = m.Capabilities(
         operations=frozenset(
             {
@@ -45,6 +46,8 @@ class KuCoin(Derivative):
                 m.GetPositions,
                 m.GetOpenAlgoOrders,
                 m.GetAlgoOrder,
+                m.PlaceAlgoOrder,
+                m.PlaceTriggerOrder,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
@@ -71,6 +74,8 @@ class KuCoin(Derivative):
         hedge_reduce_only_via='position-side',
         attached_protection=True,
         algo_client_lookup=True,
+        trigger_direction='explicit',
+        position_limit_protection=True,
         attached_trigger_types=('last', 'mark'),
         cancel_limit=1,
         candle_intervals=tuple(market.INTERVALS),

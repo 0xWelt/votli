@@ -7,7 +7,7 @@ from urllib.parse import unquote_plus
 
 from votli.cex.orders import Ack
 from votli.cex.rest import Call, credential, identifier, row, text
-from votli.cex.runtime import RejectedError
+from votli.cex.runtime import RejectedError, order_id
 
 
 FUTURES = 'https://api-futures.kucoin.com'
@@ -73,7 +73,8 @@ class Client:
             return (
                 Ack('accepted', oid, '200000') if data.get('cancelledOrderIds') == [oid] else Ack()
             )
-        actual = identifier(text(data.get('orderId')))
+        validate = order_id if self.origin == FUTURES else identifier
+        actual = validate(text(data.get('orderId')))
         if oid is not None and actual != oid:
             return Ack()
         return Ack('accepted', actual, '200000')
