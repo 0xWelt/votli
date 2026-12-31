@@ -4,8 +4,9 @@ from typing import TYPE_CHECKING
 
 from votli.cex.common import number
 from votli.cex.mexc import read
-from votli.cex.mexc.client import Client
-from votli.cex.rest import decimal_string, one, rows
+from votli.cex.mexc.client import Client, rejection
+from votli.cex.orders import Ack
+from votli.cex.rest import decimal_string, one, row, rows
 from votli.cex.settings import Settings, order_margin, state
 
 
@@ -36,10 +37,28 @@ def current(items: list[Row], side: int, margin: int) -> int:
 
 
 class NativeSettings(Settings):
-    position_product = 'USDT perpetual'
+    position_product = 'MEXC futures'
+    position_warning = ' Requires no active orders, plans or open positions across the product.'
 
     def __init__(self) -> None:
         self.api = Client()
+
+    async def change(self, route: str, payload: Row) -> Ack:
+        status, raw = await self.api.contract('position/' + route, payload)
+        reply = row(raw)
+        code = reply.get('code')
+        if status != 200 or reply.get('success') is not True or type(code) is not int or code != 0:
+            return Ack() if reply.get('data') else rejection(reply, status)
+        if reply.get('data') is not None or any(
+            k in reply and reply[k] != v for k, v in payload.items()
+        ):
+            return Ack()
+        return Ack('accepted', code='0')
+
+    async def set_position(self, _symbol: str, desired: Row) -> Ack:
+        return await self.change(
+            'change_position_mode', {'positionMode': 1 if desired['positionMode'] == 'hedge' else 2}
+        )
 
     async def position_info(self, _symbol: str) -> Row:
         return {'positionMode': await active_mode(self.api)}

@@ -4,8 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
 from votli.cex.mexc import market, read, stops
-from votli.cex.mexc.client import Client
-from votli.cex.mexc.trade import rejection
+from votli.cex.mexc.client import Client, rejection
 from votli.cex.rest import row
 
 

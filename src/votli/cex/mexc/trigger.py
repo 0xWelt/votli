@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.common import positive
-from votli.cex.mexc.client import Client
+from votli.cex.mexc.client import Client, rejection
 from votli.cex.mexc.settings import active_mode
-from votli.cex.mexc.trade import MEXCOrders, order, rejection
+from votli.cex.mexc.trade import MEXCOrders, order
 from votli.cex.orders import Ack, amount
 from votli.cex.rest import row
 from votli.cex.runtime import order_id

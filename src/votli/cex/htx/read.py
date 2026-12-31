@@ -9,7 +9,7 @@ from votli.cex.htx.client import Client, envelope
 from votli.cex.htx.market import DELIVERY_TYPES
 from votli.cex.rest import decimal_string, fields, one, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError, order_id
-from votli.cex.settings import Settings, margin, mode, order_margin, state
+from votli.cex.settings import mode
 
 
 if TYPE_CHECKING:
@@ -136,36 +136,6 @@ async def scoped(api: Client, path: str, symbol: str, **params: object) -> list[
     ):
         raise ValueError('Unexpected HTX contract')
     return items
-
-
-class NativeSettings(Settings):
-    position_product = 'USDT-M'
-
-    async def position_info(self, _symbol: str) -> Row:
-        return {'positionMode': await active_mode(Client())}
-
-    async def margin_info(self, symbol: str) -> Row:
-        items = await scoped(Client(), 'trade/position/opens', symbol)
-        return order_margin(
-            {margin(i.get('margin_mode')) for i in items if number(decimal_string(i.get('volume')))}
-        )
-
-    async def leverage(self, symbol: str, margin_mode: str) -> Row:
-        api = Client()
-        selected = await active_mode(api)
-        items = await scoped(api, 'position/lever', symbol, margin_mode=margin_mode)
-
-        def side(which: str) -> object:
-            key = 'both' if selected == 'one-way' else which
-            return one(
-                [
-                    i
-                    for i in items
-                    if i.get('margin_mode') == margin_mode and i.get('position_side') == key
-                ]
-            ).get('lever_rate')
-
-        return state(selected, margin_mode, side('long'), side('short'))
 
 
 async def detail(api: Client, symbol: str, oid: str | None, client: str | None = None) -> Row:

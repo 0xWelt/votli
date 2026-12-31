@@ -44,6 +44,7 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
 SUPPORTED = {
     'htx': NATIVE_SWAPS
     | {
+        'set_position_mode',
         'get_max_order_size',
         'get_fee_rates',
         'get_permissions',
@@ -64,6 +65,7 @@ SUPPORTED = {
     },
     'kucoin': NATIVE_SWAPS
     | {
+        'set_position_mode',
         'get_leverage',
         'close_position',
         'cancel_all_orders',
@@ -84,6 +86,7 @@ SUPPORTED = {
     },
     'mexc': NATIVE_SWAPS
     | {
+        'set_position_mode',
         'get_margin_mode',
         'cancel_all_orders',
         'place_batch_orders',

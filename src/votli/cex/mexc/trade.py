@@ -5,7 +5,7 @@ from dataclasses import replace
 from votli import models as m
 from votli.cex.common import Row, number, positive
 from votli.cex.mexc import market, plans, read, stops
-from votli.cex.mexc.client import Client
+from votli.cex.mexc.client import Client, rejection
 from votli.cex.mexc.settings import active_mode, current, levels
 from votli.cex.orders import Ack, Leg, Orders
 from votli.cex.rest import decimal_string, one, row, rows, text
@@ -42,35 +42,6 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     if leg.sl and isinstance(req, m.PlaceOrder):
         data.update(stopLossPrice=leg.sl, lossTrend=2 if req.sl_type == 'mark' else 1)
     return data
-
-
-def rejection(raw: Row, status: int) -> Ack:
-    code = raw.get('code')
-    if (
-        status < 500
-        and raw.get('success') is False
-        and code
-        in (
-            2001,
-            2002,
-            2003,
-            2004,
-            2005,
-            2006,
-            2007,
-            2008,
-            2009,
-            2011,
-            2015,
-            2021,
-            2022,
-            2028,
-            2029,
-            2030,
-        )
-    ):
-        return Ack('rejected', code=str(code))
-    return Ack()
 
 
 def cancel_results(items: list[Leg], raw: object) -> list[Ack]:
