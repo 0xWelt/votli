@@ -5,10 +5,12 @@ from time import time_ns
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex.common import number
 from votli.cex.fees import rates, schedule
 from votli.cex.mexc.client import PRIVATE, Client
+from votli.cex.positions import bounds
 from votli.cex.prices import epoch_ms
-from votli.cex.rest import fields, recent_limit, row, rows, text
+from votli.cex.rest import decimal_string, fields, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError, order_id
 
 
@@ -120,10 +122,12 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
 
 
 HISTORY_PAGE = 1000
+POSITION_PAGE = 100
+POSITION_PATH = 'position/list/history_positions'
 FILL_PATH = 'order/list/order_deals/v3'
 
 
-def fill_page(raw: object, page: int) -> tuple[list[Row], int | None]:
+def history_page(raw: object, page: int, size: int) -> tuple[list[Row], int | None]:
     # The API describes numbered pages but also documents a plain list response.
     if isinstance(raw, list):
         return rows(raw), None
@@ -137,54 +141,84 @@ def fill_page(raw: object, page: int) -> tuple[list[Row], int | None]:
         or type(data.get('currentPage')) is not int
         or data.get('currentPage') != page
         or type(data.get('pageSize')) is not int
-        or data.get('pageSize') != HISTORY_PAGE
-        or pages != (count + HISTORY_PAGE - 1) // HISTORY_PAGE
-        or len(entries) != min(HISTORY_PAGE, count - (page - 1) * HISTORY_PAGE)
+        or data.get('pageSize') != size
+        or pages != (count + size - 1) // size
+        or len(entries) != min(size, count - (page - 1) * size)
     ):
-        raise ValueError('Inconsistent MEXC fill page')
+        raise ValueError('Inconsistent MEXC history page')
     return entries, count
 
 
-async def fill_history(api: Client, symbol: str) -> Row:
-    end = time_ns() // 1_000_000
-    start = end - 7 * 86_400_000 + 1
+def position_record(item: Row) -> Row:
+    for key, allowed in (('state', (1, 2, 3)), ('positionType', (1, 2)), ('openType', (1, 2))):
+        value = item.get(key)
+        if type(value) is not int or value not in allowed:
+            raise ValueError('Invalid MEXC position state, direction or margin mode')
+    if epoch_ms(item.get('createTime')) > epoch_ms(item.get('updateTime')):
+        raise ValueError('Inconsistent MEXC position timestamps')
+    for key in ('holdVol', 'closeVol'):
+        number(decimal_string(item.get(key)))
+    result = fields(
+        item,
+        POSITION
+        + ' createTime closeVol openAvgPrice closeAvgPrice newOpenAvgPrice newCloseAvgPrice',
+    )
+    for key in ('holdFee', 'realised', 'closeProfitLoss', 'fee', 'totalFee'):
+        if key in item:
+            value = decimal_string(item[key])
+            number(value.removeprefix('-'))
+            result[key] = value
+    return result
+
+
+async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory) -> Row:
+    start, end = bounds(req, time_ns() // 1_000_000)
+    if isinstance(req, m.GetPositionHistory):
+        path, size, reference, stamp = POSITION_PATH, POSITION_PAGE, 'positionId', 'updateTime'
+    else:
+        path, size, reference, stamp = FILL_PATH, HISTORY_PAGE, 'id', 'timestamp'
     records: dict[str, Row] = {}
     total = None
     for page in range(1, 257):
         if page > 1:
             await sleep(0.11)
         raw = await api.read(
-            FILL_PATH,
-            symbol=symbol,
+            path,
+            symbol=req.symbol,
             start_time=start,
             end_time=end,
             page_num=page,
-            page_size=HISTORY_PAGE,
+            page_size=size,
         )
-        entries, count = fill_page(raw, page)
-        if len(entries) > HISTORY_PAGE or (page > 1 and total != count):
-            raise ValueError('MEXC fill pagination changed')
+        entries, count = history_page(raw, page, size)
+        if len(entries) > size or (page > 1 and total != count):
+            raise ValueError('MEXC history pagination changed')
         total = count
         for entry in entries:
-            fid = order_id(str(entry.get('id')))
+            key = order_id(str(entry.get(reference)))
             if (
-                entry.get('symbol') != symbol
-                or fid in records
-                or not start <= epoch_ms(entry.get('timestamp')) <= end
+                entry.get('symbol') != req.symbol
+                or key in records
+                or not start <= epoch_ms(entry.get(stamp)) <= end
             ):
-                raise ValueError('MEXC fill outside request or repeated')
-            records[fid] = fields(entry, FILL)
-        if len(entries) < HISTORY_PAGE or len(records) == count:
+                raise ValueError('MEXC record outside request or repeated')
+            records[key] = (
+                position_record(entry)
+                if isinstance(req, m.GetPositionHistory)
+                else fields(entry, FILL)
+            )
+        if len(entries) < size or len(records) == count:
             break
     else:
-        raise ValueError('MEXC fill history exceeded the page budget')
+        raise ValueError('MEXC history exceeded the page budget')
     return {
-        'kind': 'fills',
-        'source': PRIVATE + FILL_PATH,
+        'kind': req.kind,
+        'source': PRIVATE + path,
+        'windowField': stamp,
         'startMs': start,
         'endMs': end + 1,  # Inclusive native bound to exclusive archive boundary.
         'count': len(records),
-        'data': sorted(records.values(), key=lambda x: int(str(x['timestamp'])), reverse=True),
+        'data': sorted(records.values(), key=lambda x: epoch_ms(x[stamp]), reverse=True),
     }
 
 
@@ -199,8 +233,8 @@ async def activity(api: Client, req: m.ReadRequest) -> Row:
             'possiblyTruncated': len(data) >= 100 or len(found) > limit,
             'warning': 'Only ordinary orders in the latest account page. Check stops separately.',
         }
-    if isinstance(req, m.GetFillHistory):
-        return await fill_history(api, req.symbol)
+    if isinstance(req, (m.GetFillHistory, m.GetPositionHistory)):
+        return await archive(api, req)
     if isinstance(req, m.GetFills):
         limit = recent_limit(req.limit, 1000)
         raw = await api.read(FILL_PATH, symbol=req.symbol, page_num=1, page_size=limit)
