@@ -66,6 +66,7 @@ SUPPORTED = {
     | {
         'get_algo_order',
         'cancel_algo_order',
+        'place_trigger_order',
         'place_algo_order',
         'amend_algo_order',
         'get_position_history',

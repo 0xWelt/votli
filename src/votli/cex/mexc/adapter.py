@@ -9,8 +9,9 @@ from votli.cex.mexc import market, read
 from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
+from votli.cex.mexc.trigger import CYCLES, NativeTrigger
 from votli.cex.products import native_contract
-from votli.cex.runtime import UnsupportedError, client_id, emit
+from votli.cex.runtime import client_id, emit
 
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ class MEXC(Derivative):
     name = 'mexc'
     quote_currency = 'USDT'
     settings = NativeSettings
+    trigger = NativeTrigger
     capabilities = m.Capabilities(
         operations=frozenset(
             {
@@ -43,6 +45,7 @@ class MEXC(Derivative):
                 m.GetPositions,
                 m.GetOpenAlgoOrders,
                 m.GetAlgoOrder,
+                m.PlaceTriggerOrder,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
@@ -68,6 +71,9 @@ class MEXC(Derivative):
         hedge_reduce_only_via='trade-side',
         attached_protection=True,
         position_limit_protection=True,
+        trigger_filter=True,
+        trigger_direction='explicit',
+        trigger_validity_hours=tuple(CYCLES),
         attached_trigger_types=('last', 'mark'),
         cancel_limit=50,
         candle_intervals=tuple(market.INTERVALS),
@@ -76,13 +82,6 @@ class MEXC(Derivative):
         book_limit=100,
         recent_trades_limit=100,
     )
-
-    def validate(self, request: m.Request) -> None:
-        super().validate(request)
-        if isinstance(request, m.CancelAlgoOrder) and request.trigger:
-            raise UnsupportedError(
-                'MEXC plan order cancellation unavailable', capability='trigger_filter'
-            )
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:

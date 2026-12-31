@@ -374,6 +374,7 @@ class PlaceTriggerOrder(Single):
     trigger_type: Literal['last', 'mark']
     trigger_direction: Literal['up', 'down']
     trigger_price: Amount
+    validity_hours: int | None = Field(default=None, gt=0)
     reduce_only: bool = False
 
     @property
@@ -384,7 +385,14 @@ class PlaceTriggerOrder(Single):
         # Reuse validation of the child. This is never an executable fallback.
         return PlaceOrder.model_validate(
             self.model_dump(
-                exclude={'trigger_direction', 'trigger_price', 'trigger_type', 'submit', 'check'}
+                exclude={
+                    'trigger_direction',
+                    'trigger_price',
+                    'trigger_type',
+                    'validity_hours',
+                    'submit',
+                    'check',
+                }
             )
         )
 
@@ -699,6 +707,7 @@ class Capabilities(Model):
     trailing_filter: bool = False
     trailing_activation_required: bool = False
     trigger_filter: bool = False
+    trigger_validity_hours: tuple[int, ...] = ()
     trigger_direction: Literal['explicit', 'inferred'] | None = None
     reduce_only: bool = False
     hedge_reduce_only_via: Literal['position-side', 'trade-side', 'flag'] | None = None
@@ -754,8 +763,7 @@ class Capabilities(Model):
         self.require(type(request))
         self._check_scope(request)
         if isinstance(request, PlaceTriggerOrder):
-            _need(self.trigger_direction is not None, 'trigger_direction')
-            self._check_order(request.underlying())
+            self._check_trigger(request)
         elif isinstance(request, PlaceTrailingStop):
             self._check_trailing(request)
         elif isinstance(request, LimitPolicy):
@@ -785,6 +793,14 @@ class Capabilities(Model):
         _need(len(req.order) <= self.amend_batch_limit, 'amend_batch_limit')
         for change in req.changes():
             self.check(change)
+
+    def _check_trigger(self, request: PlaceTriggerOrder) -> None:
+        _need(self.trigger_direction is not None, 'trigger_direction')
+        if self.trigger_validity_hours and request.validity_hours is None:
+            raise ValueError('Select a native trigger validity in hours')
+        if request.validity_hours is not None:
+            _need(request.validity_hours in self.trigger_validity_hours, 'trigger_validity_hours')
+        self._check_order(request.underlying())
 
     def _check_algo_filter(self, req: GetOpenAlgoOrders | GetAlgoOrder | CancelAlgoOrder) -> None:
         if req.trigger and req.trailing:

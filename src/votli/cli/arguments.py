@@ -86,7 +86,7 @@ HELP = {
     'trigger_price': '条件单触发价，须与委托价格分开指定',
     'trigger_direction': 'up 上穿，down 下穿',
     'trailing': 'Gate 专用追踪止损接口',
-    'trigger': '操作价格触发单。Bitget 查询 normal_plan 时也需此标志',
+    'trigger': '选择独立触发单，查询和撤销时须匹配原策略类型',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
@@ -195,6 +195,7 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     if not caps.supports(model):
         return False
     flags: dict[tuple[type[m.Request], str], bool] = {
+        (m.PlaceTriggerOrder, 'validity_hours'): bool(caps.trigger_validity_hours),
         (m.GetBalance, 'asset'): caps.balance_asset_required,
         (m.GetOrder, 'client_id'): caps.order_client_lookup,
         (m.PlaceOrder, 'reduce_only'): caps.reduce_only,
@@ -255,6 +256,8 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         hint = '开仓必填正整数杠杆，平仓省略'
     if model is s.PlaceOrder and name == 'unit':
         hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
+    if model is m.PlaceTriggerOrder and name == 'validity_hours' and caps.trigger_validity_hours:
+        hint = '必填，触发委托有效小时数，可选 ' + ', '.join(map(str, caps.trigger_validity_hours))
     if model is m.PlaceTriggerOrder and name == 'trigger_type':
         hint = '条件单价格依据，标记价或最新成交价'
     if model is m.SetPositionMode and name == 'position_mode':
@@ -288,7 +291,12 @@ def register(
 
     params = []
     for name, field in model.model_fields.items():
-        default = ... if field.is_required() else field.default
+        default = (
+            ...
+            if field.is_required()
+            or (name == 'validity_hours' and caps.trigger_validity_hours and caps.supports(model))
+            else field.default
+        )
         annotation: Any = field.annotation
         if name == 'unit' and model is not s.PlaceOrder:
             annotation = (
