@@ -77,7 +77,6 @@ MISSING = {
     },
     'okx': {'place_batch_algo_orders', 'set_margin_mode', 'cancel_all_orders'},
     'binance': {
-        'get_order_history',
         'place_batch_algo_orders',
         'get_max_order_size',
         'close_position',

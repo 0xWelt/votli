@@ -4,8 +4,10 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
+from votli.cex import order_history
 from votli.cex.binance import client as api
 from votli.cex.binance import fields
+from votli.cex.common import number
 from votli.cex.runtime import UnsupportedError
 
 
@@ -15,24 +17,40 @@ if TYPE_CHECKING:
 
 DAY = 86_400_000
 PAGE = 1000
-# The two endpoints retain three months. Avoid the moving retention boundary.
+# Avoid the moving three-month retention boundary for fills and income.
 LOOKBACK = 89 * DAY
 MAX_PAGES = 256
 
 type Records = dict[tuple[str, str], Row]
 
 
+def historical_order(raw: Row) -> Row:
+    row = fields.order(raw)
+    qty = number(row['sz'])
+    filled = number(row['accFillSz'])
+    if (
+        (row['state'] == 'filled' and filled != qty)
+        or (row['state'] == 'partially_filled' and not 0 < filled < qty)
+        or (row['state'] == 'live' and filled)
+    ):
+        raise ValueError('Binance 委托状态与成交量不符')
+    return row | {'nativeState': raw['status'], 'cTime': str(fields.milliseconds(raw.get('time')))}
+
+
 def indexed(rows: list[Row], kind: str, start: int, end: int) -> Records:
-    project = fields.execution if kind == 'fills' else fields.income
     items: Records = {}
     for raw in rows:
-        row = project(raw)
-        key = (
-            ('fill', str(row['tradeId']))
-            if kind == 'fills'
-            else (str(row['type']), str(row['billId']))
-        )
-        if key in items or not start <= int(str(row['ts'])) <= end:
+        if kind == 'orders':
+            row = historical_order(raw)
+            key = ('orders', str(row['ordId']))
+        elif kind == 'fills':
+            row = fields.execution(raw)
+            key = ('fill', str(row['tradeId']))
+        else:
+            row = fields.income(raw)
+            key = (str(row['type']), str(row['billId']))
+        stamp = row['cTime'] if kind == 'orders' else row['ts']
+        if key in items or not start <= int(str(stamp)) <= end:
             raise ValueError('Binance 记录重复或时间越界')
         items[key] = row
     return items
@@ -45,10 +63,11 @@ def combine(left: Records, right: Records) -> Records:
 
 
 async def fetch(auth: BinanceAuth, symbol: str, kind: str) -> Row:
-    if kind not in ('fills', 'bills'):
+    endpoints = {'orders': api.ORDERS, 'fills': api.FILLS, 'bills': api.INCOME}
+    if kind not in endpoints:
         raise UnsupportedError('Binance 没有等价历史仓位接口，不根据成交重建')
     calls = 0
-    endpoint = api.FILLS if kind == 'fills' else api.INCOME
+    endpoint = endpoints[kind]
 
     async def window(lo: int, hi: int) -> Records:
         nonlocal calls
@@ -71,6 +90,18 @@ async def fetch(auth: BinanceAuth, symbol: str, kind: str) -> Row:
         if any(full.get(key) != row for key, row in seen.items()):
             raise ValueError('Binance 历史分页丢失或数据已变化')
         return full
+
+    if kind == 'orders':
+        start, end = order_history.recent()
+        orders = await window(start, end - 1)
+        return order_history.report(
+            symbol,
+            list(orders.values()),
+            (start, end),
+            source=endpoint.path,
+            scope='active_and_closed',
+            warning='仅近七天创建的活动或已结束委托。创建超过三天且无成交的撤销或过期委托可能缺失。',
+        )
 
     end = time.time_ns() // 1_000_000
     start = end - LOOKBACK + 1
