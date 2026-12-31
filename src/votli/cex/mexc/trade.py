@@ -2,7 +2,7 @@
 
 from votli import models as m
 from votli.cex.common import Row, number, positive
-from votli.cex.mexc import market, read
+from votli.cex.mexc import market, read, stops
 from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import active_mode, current, levels
 from votli.cex.orders import Ack, Leg, Orders
@@ -97,6 +97,8 @@ class MEXCOrders(Orders):
 
     def preview(self, terms: Row) -> Row:
         plan = super().preview(terms)
+        if isinstance(self.req, m.CancelAlgoOrder):
+            plan['scope'] = 'tp_sl'
         if isinstance(self.req, m.PlaceOrder):
             plan['nativeOrder'] = order(self.req, self.items[0])
             if self.req.action == 'open':
@@ -110,6 +112,10 @@ class MEXCOrders(Orders):
             raise ValueError('MEXC position mode mismatch')
         if isinstance(req, m.PlaceOrder):
             self.payload = await self.placing(req)
+            return
+        if isinstance(req, m.CancelAlgoOrder):
+            await stops.detail(api, self.symbol, req.algo_id, pending=True)
+            self.payload = [{'symbol': self.symbol, 'stopPlanOrderId': int(req.algo_id)}]
             return
         if not isinstance(req, (m.CancelOrder, m.AmendOrder)):
             raise UnsupportedError(req.operation)
@@ -159,7 +165,9 @@ class MEXCOrders(Orders):
     async def send(self) -> list[Ack]:
         req = self.req
         path = (
-            'order/create'
+            'stoporder/cancel'
+            if isinstance(req, m.CancelAlgoOrder)
+            else 'order/create'
             if isinstance(req, m.PlaceOrder)
             else 'order/cancel'
             if isinstance(req, m.CancelOrder)
@@ -174,6 +182,8 @@ class MEXCOrders(Orders):
             or data.get('code') != 0
         ):
             return [rejection(data, status)] * len(self.items)
+        if isinstance(req, m.CancelAlgoOrder):
+            return [Ack('accepted', req.algo_id, '0')] if data.get('data') is None else []
         if isinstance(req, m.CancelOrder):
             return cancel_results(self.items, data.get('data'))
         if isinstance(req, m.AmendOrder):
