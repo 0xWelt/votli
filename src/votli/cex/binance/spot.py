@@ -39,6 +39,7 @@ class BinanceSpot(Spot):
         intervals=market.INTERVALS,
         limit=1000,
         fill_history=True,
+        order_history=True,
         buy=('base', 'quote'),
         sell=('base', 'quote'),
     )
@@ -154,23 +155,24 @@ class BinanceSpot(Spot):
             items = api.rows(
                 await api.get(api.SPOT_OPEN, self.auth, symbol=req.symbol), req.symbol
             )[: req.limit]
-        result = []
-        for i in items:
-            quoted = i.get('type') == 'MARKET' and bool(s.optional(i.get('origQuoteOrderQty')))
-            result.append(
-                records.order(
-                    i,
-                    req.symbol,
-                    client='clientOrderId',
-                    status='status',
-                    quantity='origQuoteOrderQty' if quoted else 'origQty',
-                    filled='executedQty',
-                    states=STATES,
-                    extra='price type timeInForce origQuoteOrderQty cummulativeQuoteQty',
-                    unit='quote' if quoted else 'base',
-                )
+        return [normalize(i, req.symbol) for i in items]
+
+    async def order_history(self, symbol: str) -> Row:
+        archive = records.OrderHistory(symbol, api.SPOT_HISTORY.path, 'time')
+
+        async def page(start: int, stop: int) -> list[Row]:
+            data = await api.get(
+                api.SPOT_HISTORY,
+                self.auth,
+                symbol=symbol,
+                start_time=start,
+                end_time=stop - 1,
+                limit=1000,
             )
-        return result
+            return [normalize(i, symbol) for i in api.rows(data, symbol)]
+
+        report = await archive.partition(page, width=86_400_000, limit=1000)
+        return report | {'scope': 'all'}
 
     async def fill_history(self, symbol: str) -> Row:
         archive = records.FillHistory(symbol, api.SPOT_FILLS.path, 'time')
@@ -246,3 +248,18 @@ class BinanceSpot(Spot):
         ):
             return Ack()
         return Ack('accepted', oid)
+
+
+def normalize(item: Row, symbol: str) -> Row:
+    quoted = item.get('type') == 'MARKET' and bool(s.optional(item.get('origQuoteOrderQty')))
+    return records.order(
+        item,
+        symbol,
+        client='clientOrderId',
+        status='status',
+        quantity='origQuoteOrderQty' if quoted else 'origQty',
+        filled='executedQty',
+        states=STATES,
+        extra='price type timeInForce origQuoteOrderQty cummulativeQuoteQty time updateTime orderListId',
+        unit='quote' if quoted else 'base',
+    )

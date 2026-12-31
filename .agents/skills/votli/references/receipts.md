@@ -24,7 +24,7 @@ Treat missing, malformed or inconsistent output after submission as unknown. Nev
 | Command | Evidence |
 | --- | --- |
 | `trade get-order` | Use one `--order-id` or an eligible `--client-id`. Check command help and `orderClientLookup` when reported. For a replacement check the original and new IDs. |
-| `trade get-order-history` | Page ordinary orders created in the last seven days. Check `scope`, `state`, total and filled sizes. The UTC millisecond window includes `startMs` and excludes `endMs`. A cancelled order can have fills. Respect the reported retention warning. |
+| `trade get-order-history` | Page ordinary orders. Check `scope`, `windowField`, `state`, exclusions and retention. Query open orders separately for completed-only results. Spot `quantityUnit` and `fillUnit` can differ. The UTC millisecond window includes `startMs` and excludes `endMs`. A cancelled order can have fills. |
 | `trade get-algo-order` | Query one strategy by `--algo-id` or `--algo-client-id` when `algoClientLookup` permits it. Preserve the strategy family. If `algoLookupTypes` lists choices, provide the matching `--algo-type` for protection or use the separate `--trigger` or `--trailing` selector. Keep it for cancellation. |
 | `trade get-algo-order-history` | Check the reported scope, time window and strategy family. Match child orders separately with `orderLookups` and verify fills. A trigger alone does not confirm execution. |
 | `trade get-open-orders` and `trade get-open-algo-orders` | Inspect ordinary and conditional orders separately. Check `triggerFilter` and `trailingFilter` before using `--trigger` or `--trailing`. Check `possiblyTruncated` and warnings. |

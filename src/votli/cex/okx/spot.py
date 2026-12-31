@@ -47,6 +47,7 @@ class OKXSpot(Spot):
         intervals=market.INTERVALS,
         limit=300,
         fill_history=True,
+        order_history=True,
         buy=('base', 'quote'),
         sell=('base', 'quote'),
     )
@@ -115,21 +116,39 @@ class OKXSpot(Spot):
             return [fill(i, req.symbol) for i in items]
         if any(i.get('tdMode') != 'cash' for i in items):
             raise ValueError('Not an OKX cash order')
-        return [
-            records.order(
-                i,
-                req.symbol,
-                client='clOrdId',
-                status='state',
-                quantity='sz',
-                filled='accFillSz',
-                states=STATES,
-                extra='px ordType avgPx tgtCcy',
-                key='ordId',
-                unit=order_unit(i),
-            )
-            for i in items
-        ]
+        return [normalize(i, req.symbol) for i in items]
+
+    async def order_history(self, symbol: str) -> Row:
+        archive = records.OrderHistory(symbol, api.ORDER_HISTORY, 'cTime')
+        query = {
+            'instType': 'SPOT',
+            'instId': symbol,
+            'begin': str(archive.start),
+            'end': str(archive.end - 1),
+            'limit': '100',
+        }
+        for _ in range(256):
+            page = await api.get(api.ORDER_HISTORY, self.auth, **query)
+            if len(page) > 100:
+                raise ValueError('Oversized OKX order page')
+            for item in records.scoped(page, symbol, 'instId'):
+                if item.get('instType') != 'SPOT' or item.get('tdMode') != 'cash':
+                    raise ValueError('Expected an OKX cash order')
+                entry = normalize(item, symbol)
+                if entry['state'] not in ('filled', 'canceled'):
+                    raise ValueError('Unexpected nonterminal order')
+                oid = text(entry['ordId'])
+                if 'after' in query and int(oid) >= int(query['after']):
+                    raise ValueError('Non-decreasing OKX order cursor')
+                query['after'] = oid
+                archive.add(entry)
+            if len(page) < 100:
+                return archive.report() | {
+                    'scope': 'completed',
+                    'warning': 'Check pending orders separately. Canceled orders with incomplete fills are retained for only two hours.',
+                }
+            await sleep(0.1)
+        raise ValueError('Incomplete OKX spot order history')
 
     async def fill_history(self, symbol: str) -> Row:
         archive = records.FillHistory(symbol, api.FILL_HISTORY, 'ts')
@@ -192,3 +211,18 @@ def order_unit(item: Row) -> str | None:
     if item.get('ordType') != 'market':
         return 'base'
     return {'base_ccy': 'base', 'quote_ccy': 'quote'}.get(str(item.get('tgtCcy')))
+
+
+def normalize(item: Row, symbol: str) -> Row:
+    return records.order(
+        item,
+        symbol,
+        client='clOrdId',
+        status='state',
+        quantity='sz',
+        filled='accFillSz',
+        states=STATES,
+        extra='px ordType avgPx tgtCcy cTime uTime',
+        key='ordId',
+        unit=order_unit(item),
+    )

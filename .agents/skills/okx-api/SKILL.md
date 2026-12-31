@@ -47,3 +47,5 @@ For [inverse swaps](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-ins
 For dated USD [futures](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) require `instType=FUTURES`, exact family, inverse settlement, active trading and matching `expTime`. A swap with a delisting date retains its swap rules.
 
 For [options](https://www.okx.com/en-gb/help/i-okx-options-introduction), look up the underlying, family and [instrument tick bands](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instrument-tick-bands). Use only `px` for the native premium. Check the multiplier and settlement before selecting a book. [Order rules](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order) exclude option market orders and the `reduceOnly` flag. Ordinary opposite orders cannot guarantee reduction.
+
+For cash order history, filter by `cTime`, `instType=SPOT` and `tdMode=cash`. Follow `ordId` to older orders. Incomplete cancellations have only two hours of retention.

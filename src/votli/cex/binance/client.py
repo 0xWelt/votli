@@ -43,6 +43,7 @@ SPOT_BARS = Endpoint(MARKET, 'spot_bars', '/api/v3/klines')
 SPOT_ACCOUNT = Endpoint(ACCOUNT, 'spot_account', '/api/v3/account')
 SPOT_ORDER = Endpoint(TRADE, 'spot_order', '/api/v3/order')
 SPOT_OPEN = Endpoint(TRADE, 'spot_open', '/api/v3/openOrders')
+SPOT_HISTORY = Endpoint(TRADE, 'spot_history', '/api/v3/allOrders')
 SPOT_FILLS = Endpoint(TRADE, 'spot_fills', '/api/v3/myTrades')
 SPOT_PLACE = Endpoint(TRADE, 'spot_place', '/api/v3/order', 'POST')
 SPOT_CANCEL = Endpoint(TRADE, 'spot_cancel', '/api/v3/order', 'DELETE')
@@ -226,6 +227,7 @@ READS = (
     SPOT_ORDER,
     SPOT_OPEN,
     SPOT_FILLS,
+    SPOT_HISTORY,
     FUNDING,
     CANDLES,
     INFO,
