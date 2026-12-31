@@ -1,0 +1,51 @@
+"""Bybit V5 unified account. HMAC keys only."""
+
+import hmac
+import time
+from typing import TYPE_CHECKING
+
+from votli.cex.rest import Call, credential, row, rows
+from votli.cex.runtime import RejectedError
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
+ORIGIN = 'https://api.bybit.com'
+
+
+class Client:
+    def __init__(self) -> None:
+        self.key, self.secret = credential('bybit')
+
+    def sign(self, method: str, _path: str, query: str, body: bytes) -> dict[str, str]:
+        stamp = str(time.time_ns() // 1_000_000)
+        window = '5000'
+        message = (stamp + self.key + window).encode() + (
+            query.encode() if method == 'GET' else body
+        )
+        return {
+            'X-BAPI-API-KEY': self.key,
+            'X-BAPI-TIMESTAMP': stamp,
+            'X-BAPI-RECV-WINDOW': window,
+            'X-BAPI-SIGN': hmac.digest(self.secret.encode(), message, 'sha256').hex(),
+        }
+
+    async def get(self, path: str, **query: object) -> Row:
+        return await get(Call('/v5/' + path, query), self)
+
+
+async def get(call: Call, client: Client | None = None) -> Row:
+    status, body = await call.send(ORIGIN, client.sign if client else None)
+    data = row(body)
+    code = data.get('retCode')
+    if status != 200 or type(code) is not int or code != 0:
+        raise RejectedError('Bybit query failed')
+    return row(data.get('result'))
+
+
+def records(result: Row) -> list[Row]:
+    if result.get('category', 'linear') != 'linear':
+        raise ValueError('Unexpected Bybit category')
+    return rows(result.get('list'))

@@ -1,0 +1,115 @@
+"""Shared wire encoding and validation for native REST endpoints."""
+
+import json
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import TYPE_CHECKING
+from urllib.parse import urlencode
+
+from votli import envfile, transport
+from votli.cex.runtime import require_terminal
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from votli.cex.common import Row
+
+
+def row(value: object) -> Row:
+    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+        raise ValueError('Expected an exchange object')
+    return value
+
+
+def rows(value: object) -> list[Row]:
+    if type(value) is not list:
+        raise ValueError('Expected an exchange list')
+    return [row(v) for v in value]
+
+
+def one(values: list[Row]) -> Row:
+    if len(values) != 1:
+        raise ValueError('Expected one matching exchange record')
+    return values[0]
+
+
+def text(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError('Missing exchange field')
+    return value
+
+
+def identifier(value: str) -> str:
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,36}', value):
+        raise ValueError('Invalid order reference')
+    return value
+
+
+def unique(pairs: list[tuple[str, object]]) -> Row:
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError('Duplicate response key')
+    return data
+
+
+def invalid(_value: str) -> None:
+    raise ValueError('Non-finite response value')
+
+
+def credential(venue: str) -> tuple[str, ...]:
+    require_terminal()
+    keys = envfile.selected(venue)
+    if keys is None:
+        raise ValueError(f'Run vt --venue {venue} login first')
+    return keys
+
+
+@dataclass(frozen=True)
+class Call:
+    path: str
+    query: Row = field(default_factory=dict)
+    method: str = 'GET'
+    payload: object = None
+
+    async def send(
+        self, origin: str, sign: Callable[[str, str, str, bytes], dict[str, str]] | None = None
+    ) -> tuple[int, object]:
+        query = urlencode(self.query)
+        body = (
+            b''
+            if self.payload is None
+            else json.dumps(
+                self.payload, ensure_ascii=True, separators=(',', ':'), allow_nan=False
+            ).encode()
+        )
+        headers = {'Accept': 'application/json'}
+        if body:
+            headers['Content-Type'] = 'application/json'
+        if sign is not None:
+            headers.update(sign(self.method, self.path, query, body))
+        url = origin + self.path + ('?' + query if query else '')
+        reply = await transport.send(self.method, url, headers, body)
+        try:
+            data = json.loads(
+                reply.content, object_pairs_hook=unique, parse_float=Decimal, parse_constant=invalid
+            )
+        except (ValueError, RecursionError) as exc:
+            raise ValueError('Invalid exchange response') from exc
+        return reply.status, data
+
+
+def fields(record: Row, names: str) -> Row:
+    """Keep scalar fields only. Never pass through arbitrary private responses."""
+    return {
+        key: str(value) if isinstance(value, Decimal) else value
+        for key in names.split()
+        if (value := record.get(key)) is not None and isinstance(value, (str, int, Decimal))
+    }
+
+
+def recent_limit(limit: int, maximum: int) -> int:
+    if not 1 <= limit <= maximum:
+        raise ValueError(f'Limit must be between 1 and {maximum}')
+    return limit

@@ -65,7 +65,11 @@ def read_bytes(root: int, name: str) -> bytes | None:
 
 
 CONFIG = 'config.toml'
-FIELDS = {'okx': ('api_key', 'secret_key', 'passphrase'), 'binance': ('api_key', 'secret_key')}
+FIELDS = {
+    'okx': ('api_key', 'secret_key', 'passphrase'),
+    'binance': ('api_key', 'secret_key'),
+    'bybit': ('api_key', 'secret_key'),
+}
 type Sections = dict[str, dict[str, str]]
 
 

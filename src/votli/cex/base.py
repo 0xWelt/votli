@@ -100,6 +100,7 @@ class CEX(ABC):
 
     name: ClassVar[str]
     capabilities: ClassVar[m.Capabilities]
+    validate_order_id = staticmethod(order_id)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         self.sink = sink
@@ -179,11 +180,11 @@ class CEX(ABC):
     def _validate_ids(self, request: m.Request) -> None:
         if isinstance(request, m.CancelOrder):
             for value in request.order_ids:
-                order_id(value)
+                self.validate_order_id(value)
         if isinstance(request, m.AmendOrder):
-            order_id(request.order_id)
+            self.validate_order_id(request.order_id)
         if isinstance(request, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
-            order_id(request.algo_id)
+            self.validate_order_id(request.algo_id)
         if isinstance(request, (m.GetOrder, m.GetAlgoOrder)):
             if isinstance(request, m.GetOrder):
                 identifier, client = request.order_id, request.client_id
@@ -192,7 +193,7 @@ class CEX(ABC):
             if (identifier is None) == (client is None):
                 raise ValueError('Specify one order reference')
             if identifier is not None:
-                order_id(identifier)
+                self.validate_order_id(identifier)
             elif client is not None:
                 self.validate_client_id(client)
 

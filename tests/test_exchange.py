@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 from pydantic.alias_generators import to_snake
 
-from votli import CEX, OKX, Binance, UnsupportedError, create_exchange
+from votli import CEX, OKX, VENUES, Binance, UnsupportedError, create_exchange
 from votli import models as m
 from votli.cex.base import OPERATIONS
 
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 def test_three_modules() -> None:
     assert inspect.isabstract(CEX)
     assert set(OPERATIONS) == {'market', 'account', 'trade'}
-    for name, adapter in [('okx', OKX), ('binance', Binance)]:
+    for name, adapter in VENUES.items():
         venue = create_exchange(name)
         assert isinstance(venue, adapter)
         assert isinstance(venue, CEX)

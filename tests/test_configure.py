@@ -318,7 +318,9 @@ def test_interactive_venue(wire: Mock, capsys: pytest.CaptureFixture[str]) -> No
     assert json.loads(capsys.readouterr().out) == {
         **success('status', None),
         'verified': False,
-        'venues': {'okx': 'configured', 'binance': 'not_configured'},
+        'venues': {
+            name: 'configured' if name == 'okx' else 'not_configured' for name in envfile.FIELDS
+        },
     }
     assert run('--venue=okx status', '') == 0
     assert json.loads(capsys.readouterr().out) == {

@@ -19,6 +19,22 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
+MISSING = {
+    'okx': set(),
+    'binance': {'get_position_history', 'amend_algo_order', 'place_ladder'},
+    'bybit': {
+        'place_order',
+        'place_batch_orders',
+        'place_ladder',
+        'amend_order',
+        'cancel_order',
+        'place_algo_order',
+        'amend_algo_order',
+        'cancel_algo_order',
+    },
+}
+
+
 @pytest.fixture(autouse=True)
 def no_access(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> Iterator[None]:
     forbidden = Mock(side_effect=AssertionError('Unexpected I/O'))
@@ -56,8 +72,8 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
         }
         for key, value in adapter.capabilities.model_dump(mode='json').items():
             assert entry[to_camel(key)] == value
-        assert entry['unitRequiredForQuantity'] == (name == 'binance')
-        assert entry['nativeUnit'] == ('contract' if name == 'okx' else 'base')
+        assert entry['unitRequiredForQuantity'] == (name not in {'okx', 'gate'})
+        assert entry['nativeUnit'] == ('contract' if name in {'okx', 'gate'} else 'base')
         assert entry['commands'].keys() == OPERATIONS.keys()
         unsupported = set()
         for module, group in OPERATIONS.items():
@@ -72,11 +88,7 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
                     assert op['access'] == ('public_read' if module == 'market' else 'private_read')
                 if not op['supported']:
                     unsupported.add(action)
-        assert unsupported == (
-            {'get_position_history', 'amend_algo_order', 'place_ladder'}
-            if name == 'binance'
-            else set()
-        )
+        assert unsupported == MISSING[name]
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,176 @@
+"""Bybit V5 signed reads. Limit account output to the requested market and fields."""
+
+import time
+from typing import TYPE_CHECKING
+from urllib.parse import unquote
+
+from votli import models as m
+from votli.cex.bybit.client import Client, records
+from votli.cex.rest import fields, one, recent_limit, row, rows, text
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+ORDER = (
+    'symbol orderId orderLinkId parentOrderLinkId orderStatus orderType side positionIdx '
+    'price qty leavesQty cumExecQty avgPrice reduceOnly triggerPrice triggerDirection triggerBy '
+    'stopOrderType takeProfit stopLoss tpTriggerBy slTriggerBy tpslMode createdTime updatedTime'
+)
+FILL = (
+    'symbol execId orderId orderLinkId side execType execQty execPrice execFee feeCurrency execTime'
+)
+BILL = 'symbol type currency cashFlow change funding fee transactionTime tradeId orderId'
+CLOSED = (
+    'symbol side orderId avgEntryPrice avgExitPrice closedSize closedPnl createdTime updatedTime'
+)
+POSITION = 'symbol positionIdx side size avgPrice markPrice liqPrice unrealisedPnl leverage positionStatus isReduceOnly takeProfit stopLoss updatedTime'
+
+
+async def permissions(api: Client) -> Row:
+    info = await api.get('user/query-api')
+    mode = info.get('readOnly')
+    if type(mode) is not int or mode not in (0, 1):
+        raise ValueError('Missing key permissions')
+    contract = row(info.get('permissions')).get('ContractTrade')
+    if not isinstance(contract, list) or not all(isinstance(v, str) for v in contract):
+        raise ValueError('Missing contract permissions')
+    trade = mode == 0 and 'Order' in contract
+    return {
+        'authenticated': True,
+        'canTrade': trade,
+        'perm': 'trade' if trade else 'read_only',
+        'posMode': 'symbol_specific',
+    }
+
+
+def scoped(result: Row, symbol: str) -> list[Row]:
+    items = records(result)
+    if any(item.get('symbol') != symbol for item in items):
+        raise ValueError('Unexpected symbol')
+    return items
+
+
+async def positions(api: Client, symbol: str) -> list[Row]:
+    result = await api.get('position/list', category='linear', symbol=symbol)
+    if result.get('nextPageCursor'):
+        raise ValueError('Incomplete position response')
+    return scoped(result, symbol)
+
+
+async def detail(
+    api: Client, symbol: str, *, algo: bool, order_id: str | None, client_id: str | None = None
+) -> Row:
+    key = 'orderId' if order_id else 'orderLinkId'
+    value = order_id or client_id
+    query = {
+        'category': 'linear',
+        'symbol': symbol,
+        'orderFilter': 'StopOrder' if algo else 'Order',
+        key: value,
+    }
+    result = await api.get('order/realtime', **query)
+    matches = scoped(result, symbol)
+    if not matches:
+        matches = scoped(await api.get('order/history', **query), symbol)
+    item = one(matches)
+    if item.get(key) != value or not item.get('orderId') or not item.get('orderStatus'):
+        raise ValueError('Mismatched Bybit order')
+    if (item.get('stopOrderType') not in (None, '', 'UNKNOWN')) != algo:
+        raise ValueError('Unexpected Bybit order family')
+    return item
+
+
+async def history(api: Client, req: m.Archive) -> Row:
+    query: Row = {'category': 'linear', 'symbol': req.symbol, 'limit': 100}
+    if isinstance(req, m.GetBills):
+        path, keys = 'account/transaction-log', BILL
+        query = {'accountType': 'UNIFIED', 'category': 'linear', 'currency': 'USDT', 'limit': 50}
+    elif isinstance(req, m.GetPositionHistory):
+        path, keys = 'position/closed-pnl', CLOSED
+    else:
+        path, keys = 'execution/list', FILL
+    end = time.time_ns() // 1_000_000
+    query.update(startTime=end - 7 * 86_400_000 + 1, endTime=end)
+    seen: set[str] = set()
+    data: list[Row] = []
+    for _ in range(100):
+        page = await api.get(path, **query)
+        if isinstance(req, m.GetBills):
+            items = [
+                i
+                for i in records(page)
+                if i.get('symbol') == req.symbol
+                and i.get('currency') == 'USDT'
+                and i.get('category') == 'linear'
+            ]
+        else:
+            items = scoped(page, req.symbol)
+        data.extend(fields(i, keys) for i in items)
+        raw = page.get('nextPageCursor')
+        if raw == '':
+            return {'data': data, 'source': path, 'windowDays': 7, 'possiblyTruncated': False}
+        cursor = unquote(text(raw))
+        if cursor in seen:
+            raise ValueError('Repeated Bybit cursor')
+        seen.add(cursor)
+        query['cursor'] = cursor
+    raise ValueError('Bybit history page limit reached')
+
+
+async def query(api: Client, req: m.ReadRequest) -> Row:
+    if isinstance(req, m.GetBalance):
+        account = one(
+            records(await api.get('account/wallet-balance', accountType='UNIFIED', coin='USDT'))
+        )
+        if account.get('accountType') != 'UNIFIED':
+            raise ValueError('Unexpected account type')
+        return {
+            'data': [
+                fields(i, 'coin equity walletBalance unrealisedPnl locked')
+                for i in rows(account.get('coin'))
+                if i.get('coin') == 'USDT'
+            ]
+        }
+    if isinstance(req, m.GetTicker):
+        raise TypeError('Use public ticker')
+    if isinstance(req, m.GetPositions):
+        return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
+    if isinstance(req, m.Archive):
+        return await history(api, req)
+    if isinstance(req, m.GetOrder):
+        item = await detail(
+            api, req.symbol, algo=False, order_id=req.order_id, client_id=req.client_id
+        )
+        return {'data': [fields(item, ORDER)]}
+    if isinstance(req, m.GetAlgoOrder):
+        item = await detail(
+            api, req.symbol, algo=True, order_id=req.algo_id, client_id=req.algo_client_id
+        )
+        return {'data': [fields(item, ORDER)]}
+    if isinstance(req, m.GetFills):
+        page = await api.get(
+            'execution/list',
+            symbol=req.symbol,
+            category='linear',
+            limit=recent_limit(req.limit, 100),
+        )
+        keys = FILL
+    else:
+        params: Row = {
+            'category': 'linear',
+            'symbol': req.symbol,
+            'limit': recent_limit(req.limit, 50),
+            'openOnly': 0,
+        }
+        if isinstance(req, m.GetOpenAlgoOrders):
+            params['orderFilter'] = 'StopOrder'
+        elif req.ordinary_only:
+            params['orderFilter'] = 'Order'
+        page = await api.get('order/realtime', **params)
+        keys = ORDER
+    data = [fields(i, keys) for i in scoped(page, req.symbol)]
+    return {
+        'data': data,
+        'possiblyTruncated': bool(page.get('nextPageCursor')) or len(data) >= req.limit,
+    }
