@@ -99,6 +99,7 @@ class Features(TypedDict, total=False):
     fill_history: bool
     order_history: bool
     bills: bool
+    bracket_sides: tuple[Literal['buy', 'sell'], ...]
     buy_bracket: bool
     exits: tuple[Literal['market', 'limit'], ...]
     oco: bool
@@ -159,6 +160,7 @@ def supported(
         exit_order_types=features.get('exits', ()),
         exit_trigger_types=('last',) if features.get('exits') else (),
         oco=features.get('oco', False),
+        bracket_sides=features.get('bracket_sides', ()),
         buy_bracket=features.get('buy_bracket', False),
         attached_protection=attached,
         attached_time_in_force=features.get('attached_tif', tif) if attached else (),
@@ -535,10 +537,10 @@ class Spot(CEX):
             plan['protection'] = (
                 'bracket' if req.bracket else 'attached' if req.attached else 'none'
             )
-            if req.bracket:
-                plan['warning'] = (
-                    'The resting limit and stop are linked. A limit fill disables the stop. Stop repricing can leave the exit unfilled.'
-                )
+        if req.bracket:
+            plan['warning'] = (
+                'The resting limit and stop are linked. A limit fill disables the stop. Stop repricing can leave the exit unfilled.'
+            )
         plan.update(
             order=self.preview_order(payload),
             quantityUnit=req.unit,

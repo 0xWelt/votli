@@ -258,9 +258,11 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
 
 def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     if model is s.PlaceAlgoOrder and isinstance(caps, s.Capabilities):
-        if name in ('tp_limit', 'sl_limit'):
-            return 'limit' in caps.exit_order_types
-        return True
+        return {
+            'bracket': bool(caps.bracket_sides),
+            'tp_limit': 'limit' in caps.exit_order_types,
+            'sl_limit': 'limit' in caps.exit_order_types,
+        }.get(name, True)
     if name == 'trailing':
         return caps.trailing_filter
     if name in ('tp_limit', 'sl_limit'):
@@ -318,6 +320,10 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             s.PlaceOrder,
             'bracket',
         ): 'LIMIT STOP，市价买入或允许吃单的 GTC 限价买入，止损触发后由交易所重新定价',
+        (
+            s.PlaceAlgoOrder,
+            'bracket',
+        ): 'LIMIT STOP，挂出限价单，止损触发后由交易所重新定价，方向见 bracketSides',
         (s.PlaceOrder, 'tp_type'): '现货止盈触发依据',
         (s.PlaceOrder, 'sl_type'): '现货止损触发依据',
         (s.AmendOrder, 'quantity'): '新总量，含已成交部分',

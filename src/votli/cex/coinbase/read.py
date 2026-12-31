@@ -112,7 +112,7 @@ def order(i: Row, symbol: str) -> Row:
             unit='quote' if quote else 'base',
             extra='created_time order_type filled_value total_fees average_filled_price attached_order_id originating_order_id trigger_status',
         )
-        | fields(config_item, 'limit_price post_only stop_trigger_price')
+        | fields(config_item, 'limit_price post_only stop_trigger_price stop_price stop_direction')
         | ({'bracket': fields(row(bracket), 'limit_price stop_trigger_price')} if bracket else {})
         | {
             'configuration': identifier(next(iter(config))),

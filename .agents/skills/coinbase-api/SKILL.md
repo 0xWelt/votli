@@ -19,3 +19,5 @@ For [historical orders](https://docs.cdp.coinbase.com/api-reference/advanced-tra
 Match [cancellation lists](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/cancel-order) by order ID. Refuse mismatched products or missing rows. No published batch maximum is assumed.
 
 [Attached brackets](https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/guides/orders) use trigger_bracket_gtc without child size. [Spot rules](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types) allow buy entries. A partial entry activates a corresponding exit, and a partial exit can disable the stop. Check the native child ID.
+
+Use standalone [stop-limit or sell bracket orders](https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/guides/orders) in order_configuration. The stop direction is relative to the last trade. An independent order must specify base size.
