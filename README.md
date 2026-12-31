@@ -24,15 +24,15 @@
 
 ## Install
 
-From the repository root, use [uv](https://docs.astral.sh/uv/getting-started/installation/) with Python 3.14.
+Install [Votli from PyPI](https://pypi.org/project/votli/) with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.14.
 
 ```sh
-uv tool install .
+uv tool install --python 3.14 votli
 vt --version
 vt skill install
 ```
 
-For local development, use `uv tool install -e .`. Reload your agent to discover the skill in `~/.agents/skills/votli/` (macOS/Linux).
+For local development, run `uv tool install -e .` from the repository root. Reload your agent to discover the skill in `~/.agents/skills/votli/` (macOS/Linux).
 
 The installer links the entire `~/.agents/skills/votli` directory to the bundled skill. If the tool moves, run `vt skill install` again. Use `vt skill uninstall` to remove only the link.
 
