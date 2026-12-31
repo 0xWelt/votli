@@ -40,3 +40,5 @@ Use the [delivery endpoints](https://github.com/gateio/gateapi-python/blob/maste
 See the [options API](https://github.com/gateio/gateapi-python/blob/master/docs/OptionsApi.md), [contract terms](https://github.com/gateio/gateapi-python/blob/master/docs/OptionsContract.md) and [order schema](https://github.com/gateio/gateapi-python/blob/master/docs/OptionsOrder.md). Preserve signed whole quantities, price increments and the contract multiplier. The text reference cannot replace the numeric ID in an order lookup. Confirm fills independently.
 
 Use the signed [wallet schedule](https://www.gate.com/docs/developers/apiv4/en/wallet/) with `delivery_*` fields for dated contracts. The [options account](https://www.gate.com/docs/developers/apiv4/en/options/) verifies read access but does not expose a key trading grant. A public option contract schedule cannot verify account discounts.
+
+[Spot fills](https://www.gate.com/docs/developers/apiv4/en/spot/) use an order-end window. The account filter is deprecated. Match order IDs before attributing cash fills, and retain fractional milliseconds. A bounded execution view may omit trades on older or still-open orders.

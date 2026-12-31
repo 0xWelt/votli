@@ -15,6 +15,7 @@ from votli import create_exchange
 from votli.cex.spot import records
 
 from tests import spot_fixtures as fx
+from tests import test_htx as ht
 from tests import test_kucoin as ku
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -495,3 +496,131 @@ def test_kucoin_never_mixes_margin(monkeypatch: pytest.MonkeyPatch) -> None:
     api.login()
     api.reply(ku.good({'items': [ku_fill(1) | {'tradeType': 'MARGIN_TRADE'}]}))
     assert run(ku.S + 'trade get-fill-history --symbol BTC-USDT', '') == 1
+
+
+def gate_fill(i: int) -> Row:
+    return {
+        'id': str(i),
+        'order_id': '42',
+        'currency_pair': 'BTC_USDT',
+        'price': '100',
+        'amount': '0.1',
+        'side': 'sell',
+        'fee': '-0.01',
+        'fee_currency': 'USDT',
+        'create_time_ms': str(END - 1) + '.999',
+        'note': 'PRIVATE',
+    }
+
+
+def test_gate_cash_scope(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = private(monkeypatch, 'gate')
+    api.reply(
+        [gate_fill(i) for i in range(1, 1001)],
+        [
+            gate_fill(1001) | {'account': 'margin'},
+            gate_fill(1002) | {'create_time_ms': str(START - 1)},
+            gate_fill(1003) | {'account': 'spot'},
+        ],
+    )
+    assert run(command('gate'), '') == 0
+    text = capsys.readouterr().out
+    assert 'PRIVATE' not in text
+    data = json.loads(text)
+    assert data['sourceWindow'] == 'order_end_time'
+    assert not data['executionCoverageVerified']
+    assert not data['fundingModeVerified']
+    assert data['count'] == 1001
+    assert data['excluded'] == 2
+    assert data['data'][0]['create_time_ms'] == str(END - 1) + '.999'
+    assert data['data'][0]['fee_currency'] == 'USDT'
+    for i in (0, 1):
+        assert api.params(i) == {
+            'currency_pair': ['BTC_USDT'],
+            'limit': ['1000'],
+            'from': [str(START // 1000)],
+            'to': [str(END // 1000)],
+            'page': [str(i + 1)],
+        }
+        assert '/spot/my_trades?' in api.calls[i][1]
+
+
+def match(i: int) -> Row:
+    return {
+        'symbol': 'btcusdt',
+        'id': i,
+        'trade-id': 9000 + i,
+        'order-id': 22,
+        'match-id': 8000 + i,
+        'type': 'buy-limit',
+        'source': 'spot-api',
+        'filled-amount': '0.2',
+        'price': '100',
+        'created-at': START,
+        'filled-fees': '0.001',
+        'fee-currency': 'btc',
+        'user-id': 'PRIVATE',
+    }
+
+
+HTX_FILLS = ht.S + 'trade get-fill-history --symbol BTCUSDT'
+
+
+def test_htx_records(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = Wire(monkeypatch, 'htx', 'api.huobi.pro')
+    api.login()
+    first = [match(i) | {'source': 'margin-api'} for i in range(1, 501)]
+    api.reply(
+        ht.ok(first),
+        ht.ok([first[-1], match(501)]),
+        ht.ok([]),
+        ht.ok([]),
+        ht.ok([match(502) | {'created-at': END - 1}]),
+    )
+    assert run(HTX_FILLS, '') == 0
+    raw = capsys.readouterr().out
+    assert 'PRIVATE' not in raw
+    report = json.loads(raw)
+    assert report['count'] == 2
+    assert report['excluded'] == 500
+    assert [i['tradeId'] for i in report['data']] == ['9502', '9501']
+    assert report['data'][0]['fee-currency'] == 'btc'
+    assert api.params(1)['from'] == ['500']
+    assert api.params(1)['direct'] == ['next']
+    for i, day in enumerate([0, 0, 2, 4, 6]):
+        assert api.params(i)['start-time'] == [str(START + day * DAY)]
+        assert api.params(i)['end-time'] == [str(min(END, START + (day + 2) * DAY) - 1)]
+        assert api.params(i)['symbol'] == ['btcusdt']
+
+
+@pytest.mark.parametrize(
+    'case', ['duplicate', 'wrong_pair', 'window', 'stale_cursor', 'conflicting']
+)
+def test_no_partial_export(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    if case in ('duplicate', 'wrong_pair'):
+        api = private(monkeypatch, 'gate')
+        api.reply(
+            [gate_fill(1), gate_fill(1)]
+            if case == 'duplicate'
+            else [gate_fill(1) | {'currency_pair': 'ETH_USDT'}]
+        )
+        cmd = command('gate')
+    else:
+        api = Wire(monkeypatch, 'htx', 'api.huobi.pro')
+        api.login()
+        page = [match(i) for i in range(1, 501)]
+        api.reply(
+            ht.ok(page),
+            ht.ok(
+                {
+                    'window': [match(501) | {'created-at': END - 1}],
+                    'stale_cursor': page,
+                    'conflicting': [match(500) | {'price': '101'}],
+                }[case]
+            ),
+        )
+        cmd = HTX_FILLS
+    assert run(cmd + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))

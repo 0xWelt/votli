@@ -11,6 +11,7 @@ from votli.cex.gate.client import ORIGIN, Client, client_id
 from votli.cex.gate.fees import fees
 from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack
+from votli.cex.prices import epoch_ms
 from votli.cex.prints import report, trade
 from votli.cex.rest import Call, fields, one, row, rows, text
 from votli.cex.runtime import RejectedError, order_id
@@ -40,12 +41,26 @@ def bar(item: object) -> Row:
     }
 
 
+def fill(item: Row, symbol: str) -> Row:
+    return records.fill(
+        item,
+        symbol,
+        trade='id',
+        price='price',
+        qty='amount',
+        side=text(item.get('side')),
+        order_key='order_id',
+        extra='fee fee_currency point_fee gt_fee create_time_ms account trade_quote role',
+    )
+
+
 class GateSpot(Spot):
     name = 'gate'
     fill_warning = 'Gate spot trade history can include other funding accounts. Match the order ID before attributing a cash fill.'
     separator = '_'
     _fees = staticmethod(fees)
     capabilities = supported(
+        fill_history=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=INTERVALS,
@@ -138,6 +153,47 @@ class GateSpot(Spot):
         items = rows(await get('accounts', {'currency': asset} if asset else {}, self.api))
         return [fields(i, 'available locked') | {'asset': i.get('currency')} for i in items]
 
+    async def fill_history(self, symbol: str) -> Row:
+        archive = records.FillHistory(symbol, PREFIX + 'my_trades', 'createdMs')
+        params: Row = {
+            'currency_pair': symbol,
+            'limit': 1000,
+            'from': archive.start // 1000,
+            'to': (archive.end + 999) // 1000,
+        }
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            index = int(cursor or '1')
+            if index > 101:
+                raise ValueError('Gate pagination offset limit reached')
+            items = rows(await get('my_trades', params | {'page': index}, self.api))
+            if len(items) > 1000:
+                raise ValueError('Oversized Gate trade page')
+            next_page = str(index + 1) if len(items) == 1000 else None
+            return records.scoped(items, symbol, 'currency_pair'), next_page
+
+        seen = set()
+        skipped = 0
+        async for items in records.pages(page):
+            for item in items:
+                key = (records.reference(item, 'order_id'), records.reference(item, 'id'))
+                if key in seen:
+                    raise ValueError('Repeated Gate fill')
+                seen.add(key)
+                stamp = epoch_ms(int(number(item.get('create_time_ms'))))
+                if (
+                    item.get('account', 'spot') != 'spot'
+                    or not archive.start <= stamp < archive.end
+                ):
+                    skipped += 1
+                    continue
+                archive.add(fill(item, symbol) | {'createdMs': stamp})
+        return archive.report() | {
+            'excluded': skipped,
+            'sourceWindow': 'order_end_time',
+            'executionCoverageVerified': False,
+        }
+
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         params: Row = {'currency_pair': req.symbol, 'account': 'spot'}
         if isinstance(req, m.GetOrder):
@@ -156,19 +212,7 @@ class GateSpot(Spot):
         if not isinstance(req, m.GetFills) and any(i.get('account') != 'spot' for i in items):
             raise ValueError('Not a Gate cash record')
         if isinstance(req, m.GetFills):
-            return [
-                records.fill(
-                    i,
-                    req.symbol,
-                    trade='id',
-                    price='price',
-                    qty='amount',
-                    side=text(i.get('side')),
-                    order_key='order_id',
-                    extra='fee fee_currency create_time_ms account trade_quote',
-                )
-                for i in items
-            ]
+            return [fill(i, req.symbol) for i in items if i.get('account', 'spot') == 'spot']
         return [
             records.order(
                 i,
