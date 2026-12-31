@@ -28,3 +28,5 @@ Use [contract statistics](https://www.gate.com/docs/developers/apiv4/en/futures/
 Use [wallet fees](https://www.gate.com/docs/developers/apiv4/en/wallet/). Select the pair or settlement coin.
 
 [AutoOrder trail orders](https://www.gate.com/docs/developers/apiv4/en/futures/#create-trail-order) have independent order IDs and price types. Read and stop them through the trail namespace only. Use percent suffixes for percentage callbacks.
+
+Use [batch_amend_orders](https://www.gate.com/docs/developers/apiv4/en/futures/) with up to ten distinct order IDs. Keep each original sign and check quantity against fills.

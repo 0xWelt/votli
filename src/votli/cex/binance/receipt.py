@@ -245,10 +245,10 @@ def classify(action: str, items: list[Row], reply: Reply) -> tuple[list[Row], ob
     if len(rows) > len(items) or not all(isinstance(row, dict) for row in rows):
         return results, None
     safe: list[object] = ['[REDACTED]'] * len(rows)
-    # Native batch placement promises ordering. Only allow an anonymous reject
+    # Native batch placement and amendment preserve row order. Only allow an anonymous reject
     # by index when the list is complete and every identified sibling agrees.
     ordered = (
-        action == 'batch'
+        action in ('batch', 'amend')
         and len(rows) == len(items)
         and all(
             compatible(r, i) or (rejected(r, reply.status) and anonymous(r))

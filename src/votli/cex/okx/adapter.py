@@ -8,6 +8,7 @@ from votli.cex.base import Perpetual
 from votli.cex.common import Row, identify, positive, references
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
+from votli.cex.okx.amend import NativeAmend
 from votli.cex.okx.capacity import max_size
 from votli.cex.okx.close import NativeClose
 from votli.cex.okx.fees import fees
@@ -418,6 +419,7 @@ class OKX(Perpetual):
                 m.PlaceLadder,
                 m.GetOrder,
                 m.GetOpenOrders,
+                m.AmendBatchOrders,
                 m.AmendOrder,
                 m.CancelOrder,
                 m.PlaceAlgoOrder,
@@ -433,6 +435,7 @@ class OKX(Perpetual):
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=400,
         max_size_scope='margin_mode',
+        amend_batch_limit=20,
         trailing_scope='quantity',
         trailing_callbacks=('distance', 'pct'),
         trailing_trigger_types=('last',),
@@ -467,6 +470,7 @@ class OKX(Perpetual):
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
     _max_size = staticmethod(max_size)
+    amend_batch = NativeAmend
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)

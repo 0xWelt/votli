@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'amend_batch_orders': '原生批量改单，重复 --order ID PRICE TOTAL，保留原值用 -',
     'place_trailing_stop': '原生追踪止损，只用于平仓。回撤比例与价差二选一',
     'get_max_order_size': '查询交易所按当前账户状态估算的最大开仓量',
     'get_fee_rates': '按产品查询账户原生费率与返佣方向，不预估实际手续费',
@@ -235,7 +236,7 @@ def register(
             raw = values.get(key)
             if isinstance(raw, str):
                 values[key] = tuple(raw.split(' '))
-        if model is m.PlaceBatchOrders:
+        if model in (m.PlaceBatchOrders, m.AmendBatchOrders):
             orders = values.get('order')
             if not isinstance(orders, list) or not orders:
                 fail()
@@ -265,7 +266,9 @@ def register(
             hint = '目标持仓模式，影响范围由 --scope 和交易所决定'
         if name == 'position_side' and model is m.SetLeverage:
             hint = '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage'
-        if name == 'order' and caps.batch_protection:
+        if name == 'order' and model is m.AmendBatchOrders:
+            hint = f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。保留原值用 -'
+        elif name == 'order' and caps.batch_protection:
             hint = HELP[name] + '，可追加 TP SL'
         # Still parse unsupported inputs so callers get a structured capability error.
         binding = typer.Option(

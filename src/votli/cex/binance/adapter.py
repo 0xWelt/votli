@@ -9,6 +9,7 @@ from votli import models as m
 from votli.cex.base import Perpetual
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, read, receipt
+from votli.cex.binance.amend import NativeAmend
 from votli.cex.binance.cancel import NativeCancel
 from votli.cex.binance.fees import fees
 from votli.cex.binance.fields import client_id
@@ -176,6 +177,7 @@ class Binance(Perpetual):
                 m.PlaceBatchOrders,
                 m.GetOrder,
                 m.GetOpenOrders,
+                m.AmendBatchOrders,
                 m.AmendOrder,
                 m.CancelOrder,
                 m.CancelAllOrders,
@@ -189,6 +191,7 @@ class Binance(Perpetual):
         ),
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=1000,
+        amend_batch_limit=5,
         trailing_scope='quantity',
         trailing_callbacks=('pct',),
         trailing_trigger_types=('last', 'mark'),
@@ -214,6 +217,7 @@ class Binance(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    amend_batch = NativeAmend
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)

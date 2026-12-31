@@ -20,6 +20,7 @@ class Gate(Perpetual):
     closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
+    amend_batch = GateOrders
     trailing = NativeTrailing
     capabilities = m.Capabilities(
         position_mode_scope='product',
@@ -63,6 +64,7 @@ class Gate(Perpetual):
                 m.PlaceTrailingStop,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
+                m.AmendBatchOrders,
                 m.AmendOrder,
                 m.CancelOrder,
                 m.CancelAllOrders,
@@ -74,6 +76,7 @@ class Gate(Perpetual):
         position_history_kind='position_close',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
+        amend_batch_limit=10,
         trailing_scope='quantity',
         trailing_callbacks=('pct', 'distance'),
         trailing_trigger_types=('last', 'mark', 'index'),

@@ -33,3 +33,5 @@ Use [feeGroup](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-fee-
 [Maximum order quantity](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-maximum-order-quantity) returns native contracts per side on swaps. Do not confuse it with available margin.
 
 Use [move_order_stop](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-place-algo-order) with either a fraction in `callbackRatio` or an absolute `callbackSpread`.
+
+[Batch amendments](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-multiple-orders) accept up to 20 order IDs with cancellation on failure disabled.

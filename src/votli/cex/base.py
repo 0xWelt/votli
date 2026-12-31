@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from copy import deepcopy
 from decimal import localcontext
 from inspect import signature
-from typing import TYPE_CHECKING, ClassVar, Self, overload
+from typing import TYPE_CHECKING, ClassVar, Protocol, Self, overload
 
 from votli import models as m
 from votli import transport
@@ -157,6 +157,7 @@ class Trade(Module):
     place_ladder = Operation(m.PlaceLadder)
     get_order = Operation(m.GetOrder)
     get_open_orders = Operation(m.GetOpenOrders)
+    amend_batch_orders = Operation(m.AmendBatchOrders)
     amend_order = Operation(m.AmendOrder)
     cancel_order = Operation(m.CancelOrder)
     place_algo_order = Operation(m.PlaceAlgoOrder)
@@ -168,7 +169,12 @@ class Trade(Module):
     get_fill_history = Operation(m.GetFillHistory)
 
 
+class NativeBatch(Protocol):
+    async def run(self) -> int: ...
+
+
 class Perpetual(CEX):
+    amend_batch: ClassVar[Callable[[m.AmendBatchOrders], NativeBatch]]
     settings: ClassVar[type[Settings]]
     cancellation: ClassVar[type[CancelAll]]
     closing: ClassVar[type[Close]]
@@ -262,6 +268,9 @@ class Perpetual(CEX):
         if isinstance(request, m.CancelOrder):
             for value in request.order_ids:
                 self.validate_order_id(value)
+        if isinstance(request, m.AmendBatchOrders):
+            for change in request.changes():
+                self.validate_order_id(change.order_id)
         if isinstance(request, m.AmendOrder):
             self.validate_order_id(request.order_id)
         if isinstance(request, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
@@ -317,7 +326,9 @@ class Perpetual(CEX):
             raise ValueError('Price does not match tick')
         return {'instId': spec.symbol, 'estimate': True, 'data': [await self._max_size(request)]}
 
-    async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+    async def _trade_action(self, request: m.Request) -> int:
+        if isinstance(request, m.AmendBatchOrders):
+            return await type(self).amend_batch(request).run()
         if isinstance(request, m.ClosePosition):
             return await self.closing(request).run(self)
         if isinstance(request, m.CancelAllOrders):
@@ -328,6 +339,9 @@ class Perpetual(CEX):
             return await self.trailing(request).run(self.name)
         if isinstance(request, m.PlaceTriggerOrder):
             return await self.trigger(request).run(self.name)
+        raise TypeError('Unsupported request')
+
+    async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
         if isinstance(request, m.SettingRequest):
             from votli.cex.settings import setting
 
@@ -350,7 +364,7 @@ class Perpetual(CEX):
         elif isinstance(request, m.ReadRequest):
             code = await self._read(request)
         else:
-            raise TypeError('Unsupported request')
+            code = await self._trade_action(request)
         return code
 
     def _order_context(self, request: m.Request, event: Row) -> None:

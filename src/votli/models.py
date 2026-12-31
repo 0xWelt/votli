@@ -483,6 +483,41 @@ class AmendOrder(Sized):
         return () if self.quantity is None else (self.quantity,)
 
 
+class AmendBatchOrders(Sized):
+    action: ClassVar = 'amend-batch'
+    order: tuple[tuple[str, Amount, Amount], ...]
+
+    def changes(self) -> tuple[AmendOrder, ...]:
+        rows = []
+        seen: set[str] = set()
+        for oid, price, qty in self.order:
+            if oid in seen or (price == '-' and qty == '-'):
+                raise ValueError(
+                    'Each amendment needs a distinct order ID and a price or new total'
+                )
+            seen.add(oid)
+            if price != '-':
+                positive(price)
+            if qty != '-':
+                positive(qty)
+            rows.append(
+                AmendOrder(
+                    symbol=self.symbol,
+                    order_id=oid,
+                    price=None if price == '-' else price,
+                    quantity=None if qty == '-' else qty,
+                    position_mode=self.position_mode,
+                    unit=self.unit,
+                )
+            )
+        if len(rows) < 2:
+            raise ValueError('Provide at least two amendments')
+        return tuple(rows)
+
+    def values(self) -> tuple[Amount, ...]:
+        return tuple(qty for _, _, qty in self.order if qty != '-')
+
+
 CancelKind = Literal['ordinary', 'algo', 'trigger', 'all']
 
 
@@ -588,6 +623,7 @@ class Capabilities(Model):
     partial_amend: bool = False
     algo_client_lookup: bool = False
     amend_replaces_order: bool = False
+    amend_batch_limit: int = Field(default=0, ge=0)
     batch_limit: int = Field(default=0, ge=0)
     close_position_method: (
         Literal['close-position', 'zero-quantity', 'auto-size', 'flash-close'] | None
@@ -621,10 +657,8 @@ class Capabilities(Model):
             self._check_leverage(request)
         elif isinstance(request, MarketRead):
             self._check_market(request)
-        elif isinstance(request, AmendOrder) and (
-            (request.price is None) != (request.quantity is None)
-        ):
-            _need(self.partial_amend, 'partial_amend')
+        elif isinstance(request, (AmendBatchOrders, AmendOrder)):
+            self._check_amend(request)
         elif isinstance(request, CancelAllOrders):
             _need(request.order_kind in self.cancel_all_kinds, 'cancel_all_kinds')
         elif isinstance(request, CancelOrder):
@@ -633,6 +667,15 @@ class Capabilities(Model):
             self._check_protection(request)
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
             _need(self.algo_client_lookup, 'algo_client_lookup')
+
+    def _check_amend(self, req: AmendBatchOrders | AmendOrder) -> None:
+        if isinstance(req, AmendOrder):
+            if (req.price is None) != (req.quantity is None):
+                _need(self.partial_amend, 'partial_amend')
+            return
+        _need(len(req.order) <= self.amend_batch_limit, 'amend_batch_limit')
+        for change in req.changes():
+            self.check(change)
 
     def _check_algo_filter(self, req: GetOpenAlgoOrders | GetAlgoOrder | CancelAlgoOrder) -> None:
         if req.trigger and req.trailing:

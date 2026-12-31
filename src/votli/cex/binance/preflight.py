@@ -146,7 +146,7 @@ async def snapshots(
     if action == 'cancel-algo':
         return [(await strategy_snapshot(auth, symbol, items[0], net=net))]
     if action == 'amend':
-        rows = [(await read.detail(auth, symbol, order_id=str(items[0]['ordId'])))]
+        rows = [await read.detail(auth, symbol, order_id=str(i['ordId'])) for i in items]
     else:
         pending = await read.pending(auth, symbol)
         rows = [

@@ -157,6 +157,16 @@ Use `attachedTriggerTypes` and `attachedLimitProtection` for a single entry. Whe
 
 Check `protectionScope` (attached or position). For these fixed stops, `protectionVerified: false` means the receipt alone does not establish active coverage. Query the parent, active stops, remaining quantities, trigger sources, execution prices, binding and fills.
 
+## Amend limit orders in one batch
+
+Check `amendBatchLimit` and `partialAmend` first. Use `trade amend-batch-orders` for one perpetual symbol. Each `--order ID PRICE TOTAL` specifies a distinct order ID, new limit price and new **total** quantity including fills. Where partial changes are supported use `-` in either value slot to keep that field. Binance resolves missing values from the live order before submitting. Changes can lose queue priority and may succeed independently.
+
+```sh
+vt --venue okx trade amend-batch-orders --symbol BTC-USDT-SWAP --unit contract --order 123 50000 2 --order 456 49000 -
+```
+
+Verify remaining quantity and protection before proceeding. Match results and lookups by ID, check every changed order and never replay the batch.
+
 ## Native trailing stops
 
 Use `trade place-trailing-stop` for an existing position. Confirm position side, position mode, margin mode, scope and trigger basis. Specify exactly one of `--callback-pct` (1 means 1%) and `--callback-distance` (an absolute price distance). `--activation-price` starts tracking at the given level. Check `trailingScope`, `trailingCallbacks`, `trailingActivationRequired` and `trailingTriggerTypes` first.

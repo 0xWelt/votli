@@ -146,7 +146,7 @@ class Trigger(Conditional[m.PlaceTriggerOrder]):
         return plan
 
 
-class CheckedTrigger[T: Orders](Trigger):
+class CheckedTrigger[T: Orders | Orders[m.WriteRequest | m.AmendBatchOrders]](Trigger):
     orders: T
 
     async def check(self) -> str:

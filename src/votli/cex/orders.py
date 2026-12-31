@@ -19,6 +19,7 @@ type Write = (
     m.PlaceOrder
     | m.PlaceBatchOrders
     | m.AmendOrder
+    | m.AmendBatchOrders
     | m.CancelOrder
     | m.PlaceAlgoOrder
     | m.CancelAlgoOrder
@@ -93,6 +94,8 @@ def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
         return [Leg(order_id=value) for value in req.order_ids]
     if isinstance(req, m.CancelAlgoOrder):
         return [Leg(order_id=req.algo_id)]
+    if isinstance(req, m.AmendBatchOrders):
+        return [legs(change, new_id)[0] for change in req.changes()]
     if isinstance(req, m.AmendOrder):
         if req.quantity is None and req.price is None:
             raise ValueError('Specify price or new total quantity')
@@ -144,13 +147,13 @@ class Ack:
     code: str | None = None
 
 
-class Orders(ABC):
+class Orders[T: m.WriteRequest | m.AmendBatchOrders = m.WriteRequest](ABC):
     lookup_suffix: str = ''
     venue: ClassVar[str]
     instrument: ClassVar[Callable[[str], Awaitable[m.Instrument]]]
     ticker: ClassVar[Callable[[str], Awaitable[Row]]]
 
-    def __init__(self, req: m.WriteRequest):
+    def __init__(self, req: T):
         if isinstance(req, m.PlaceLadder):
             raise UnsupportedError('Native ladder unavailable')
         self.req = req
@@ -220,6 +223,18 @@ class Orders(ABC):
             'count': len(orders),
             'warning': 'Verify fills and protection separately. Acknowledgement is not a fill.',
         }
+        self.add_warning(result)
+        result['order' if len(orders) == 1 else 'orders'] = (
+            orders[0] if len(orders) == 1 else orders
+        )
+        return result
+
+    def add_warning(self, result: Row) -> None:
+        req = self.req
+        if isinstance(req, m.AmendBatchOrders):
+            result['warning'] = (
+                'New totals include prior fills. Amendments can lose queue priority and succeed independently.'
+            )
         if req.action in ('open', 'batch'):
             protection = [
                 'tp_sl' if i.tp and i.sl else 'tp' if i.tp else 'sl' if i.sl else 'none'
@@ -228,10 +243,6 @@ class Orders(ABC):
             result['attachedProtection'] = protection
             if 'none' in protection:
                 result['warning'] = 'Unprotected entry. Verify fills and remaining risk.'
-        result['order' if len(orders) == 1 else 'orders'] = (
-            orders[0] if len(orders) == 1 else orders
-        )
-        return result
 
     async def check(self) -> Row:
         spec = await type(self).instrument(self.symbol)
@@ -252,7 +263,7 @@ class Orders(ABC):
                 spec,
                 market=not req.limit_only
                 if isinstance(req, m.PlaceAlgoOrder)
-                else not leg.price and not isinstance(req, m.AmendOrder),
+                else not leg.price and not isinstance(req, (m.AmendOrder, m.AmendBatchOrders)),
                 close=req.action not in ('open', 'batch'),
                 reference=price,
             )

@@ -66,6 +66,7 @@ FILLS = Endpoint(TRADE, 'account_trade_list', '/fapi/v1/userTrades')
 PLACE = Endpoint(TRADE, 'new_order', '/fapi/v1/order', 'POST')
 BATCH = Endpoint(TRADE, 'place_multiple_orders', '/fapi/v1/batchOrders', 'POST')
 PROTECT = Endpoint(TRADE, 'new_algo_order', '/fapi/v1/algoOrder', 'POST')
+AMEND_BATCH = Endpoint(TRADE, 'modify_multiple_orders', '/fapi/v1/batchOrders', 'PUT')
 AMEND = Endpoint(TRADE, 'modify_order', '/fapi/v1/order', 'PUT')
 CANCEL = Endpoint(TRADE, 'cancel_order', '/fapi/v1/order', 'DELETE')
 CANCEL_BATCH = Endpoint(TRADE, 'cancel_multiple_orders', '/fapi/v1/batchOrders', 'DELETE')
@@ -88,6 +89,7 @@ WRITES = (
     PLACE,
     BATCH,
     PROTECT,
+    AMEND_BATCH,
     AMEND,
     CANCEL,
     CANCEL_BATCH,
@@ -181,6 +183,7 @@ REQUIRED = {
     CANCEL: {'symbol', 'order_id'},
     CANCEL_BATCH: {'symbol', 'order_id_list'},
     CANCEL_ALGO: {'algo_id'},
+    AMEND_BATCH: {'batch_orders'},
     AMEND: {'symbol', 'order_id', 'price', 'quantity', 'side'},
     PROTECT: {
         'symbol',
