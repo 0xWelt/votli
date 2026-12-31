@@ -4,17 +4,52 @@ import hmac
 import json
 import time
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from votli import transport
+from votli.cex.orders import Ack
 from votli.cex.rest import credential, invalid, row, unique
 from votli.cex.runtime import RejectedError
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
 
 
 ORIGIN = 'https://api.mexc.com'
 CONTRACT = '/api/v1/contract/'
 SPOT = '/api/v3/'
 PRIVATE = '/api/v1/private/'
+
+
+def rejection(raw: Row, status: int) -> Ack:
+    code = raw.get('code')
+    if (
+        status < 500
+        and raw.get('success') is False
+        and code
+        in (
+            2001,
+            2002,
+            2003,
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2011,
+            2015,
+            2021,
+            2022,
+            2028,
+            2029,
+            2030,
+        )
+    ):
+        return Ack('rejected', code=str(code))
+    return Ack()
 
 
 def decode(data: bytes) -> object:

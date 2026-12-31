@@ -4,6 +4,9 @@ import pytest
 
 from tests import test_bitget as bg
 from tests import test_bybit as by
+from tests import test_htx as ht
+from tests import test_kucoin as ku
+from tests import test_mexc as mx
 from tests.helpers import run
 from tests.public import HOSTS, public
 from tests.rest_helpers import Wire
@@ -128,3 +131,81 @@ def test_open_orders_block_change(monkeypatch: pytest.MonkeyPatch) -> None:
     api.reply(snapshot('binance', hedge=True), {'code': -4067})
     assert run(command('binance')) == 4
     assert [c[0] for c in api.calls] == ['GET', 'POST']
+
+
+PRODUCTS = {
+    'mexc': ('api.mexc.com', '/position/change_position_mode', 'MEXC futures'),
+    'kucoin': ('api-futures.kucoin.com', '/api/v2/position/switchPositionMode', 'Classic futures'),
+    'htx': ('api.hbdm.com', '/v5/position/mode', 'USDT-M'),
+}
+
+
+def states(venue: str, hedge: bool) -> tuple[object, dict[str, object], object]:
+    if venue == 'mexc':
+        value = 1 if hedge else 2
+        return mx.good(value), {'positionMode': value}, {'success': True, 'code': 0}
+    data: dict[str, object]
+    if venue == 'kucoin':
+        data = {'positionMode': str(int(hedge))}
+        return ku.good({'positionMode': int(hedge)}), data, ku.good(data)
+    data = {'position_mode': 'dual_side' if hedge else 'single_side'}
+    return ht.v5(data), data, ht.v5(data)
+
+
+@pytest.mark.parametrize('venue', list(PRODUCTS))
+@pytest.mark.parametrize('hedge', [True, False])
+@pytest.mark.parametrize(
+    'case', ['accepted', 'rejected', 'unchanged', 'stale', 'timeout', 'echo', 'reread']
+)
+def test_product_switch(
+    venue: str,
+    hedge: bool,
+    case: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    host, path, scope = PRODUCTS[venue]
+    client = Wire(monkeypatch, venue, host)
+    target = 'hedge' if hedge else 'one-way'
+    cmd = f'--venue {venue} account set-position-mode --position-mode {target} --scope product'
+    if case == 'accepted':
+        assert run(cmd.replace('scope product', 'scope account')) == 3
+        assert run(cmd + ' --symbol BTCUSDT') == 3
+        capsys.readouterr()
+        assert run(cmd, '') == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data['scope'] == 'product'
+        assert data['product'] == scope
+        assert not client.calls
+    client.login()
+    before, _, wrong = states(venue, not hedge)
+    after, body, ack = states(venue, hedge)
+    if venue == 'mexc':
+        wrong = {'success': True, 'code': 0, 'positionMode': 2 if hedge else 1}
+    rejection = {
+        'mexc': {'success': False, 'code': 2001},
+        'kucoin': {'code': '400100'},
+        'htx': {'code': 1067},
+    }
+    client.reply(
+        *{
+            'accepted': [before, ack, after],
+            'unchanged': [after],
+            'rejected': [before, rejection[venue]],
+            'echo': [before, wrong],
+            'stale': [before, ack, before],
+            'timeout': [before, TimeoutError()],
+            'reread': [before, ack, TimeoutError()],
+        }[case]
+    )
+    success = case in ('accepted', 'unchanged')
+    assert run(cmd) == (0 if success else 4 if case == 'rejected' else 6)
+    out = capsys.readouterr()
+    assert 'fake-' not in out.out + out.err
+    result = json.loads(out.out)
+    assert result['verified'] is success
+    assert not client.queue
+    assert sum(call[0] == 'POST' for call in client.calls) == int(case != 'unchanged')
+    if case != 'unchanged':
+        assert path in client.calls[1][1]
+        assert client.body(1) == body

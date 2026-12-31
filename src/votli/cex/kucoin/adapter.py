@@ -44,6 +44,7 @@ class KuCoin(Derivative):
                 m.GetFeeRates,
                 m.GetPermissions,
                 m.GetPositionMode,
+                m.SetPositionMode,
                 m.GetMarginMode,
                 m.GetLeverage,
                 m.GetMaxOrderSize,

@@ -8,7 +8,7 @@ from votli.cex.base import Derivative
 from votli.cex.htx import history, market, read
 from votli.cex.htx.actions import NativeCancel, NativeClose
 from votli.cex.htx.client import Client
-from votli.cex.htx.read import NativeSettings
+from votli.cex.htx.settings import NativeSettings
 from votli.cex.htx.trade import HTXOrders
 from votli.cex.htx.trigger import NativeTrailing, NativeTrigger
 from votli.cex.products import native_contract
@@ -44,6 +44,7 @@ class HTX(Derivative):
                 m.GetFeeRates,
                 m.GetPermissions,
                 m.GetPositionMode,
+                m.SetPositionMode,
                 m.GetMarginMode,
                 m.GetLeverage,
                 m.GetMaxOrderSize,
