@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'get_max_order_size': '查询交易所按当前账户状态估算的最大开仓量',
     'get_fee_rates': '按产品查询账户原生费率与返佣方向，不预估实际手续费',
     'get_open_interest': '查合约未平仓量，保留交易所原始统计口径和时间',
     'get_recent_trades': '市场公开成交，保留主动方和原生数量，默认 20 笔',
@@ -176,6 +177,10 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
 def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     if not caps.supports(model):
         return False
+    if model is m.GetMaxOrderSize:
+        return name in ('price', 'symbol', caps.max_size_scope) or (
+            name == 'leverage' and caps.max_size_scope == 'margin_mode'
+        )
     if name == 'trigger' and model in (m.GetOpenAlgoOrders, m.GetAlgoOrder):
         return caps.trigger_filter
     if name in ('tp_limit', 'sl_limit'):

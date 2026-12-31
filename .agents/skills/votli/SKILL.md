@@ -112,6 +112,15 @@ Binance history covers symbol-specific fills and income within 89 days. Distingu
 
 Use `account get-fee-rates --symbol SYMBOL` on an authorized terminal. Read `scope` and `positiveMeans` before comparing decimal fractions. For OKX a positive number is a rebate. Retain the applicable fee group. Binance spot separates maker, taker, buyer, seller, special, tax and discount fields. Gate futures rates apply to settlement currency. These schedules cannot establish the fee paid on a fill. Verify charges using fills or bills.
 
+## Maximum order size
+
+For USDT perpetuals, `account get-max-order-size --symbol SYMBOL` is a signed, point-in-time estimate. Check `maxSizeScope` first.
+
+- OKX requires `--margin-mode cross|isolated` and returns both `maxBuy` and `maxSell` in contracts. Optional `--price` and `--leverage` change only the estimate. Without them OKX uses its current limit price and leverage. Portfolio margin cross can be unavailable.
+- Bitget requires `--position-side long|short` and returns `maxOpen` in base units. Give `--price` for a limit order or omit it for market.
+
+Never substitute instrument limits, balance times leverage or a previous estimate. No capacity is reserved.
+
 ## Leverage
 
 Use `account get-leverage --symbol SYMBOL --margin-mode cross|isolated` to inspect both sides. Preview `account set-leverage` with the same options and `--leverage VALUE`. Specify the actual position mode. Shared leverage applies to both sides. For isolated hedge mode check `isolatedHedgeLeverage` before choosing `--position-side long|short|both`. OKX requires one side for isolated hedge and can apply cross leverage at underlying scope. Bybit and Bitget may need both values in one native request. A Gate cross limit of zero has venue-specific meaning. Never switch margin mode as part of a leverage change.

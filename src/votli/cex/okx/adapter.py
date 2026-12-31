@@ -8,6 +8,7 @@ from votli.cex.base import Perpetual
 from votli.cex.common import Row, identify, positive, references
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
+from votli.cex.okx.capacity import max_size
 from votli.cex.okx.close import NativeClose
 from votli.cex.okx.fees import fees
 from votli.cex.okx.order import instrument, product_terms, protection
@@ -402,6 +403,7 @@ class OKX(Perpetual):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
+                m.GetMaxOrderSize,
                 m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
@@ -428,6 +430,7 @@ class OKX(Perpetual):
         position_history_kind='updates',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=400,
+        max_size_scope='margin_mode',
         recent_trades_limit=500,
         book_limit=400,
         candle_limit=300,
@@ -457,6 +460,7 @@ class OKX(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _max_size = staticmethod(max_size)
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)

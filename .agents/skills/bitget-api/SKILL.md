@@ -26,3 +26,5 @@ Classic `/api/v2/spot/market/fills` and `/api/v2/mix/market/fills` are public ma
 [Classic open interest](https://www.bitget.com/docs/catalog/classic-contract-market/classic-contract-market) is quoted in the base asset.
 
 [Trade rate](https://www.bitget.com/docs/catalog/classic-common-public/classic-common) uses the Classic common endpoint with businessType `spot` or `mix`.
+
+[Max open](https://www.bitget.com/docs/catalog/classic-contract-account/classic-contract-account) requires the contract side and order type. `openPrice` belongs to a limit estimate.

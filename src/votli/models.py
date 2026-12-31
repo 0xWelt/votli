@@ -243,6 +243,18 @@ def decimal_text(value: object) -> object:
 type Amount = Annotated[str | Decimal, BeforeValidator(decimal_text)]
 
 
+class GetMaxOrderSize(Symbol):
+    margin_mode: Literal['cross', 'isolated'] | None = None
+    position_side: Literal['long', 'short'] | None = None
+    price: Amount | None = None
+    leverage: Amount | None = None
+
+    def validate_terms(self) -> None:
+        for value in (self.price, self.leverage):
+            if value is not None:
+                positive(value)
+
+
 class GetLeverage(Symbol):
     margin_mode: Literal['cross', 'isolated']
 
@@ -371,6 +383,27 @@ class PlaceOrder(Single, LimitPolicy, FixedProtection):
     sl_pct: Amount | None = None
     trigger_type: Literal['last', 'mark'] | None = None
 
+    def validate_order(self) -> None:
+        if self.reduce_only and self.action != 'close':
+            raise ValueError('Reduce-only requires a closing side')
+        if (self.post_only or self.time_in_force) and self.order_type != 'limit':
+            raise ValueError('Execution policy requires a limit order')
+        if (self.order_type == 'limit') != (self.price is not None):
+            raise ValueError('Only limit orders require a price')
+        protected = any(
+            v is not None
+            for v in (
+                self.tp,
+                self.sl,
+                self.tp_pct,
+                self.tp_quantities,
+                self.sl_pct,
+                self.trigger_type,
+            )
+        )
+        if self.action == 'close' and protected:
+            raise ValueError('Cannot attach protection to a close')
+
     @property
     def action(self) -> str:
         return 'open' if self.side == side(self.position_side, opening=True) else 'close'
@@ -472,6 +505,7 @@ class Capabilities(Model):
 
     native_unit: QuantityUnit
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
+    max_size_scope: Literal['margin_mode', 'position_side'] | None = None
     position_mode_scope: Literal['symbol', 'product', 'account'] | None = None
     position_mode_reference: bool = False
     margin_mode_scope: Literal['symbol', 'account', 'order'] | None = None
@@ -532,6 +566,8 @@ class Capabilities(Model):
             self._check_order(request.underlying())
         elif isinstance(request, LimitPolicy):
             self._check_policy(request)
+        elif isinstance(request, GetMaxOrderSize):
+            self._check_size_query(request)
         elif isinstance(request, SetLeverage):
             self._check_leverage(request)
         elif isinstance(request, MarketRead):
@@ -548,6 +584,21 @@ class Capabilities(Model):
             self._check_protection(request)
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
             _need(self.algo_client_lookup, 'algo_client_lookup')
+
+    def _check_size_query(self, request: GetMaxOrderSize) -> None:
+        if self.max_size_scope == 'margin_mode':
+            _need(request.position_side is None, 'max_size_scope')
+            if request.margin_mode is None:
+                raise ValueError('Specify margin mode for this venue')
+        else:
+            _need(
+                self.max_size_scope == 'position_side'
+                and request.margin_mode is None
+                and request.leverage is None,
+                'max_size_scope',
+            )
+            if request.position_side is None:
+                raise ValueError('Specify position side for this venue')
 
     def _check_market(self, request: MarketRead) -> None:
         if isinstance(request, GetFundingRateHistory):

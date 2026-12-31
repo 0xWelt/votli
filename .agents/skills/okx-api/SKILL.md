@@ -29,3 +29,5 @@ Net orders require posSide net. Confirm signed position direction and reduceOnly
 Separate [contracts, coin amounts and USD values](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-open-interest).
 
 Use [feeGroup](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-fee-rates) with instId for cash or instFamily for swaps. Positive rates indicate rebates.
+
+[Maximum order quantity](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-maximum-order-quantity) returns native contracts per side on swaps. Do not confuse it with available margin.
