@@ -52,6 +52,7 @@ SUPPORTED = {
     },
     'kucoin': NATIVE_SWAPS
     | {
+        'get_position_history',
         'get_bills',
         'get_fill_history',
         'get_open_algo_orders',

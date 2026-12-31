@@ -49,12 +49,14 @@ class KuCoin(Derivative):
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetBills,
+                m.GetPositionHistory,
                 m.PlaceOrder,
                 m.CancelOrder,
             }
         ),
         native_unit=m.QuantityUnit.CONTRACT,
         position_mode_scope='product',
+        position_history_kind='position_history',
         position_modes=('hedge', 'one-way'),
         entry_leverage_required=True,
         max_size_scope='price_leverage',
@@ -77,6 +79,8 @@ class KuCoin(Derivative):
 
     def validate(self, request: m.Request) -> None:
         super().validate(request)
+        if isinstance(request, m.GetPositionHistory) and self.capabilities.position_history_kind:
+            read.check_retention(request)
         if (
             isinstance(request, m.PlaceOrder)
             and request.tp
