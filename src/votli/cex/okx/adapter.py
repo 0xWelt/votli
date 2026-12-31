@@ -13,6 +13,7 @@ from votli.cex.okx.close import NativeClose
 from votli.cex.okx.fees import fees
 from votli.cex.okx.order import instrument, product_terms, protection
 from votli.cex.okx.settings import NativeSettings
+from votli.cex.okx.trailing import NativeTrailing
 from votli.cex.okx.trigger import NativeTrigger
 from votli.cex.runtime import (
     RejectedError,
@@ -411,6 +412,7 @@ class OKX(Perpetual):
                 m.GetBills,
                 m.PlaceOrder,
                 m.ClosePosition,
+                m.PlaceTrailingStop,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.PlaceLadder,
@@ -431,6 +433,10 @@ class OKX(Perpetual):
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=400,
         max_size_scope='margin_mode',
+        trailing_scope='quantity',
+        trailing_callbacks=('distance', 'pct'),
+        trailing_trigger_types=('last',),
+        trailing_activation_required=False,
         recent_trades_limit=500,
         book_limit=400,
         candle_limit=300,
@@ -461,6 +467,7 @@ class OKX(Perpetual):
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
     _max_size = staticmethod(max_size)
+    trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)

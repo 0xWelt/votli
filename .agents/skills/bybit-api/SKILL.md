@@ -28,3 +28,5 @@ Position index 0 selects one-way. Index 1 selects the long hedge position and 2 
 [Linear tickers](https://bybit-exchange.github.io/docs/v5/market/tickers) expose both single and double-sided open interest without an observation timestamp.
 
 Check category and symbol when reading [fee rates](https://bybit-exchange.github.io/docs/v5/account/fee-rate).
+
+[Trading stop](https://bybit-exchange.github.io/docs/v5/position/trading-stop) sets `trailingStop` by distance in Full mode. Zero means cancellation, never send zero on creation.

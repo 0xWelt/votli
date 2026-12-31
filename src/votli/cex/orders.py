@@ -171,6 +171,8 @@ class Orders(ABC):
         orders = []
         for leg in self.items:
             entry = leg.reference(algo=self.algo) | {'instId': self.symbol}
+            if isinstance(req, m.CancelAlgoOrder) and req.trailing:
+                entry['ordType'] = 'trail'
             if isinstance(req, m.Directional):
                 entry.update(
                     posSide=req.position_side,

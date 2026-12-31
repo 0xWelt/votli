@@ -2,38 +2,27 @@
 
 import asyncio
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from votli import models as m
 from votli.cex.common import Row, positive
 from votli.cex.orders import Ack, Orders, amount
 from votli.cex.rest import row
 from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
 
 
-if TYPE_CHECKING:
-    from votli import models as m
-
-
-class Trigger(ABC):
+class Conditional[T: m.PositionedWrite](ABC):
     payload: Row
     client_id: str | None
+    lookup_suffix: str = ''
 
-    def __init__(self, req: m.PlaceTriggerOrder):
+    def __init__(self, req: T):
         self.req = req
-        self.child = req.underlying()
         self.symbol = req.symbol
         self.client_id = uuid4().hex
-        self.trigger = amount(req.trigger_price)
-        self.up = req.trigger_direction == 'up'
-        self.mark = req.trigger_type == 'mark'
 
-    def check_direction(self, reference: object) -> str:
-        current = positive(reference)
-        price = positive(self.trigger)
-        if price == current or (price > current) != self.up:
-            raise ValueError('Trigger level reached or crossed')
-        return format(current, 'f')
+    @abstractmethod
+    def preview(self, venue: str) -> Row: ...
 
     @abstractmethod
     async def check(self) -> str: ...
@@ -64,32 +53,17 @@ class Trigger(ABC):
             lookup += f'get-algo-order --symbol {self.symbol} --algo-client-id {self.client_id}'
         else:
             lookup += f'get-open-algo-orders --symbol {self.symbol}'
-        info['lookup'] = lookup + (' --trigger' if venue == 'bitget' else '')
+        info['lookup'] = (
+            lookup
+            + self.lookup_suffix
+            + (' --trigger' if venue == 'bitget' and isinstance(self, Trigger) else '')
+        )
         emit(**info)
         return receipt_exit(ack.status)
 
     async def run(self, venue: str) -> int:
         req = self.req
-        plan: Row = {
-            'venue': venue,
-            'action': req.operation,
-            'instId': self.symbol,
-            'status': 'preview',
-            'environment': 'live' if req.submit else 'public' if req.check else 'offline',
-            'productChecked': req.submit or req.check,
-            'order': self.payload,
-            'positionSide': req.position_side,
-            'marginMode': req.margin_mode,
-            'triggerType': req.trigger_type,
-            'triggerPrice': self.trigger,
-            'triggerDirection': req.trigger_direction,
-            'warning': 'An accepted trigger does not guarantee a fill. No linked protection is created.',
-        }
-        if venue in ('okx', 'bitget'):
-            plan['warning'] = (
-                'The venue infers direction at acceptance. Price can cross in flight. '
-                + str(plan['warning'])
-            )
+        plan = self.preview(venue)
         if req.submit:
             require_terminal()
         if req.submit or req.check:
@@ -130,6 +104,46 @@ class Trigger(ABC):
         ):
             ack = Ack()
         return self.report(venue, ack)
+
+
+class Trigger(Conditional[m.PlaceTriggerOrder]):
+    def __init__(self, req: m.PlaceTriggerOrder):
+        super().__init__(req)
+        self.child = req.underlying()
+        self.trigger = amount(req.trigger_price)
+        self.up = req.trigger_direction == 'up'
+        self.mark = req.trigger_type == 'mark'
+
+    def check_direction(self, reference: object) -> str:
+        current = positive(reference)
+        price = positive(self.trigger)
+        if price == current or (price > current) != self.up:
+            raise ValueError('Trigger level reached or crossed')
+        return format(current, 'f')
+
+    def preview(self, venue: str) -> Row:
+        req = self.req
+        plan: Row = {
+            'venue': venue,
+            'action': req.operation,
+            'instId': self.symbol,
+            'status': 'preview',
+            'environment': 'live' if req.submit else 'public' if req.check else 'offline',
+            'productChecked': req.submit or req.check,
+            'order': self.payload,
+            'positionSide': req.position_side,
+            'marginMode': req.margin_mode,
+            'triggerType': req.trigger_type,
+            'triggerPrice': self.trigger,
+            'triggerDirection': req.trigger_direction,
+            'warning': 'An accepted trigger does not guarantee a fill. No linked protection is created.',
+        }
+        if venue in ('okx', 'bitget'):
+            plan['warning'] = (
+                'The venue infers direction at acceptance. Price can cross in flight. '
+                + str(plan['warning'])
+            )
+        return plan
 
 
 class CheckedTrigger[T: Orders](Trigger):

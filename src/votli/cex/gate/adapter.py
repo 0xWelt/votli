@@ -9,6 +9,7 @@ from votli.cex.gate.close import NativeClose
 from votli.cex.gate.fees import fees
 from votli.cex.gate.settings import NativeSettings
 from votli.cex.gate.trade import GateOrders
+from votli.cex.gate.trailing import NativeTrailing
 from votli.cex.gate.trigger import NativeTrigger
 from votli.cex.runtime import emit
 
@@ -19,6 +20,7 @@ class Gate(Perpetual):
     closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
+    trailing = NativeTrailing
     capabilities = m.Capabilities(
         position_mode_scope='product',
         position_mode_reference=False,
@@ -58,6 +60,7 @@ class Gate(Perpetual):
                 m.GetFillHistory,
                 m.PlaceOrder,
                 m.ClosePosition,
+                m.PlaceTrailingStop,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.AmendOrder,
@@ -71,6 +74,10 @@ class Gate(Perpetual):
         position_history_kind='position_close',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
+        trailing_scope='quantity',
+        trailing_callbacks=('pct', 'distance'),
+        trailing_trigger_types=('last', 'mark', 'index'),
+        trailing_filter=True,
         recent_trades_limit=100,
         book_limit=100,
         candle_limit=2000,

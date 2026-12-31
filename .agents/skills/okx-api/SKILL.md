@@ -31,3 +31,5 @@ Separate [contracts, coin amounts and USD values](https://www.okx.com/docs-v5/en
 Use [feeGroup](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-fee-rates) with instId for cash or instFamily for swaps. Positive rates indicate rebates.
 
 [Maximum order quantity](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-maximum-order-quantity) returns native contracts per side on swaps. Do not confuse it with available margin.
+
+Use [move_order_stop](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-place-algo-order) with either a fraction in `callbackRatio` or an absolute `callbackSpread`.

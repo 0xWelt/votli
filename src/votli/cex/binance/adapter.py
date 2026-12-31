@@ -13,6 +13,7 @@ from votli.cex.binance.cancel import NativeCancel
 from votli.cex.binance.fees import fees
 from votli.cex.binance.fields import client_id
 from votli.cex.binance.settings import NativeSettings
+from votli.cex.binance.trailing import NativeTrailing
 from votli.cex.binance.trigger import NativeTrigger
 from votli.cex.common import number, positive, references
 from votli.cex.runtime import UnsupportedError, emit, hidden_input, require_terminal
@@ -170,6 +171,7 @@ class Binance(Perpetual):
                 m.GetPositions,
                 m.GetBills,
                 m.PlaceOrder,
+                m.PlaceTrailingStop,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.GetOrder,
@@ -187,6 +189,10 @@ class Binance(Perpetual):
         ),
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=1000,
+        trailing_scope='quantity',
+        trailing_callbacks=('pct',),
+        trailing_trigger_types=('last', 'mark'),
+        trailing_activation_required=False,
         recent_trades_limit=1000,
         book_limit=1000,
         book_depths=(5, 10, 20, 50, 100, 500, 1000),
@@ -208,6 +214,7 @@ class Binance(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)

@@ -126,7 +126,49 @@ async def history(api: Client, req: m.Archive) -> Row:
     raise ValueError('Gate history page limit reached')
 
 
+def trail_data(raw: object) -> Row:
+    reply = row(raw)
+    if type(reply.get('code')) is not int or reply['code'] != 0:
+        raise ValueError('Unexpected Gate trail response')
+    return row(reply.get('data'))
+
+
+def trail_info(symbol: str, item: Row) -> Row:
+    scoped(item, symbol)
+    if item.get('settle', 'usdt') != 'usdt' or item.get('status') not in ('open', 'finished'):
+        raise ValueError('Unexpected Gate trail record')
+    return {'id': order_id(item), 'ordType': 'trail'} | fields(
+        item,
+        'contract amount price_type price_offset activation_price is_gte reduce_only position_related text pos_margin_mode position_mode trigger_price suborder_id status status_code extremum_price updated_at',
+    )
+
+
+def trail_detail(raw: object, symbol: str, oid: str) -> Row:
+    result = trail_info(symbol, row(trail_data(raw).get('order')))
+    if result['id'] != oid:
+        raise ValueError('Gate trail order ID mismatch')
+    return result
+
+
+async def trails(api: Client, req: m.GetAlgoOrder | m.GetOpenAlgoOrders) -> Row:
+    if isinstance(req, m.GetAlgoOrder):
+        result = await api.get('autoorder/v1/trail/detail', id=req.algo_id)
+        return {'data': [trail_detail(result, req.symbol, text(req.algo_id))]}
+    limit = recent_limit(req.limit, 100)
+    data = trail_data(
+        await api.get(
+            'autoorder/v1/trail/list', contract=req.symbol, is_finished='false', page_size=limit
+        )
+    )
+    entries = [trail_info(req.symbol, i) for i in rows(data.get('orders'))]
+    if len(entries) > limit or any(i['status'] != 'open' for i in entries):
+        raise ValueError('Unexpected Gate active trail list')
+    return {'data': entries, 'possiblyTruncated': len(entries) >= limit}
+
+
 async def query(api: Client, req: m.ReadRequest) -> Row:
+    if isinstance(req, (m.GetAlgoOrder, m.GetOpenAlgoOrders)) and req.trailing:
+        return await trails(api, req)
     if isinstance(req, m.GetBalance):
         return {'data': [fields(await account(api), BALANCE)]}
     if isinstance(req, m.GetTicker):
@@ -143,6 +185,13 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
         }
     if isinstance(req, m.Archive):
         return await history(api, req)
+    return await order_query(api, req)
+
+
+async def order_query(
+    api: Client,
+    req: m.GetOrder | m.GetAlgoOrder | m.GetFills | m.GetOpenOrders | m.GetOpenAlgoOrders,
+) -> Row:
     if isinstance(req, (m.GetOrder, m.GetAlgoOrder)):
         if isinstance(req, m.GetOrder):
             data = await detail(
@@ -158,6 +207,12 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
             'data': [fields(scoped(i, req.symbol), FILL) for i in entries],
             'possiblyTruncated': len(entries) >= limit,
         }
+    return await pending_orders(api, req, limit)
+
+
+async def pending_orders(
+    api: Client, req: m.GetOpenOrders | m.GetOpenAlgoOrders, limit: int
+) -> Row:
     result: list[Row] = []
     truncated = False
     ordinary = isinstance(req, m.GetOpenOrders)

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'place_trailing_stop': '原生追踪止损，只用于平仓。回撤比例与价差二选一',
     'get_max_order_size': '查询交易所按当前账户状态估算的最大开仓量',
     'get_fee_rates': '按产品查询账户原生费率与返佣方向，不预估实际手续费',
     'get_open_interest': '查合约未平仓量，保留交易所原始统计口径和时间',
@@ -71,8 +72,13 @@ COMMANDS = {
 HELP = {
     'time_in_force': '限价单有效期，默认 gtc，与 --post-only 互斥',
     'reduce_only': '要求只减仓，须显式选择平仓方向。双向模式的原生规则见 capabilities',
+    'callback_pct': '回撤百分数，1 表示 1%',
+    'callback_distance': '回撤价差，使用原生价格单位',
+    'activation_price': '启动跟踪的价格',
+    'full_position': '明确按整个仓位跟踪，数量随仓位变化',
     'trigger_price': '条件单触发价，须与委托价格分开指定',
     'trigger_direction': 'up 上穿，down 下穿',
+    'trailing': 'Gate 专用追踪止损接口',
     'trigger': '操作价格触发单。Bitget 查询 normal_plan 时也需此标志',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
@@ -121,6 +127,8 @@ def normalize(args: list[str]) -> list[str]:
             if flag in {
                 '--reduce-only',
                 '--trigger',
+                '--trailing',
+                '--full-position',
                 '--post-only',
                 '--submit',
                 '--check',
@@ -177,12 +185,27 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
 def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     if not caps.supports(model):
         return False
+    if model is m.PlaceTrailingStop:
+        return {
+            'full_position': caps.trailing_scope == 'position',
+            'quantity': caps.trailing_scope == 'quantity',
+            'unit': caps.trailing_scope == 'quantity',
+            'callback_pct': 'pct' in caps.trailing_callbacks,
+            'callback_distance': 'distance' in caps.trailing_callbacks,
+            'trigger_type': len(caps.trailing_trigger_types) > 1,
+        }.get(name, True)
     if model is m.GetMaxOrderSize:
         return name in ('price', 'symbol', caps.max_size_scope) or (
             name == 'leverage' and caps.max_size_scope == 'margin_mode'
         )
     if name == 'trigger' and model in (m.GetOpenAlgoOrders, m.GetAlgoOrder):
         return caps.trigger_filter
+    return protection_field(model, name, caps)
+
+
+def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
+    if name == 'trailing':
+        return caps.trailing_filter
     if name in ('tp_limit', 'sl_limit'):
         return (
             caps.attached_limit_protection

@@ -26,3 +26,5 @@ Public [futures trades](https://www.gate.com/docs/developers/apiv4/en/futures/) 
 Use [contract statistics](https://www.gate.com/docs/developers/apiv4/en/futures/) for interval open interest in contracts.
 
 Use [wallet fees](https://www.gate.com/docs/developers/apiv4/en/wallet/). Select the pair or settlement coin.
+
+[AutoOrder trail orders](https://www.gate.com/docs/developers/apiv4/en/futures/#create-trail-order) have independent order IDs and price types. Read and stop them through the trail namespace only. Use percent suffixes for percentage callbacks.
