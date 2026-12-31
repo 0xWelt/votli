@@ -35,6 +35,10 @@ def margin(raw: object, cross: str = 'cross', isolated: str = 'isolated') -> str
     raise UnsupportedError('Unrecognized margin mode', capability='margin_mode')
 
 
+def order_margin(active: set[str]) -> Row:
+    return {'marginMode': None, 'activePositionModes': sorted(active), 'selectedPerOrder': True}
+
+
 def state(position_mode: str, margin_mode: str, buy: object, sell: object) -> Row:
     return {
         'positionMode': position_mode,

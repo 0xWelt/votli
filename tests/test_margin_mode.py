@@ -5,6 +5,8 @@ import pytest
 from tests import test_bitget as bg
 from tests import test_bybit as by
 from tests import test_gate as gt
+from tests import test_htx as ht
+from tests import test_mexc as mx
 from tests.helpers import ID, run
 from tests.public import HOSTS, SYMBOLS, public
 from tests.rest_helpers import Wire
@@ -116,3 +118,47 @@ def test_no_scope_expansion(suffix: str, monkeypatch: pytest.MonkeyPatch) -> Non
     api = Wire(monkeypatch, 'bybit', HOSTS['bybit'])
     assert run('--venue bybit account set-margin-mode --margin-mode cross ' + suffix) == 3
     assert not api.calls
+
+
+@pytest.mark.parametrize('venue', ['htx', 'mexc'])
+@pytest.mark.parametrize('case', ['mixed', 'flat', 'empty', 'bad', 'other'])
+def test_position_modes(
+    venue: str, case: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    htx = venue == 'htx'
+    symbol = ht.SYM if htx else mx.SYM
+    api = Wire(monkeypatch, venue, 'api.hbdm.com' if htx else 'api.mexc.com')
+    prefix = f'--venue {venue} account '
+    assert run(prefix + f'set-margin-mode --symbol {symbol} --margin-mode isolated') == 3
+    assert not api.calls
+    capsys.readouterr()
+    initial = dict(ht.POS if htx else mx.POS)
+    mode, qty, contract = (
+        ('margin_mode', 'volume', 'contract_code') if htx else ('openType', 'holdVol', 'symbol')
+    )
+    cases = {
+        'mixed': [initial, initial | {mode: 'isolated' if htx else 1}],
+        'flat': [initial | {qty: 0}],
+        'empty': [],
+        'bad': [initial | {mode: 'OTHER' if htx else True}],
+        'other': [initial | {contract: 'UNKNOWN'}],
+    }
+    api.login()
+    api.reply((ht.v5 if htx else mx.good)(cases[case]))
+    code = run(prefix + f'get-margin-mode --symbol {symbol}', '')
+    assert len(api.calls) == 1
+    assert api.calls[0][0] == 'GET'
+    assert api.params(0)[contract] == [symbol]
+    if case in ('bad', 'other'):
+        assert code != 0
+        return
+    assert code == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output['scope'] == 'order'
+    assert output['data'] == [
+        {
+            'selectedPerOrder': True,
+            'marginMode': None,
+            'activePositionModes': ['cross', 'isolated'] if case == 'mixed' else [],
+        }
+    ]
