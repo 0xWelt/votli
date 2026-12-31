@@ -5,6 +5,7 @@ import time
 
 from votli import models as m
 from votli.cex.bybit.client import get, records
+from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.rest import Call, fields, one, row
 from votli.cex.runtime import UnsupportedError
@@ -101,3 +102,36 @@ async def instruments() -> list[Row]:
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
     item = await product('tickers', symbol)
     return item.get('indexPrice' if index else 'markPrice'), None
+
+
+INTERVALS = {
+    '1m': '1',
+    '3m': '3',
+    '5m': '5',
+    '15m': '15',
+    '30m': '30',
+    '1h': '60',
+    '2h': '120',
+    '4h': '240',
+    '6h': '360',
+    '12h': '720',
+    '1d': 'D',
+    '1w': 'W',
+}
+
+
+async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+    result = await get(
+        Call(
+            '/v5/market/kline',
+            {
+                'category': 'linear',
+                'symbol': symbol,
+                'interval': INTERVALS[interval],
+                'limit': limit,
+            },
+        )
+    )
+    if result.get('symbol') != symbol or result.get('category') != 'linear':
+        raise ValueError('Bybit candle mismatch')
+    return arrays(result.get('list'))

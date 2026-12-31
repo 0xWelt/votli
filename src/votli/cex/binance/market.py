@@ -4,6 +4,7 @@ import time
 
 from votli.cex.binance import client as api
 from votli.cex.binance.fields import milliseconds, token
+from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.runtime import UnsupportedError
 
@@ -230,3 +231,16 @@ async def check(symbol: str, action: str, items: list[Row]) -> Row:
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
     item = api.row(await api.get(api.MARK, symbol=symbol), symbol)
     return item.get('indexPrice' if index else 'markPrice'), item.get('time')
+
+
+INTERVALS = {
+    v: v
+    for v in ('1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d', '3d', '1w')
+}
+
+
+async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+    return arrays(
+        await api.get(api.CANDLES, symbol=symbol, interval=INTERVALS[interval], limit=limit),
+        quote_at=7,
+    )

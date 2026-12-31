@@ -62,6 +62,7 @@ class Operation[**P]:
 
 
 class Market(Module):
+    get_candles = Operation(m.GetCandles)
     get_mark_price = Operation(m.GetMarkPrice)
     get_index_price = Operation(m.GetIndexPrice)
 
@@ -142,6 +143,10 @@ class CEX(ABC):
     async def _instrument(symbol: str) -> m.Instrument: ...
 
     @staticmethod
+    async def _candles(symbol: str, interval: str, limit: int) -> list[Row]:
+        raise NotImplementedError
+
+    @staticmethod
     async def _reference(symbol: str, *, index: bool) -> tuple[object, object]:
         raise NotImplementedError
 
@@ -213,6 +218,42 @@ class CEX(ABC):
             elif client is not None:
                 self.validate_client_id(client)
 
+    async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+        if isinstance(request, m.GetInstruments):
+            from votli.cex.catalog import discover
+
+            record(discover(self._parse_instrument, request, await self._instruments()))
+            code = 0
+        elif isinstance(request, m.GetCandles):
+            from votli.cex.candles import series
+
+            await self._instrument(request.symbol)
+            record(
+                series(
+                    request,
+                    await self._candles(request.symbol, request.interval, request.limit),
+                )
+            )
+            code = 0
+        elif isinstance(request, (m.GetMarkPrice, m.GetIndexPrice)):
+            from votli.cex.prices import reference_price
+
+            await self._instrument(request.symbol)
+            price, timestamp = await self._reference(
+                request.symbol, index=isinstance(request, m.GetIndexPrice)
+            )
+            record(reference_price(request, price, timestamp))
+            code = 0
+        elif isinstance(request, m.GetPermissions):
+            code = await self._permissions()
+        elif isinstance(request, m.WriteRequest):
+            code = await self._write(request)
+        elif isinstance(request, m.ReadRequest):
+            code = await self._read(request)
+        else:
+            raise TypeError('Unsupported request')
+        return code
+
     async def execute(self, request: m.Request) -> m.Result:
         # Pydantic model_copy and model_construct intentionally skip field validation.
         request = type(request).model_validate(request)
@@ -250,26 +291,5 @@ class CEX(ABC):
                 self.sink(deepcopy(event))
 
         with self.scope(), capture.set(record), localcontext(prec=80):
-            if isinstance(request, m.GetInstruments):
-                from votli.cex.catalog import discover
-
-                record(discover(self._parse_instrument, request, await self._instruments()))
-                code = 0
-            elif isinstance(request, (m.GetMarkPrice, m.GetIndexPrice)):
-                from votli.cex.prices import reference_price
-
-                await self._instrument(request.symbol)
-                price, timestamp = await self._reference(
-                    request.symbol, index=isinstance(request, m.GetIndexPrice)
-                )
-                record(reference_price(request, price, timestamp))
-                code = 0
-            elif isinstance(request, m.GetPermissions):
-                code = await self._permissions()
-            elif isinstance(request, m.WriteRequest):
-                code = await self._write(request)
-            elif isinstance(request, m.ReadRequest):
-                code = await self._read(request)
-            else:
-                raise TypeError('Unsupported request')
+            code = await self._dispatch(request, record)
         return m.Result(venue=self.name, action=request.operation, code=code, events=tuple(events))

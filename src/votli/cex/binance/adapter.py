@@ -137,6 +137,7 @@ class Binance(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetCandles,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -157,6 +158,8 @@ class Binance(CEX):
                 m.GetFillHistory,
             }
         ),
+        candle_intervals=tuple(market.INTERVALS),
+        candle_limit=1500,
         market_order=True,
         partial_amend=True,
         limit_order=True,
@@ -165,6 +168,7 @@ class Binance(CEX):
         cancel_limit=10,
     )
     _reference = staticmethod(market.reference)
+    _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(instrument)
     validate_client_id = staticmethod(client_id)
     _permissions = staticmethod(check_account)

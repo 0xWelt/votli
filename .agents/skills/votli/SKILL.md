@@ -48,6 +48,8 @@ Use `market get-instruments` for the current venue. Filter by exact `--base BTC`
 
 Use `market get-mark-price` or `market get-index-price` with `--symbol` for a specific price source. Check `source`, `price`, `timestamp` (venue milliseconds, null when unavailable) and `receivedAt` (local milliseconds). A receipt time alone does not prove quote freshness.
 
+Use `market get-candles --symbol SYMBOL --interval 1d --limit 100` for native trade-price bars. See `candleIntervals` and `candleLimit` per venue. The default is 100 hourly bars. `openTime` is UTC epoch milliseconds, ascending. Read `volume` in `quantityUnit` and `quoteVolume` in USDT. Only trust `closed` when explicitly stated. Null means the venue did not confirm finality. Never fill gaps.
+
 ## Inspect and reconcile
 
 | Module | Operations | Check |

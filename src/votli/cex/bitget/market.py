@@ -4,6 +4,7 @@ import re
 
 from votli import models as m
 from votli.cex.bitget.client import PREFIX, PRODUCT, get
+from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.rest import Call, fields, one, rows, text
 from votli.cex.runtime import UnsupportedError
@@ -79,3 +80,30 @@ async def instruments() -> list[Row]:
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
     item = await product('ticker', symbol)
     return item.get('indexPrice' if index else 'markPrice'), item.get('ts')
+
+
+INTERVALS = {
+    '1m': '1m',
+    '5m': '5m',
+    '15m': '15m',
+    '30m': '30m',
+    '1h': '1H',
+    '4h': '4H',
+    '1d': '1Dutc',
+    '1w': '1Wutc',
+}
+
+
+async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+    data = await get(
+        Call(
+            PREFIX + 'market/candles',
+            {
+                'productType': PRODUCT,
+                'symbol': symbol,
+                'granularity': INTERVALS[interval],
+                'limit': limit,
+            },
+        )
+    )
+    return arrays(data)

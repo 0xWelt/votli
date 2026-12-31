@@ -18,6 +18,7 @@ class Bitget(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetCandles,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -40,6 +41,8 @@ class Bitget(CEX):
                 m.CancelAlgoOrder,
             }
         ),
+        candle_intervals=tuple(market.INTERVALS),
+        candle_limit=1000,
         market_order=True,
         limit_order=True,
         attached_protection=True,
@@ -50,6 +53,7 @@ class Bitget(CEX):
         algo_client_lookup=True,
     )
     _reference = staticmethod(market.reference)
+    _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(market.normalize)
     validate_client_id = staticmethod(identifier)
     _instrument = staticmethod(market.instrument)
