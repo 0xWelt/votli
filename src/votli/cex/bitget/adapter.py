@@ -6,6 +6,7 @@ from votli.cex.bitget import market, read
 from votli.cex.bitget.cancel import NativeCancel
 from votli.cex.bitget.client import Client
 from votli.cex.bitget.close import NativeClose
+from votli.cex.bitget.fees import fees
 from votli.cex.bitget.settings import NativeSettings
 from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.bitget.trigger import NativeTrigger
@@ -45,6 +46,7 @@ class Bitget(Perpetual):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
+                m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
                 m.GetPositionHistory,
@@ -96,6 +98,7 @@ class Bitget(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)

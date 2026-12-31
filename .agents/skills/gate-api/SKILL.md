@@ -24,3 +24,5 @@ Preserve signed size and reduce-only semantics in single mode. Split positions a
 Public [futures trades](https://www.gate.com/docs/developers/apiv4/en/futures/) use signed contracts and fractional seconds. [Spot trades](https://www.gate.com/docs/developers/apiv4/en/spot/) have explicit side and fractional milliseconds.
 
 Use [contract statistics](https://www.gate.com/docs/developers/apiv4/en/futures/) for interval open interest in contracts.
+
+Use [wallet fees](https://www.gate.com/docs/developers/apiv4/en/wallet/). Select the pair or settlement coin.

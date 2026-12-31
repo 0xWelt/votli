@@ -4,6 +4,7 @@ from votli import models as m
 from votli.cex.common import Row, positive
 from votli.cex.okx import client as api
 from votli.cex.okx import market
+from votli.cex.okx.fees import fees
 from votli.cex.orders import Ack
 from votli.cex.rest import credential, fields, one, rows, text
 from votli.cex.runtime import client_id
@@ -24,6 +25,7 @@ STATES = {
 class OKXSpot(Spot):
     name = 'okx'
     separator = '-'
+    _fees = staticmethod(fees)
     capabilities = supported(
         recent_trades_limit=500,
         book_limit=400,

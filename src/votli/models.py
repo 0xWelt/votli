@@ -103,6 +103,10 @@ class GetCandles(Symbol):
     limit: int = Field(default=100, ge=1)
 
 
+class GetFeeRates(Symbol):
+    pass
+
+
 class GetOpenInterest(Symbol):
     pass
 

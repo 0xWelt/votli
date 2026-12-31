@@ -108,6 +108,10 @@ Bybit uses native `BTCUSDT` symbols and V5 unified accounts with HMAC keys. Hist
 
 Binance history covers symbol-specific fills and income within 89 days. Distinguish adjustments from trading results. Use `--export-dir` only with explicit permission and a private directory.
 
+## Account fee rates
+
+Use `account get-fee-rates --symbol SYMBOL` on an authorized terminal. Read `scope` and `positiveMeans` before comparing decimal fractions. For OKX a positive number is a rebate. Retain the applicable fee group. Binance spot separates maker, taker, buyer, seller, special, tax and discount fields. Gate futures rates apply to settlement currency. These schedules cannot establish the fee paid on a fill. Verify charges using fills or bills.
+
 ## Leverage
 
 Use `account get-leverage --symbol SYMBOL --margin-mode cross|isolated` to inspect both sides. Preview `account set-leverage` with the same options and `--leverage VALUE`. Specify the actual position mode. Shared leverage applies to both sides. For isolated hedge mode check `isolatedHedgeLeverage` before choosing `--position-side long|short|both`. OKX requires one side for isolated hedge and can apply cross leverage at underlying scope. Bybit and Bitget may need both values in one native request. A Gate cross limit of zero has venue-specific meaning. Never switch margin mode as part of a leverage change.

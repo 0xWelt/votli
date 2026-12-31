@@ -25,6 +25,7 @@ OPEN_INTEREST = '/api/v5/public/open-interest'
 PUBLIC_TRADES = '/api/v5/market/trades'
 TICKER = '/api/v5/market/ticker'
 POSITIONS = '/api/v5/account/positions'
+FEES = '/api/v5/account/trade-fee'
 BALANCE = '/api/v5/account/balance'
 PENDING = '/api/v5/trade/orders-pending'
 ALGOS = '/api/v5/trade/orders-algo-pending'
@@ -157,6 +158,7 @@ async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
             LEVERAGE,
             CONFIG,
             POSITIONS,
+            FEES,
             BALANCE,
             PENDING,
             FILLS,

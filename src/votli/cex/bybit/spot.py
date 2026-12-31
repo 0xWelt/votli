@@ -3,6 +3,7 @@
 from votli import models as m
 from votli.cex.bybit import market
 from votli.cex.bybit.client import ORIGIN, Client, get
+from votli.cex.bybit.fees import fees
 from votli.cex.bybit.trade import rejected
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
@@ -55,6 +56,7 @@ def normalize(item: Row, symbol: str) -> Row:
 class BybitSpot(Spot):
     name = 'bybit'
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
+    _fees = staticmethod(fees)
     capabilities = supported(
         recent_trades_limit=60,
         book_limit=1000,

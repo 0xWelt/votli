@@ -9,6 +9,7 @@ from votli.cex.common import Row, identify, positive, references
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
 from votli.cex.okx.close import NativeClose
+from votli.cex.okx.fees import fees
 from votli.cex.okx.order import instrument, product_terms, protection
 from votli.cex.okx.settings import NativeSettings
 from votli.cex.okx.trigger import NativeTrigger
@@ -401,6 +402,7 @@ class OKX(Perpetual):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
+                m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
                 m.GetPositionHistory,
@@ -455,6 +457,7 @@ class OKX(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)

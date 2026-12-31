@@ -59,6 +59,7 @@ class Market(Module['Spot']):
 
 class Account(Module['Spot']):
     _registry = OPERATIONS
+    get_fee_rates = Operation(m.GetFeeRates)
     get_balance = Operation(s.GetBalance)
 
 
@@ -89,6 +90,7 @@ def supported(
                 m.GetRecentTrades,
                 m.GetOrderBook,
                 m.GetCandles,
+                m.GetFeeRates,
                 s.GetBalance,
                 s.PlaceOrder,
                 s.CancelOrder,
@@ -231,6 +233,9 @@ class Spot(CEX):
 
     async def _private_read(self, req: m.Request) -> Row:
         require_terminal()
+        if isinstance(req, m.GetFeeRates):
+            await self.instrument(req.symbol)
+            return await self._fees(req.symbol, spot=True)
         self.authorize()
         if isinstance(req, s.GetBalance):
             balances = await self.balance(req.asset)
