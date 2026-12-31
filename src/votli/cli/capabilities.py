@@ -50,6 +50,9 @@ def describe(caps: m.Capabilities) -> Row:
             'book_depths',
             'candle_intervals',
             'candle_limit',
+            'partial_amend',
+            'amend_replaces_order',
+            'amend_reduction_only',
             'cancel_limit',
             'recent_limit',
         }

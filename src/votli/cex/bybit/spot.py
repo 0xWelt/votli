@@ -77,6 +77,7 @@ class BybitSpot(Spot):
         fill_history=True,
         order_history=True,
         bills=True,
+        amend='partial',
         recent_trades_limit=60,
         book_limit=1000,
         intervals=market.INTERVALS,
@@ -320,6 +321,25 @@ class BybitSpot(Spot):
 
     async def place(self, _req: s.PlaceOrder, payload: Row, client: str) -> Ack:
         return await self.submit('create', payload, Leg(client_id=client))
+
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        if current.get('orderType') != 'Limit' or current.get('timeInForce') not in (
+            'GTC',
+            'PostOnly',
+        ):
+            raise ValueError('Expected an ordinary Bybit limit')
+        return text(current.get('price')), current.get('timeInForce') == 'PostOnly'
+
+    def amendment(self, req: s.AmendOrder) -> Row:
+        body: Row = {'category': 'spot', 'symbol': req.symbol, 'orderId': req.order_id}
+        if req.price is not None:
+            body['price'] = req.price
+        if req.quantity is not None:
+            body['qty'] = req.quantity
+        return body
+
+    async def amend(self, req: s.AmendOrder, payload: Row) -> Ack:
+        return await self.submit('amend', payload, Leg(order_id=req.order_id))
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.submit(

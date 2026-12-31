@@ -32,6 +32,23 @@ class CancelOrder(m.Symbol, m.Write):
     order_ids: tuple[str, ...]
 
 
+class AmendOrder(m.Symbol, m.Write):
+    order_id: str
+    price: m.Amount | None = None
+    quantity: m.Amount | None = None
+    unit: Literal['base'] | None = None
+
+    def validate_change(self) -> None:
+        if self.quantity is None and self.price is None:
+            raise ValueError('Specify the new limit price or total size')
+        if self.quantity is not None:
+            positive(self.quantity)
+            if self.unit != 'base':
+                raise ValueError('Spot amendments require --unit base for the total quantity')
+        if self.price is not None:
+            positive(self.price)
+
+
 class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy):
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
@@ -61,9 +78,19 @@ class Capabilities(m.Capabilities):
     time_in_force: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok')
     cancel_limit: int = 1
     recent_limit: int = 50
+    amend_reduction_only: bool = False
 
     def check(self, request: m.Request) -> None:
         super().check(request)
+        if isinstance(request, AmendOrder):
+            if self.amend_reduction_only and request.price is not None:
+                raise UnsupportedError(
+                    'Only quantity reductions are native', capability='amend_reduction_only'
+                )
+            if not self.partial_amend and (request.quantity is None or request.price is None):
+                raise UnsupportedError(
+                    'Specify both price and total quantity', capability='partial_amend'
+                )
         if isinstance(request, CancelOrder) and len(request.order_ids) != 1:
             raise UnsupportedError('Use one spot order ID', capability='cancel_limit')
         if isinstance(request, m.Recent) and not 1 <= request.limit <= self.recent_limit:
@@ -154,3 +181,13 @@ class Instrument(m.Model):
             price = positive(order.price)
             within(price, self.price_min, self.price_max, self.price_tick)
             within(price * qty, self.min_notional, self.max_notional)
+
+    def validate_amend(self, req: AmendOrder) -> None:
+        if req.price is not None:
+            within(positive(req.price), self.price_min, self.price_max, self.price_tick)
+        if req.quantity is not None:
+            within(positive(req.quantity), self.minimum, self.limit_max, self.step)
+        if req.price is not None and req.quantity is not None:
+            within(
+                positive(req.price) * positive(req.quantity), self.min_notional, self.max_notional
+            )

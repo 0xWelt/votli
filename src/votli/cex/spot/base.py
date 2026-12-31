@@ -5,14 +5,14 @@ import re
 from abc import abstractmethod
 from copy import deepcopy
 from decimal import localcontext
-from typing import TYPE_CHECKING, ClassVar, TypedDict
+from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict
 from uuid import uuid4
 
 from votli import models as m
 from votli.cex import candles
 from votli.cex.base import CEX, InvalidRequestError, Module, Operation
 from votli.cex.catalog import discover
-from votli.cex.common import Row, export_history, positive
+from votli.cex.common import Row, export_history, number, positive
 from votli.cex.orders import Ack
 from votli.cex.rest import identifier, one, text
 from votli.cex.runtime import (
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from votli.cex.base import Registry
 
+type SingleWrite = s.PlaceOrder | s.CancelOrder | s.AmendOrder
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 
@@ -67,6 +68,7 @@ class Account(Module['Spot']):
 class Trade(Module['Spot']):
     _registry = OPERATIONS
     place_order = Operation(s.PlaceOrder)
+    amend_order = Operation(s.AmendOrder)
     cancel_order = Operation(s.CancelOrder)
     get_order = Operation(m.GetOrder)
     get_open_orders = Operation(s.GetOpenOrders)
@@ -89,6 +91,7 @@ def supported(
     fill_history: bool = False,
     order_history: bool = False,
     bills: bool = False,
+    amend: Literal['partial', 'both', 'reduce'] | None = None,
     book_depths: tuple[int, ...] = (),
 ) -> s.Capabilities:
     return s.Capabilities(
@@ -104,6 +107,7 @@ def supported(
                 s.GetBalance,
                 *([s.GetBills] if bills else []),
                 s.PlaceOrder,
+                *([s.AmendOrder] if amend else []),
                 s.CancelOrder,
                 m.GetOrder,
                 s.GetOpenOrders,
@@ -112,6 +116,8 @@ def supported(
                 *([m.GetOrderHistory] if order_history else []),
             }
         ),
+        partial_amend=amend in ('partial', 'reduce'),
+        amend_reduction_only=amend == 'reduce',
         market_buy_units=buy,
         market_sell_units=sell,
         candle_intervals=tuple(intervals),
@@ -215,6 +221,9 @@ class Spot(CEX):
             raise ValueError('Cannot submit and check together')
         if isinstance(req, s.PlaceOrder):
             req.validate_order()
+        if isinstance(req, s.AmendOrder):
+            self.validate_id(req.order_id)
+            req.validate_change()
         if isinstance(req, s.CancelOrder):
             for oid in req.order_ids:
                 self.validate_id(oid)
@@ -293,23 +302,76 @@ class Spot(CEX):
             return output
         raise UnsupportedError('Operation unavailable on spot')
 
-    async def preflight(self, req: s.PlaceOrder | s.CancelOrder, plan: Row) -> None:
-        if req.submit or req.check:
-            spec = await self.instrument(req.symbol)
-            plan.update(base=spec.base, quote=spec.quote)
-            if isinstance(req, s.PlaceOrder):
-                spec.validate_order(req)
-        if req.submit:
-            self.authorize()
-        if req.submit and isinstance(req, s.CancelOrder):
-            lookup = m.GetOrder(symbol=req.symbol, order_id=req.order_ids[0])
-            current = one(await self.orders(lookup))
-            verify(current, lookup)
-            if current.get('state') not in ('live', 'partially_filled'):
-                raise ValueError('Expected an active cash order')
-            plan['current'] = current
+    def amendment(self, req: s.AmendOrder) -> Row:
+        raise NotImplementedError
 
-    async def write(self, req: s.PlaceOrder | s.CancelOrder) -> int:
+    async def amend(self, req: s.AmendOrder, payload: Row, /) -> Ack:
+        raise NotImplementedError
+
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        """Confirm the native order is an editable limit. Return price and maker flag."""
+        raise NotImplementedError
+
+    async def active(self, symbol: str, oid: str) -> Row:
+        lookup = m.GetOrder(symbol=symbol, order_id=oid)
+        current = one(await self.orders(lookup))
+        verify(current, lookup)
+        if current.get('state') not in ('live', 'partially_filled'):
+            raise ValueError('Expected an active cash order')
+        return current
+
+    async def check_change(self, spec: s.Instrument, req: s.AmendOrder) -> Row:
+        current = await self.active(req.symbol, req.order_id)
+        if current.get('quantityUnit') != 'base' or current.get('fillUnit') != 'base':
+            raise ValueError('Expected base units for a spot limit')
+        px, post = self.limit_terms(current)
+        original = text(current.get('sz'))
+        filled = number(current.get('accFillSz'))
+        side = current.get('side')
+        if side not in ('buy', 'sell') or filled >= positive(original):
+            raise ValueError('Inconsistent active spot order')
+        total = req.quantity or original
+        if positive(total) <= filled:
+            raise ValueError(
+                'New total must exceed executed size. Cancellation is a separate action.'
+            )
+        if (
+            isinstance(self.capabilities, s.Capabilities)
+            and self.capabilities.amend_reduction_only
+            and positive(total) >= positive(original)
+        ):
+            raise ValueError('Amendment must reduce the order total')
+        spec.validate_order(
+            s.PlaceOrder(
+                symbol=req.symbol,
+                side='buy' if side == 'buy' else 'sell',
+                price=req.price or px,
+                quantity=total,
+                order_type='limit',
+                unit='base',
+                post_only=post,
+            )
+        )
+        return current
+
+    async def preflight(self, req: SingleWrite, plan: Row) -> None:
+        if not (req.submit or req.check):
+            return
+        spec = await self.instrument(req.symbol)
+        plan.update(base=spec.base, quote=spec.quote)
+        if isinstance(req, s.PlaceOrder):
+            spec.validate_order(req)
+        elif isinstance(req, s.AmendOrder):
+            spec.validate_amend(req)
+        if not req.submit:
+            return
+        self.authorize()
+        if isinstance(req, s.CancelOrder):
+            plan['current'] = await self.active(req.symbol, req.order_ids[0])
+        elif isinstance(req, s.AmendOrder):
+            plan['current'] = await self.check_change(spec, req)
+
+    async def write(self, req: SingleWrite) -> int:
         placing = isinstance(req, s.PlaceOrder)
         client = self.new_id() if placing else None
         oid = req.order_ids[0] if isinstance(req, s.CancelOrder) else None
@@ -330,6 +392,17 @@ class Spot(CEX):
                 quantity=req.quantity,
                 clOrdId=client,
             )
+        elif isinstance(req, s.AmendOrder):
+            oid = req.order_id
+            payload = self.amendment(req)
+            plan.update(
+                ordId=oid,
+                amendment=payload,
+                price=req.price,
+                newTotal=req.quantity,
+                quantityUnit='base',
+                warning='A fill can race this edit. Verify the final order and cumulative fills.',
+            )
         else:
             plan['ordId'] = oid
         await self.preflight(req, plan)
@@ -340,6 +413,8 @@ class Spot(CEX):
             require_terminal()
             if isinstance(req, s.PlaceOrder):
                 ack = await self.place(req, payload, text(client))
+            elif isinstance(req, s.AmendOrder):
+                ack = await self.amend(req, payload)
             else:
                 ack = await self.cancel(req.symbol, text(oid))
         except asyncio.CancelledError:
@@ -359,9 +434,9 @@ class Spot(CEX):
             ack = Ack()
         return self.report(req, ack, oid, client)
 
-    def report(
-        self, req: s.PlaceOrder | s.CancelOrder, ack: Ack, oid: str | None, client: str | None
-    ) -> int:
+    def report(self, req: SingleWrite, ack: Ack, oid: str | None, client: str | None) -> int:
+        if isinstance(req, s.AmendOrder) and ack.status == 'accepted' and ack.order_id != oid:
+            ack = Ack()
         oid = ack.order_id or oid
         lookup = f'vt --venue {self.name} --product spot trade get-order --symbol {req.symbol} '
         lookup += f'--order-id {oid}' if oid else f'--client-id {client}'
@@ -397,7 +472,7 @@ class Spot(CEX):
                 self.sink(deepcopy(event))
 
         with self.scope(), capture.set(record), localcontext(prec=80):
-            if isinstance(request, (s.PlaceOrder, s.CancelOrder)):
+            if isinstance(request, (s.PlaceOrder, s.CancelOrder, s.AmendOrder)):
                 code = await self.write(request)
             else:
                 record(await self.read(request))

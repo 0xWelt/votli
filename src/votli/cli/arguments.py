@@ -174,6 +174,7 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
             'get_instruments': '搜索现货交易对',
             'get_open_orders': '查询现货普通挂单',
             'get_ticker': '现货行情',
+            'amend_order': '修改普通现货限价单，数量是含成交部分的新总量',
             'cancel_order': '按订单号撤销一笔普通现货单',
         }.get(action, COMMANDS[action])
     label = COMMANDS[action]
@@ -285,8 +286,14 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             if model is m.PlaceBatchOrders
             else '开仓必填正整数杠杆，平仓省略'
         )
-    if model is s.PlaceOrder and name == 'unit':
-        hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
+    hint = {
+        (s.AmendOrder, 'quantity'): '新总量，含已成交部分',
+        (s.AmendOrder, 'unit'): '修改数量须指定 base',
+        (
+            s.PlaceOrder,
+            'unit',
+        ): '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities',
+    }.get((model, name), hint)
     if model is m.PlaceTrailingStop and name == 'trigger_type':
         hint = (
             '跟踪参考价。native 表示由交易所决定'
