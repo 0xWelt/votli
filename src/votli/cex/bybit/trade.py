@@ -158,8 +158,6 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
             payload = {'request': [order(req, i) for i in self.items]}
         elif isinstance(req, m.PlaceBatchAlgoOrders):
             path = 'order/create-batch'
-            if len({i.client_id for i in self.items}) != len(self.items):
-                raise ValueError('Duplicate client reference')
             payload = {
                 'request': [
                     stop(change, i)[1] for change, i in zip(req.stops(), self.items, strict=True)
@@ -192,31 +190,8 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
     def preview(self, terms: Row) -> Row:
         plan = super().preview(terms)
         if isinstance(self.req, m.PlaceBatchAlgoOrders):
-            plan.update(
-                orders=row(self.call.payload)['request'],
-                protectionVerified=False,
-                linked=False,
-                warning='Independent reduce-only conditions. No sibling cancellation. Verify each order separately.',
-            )
+            plan['orders'] = row(self.call.payload)['request']
         return plan
-
-    async def check(self) -> Row:
-        req = self.req
-        if not isinstance(req, m.PlaceBatchAlgoOrders):
-            return await super().check()
-        spec = await market.instrument(self.symbol)
-        tick = await market.ticker(self.symbol)
-        last = positive(tick.get('lastPrice'))
-        mark = positive(tick.get('markPrice'))
-        for change, item in zip(req.stops(), self.items, strict=True):
-            item.check_size(spec, market=not change.has_limits, close=True, reference=last)
-            item.check_prices(
-                req.position_side, last, mark, tp_type=change.tp_type, sl_type=change.sl_type
-            )
-            for price in (change.tp_limit, change.sl_limit):
-                if price is not None and positive(price) % spec.price_tick:
-                    raise ValueError('Off-grid conditional limit price')
-        return {'instrument': spec.model_dump(mode='json'), 'ticker': tick}
 
     async def prepare(self) -> None:
         req = self.req

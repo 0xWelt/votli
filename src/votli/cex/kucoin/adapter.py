@@ -9,7 +9,7 @@ from votli.cex.kucoin import market, read
 from votli.cex.kucoin.actions import NativeCancel, NativeClose
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import NativeSettings
-from votli.cex.kucoin.trade import KuCoinOrders, NativeTrigger
+from votli.cex.kucoin.trade import KuCoinOrders, NativeBatchStops, NativeTrigger
 from votli.cex.products import native_contract
 from votli.cex.runtime import UnsupportedError, client_id, emit
 
@@ -24,6 +24,7 @@ class KuCoin(Derivative):
     dated = False
     settings = NativeSettings
     trigger = NativeTrigger
+    algo_batch = NativeBatchStops
     cancellation = NativeCancel
     closing = NativeClose
     capabilities = m.Capabilities(
@@ -55,6 +56,7 @@ class KuCoin(Derivative):
                 m.GetOpenAlgoOrders,
                 m.GetAlgoOrder,
                 m.PlaceAlgoOrder,
+                m.PlaceBatchAlgoOrders,
                 m.PlaceTriggerOrder,
                 m.GetOpenOrders,
                 m.GetOrder,
@@ -93,6 +95,7 @@ class KuCoin(Derivative):
         cancel_all_kinds=('ordinary', 'algo'),
         close_position_method='close-order',
         batch_limit=20,
+        algo_batch_limit=20,
         batch_time_in_force=('gtc', 'ioc'),
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=200,

@@ -176,7 +176,7 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
         self.symbol = req.symbol
         self.algo = isinstance(req, (m.PlaceAlgoOrder, m.PlaceBatchAlgoOrders, m.CancelAlgoOrder))
         self.items = legs(req, self.new_id)
-        if isinstance(req, m.PlaceBatchOrders):
+        if isinstance(req, (m.PlaceBatchOrders, m.PlaceBatchAlgoOrders)):
             clients = {leg.client_id for leg in self.items}
             if not all(clients) or len(clients) != len(self.items):
                 raise ValueError('Expected distinct client IDs for batch entries')
@@ -251,6 +251,12 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
 
     def add_warning(self, result: Row) -> None:
         req = self.req
+        if isinstance(req, m.PlaceBatchAlgoOrders):
+            result.update(
+                protectionVerified=False,
+                linked=False,
+                warning='Independent reduce-only conditions. No sibling cancellation. Verify each order separately.',
+            )
         if isinstance(req, m.AmendBatchOrders):
             result['warning'] = (
                 'New totals include prior fills. Amendments can lose queue priority and succeed independently.'
@@ -269,8 +275,23 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
         tick = await type(self).ticker(self.symbol)
         return self.check_terms(spec, tick)
 
+    def check_stops(self, req: m.PlaceBatchAlgoOrders, spec: m.Instrument, tick: Row) -> Row:
+        last = positive(tick.get('lastPrice'))
+        mark = positive(tick.get('markPrice'))
+        for change, item in zip(req.stops(), self.items, strict=True):
+            item.check_size(spec, market=not change.has_limits, close=True, reference=last)
+            item.check_prices(
+                req.position_side, last, mark, tp_type=change.tp_type, sl_type=change.sl_type
+            )
+            for price in (change.tp_limit, change.sl_limit):
+                if price is not None and positive(price) % spec.price_tick:
+                    raise ValueError('Off-grid conditional limit price')
+        return {'instrument': spec.model_dump(mode='json'), 'ticker': tick}
+
     def check_terms(self, spec: m.Instrument, tick: Row) -> Row:
         self.expires_at = spec.expires_at
+        if isinstance(self.req, m.PlaceBatchAlgoOrders):
+            return self.check_stops(self.req, spec, tick)
         last = positive(tick.get('lastPrice'))
         mark = positive(tick.get('markPrice'))
         req = self.req
