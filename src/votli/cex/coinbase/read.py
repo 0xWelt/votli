@@ -203,8 +203,4 @@ async def fill_history(api: Client, symbol: str) -> Row:
             if stamp in (archive.start - 1, archive.end):
                 continue
             archive.add(fill(item, symbol) | {'tradeTimeMs': stamp})
-    units = {text(i['quantityUnit']) for i in archive.data.values()}
-    return archive.report() | {
-        'quantityUnit': next(iter(units)) if len(units) == 1 else None,
-        'excluded': excluded,
-    }
+    return archive.report() | {'excluded': excluded}

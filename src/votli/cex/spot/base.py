@@ -71,6 +71,7 @@ class Trade(Module['Spot']):
     get_open_orders = Operation(s.GetOpenOrders)
     get_fills = Operation(m.GetFills)
     get_fill_history = Operation(m.GetFillHistory)
+    get_order_history = Operation(m.GetOrderHistory)
 
 
 def supported(
@@ -85,6 +86,7 @@ def supported(
     post_only: bool = True,
     fees: bool = True,
     fill_history: bool = False,
+    order_history: bool = False,
     book_depths: tuple[int, ...] = (),
 ) -> s.Capabilities:
     return s.Capabilities(
@@ -104,6 +106,7 @@ def supported(
                 s.GetOpenOrders,
                 m.GetFills,
                 *([m.GetFillHistory] if fill_history else []),
+                *([m.GetOrderHistory] if order_history else []),
             }
         ),
         market_buy_units=buy,
@@ -175,6 +178,9 @@ class Spot(CEX):
 
     @abstractmethod
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]: ...
+
+    async def order_history(self, symbol: str) -> Row:
+        raise NotImplementedError
 
     async def fill_history(self, symbol: str) -> Row:
         raise NotImplementedError
@@ -250,6 +256,8 @@ class Spot(CEX):
             await self.instrument(req.symbol)
             return await self._fees(req.symbol, spot=True)
         self.authorize()
+        if isinstance(req, m.GetOrderHistory):
+            return await self.order_history(req.symbol)
         if isinstance(req, m.GetFillHistory):
             archive = await self.fill_history(req.symbol)
             if self.fill_warning:
@@ -372,7 +380,7 @@ class Spot(CEX):
 
         def record(event: Row) -> None:
             event.update(venue=self.name, product=self.product, action=request.operation)
-            if isinstance(request, m.GetFillHistory):
+            if isinstance(request, m.Archive):
                 event = export_history(event, request.export_dir)
             if isinstance(request, s.PlaceOrder):
                 event['quantityUnit'] = request.unit

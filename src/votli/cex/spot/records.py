@@ -131,8 +131,10 @@ async def pages(
     raise ValueError('Incomplete spot archive')
 
 
-class FillHistory:
-    """Freeze a seven-day UTC window and require distinct, scoped spot fills."""
+class History:
+    """Freeze a seven-day UTC window and require distinct, scoped rows."""
+
+    kind: str
 
     def __init__(self, symbol: str, source: str, timestamp: str) -> None:
         self.symbol = symbol
@@ -144,7 +146,7 @@ class FillHistory:
 
     @staticmethod
     def _key(record: Row) -> tuple[str, str]:
-        return text(record['ordId']), identifier(text(record['tradeId']))
+        raise NotImplementedError
 
     def add(self, record: Row) -> None:
         key = self._key(record)
@@ -154,7 +156,7 @@ class FillHistory:
             or key in self.data
             or not self.start <= stamp < self.end
         ):
-            raise ValueError('Duplicate or out-of-scope spot fill')
+            raise ValueError('Duplicate or out-of-scope spot record')
         self.data[key] = record
 
     async def partition(
@@ -166,29 +168,29 @@ class FillHistory:
         async def collect(start: int, stop: int) -> None:
             nonlocal calls
             if calls >= 256:
-                raise ValueError('Spot fill history request limit reached')
+                raise ValueError('Spot history request limit reached')
             if calls:
                 await sleep(0.25)
             calls += 1
             page = await fetch(start, stop)
             if len(page) > limit:
-                raise ValueError('Oversized spot fills page')
+                raise ValueError('Oversized spot page')
             seen = {self._key(row): row for row in page}
             if len(seen) != len(page) or any(
                 not start <= epoch_ms(row.get(self.timestamp)) < stop for row in page
             ):
-                raise ValueError('Duplicate or out-of-window spot fill')
+                raise ValueError('Duplicate or out-of-window spot record')
             if len(page) < limit:
                 for row in page:
                     self.add(row)
                 return
             if stop - start <= 1:
-                raise ValueError('Cannot verify all fills in one millisecond')
+                raise ValueError('Cannot verify all records in one millisecond')
             mid = (start + stop) // 2
             await collect(start, mid)
             await collect(mid, stop)
             if any(self.data.get(key) != row for key, row in seen.items()):
-                raise ValueError('Spot fills changed during pagination')
+                raise ValueError('Spot records changed during pagination')
 
         for begin in range(self.start, self.end, width):
             await collect(begin, min(begin + width, self.end))
@@ -196,10 +198,9 @@ class FillHistory:
 
     def report(self, *, sort_by: str | None = None) -> Row:
         return {
-            'kind': 'fills',
+            'kind': self.kind,
             'source': self.source,
             'instId': self.symbol,
-            'quantityUnit': 'base',
             'windowField': self.timestamp,
             'startMs': self.start,
             'endMs': self.end,
@@ -210,3 +211,31 @@ class FillHistory:
                 reverse=True,
             ),
         }
+
+
+class FillHistory(History):
+    kind = 'fills'
+
+    @staticmethod
+    def _key(record: Row) -> tuple[str, str]:
+        return text(record['ordId']), identifier(text(record['tradeId']))
+
+    def report(self, *, sort_by: str | None = None) -> Row:
+        units = {text(i['quantityUnit']) for i in self.data.values()}
+        return super().report(sort_by=sort_by) | {
+            'quantityUnit': next(iter(units), 'base') if len(units) <= 1 else None,
+        }
+
+
+class OrderHistory(History):
+    kind = 'orders'
+
+    @staticmethod
+    def _key(record: Row) -> tuple[str, str]:
+        if record.get('side') not in ('buy', 'sell') or record.get('state') in (None, 'unknown'):
+            raise ValueError('Unknown spot order side or status')
+        done = number(record.get('accFillSz'))
+        size = number(record.get('sz'))
+        if record.get('quantityUnit') == 'base' and done > size:
+            raise ValueError('Executed more than the original spot order')
+        return text(record['ordId']), ''

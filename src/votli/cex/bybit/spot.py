@@ -65,7 +65,7 @@ def normalize(item: Row, symbol: str) -> Row:
         states=STATES,
         validate=identifier,
         unit=unit,
-        extra='price orderType timeInForce marketUnit cumExecValue avgPrice',
+        extra='price orderType timeInForce marketUnit cumExecValue avgPrice createdTime updatedTime',
     )
 
 
@@ -75,6 +75,7 @@ class BybitSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         fill_history=True,
+        order_history=True,
         recent_trades_limit=60,
         book_limit=1000,
         intervals=market.INTERVALS,
@@ -174,6 +175,40 @@ class BybitSpot(Spot):
         if isinstance(req, m.GetOrder) and not data:
             data = records.scoped(spot(await self.api.get('order/history', **params)), req.symbol)
         return [normalize(item, req.symbol) for item in data]
+
+    async def order_history(self, symbol: str) -> Row:
+        path = 'order/history'
+        archive = records.OrderHistory(symbol, '/v5/' + path, 'createdTime')
+        params: Row = {
+            'category': 'spot',
+            'symbol': symbol,
+            'orderFilter': 'Order',
+            'startTime': archive.start,
+            'endTime': archive.end - 1,
+            'limit': 50,
+        }
+        seen: set[str] = set()
+        excluded = 0
+        for _ in range(256):
+            page = await self.api.get(path, **params)
+            items = records.scoped(spot(page), symbol)
+            if len(items) > 50:
+                raise ValueError('Oversized Bybit order page')
+            for item in items:
+                if item.get('isLeverage') == '1':
+                    excluded += 1
+                    continue
+                archive.add(normalize(item, symbol))
+            cursor = next_cursor(page, seen)
+            if not cursor:
+                return archive.report() | {
+                    'scope': 'Order',
+                    'excluded': excluded,
+                    'warning': 'Margin orders excluded. Order history can lag. Check realtime orders for current status.',
+                }
+            params['cursor'] = cursor
+            await sleep(0.1)
+        raise ValueError('Incomplete Bybit spot order history')
 
     async def fill_history(self, symbol: str) -> Row:
         path = 'execution/list'
