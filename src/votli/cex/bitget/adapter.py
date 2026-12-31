@@ -6,6 +6,7 @@ from votli.cex.bitget import market, read
 from votli.cex.bitget.client import Client
 from votli.cex.bitget.settings import NativeSettings
 from votli.cex.bitget.trade import BitgetOrders
+from votli.cex.bitget.trigger import NativeTrigger
 from votli.cex.rest import identifier
 from votli.cex.runtime import emit
 
@@ -13,6 +14,7 @@ from votli.cex.runtime import emit
 class Bitget(CEX):
     name = 'bitget'
     settings = NativeSettings
+    trigger = NativeTrigger
     capabilities = m.Capabilities(
         position_mode_scope='product',
         position_mode_reference=True,
@@ -47,6 +49,7 @@ class Bitget(CEX):
                 m.GetFills,
                 m.GetFillHistory,
                 m.PlaceOrder,
+                m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.AmendOrder,
                 m.CancelOrder,
@@ -62,6 +65,8 @@ class Bitget(CEX):
         position_modes=('hedge', 'one-way'),
         market_order=True,
         limit_order=True,
+        trigger_direction='inferred',
+        trigger_filter=True,
         post_only=True,
         reduce_only=True,
         hedge_reduce_only_via='trade-side',

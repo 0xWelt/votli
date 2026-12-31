@@ -1,0 +1,43 @@
+from typing import TYPE_CHECKING
+
+from votli.cex.gate.client import ORIGIN, PREFIX
+from votli.cex.gate.read import order_id
+from votli.cex.gate.trade import GateOrders, reject
+from votli.cex.orders import Ack, amount
+from votli.cex.rest import Call, row
+from votli.cex.trigger import CheckedTrigger
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+
+
+class NativeTrigger(CheckedTrigger[GateOrders]):
+    def __init__(self, req: m.PlaceTriggerOrder):
+        super().__init__(req)
+        self.orders = GateOrders(self.child)
+        self.client_id = None
+        self.payload = {
+            'initial': {
+                'contract': self.symbol,
+                'amount': ('-' if req.side == 'sell' else '') + amount(req.quantity),
+                'price': amount(req.price) if req.price is not None else '0',
+                'tif': 'ioc' if req.order_type == 'market' else 'gtc',
+                'reduce_only': req.action == 'close',
+            },
+            'trigger': {
+                'strategy_type': 0,
+                'price_type': 1 if self.mark else 0,
+                'price': self.trigger,
+                'rule': 1 if self.up else 2,
+            },
+        }
+
+    async def send(self) -> Ack:
+        status, raw = await Call(PREFIX + 'price_orders', method='POST', payload=self.payload).send(
+            ORIGIN, self.orders.api.sign
+        )
+        data = row(raw)
+        if status == 201 and not data.get('label'):
+            return Ack('accepted', order_id(data))
+        return reject(data.get('label')) if 400 <= status < 500 else Ack()

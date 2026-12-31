@@ -209,6 +209,8 @@ class GateOrders(Orders):
                 )
                 if detail['status'] != 'open':
                     raise ValueError('Gate order no longer open')
+                if isinstance(req, m.CancelAlgoOrder) and req.trigger and detail.get('order_type'):
+                    raise ValueError('Not an independent Gate trigger')
                 targets.append(detail)
         if (
             isinstance(req, m.AmendOrder)

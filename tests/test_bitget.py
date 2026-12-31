@@ -152,10 +152,15 @@ def test_scoped_reads(
 
 def test_pending_and_pagination(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     api.login()
-    api.reply(reply({'entrustedList': [ORDER]}), reply({'entrustedList': [PLAN]}))
+    api.reply(
+        reply({'entrustedList': [ORDER]}),
+        reply({'entrustedList': [PLAN]}),
+        reply({'entrustedList': [PLAN | {'orderId': '124', 'planType': 'normal_plan'}]}),
+    )
     assert run(PREFIX + 'trade get-open-orders --symbol BTCUSDT', '') == 0
-    assert len(json.loads(capsys.readouterr().out)['data']) == 2
-    assert api.params()['planType'] == ['profit_loss']
+    assert len(json.loads(capsys.readouterr().out)['data']) == 3
+    assert api.params(-2)['planType'] == ['profit_loss']
+    assert api.params()['planType'] == ['normal_plan']
     page = reply({'fillList': [ORDER] * 100, 'endId': '1'})
     api.reply(page, page)
     assert run(PREFIX + 'trade get-fill-history --symbol BTCUSDT', '') == 1

@@ -153,6 +153,14 @@ async def check_prices(item: Row) -> None:
 
 async def existing(args: m.AmendAlgoOrder | m.CancelAlgoOrder, auth: okx.Auth) -> Row:
     old = await detail(args.symbol, auth, algoId=args.algo_id)
+    if isinstance(args, m.CancelAlgoOrder) and args.trigger:
+        if (
+            old.get('state') != 'live'
+            or old.get('ordType') != 'trigger'
+            or old.get('posSide') not in (('net',) if args.one_way else ('long', 'short'))
+        ):
+            raise ValueError('Expected a pending OKX trigger')
+        return old
     if (
         old.get('state') != 'live'
         or old['ordType'] not in ('conditional', 'oco')
@@ -193,7 +201,7 @@ def verify_pending(current: Row, snapshot: Row) -> None:
 
 
 async def check_capacity(
-    args: m.PlaceAlgoOrder, auth: okx.Auth, item: Row, old: Row | None
+    args: m.PlaceAlgoOrder | m.PlaceTriggerOrder, auth: okx.Auth, item: Row, old: Row | None
 ) -> None:
     orders = await pending(args.symbol, auth)
     if full_groups(orders, 100):

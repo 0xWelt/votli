@@ -10,6 +10,7 @@ from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import instrument, product_terms, protection
 from votli.cex.okx.settings import NativeSettings
+from votli.cex.okx.trigger import NativeTrigger
 from votli.cex.runtime import (
     RejectedError,
     client_id,
@@ -364,6 +365,7 @@ async def trade(args: m.WriteRequest) -> int:
 class OKX(CEX):
     name = 'okx'
     settings = NativeSettings
+    trigger = NativeTrigger
     capabilities = m.Capabilities(
         position_mode_scope='account',
         position_mode_reference=False,
@@ -391,6 +393,7 @@ class OKX(CEX):
                 m.GetPositionHistory,
                 m.GetBills,
                 m.PlaceOrder,
+                m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.PlaceLadder,
                 m.GetOrder,
@@ -413,6 +416,7 @@ class OKX(CEX):
         position_modes=('hedge', 'one-way'),
         market_order=True,
         limit_order=True,
+        trigger_direction='inferred',
         post_only=True,
         reduce_only=True,
         hedge_reduce_only_via='position-side',

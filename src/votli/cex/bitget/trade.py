@@ -100,6 +100,8 @@ class BitgetOrders(Orders):
 
     def __init__(self, req: m.WriteRequest):
         super().__init__(req)
+        if isinstance(req, m.CancelAlgoOrder) and req.trigger:
+            self.lookup_suffix = ' --trigger'
         self.data: Row = {'productType': PRODUCT, 'symbol': self.symbol, 'marginCoin': 'USDT'}
         leg = self.items[0]
         if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
@@ -191,19 +193,22 @@ class BitgetOrders(Orders):
             raise ValueError('Insufficient position')
 
     async def check_order(self, oid: str) -> None:
+        trigger = isinstance(self.req, m.CancelAlgoOrder) and self.req.trigger
         current = await read.detail(
-            self.api, self.symbol, algo=self.algo, order_id=oid, active_only=True
+            self.api, self.symbol, algo=self.algo, order_id=oid, active_only=True, trigger=trigger
         )
         if current.get('posMode') != self.mode:
             raise ValueError('Unexpected order mode')
         if self.algo:
             kind = current.get('planType')
-            if kind not in ('profit_plan', 'loss_plan') or current.get('planStatus') not in (
+            if kind not in (
+                ('normal_plan',) if trigger else ('profit_plan', 'loss_plan')
+            ) or current.get('planStatus') not in (
                 'live',
                 'not_trigger',
             ):
                 raise UnsupportedError(
-                    'Expected a pending fixed-size stop', capability='fixed_stop'
+                    'Expected a pending plan of the requested kind', capability='fixed_stop'
                 )
             if isinstance(self.req, m.CancelAlgoOrder):
                 self.data['planType'] = kind

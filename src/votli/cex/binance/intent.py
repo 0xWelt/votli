@@ -14,7 +14,7 @@ CAUTION = {
     'batch': '每笔均无附带保护。交易所并发处理，可能部分受理或成交，不回滚。',
     'amend': '仅改普通限价开仓单。交易所会重新排队，状态变化可能使原单撤销。',
     'cancel': '仅撤指定普通委托，已成交部分无法撤销。',
-    'cancel-algo': '仅撤指定条件平仓策略，可能失去已有保护。',
+    'cancel-algo': '仅撤指定条件单，可能失去已有保护。',
     'close': '仅按指定数量平仓，不会调整任何其他订单。',
     'protect': '单个独立条件单，触发后市价平仓。没有 OCO 关系，也不绑定某一笔开仓。',
 }
@@ -96,7 +96,13 @@ def targets(args: m.WriteRequest) -> list[Row]:
     if isinstance(args, m.PlaceAlgoOrder):
         return [protect(args)]
     if isinstance(args, m.CancelAlgoOrder):
-        return [{'instId': symbol, 'algoId': identifier(args.algo_id)}]
+        return [
+            {
+                'instId': symbol,
+                'algoId': identifier(args.algo_id),
+                **({'trigger': True} if args.trigger else {}),
+            }
+        ]
     if isinstance(args, m.CancelOrder):
         if not 1 <= len(args.order_ids) <= 10:
             raise UnsupportedError('一次只能原生撤销 1 至 10 笔普通委托，不拆分')

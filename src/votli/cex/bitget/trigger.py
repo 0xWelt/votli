@@ -1,0 +1,25 @@
+from typing import TYPE_CHECKING
+
+from votli.cex.bitget.trade import BitgetOrders
+from votli.cex.trigger import CheckedTrigger
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+
+
+class NativeTrigger(CheckedTrigger[BitgetOrders]):
+    def __init__(self, req: m.PlaceTriggerOrder):
+        super().__init__(req)
+        self.orders = BitgetOrders(self.child)
+        self.client_id = self.orders.items[0].client_id
+        self.orders.endpoint = 'place-plan-order'
+        self.payload = self.orders.data
+        self.payload.pop('force', None)
+        self.payload.update(
+            planType='normal_plan',
+            triggerPrice=self.trigger,
+            triggerType='mark_price' if self.mark else 'fill_price',
+        )
+        if req.one_way:
+            self.payload['reduceOnly'] = 'yes' if req.action == 'close' else 'no'

@@ -1,0 +1,98 @@
+from typing import TYPE_CHECKING
+from urllib.parse import parse_qsl
+
+from votli.cex.binance import client as api
+from votli.cex.binance import fields, intent, market, preflight, receipt
+from votli.cex.common import Row, positive
+from votli.cex.orders import Ack
+from votli.cex.runtime import UnsupportedError
+from votli.cex.trigger import Trigger
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+    from votli.envfile import BinanceAuth
+
+
+class NativeTrigger(Trigger):
+    auth: BinanceAuth
+
+    def __init__(self, req: m.PlaceTriggerOrder):
+        super().__init__(req)
+        self.item = intent.ordinary(self.child, req.quantity, req.price)
+        self.stop = self.up == (req.side == 'buy')
+        self.kind = ('STOP' if self.stop else 'TAKE_PROFIT') + (
+            '_MARKET' if req.price is None else ''
+        )
+        self.params: Row = {
+            'algo_type': 'CONDITIONAL',
+            'symbol': self.symbol,
+            'side': req.side.upper(),
+            'position_side': 'BOTH' if req.one_way else req.position_side.upper(),
+            'type': self.kind,
+            'quantity': self.item['sz'],
+            'trigger_price': self.trigger,
+            'client_algo_id': self.client_id,
+            'working_type': 'MARK_PRICE' if self.mark else 'CONTRACT_PRICE',
+        }
+        if req.one_way and req.action == 'close':
+            self.params['reduce_only'] = 'true'
+        if req.price is not None:
+            self.params.update(price=self.item['px'], time_in_force='GTC')
+        self.payload = dict(parse_qsl(api.encode(self.params)))
+
+    async def check(self) -> str:
+        terms = await market.check(self.symbol, self.req.action, [self.item])
+        types = terms['orderTypes']
+        if not isinstance(types, list) or self.kind not in types:
+            raise UnsupportedError('Missing Binance trigger type', capability='trigger_order_type')
+        market.grid(self.trigger, terms['minPrice'], terms['maxPrice'], terms['tickSize'])
+        if self.mark and 'markPrice' in terms:
+            return self.check_direction(terms['markPrice'])
+        tick = await market.quote(self.symbol, api.MARK if self.mark else api.PRICE)
+        return self.check_direction(tick['markPrice' if self.mark else 'price'])
+
+    async def prepare(self) -> None:
+        from votli.cex.binance.adapter import credentials
+
+        self.auth = credentials('Binance')
+        await preflight.verify_mode(
+            self.auth, self.symbol, self.req.margin_mode, one_way=self.req.one_way
+        )
+        if self.req.action == 'close':
+            await preflight.capacity(self.auth, self.symbol, self.item)
+        elif self.req.one_way:
+            await preflight.check_net_entry(self.auth, self.symbol, self.item)
+
+    async def send(self) -> Ack:
+        response = await api.request(api.PROTECT, self.auth, **self.params)
+        data = api.row(response.data)
+        if receipt.rejected(data, response.status):
+            return Ack('rejected', code=str(data['code']))
+        if response.status != 200 or data.get('symbol') != self.symbol or 'code' in data:
+            return Ack()
+        actual = fields.order(data, strategy=True)
+        leg = 'sl' if self.stop else 'tp'
+        if (
+            actual.get('algoClOrdId') != self.client_id
+            or actual['state'] != 'live'
+            or 'actualOrdId' in actual
+            or actual['ordType'] != self.kind.lower()
+            or actual['closePosition']
+            or actual.get('priceProtect') is not False
+            or any(actual[k] != self.item[k] for k in ('side', 'posSide'))
+            or positive(actual['sz']) != positive(self.req.quantity)
+            or actual[leg + 'TriggerPxType'] != self.req.trigger_type
+            or positive(actual[leg + 'TriggerPx']) != positive(self.trigger)
+            or (
+                self.req.price is not None
+                and (
+                    positive(actual[leg + 'OrdPx']) != positive(self.req.price)
+                    or actual.get('timeInForce') != 'GTC'
+                )
+            )
+            or (self.req.one_way and actual['reduceOnly'] != (self.req.action == 'close'))
+            or (self.req.action == 'open' and actual['reduceOnly'])
+        ):
+            return Ack()
+        return Ack('accepted', str(actual['algoId']))

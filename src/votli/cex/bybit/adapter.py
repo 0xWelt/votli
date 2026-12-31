@@ -6,6 +6,7 @@ from votli.cex.bybit import market, read
 from votli.cex.bybit.client import Client
 from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import BybitOrders
+from votli.cex.bybit.trigger import NativeTrigger
 from votli.cex.rest import identifier
 from votli.cex.runtime import emit
 
@@ -13,6 +14,7 @@ from votli.cex.runtime import emit
 class Bybit(CEX):
     name = 'bybit'
     settings = NativeSettings
+    trigger = NativeTrigger
     capabilities = m.Capabilities(
         position_mode_scope='symbol',
         position_mode_reference=False,
@@ -47,6 +49,7 @@ class Bybit(CEX):
                 m.GetFills,
                 m.GetFillHistory,
                 m.PlaceOrder,
+                m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.AmendOrder,
                 m.CancelOrder,
@@ -64,6 +67,7 @@ class Bybit(CEX):
         market_order=True,
         partial_amend=True,
         limit_order=True,
+        trigger_direction='explicit',
         post_only=True,
         reduce_only=True,
         hedge_reduce_only_via='flag',
