@@ -506,3 +506,73 @@ def test_bulk_cancel(
     assert api.body() == {'order_ids': [OID, second]}
     assert [m for m, *_ in api.calls] == ['GET', 'GET', 'GET', 'POST']
     verify(api, key)
+
+
+@pytest.mark.parametrize('cmd', [BUY, LIMIT.replace('sell', 'buy')])
+@pytest.mark.parametrize('case', ['accepted', 'timeout'])
+def test_spot_bracket(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    cmd: str,
+    case: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    blocked = case == 'timeout'
+    api.reply(
+        *([SPEC, SPEC] if cmd == BUY else [SPEC]),
+        TimeoutError() if blocked else {'success': True, 'success_response': SUCCESS},
+    )
+    assert run(cmd + ' --bracket 110 90') == (6 if blocked else 0)
+    data = json.loads(capsys.readouterr().out)
+    assert data['events'][0]['protection'] == 'bracket'
+    assert data['protectionVerified'] is False
+    assert 'repricing' in data['events'][0]['warning']
+    assert sum(c[0] == 'POST' for c in api.calls) == 1
+    assert api.body()['attached_order_configuration'] == {
+        'trigger_bracket_gtc': {'limit_price': '110', 'stop_trigger_price': '90'}
+    }
+    verify(api, key)
+
+
+def test_invalid_bracket(api: Wire) -> None:
+    for cmd in (
+        LIMIT,
+        LIMIT.replace('sell', 'buy') + ' --post-only',
+        LIMIT.replace('sell', 'buy') + ' --time-in-force ioc',
+    ):
+        assert run(cmd + ' --bracket 110 90') == 3
+    for args in ('90 110', '110 100', '110', '110 90 --sl 80', '110 90 --tp-type last'):
+        with pytest.raises(SystemExit):
+            run(LIMIT.replace('sell', 'buy') + ' --bracket ' + args)
+    assert (
+        run(BUY.replace('coinbase', 'okx').replace('BTC-USD', 'BTC-USDT') + ' --bracket 110 90')
+        == 3
+    )
+    assert run(BUY + ' --tp 110 --sl 90') == 3
+    assert not api.calls
+    api.reply(SPEC, SPEC, SPEC)
+    assert run(BUY + ' --bracket 105.01 90') == 1
+    assert run(BUY + ' --bracket 99 89') == 1
+    assert len(api.calls) == 3
+
+
+def test_bracket_details(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = ORDER | {
+        'attached_order_id': CID,
+        'attached_order_configuration': {
+            'trigger_bracket_gtc': {
+                'limit_price': '110',
+                'stop_trigger_price': '90',
+                'private': 'sensitive',
+            }
+        },
+    }
+    api.reply({'order': report})
+    assert run(S + 'trade get-order --symbol BTC-USD --order-id ' + OID, '') == 0
+    item = json.loads(capsys.readouterr().out)['data'][0]
+    assert item['hasAttached'] is True
+    assert item['attached_order_id'] == CID
+    assert item['bracket'] == {'limit_price': '110', 'stop_trigger_price': '90'}
+    verify(api, key)

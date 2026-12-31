@@ -55,13 +55,16 @@ class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, m.FixedProtection):
     quantity: m.Amount
     unit: Unit
     price: m.Amount | None = None
+    bracket: tuple[m.Amount, m.Amount] | None = None
 
     @property
     def attached(self) -> bool:
-        return self.tp is not None or self.sl is not None
+        return self.tp is not None or self.sl is not None or self.bracket is not None
 
     def check_triggers(self, reference: object) -> None:
-        high, low = (self.tp, self.sl) if self.side == 'buy' else (self.sl, self.tp)
+        high, low = self.bracket or (
+            (self.tp, self.sl) if self.side == 'buy' else (self.sl, self.tp)
+        )
         upper = positive(high) if high is not None else None
         lower = positive(low) if low is not None else None
         ref = positive(reference) if reference is not None else None
@@ -73,6 +76,8 @@ class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, m.FixedProtection):
     def validate_order(self) -> None:
         positive(self.quantity)
         self.validate_legs()
+        if self.bracket and (self.tp is not None or self.sl is not None):
+            raise ValueError('Choose a native bracket or explicit trigger legs')
         if (self.tp_type and self.tp is None) or (self.sl_type and self.sl is None):
             raise ValueError('A trigger source needs the corresponding exit')
         self.check_triggers(self.price)
@@ -140,10 +145,23 @@ class Capabilities(m.Capabilities):
     amend_reduction_only: bool = False
     attached_time_in_force: tuple[m.TimeInForce, ...] = ()
     attached_limit_required: bool = False
+    buy_bracket: bool = False
     attached_market_buy_units: tuple[Unit, ...] = ()
     attached_market_sell_units: tuple[Unit, ...] = ()
 
     def check_exits(self, order: PlaceOrder) -> None:
+        if order.bracket:
+            if (
+                not self.buy_bracket
+                or order.side != 'buy'
+                or order.post_only
+                or order.time_in_force not in ('gtc', None)
+            ):
+                raise UnsupportedError(
+                    'Bracket requires a cash market buy or a taker-eligible GTC limit buy',
+                    capability='buy_bracket',
+                )
+            return
         if not self.attached_protection:
             raise UnsupportedError(
                 'No native attached cash exits', capability='attached_protection'
@@ -282,7 +300,7 @@ class Instrument(m.Model):
         kind = 'LIMIT_MAKER' if order.post_only else order.order_type.upper()
         if order.side not in self.sides or kind not in self.order_types:
             raise UnsupportedError('Unsupported spot instrument or side', capability='instrument')
-        for price in (order.tp, order.sl, order.tp_limit, order.sl_limit):
+        for price in (order.tp, order.sl, order.tp_limit, order.sl_limit, *(order.bracket or ())):
             if price is not None:
                 within(positive(price), self.price_min, self.price_max, self.price_tick)
         qty = positive(order.quantity)
