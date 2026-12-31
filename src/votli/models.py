@@ -534,6 +534,44 @@ class PlaceAlgoOrder(Single, FixedProtection):
     action: ClassVar[str] = 'protect'
 
 
+class PlaceBatchAlgoOrders(Directional):
+    action: ClassVar = 'batch-algo'
+    trigger_type: Literal['last', 'mark'] = 'last'
+    order: tuple[tuple[Amount, ...], ...]
+
+    def values(self) -> tuple[Amount, ...]:
+        return tuple(row[2] for row in self.order if len(row) >= 3)
+
+    def stops(self) -> tuple[PlaceAlgoOrder, ...]:
+        if len(self.order) < 2:
+            raise ValueError('Specify at least two independent stops')
+        result = []
+        for row in self.order:
+            if len(row) not in (3, 4) or row[0] not in ('tp', 'sl'):
+                raise ValueError('Expected tp|sl TRIGGER QUANTITY [LIMIT]')
+            tp = row[0] == 'tp'
+            limit = row[3] if len(row) == 4 else None
+            positive(row[1])
+            positive(row[2])
+            item = PlaceAlgoOrder(
+                symbol=self.symbol,
+                position_mode=self.position_mode,
+                position_side=self.position_side,
+                margin_mode=self.margin_mode,
+                quantity=row[2],
+                unit=self.unit,
+                tp=row[1] if tp else None,
+                sl=None if tp else row[1],
+                tp_limit=limit if tp else None,
+                sl_limit=None if tp else limit,
+                tp_type=self.trigger_type if tp else None,
+                sl_type=None if tp else self.trigger_type,
+            )
+            item.validate_legs()
+            result.append(item)
+        return tuple(result)
+
+
 class AmendAlgoOrder(PlaceAlgoOrder):
     action: ClassVar[str] = 'amend-algo'
     algo_id: str
@@ -623,6 +661,7 @@ class Capabilities(Model):
     partial_amend: bool = False
     algo_client_lookup: bool = False
     amend_replaces_order: bool = False
+    algo_batch_limit: int = Field(default=0, ge=0)
     amend_batch_limit: int = Field(default=0, ge=0)
     batch_limit: int = Field(default=0, ge=0)
     close_position_method: (
@@ -663,8 +702,8 @@ class Capabilities(Model):
             _need(request.order_kind in self.cancel_all_kinds, 'cancel_all_kinds')
         elif isinstance(request, CancelOrder):
             _need(len(request.order_ids) <= self.cancel_limit, 'cancel_limit')
-        elif isinstance(request, PlaceAlgoOrder):
-            self._check_protection(request)
+        elif isinstance(request, (PlaceAlgoOrder, PlaceBatchAlgoOrders)):
+            self._check_stops(request)
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
             _need(self.algo_client_lookup, 'algo_client_lookup')
 
@@ -723,6 +762,14 @@ class Capabilities(Model):
         elif isinstance(request, GetCandles):
             _need(request.interval in self.candle_intervals, 'candle_interval')
             _need(request.limit <= self.candle_limit, 'candle_limit')
+
+    def _check_stops(self, req: PlaceAlgoOrder | PlaceBatchAlgoOrders) -> None:
+        if isinstance(req, PlaceBatchAlgoOrders):
+            _need(len(req.order) <= self.algo_batch_limit, 'algo_batch_limit')
+            for stop in req.stops():
+                self._check_protection(stop)
+        else:
+            self._check_protection(req)
 
     def _check_protection(self, request: PlaceAlgoOrder) -> None:
         if request.tp is not None and request.sl is not None:

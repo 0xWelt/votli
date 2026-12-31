@@ -160,6 +160,7 @@ class Trade(Module):
     amend_batch_orders = Operation(m.AmendBatchOrders)
     amend_order = Operation(m.AmendOrder)
     cancel_order = Operation(m.CancelOrder)
+    place_batch_algo_orders = Operation(m.PlaceBatchAlgoOrders)
     place_algo_order = Operation(m.PlaceAlgoOrder)
     get_algo_order = Operation(m.GetAlgoOrder)
     get_open_algo_orders = Operation(m.GetOpenAlgoOrders)
@@ -174,6 +175,7 @@ class NativeBatch(Protocol):
 
 
 class Perpetual(CEX):
+    algo_batch: ClassVar[Callable[[m.PlaceBatchAlgoOrders], NativeBatch]]
     amend_batch: ClassVar[Callable[[m.AmendBatchOrders], NativeBatch]]
     settings: ClassVar[type[Settings]]
     cancellation: ClassVar[type[CancelAll]]
@@ -327,6 +329,8 @@ class Perpetual(CEX):
         return {'instId': spec.symbol, 'estimate': True, 'data': [await self._max_size(request)]}
 
     async def _trade_action(self, request: m.Request) -> int:
+        if isinstance(request, m.PlaceBatchAlgoOrders):
+            return await type(self).algo_batch(request).run()
         if isinstance(request, m.AmendBatchOrders):
             return await type(self).amend_batch(request).run()
         if isinstance(request, m.ClosePosition):

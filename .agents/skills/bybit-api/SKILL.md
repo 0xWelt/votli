@@ -32,3 +32,5 @@ Check category and symbol when reading [fee rates](https://bybit-exchange.github
 [Trading stop](https://bybit-exchange.github.io/docs/v5/position/trading-stop) sets `trailingStop` by distance in Full mode. Zero means cancellation, never send zero on creation.
 
 [Batch amendments](https://bybit-exchange.github.io/docs/v5/order/batch-amend) for linear perpetuals use up to 20 distinct orders. Check each acknowledgement and final status.
+
+[V5 batch creation](https://bybit-exchange.github.io/docs/v5/order/batch-place) accepts conditional parameters. For a single linear symbol, [active conditional orders](https://bybit-exchange.github.io/docs/v5/order/create-order) are limited to ten. Always verify asynchronous acceptance.

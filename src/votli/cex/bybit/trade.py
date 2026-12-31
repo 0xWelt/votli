@@ -138,13 +138,13 @@ def amendment(symbol: str, leg: Leg) -> Row:
     return payload
 
 
-class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
+class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders]):
     venue = 'bybit'
     instrument = staticmethod(market.instrument)
     ticker = staticmethod(market.ticker)
     api: Client
 
-    def __init__(self, req: m.WriteRequest | m.AmendBatchOrders):
+    def __init__(self, req: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders):
         super().__init__(req)
         leg = self.items[0]
         path = 'order/create'
@@ -153,6 +153,15 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
         elif isinstance(req, m.PlaceBatchOrders):
             path = 'order/create-batch'
             payload = {'request': [order(req, i) for i in self.items]}
+        elif isinstance(req, m.PlaceBatchAlgoOrders):
+            path = 'order/create-batch'
+            if len({i.client_id for i in self.items}) != len(self.items):
+                raise ValueError('Duplicate client reference')
+            payload = {
+                'request': [
+                    stop(change, i)[1] for change, i in zip(req.stops(), self.items, strict=True)
+                ]
+            }
         elif isinstance(req, m.PlaceAlgoOrder):
             path, payload = stop(req, leg)
             if path == 'position/trading-stop':
@@ -174,6 +183,35 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
         else:
             raise UnsupportedError(req.operation)
         self.call = Call('/v5/' + path, method='POST', payload={'category': 'linear'} | payload)
+
+    def preview(self, terms: Row) -> Row:
+        plan = super().preview(terms)
+        if isinstance(self.req, m.PlaceBatchAlgoOrders):
+            plan.update(
+                orders=row(self.call.payload)['request'],
+                protectionVerified=False,
+                linked=False,
+                warning='Independent reduce-only conditions. No sibling cancellation. Verify each order separately.',
+            )
+        return plan
+
+    async def check(self) -> Row:
+        req = self.req
+        if not isinstance(req, m.PlaceBatchAlgoOrders):
+            return await super().check()
+        spec = await market.instrument(self.symbol)
+        tick = await market.ticker(self.symbol)
+        last = positive(tick.get('lastPrice'))
+        mark = positive(tick.get('markPrice'))
+        for change, item in zip(req.stops(), self.items, strict=True):
+            item.check_size(spec, market=not change.has_limits, close=True, reference=last)
+            item.check_prices(
+                req.position_side, last, mark, tp_type=change.tp_type, sl_type=change.sl_type
+            )
+            for price in (change.tp_limit, change.sl_limit):
+                if price is not None and positive(price) % spec.price_tick:
+                    raise ValueError('Off-grid conditional limit price')
+        return {'instrument': spec.model_dump(mode='json'), 'ticker': tick}
 
     async def prepare(self) -> None:
         req = self.req
@@ -204,11 +242,13 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
                     raise ValueError('Opposite Bybit net position')
                 if match.get('isReduceOnly') is not False:
                     raise ValueError('No new exposure permitted')
-            elif match.get('side') != (
-                'Buy' if req.position_side == 'long' else 'Sell'
-            ) or positive(self.items[0].quantity) > positive(match.get('size')):
+            elif match.get('side') != ('Buy' if req.position_side == 'long' else 'Sell') or sum(
+                positive(item.quantity) for item in self.items
+            ) > positive(match.get('size')):
                 raise ValueError('Position side or quantity mismatch')
         await self.check_existing()
+        if isinstance(req, m.PlaceBatchAlgoOrders):
+            await self.check()
 
     async def check_existing(self) -> None:
         req = self.req

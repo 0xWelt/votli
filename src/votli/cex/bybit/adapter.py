@@ -67,6 +67,7 @@ class Bybit(Perpetual):
                 m.AmendOrder,
                 m.CancelOrder,
                 m.CancelAllOrders,
+                m.PlaceBatchAlgoOrders,
                 m.PlaceAlgoOrder,
                 m.AmendAlgoOrder,
                 m.CancelAlgoOrder,
@@ -76,6 +77,8 @@ class Bybit(Perpetual):
         position_history_kind='closed_pnl',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=200,
+        # V5 accepts 20 batch rows but allows only 10 active conditionals per symbol.
+        algo_batch_limit=10,
         amend_batch_limit=20,
         trailing_scope='position',
         trailing_callbacks=('distance',),
@@ -109,6 +112,7 @@ class Bybit(Perpetual):
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
     amend_batch = BybitOrders
+    algo_batch = BybitOrders
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
