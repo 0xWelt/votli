@@ -36,3 +36,5 @@ The [coin swap order API](https://www.htx.com/en-us/opend/newApiPages/?id=5d519e
 Use [V5](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19588768fe7) with a dated contract for cross USDT futures. For [coin delivery](https://www.htx.com/en-us/opend/newApiPages/?id=28c30d8e-77ae-11ed-9966-0242ac110003) pass the exact contract code. The [account](https://www.htx.com/en-us/opend/newApiPages/?id=28c3070c-77ae-11ed-9966-0242ac110003) spans several expiries, so filter positions and order records by the full contract code.
 
 Page [cash matches](https://huobiapi.github.io/docs/spot/v1/en/#get-the-trade-history) over at most 48 hours with the internal record ID. Exclude non-spot sources after pagination.
+
+[Search historical orders](https://huobiapi.github.io/docs/spot/v1/en/#search-historical-orders) in windows up to 48 hours. Match the working cash account before reporting a terminal order. Canceled API orders have only two hours of retention.

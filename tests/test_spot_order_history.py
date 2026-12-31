@@ -15,6 +15,7 @@ from votli import create_exchange
 from votli.cex.spot import records
 
 from tests import spot_fixtures as fx
+from tests import test_htx as ht
 from tests import test_kucoin as ku
 from tests import test_mexc as mx
 from tests.helpers import run
@@ -337,4 +338,125 @@ def test_foreign_and_invalid(
     api.login()
     api.reply(page)
     assert run(cmd + ' --export-dir .', '') == 1
+    assert not list(Path().glob('*.json'))
+
+
+def gate_order(i: int) -> Row:
+    return fx.record('gate') | {
+        'id': str(i),
+        'status': 'closed',
+        'finish_as': 'ioc',
+        'filled_amount': '0.2',
+        'create_time_ms': START - 1000,
+        'update_time_ms': END - i,
+        'user': 'sensitive',
+    }
+
+
+def test_gate_finished(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = private(monkeypatch, 'gate')
+    api.reply(
+        [gate_order(i) for i in range(1, 101)],
+        [
+            gate_order(101)
+            | {
+                'finish_as': 'filled',
+                'filled_amount': '0.5',
+                'update_time_ms': str(START) + '.458',
+            },
+            gate_order(102) | {'update_time_ms': END},
+        ],
+    )
+    assert run(command('gate'), '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 101
+    assert report['scope'] == 'finished'
+    assert 'sensitive' not in str(report)
+    assert report['sourceWindow'] == 'order_end_time'
+    assert report['data'][0]['state'] == 'canceled'
+    assert report['data'][0]['accFillSz'] == '0.2'
+    assert report['data'][-1]['state'] == 'filled'
+    assert report['data'][-1]['endedMs'] == START
+    assert api.params(1)['page'] == ['2']
+    assert api.params(1)['account'] == ['spot']
+    assert api.params(1)['status'] == ['finished']
+    assert api.params(1)['currency_pair'] == ['BTC_USDT']
+    assert api.params(1)['from'] == [str(START // 1000)]
+
+
+HT_ORDERS = ht.S + 'trade get-order-history --symbol BTCUSDT'
+
+
+def ht_order(i: int) -> Row:
+    return ht.SO | {
+        'id': i,
+        'type': 'buy-market',
+        'state': 'partial-canceled',
+        'amount': '1',
+        'field-amount': '3.25',
+        'created-at': START + i,
+        'user-id': 'sensitive',
+    }
+
+
+def test_htx_sliced_orders(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'htx', 'api.huobi.pro')
+    api.login()
+    block = [ht_order(i) for i in range(101, 1, -1)]
+    api.reply(
+        ht.ok([ht.ACCOUNT]),
+        ht.ok(block),
+        ht.ok([block[-1], ht_order(1)]),
+        ht.ok([]),
+        ht.ok([]),
+        ht.ok([ht_order(102) | {'account-id': 999, 'created-at': END - 1}]),
+    )
+    assert run(HT_ORDERS, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 101
+    assert report['excluded'] == 1
+    assert 'sensitive' not in str(report)
+    assert 'account-id' not in str(report)
+    assert report['data'][0]['quantityUnit'] == 'quote'
+    assert report['data'][0]['state'] == 'canceled'
+    assert report['data'][0]['accFillSz'] == '3.25'
+    assert api.params(2)['from'] == ['2']
+    assert api.params(2)['direct'] == ['next']
+    for i, day in enumerate([0, 0, 2, 4, 6], 1):
+        assert urlsplit(api.calls[i][1]).path == '/v1/order/orders'
+        assert api.params(i)['states'] == ['filled,partial-canceled,canceled']
+        assert api.params(i)['size'] == ['100']
+        assert api.params(i)['start-time'] == [str(START + day * DAY)]
+        assert api.params(i)['end-time'] == [str(min(END, START + (day + 2) * DAY) - 1)]
+
+
+@pytest.mark.parametrize(
+    'page',
+    [
+        [gate_order(1) | {'account': 'margin'}],
+        [gate_order(1) | {'status': 'open'}],
+        [gate_order(1) | {'finish_as': 'unknown'}],
+        [gate_order(1)] * 2,
+        [gate_order(1) | {'currency_pair': 'OTHER'}],
+        [gate_order(1) | {'update_time_ms': END + 1000}],
+    ],
+)
+def test_invalid_gate_closed(monkeypatch: pytest.MonkeyPatch, page: list[Row]) -> None:
+    api = private(monkeypatch, 'gate')
+    api.reply(page)
+    assert run(command('gate') + ' --export-dir .', '') == 1
+    assert not list(Path().glob('*.json'))
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [{'state': 'submitted'}, {'symbol': 'other'}, {'account-id': None}, {'created-at': END - 1}],
+)
+def test_invalid_htx_closed(monkeypatch: pytest.MonkeyPatch, changes: Row) -> None:
+    api = Wire(monkeypatch, 'htx', 'api.huobi.pro')
+    api.login()
+    api.reply(ht.ok([ht.ACCOUNT]), ht.ok([ht_order(1) | changes]))
+    assert run(HT_ORDERS + ' --export-dir .', '') == 1
     assert not list(Path().glob('*.json'))
