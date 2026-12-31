@@ -1,0 +1,163 @@
+"""Classic spot trading accounts and high-frequency order API."""
+
+from typing import TYPE_CHECKING
+
+from votli import models as m
+from votli.cex.common import Row, number, positive
+from votli.cex.kucoin import market
+from votli.cex.kucoin.client import Client, public
+from votli.cex.kucoin.read import fees
+from votli.cex.rest import Call, fields, identifier, row, rows, text
+from votli.cex.spot import models as s
+from votli.cex.spot import records
+from votli.cex.spot.base import Spot, supported
+
+
+if TYPE_CHECKING:
+    from votli.cex.orders import Ack
+
+
+ORDERS = '/api/v1/hf/orders'
+
+
+def status(item: Row) -> str:
+    done = number(item.get('dealSize'))
+    if item.get('active') is True:
+        return 'partially_filled' if done else 'live'
+    if item.get('active') is False:
+        if item.get('cancelExist') is True:
+            return 'canceled'
+        if done and item.get('cancelExist') is False:
+            return 'filled'
+    return 'unknown'
+
+
+class KuCoinSpot(Spot):
+    name = 'kucoin'
+    separator = '-'
+    validate_id = staticmethod(identifier)
+    _fees = staticmethod(fees)
+    capabilities = supported(
+        recent_trades_limit=100,
+        book_limit=100,
+        intervals=market.CASH,
+        limit=100,
+        buy=('base', 'quote'),
+        sell=('base', 'quote'),
+    )
+    api: Client
+
+    def authorize(self) -> None:
+        self.api = Client(spot=True)
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        if symbol:
+            return [row(await public('/api/v2/symbols/' + symbol, spot=True))]
+        return rows(await public('/api/v2/symbols', spot=True))
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        if entry.get('enableTrading') is not True:
+            raise ValueError('Unavailable KuCoin pair')
+        maximum = positive(entry.get('baseMaxSize'))
+        minimum = positive(entry.get('minFunds'))
+        return s.Instrument(
+            **cls.pair(entry, 'symbol', 'baseCurrency', 'quoteCurrency'),
+            price_tick=positive(entry.get('priceIncrement')),
+            step=positive(entry.get('baseIncrement')),
+            minimum=positive(entry.get('baseMinSize')),
+            market_max=maximum,
+            limit_max=maximum,
+            quote_step=positive(entry.get('quoteIncrement')),
+            min_notional=minimum,
+            market_min_notional=max(minimum, positive(entry.get('quoteMinSize'))),
+            market_max_notional=positive(entry.get('quoteMaxSize')),
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        data = row(await public('/api/v1/market/orderbook/level1', spot=True, symbol=symbol))
+        if data.get('symbol', symbol) != symbol:
+            raise ValueError('KuCoin spot ticker mismatch')
+        return {'lastPrice': text(data.get('price')), **fields(data, 'bestBid bestAsk time')}
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        return await market.candles(req.symbol, req.interval, req.limit, spot=True)
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        return await market.book(req, spot=True)
+
+    async def _trades(self, req: m.GetRecentTrades) -> Row:
+        return await market.trades(req, spot=True)
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        params = {'currency': asset.upper()} if asset else {}
+        items = rows(await self.api.get('/api/v1/accounts', type='trade', **params))
+        return [
+            {'asset': text(i.get('currency')), **fields(i, 'balance available holds')}
+            for i in items
+            if i.get('type') == 'trade' and (not asset or i.get('currency') == asset.upper())
+        ]
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        if isinstance(req, m.GetFills):
+            page = row(await self.api.get('/api/v1/hf/fills', symbol=req.symbol, limit=req.limit))
+            return [
+                records.fill(
+                    i,
+                    req.symbol,
+                    trade='tradeId',
+                    price='price',
+                    qty='size',
+                    side=text(i.get('side')),
+                    validate=identifier,
+                    extra='fee feeCurrency liquidity createdAt',
+                )
+                for i in records.scoped(rows(page.get('items')), req.symbol)
+            ]
+        if isinstance(req, m.GetOrder):
+            key = req.order_id or 'client-order/' + text(req.client_id)
+            data = [row(await self.api.get(ORDERS + '/' + key, symbol=req.symbol))]
+        else:
+            data = rows(await self.api.get(ORDERS + '/active', symbol=req.symbol))
+        result = []
+        for item in records.scoped(data, req.symbol)[: getattr(req, 'limit', 1)]:
+            state = status(item)
+            quote = item.get('type') == 'market' and not number(item.get('size'))
+            result.append(
+                records.order(
+                    item | {'status': state},
+                    req.symbol,
+                    key='id',
+                    client='clientOid',
+                    status='status',
+                    quantity='funds' if quote else 'size',
+                    unit='quote' if quote else 'base',
+                    filled='dealSize',
+                    states={state: state},
+                    validate=identifier,
+                    extra='price type dealFunds fee feeCurrency createdAt updatedAt',
+                )
+            )
+        return result
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        data: Row = {
+            'type': req.order_type,
+            'clientOid': client,
+            'symbol': req.symbol,
+            'side': req.side,
+            'size' if req.unit == 'base' else 'funds': req.quantity,
+        }
+        if req.price:
+            data.update(price=req.price, timeInForce=req.tif.upper(), postOnly=req.post_only)
+        return data
+
+    async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
+        return await self.api.write(
+            Call(ORDERS, method='POST', payload=payload), req.symbol, client=client
+        )
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        return await self.api.write(
+            Call(ORDERS + '/' + oid, {'symbol': symbol}, method='DELETE'), symbol, oid=oid
+        )

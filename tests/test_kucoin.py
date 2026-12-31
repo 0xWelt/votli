@@ -1,0 +1,318 @@
+"""KuCoin Classic synthetic wire tests. No exchange credentials."""
+
+import base64
+import hmac
+import json
+from urllib.parse import urlsplit
+
+import pytest
+
+from votli import envfile
+
+from tests.helpers import run
+from tests.rest_helpers import Wire
+
+
+F = '--venue kucoin '
+S = F + '--product spot '
+SYM = 'XBTUSDTM'
+MS = 1700000000000
+SPEC = {
+    'symbol': SYM,
+    'baseCurrency': 'XBT',
+    'quoteCurrency': 'USDT',
+    'settleCurrency': 'USDT',
+    'isInverse': False,
+    'expireDate': None,
+    'status': 'Open',
+    'multiplier': 0.001,
+    'lotSize': 1,
+    'tickSize': 0.1,
+    'maxOrderQty': 500,
+    'marketMaxOrderQty': 200,
+    'indexPrice': 99,
+    'markPrice': 101,
+    'lastTradePrice': 100,
+    'openInterest': '520',
+}
+SPOT = {
+    'symbol': 'BTC-USDT',
+    'baseCurrency': 'BTC',
+    'quoteCurrency': 'USDT',
+    'baseMinSize': '0.00001',
+    'baseMaxSize': '500',
+    'baseIncrement': '0.00001',
+    'quoteIncrement': '0.01',
+    'priceIncrement': '0.1',
+    'enableTrading': True,
+    'minFunds': '0.1',
+    'quoteMinSize': '0.1',
+    'quoteMaxSize': '500000',
+}
+ENTRY = (
+    F
+    + 'trade place-order --symbol XBTUSDTM --order-type limit --price 100 --position-side short --side sell --quantity 2 --unit contract --margin-mode cross'
+)
+CLOSE = (
+    F
+    + 'trade place-order --symbol XBTUSDTM --order-type market --position-side short --side buy --quantity 2 --unit contract --margin-mode cross'
+)
+CASH = (
+    S
+    + 'trade place-order --symbol BTC-USDT --side buy --order-type market --unit quote --quantity 10'
+)
+POS = {'symbol': SYM, 'currentQty': -3, 'crossMode': True, 'isOpen': True, 'positionSide': 'BOTH'}
+MODE = {'positionMode': 1}
+MARGIN = {'symbol': SYM, 'marginMode': 'CROSS'}
+ORDER = {
+    'symbol': SYM,
+    'id': '1234',
+    'positionSide': 'SHORT',
+    'isActive': True,
+    'clientOid': 'ABC123',
+}
+SO = {
+    'symbol': 'BTC-USDT',
+    'id': 'A1',
+    'side': 'buy',
+    'active': True,
+    'size': '1',
+    'dealSize': '0',
+    'type': 'limit',
+    'clientOid': 'ABC123',
+}
+FEE = {'symbol': SYM, 'makerFeeRate': '0.0001', 'takerFeeRate': '0.0006'}
+DEPTH = {'sequence': '80', 'bids': [['100', '5'], ['99', '4']], 'asks': [['101', '3']]}
+TRADE = {'tradeId': '1', 'size': '1', 'price': '10', 'side': 'sell'}
+
+
+def good(value: object) -> dict[str, object]:
+    return {'code': '200000', 'data': value}
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    return Wire(monkeypatch, 'kucoin', 'api-futures.kucoin.com')
+
+
+def test_no_plaintext_passphrase_version(api: Wire) -> None:
+    with pytest.raises(ValueError, match='凭据'):
+        envfile.save('kucoin', lambda: ('fake-key', 'fake-secret', 'fake-pass', '1'))
+    assert not api.calls
+
+
+@pytest.mark.parametrize(
+    ('operation', 'reply'),
+    [
+        ('get-ticker', SPEC),
+        ('get-mark-price', SPEC),
+        ('get-index-price', SPEC),
+        ('get-open-interest', SPEC),
+        ('get-funding-rate', {'symbol': '.XBTUSDTMFPI8H', 'value': 0.0002, 'fundingTime': MS}),
+        ('get-funding-rate-history', [{'symbol': SYM, 'fundingRate': -0.00001, 'timepoint': MS}]),
+        ('get-candles', [[MS, 1, 3, 1, 2, 50, 100]]),
+        ('get-order-book --limit 1', DEPTH | {'symbol': SYM, 'ts': MS * 1000000}),
+        ('get-recent-trades', [TRADE | {'ts': MS * 1000000}]),
+    ],
+)
+def test_public(api: Wire, operation: str, reply: object) -> None:
+    api.reply(good(SPEC), good(reply))
+    assert run(F + 'market ' + operation + ' --symbol ' + SYM, '') == 0
+    assert not api.queue
+    assert all('KC-API-KEY' not in c[2] for c in api.calls)
+
+
+def test_spot_market(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.kucoin.com'
+    volume = '1.234567891234567891234'
+    api.reply(
+        *map(
+            good,
+            [
+                SPOT,
+                [[str(MS // 1000), '1', '2', '3', '1', volume, '5']],
+                SPOT,
+                DEPTH | {'time': MS},
+                SPOT,
+                [TRADE | {'time': MS * 1000000}],
+                SPOT,
+                {'price': '1'},
+            ],
+        )
+    )
+    assert run(S + 'market get-candles --symbol BTC-USDT', '') == 0
+    bar = json.loads(capsys.readouterr().out)['data'][0]
+    assert bar['close'] == '2'
+    assert bar['volume'] == volume
+    for op in ('get-order-book', 'get-recent-trades', 'get-ticker'):
+        assert run(S + 'market ' + op + ' --symbol BTC-USDT', '') == 0
+
+
+def test_catalog_and_identity(api: Wire) -> None:
+    api.reply(good([SPEC, SPEC | {'expireDate': MS}]), good(SPEC | {'isInverse': True}))
+    assert run(F + 'market get-instruments', '') == 0
+    assert run(CLOSE, '--check') == 1
+    api.host = 'api.kucoin.com'
+    api.reply(good([SPOT]), good(SPOT | {'enableTrading': False}))
+    assert run(S + 'market get-instruments', '') == 0
+    assert run(CASH, '--check') == 1
+
+
+@pytest.mark.parametrize(
+    'cmd',
+    [
+        ENTRY,
+        ENTRY + ' --leverage 2.5',
+        ENTRY + ' --leverage 5 --tp 90 --sl 110 --tp-type mark',
+        CLOSE + ' --leverage 2',
+        ENTRY + ' --leverage 3 --tp 95 --tp-limit 96',
+    ],
+)
+def test_no_silent_change(api: Wire, cmd: str) -> None:
+    if cmd in (ENTRY, ENTRY + ' --leverage 2.5'):
+        with pytest.raises(SystemExit) as error:
+            run(cmd, '')
+        assert error.value.code == 2
+    else:
+        assert run(cmd, '') == 3
+    assert not api.calls
+
+
+def signed(value: bytes) -> str:
+    return base64.b64encode(hmac.digest(b'fake-secret', value, 'sha256')).decode()
+
+
+@pytest.mark.parametrize(
+    ('reply', 'exit_code'),
+    [
+        (good({'orderId': '18'}), 0),
+        (good({'clientOid': 'OTHER', 'orderId': '18'}), 6),
+        (good({}), 6),
+        ({'code': '400100'}, 4),
+        (TimeoutError(), 6),
+    ],
+)
+def test_protected_order(
+    api: Wire, reply: object, exit_code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cmd = ENTRY + ' --leverage 3 --tp 95 --tp-type mark --sl 115 --sl-type mark --post-only'
+    assert run(cmd, '') == 0
+    assert not api.calls
+    capsys.readouterr()
+    api.login()
+    api.reply(*map(good, [SPEC, SPEC, MODE, MARGIN]), reply)
+    assert run(cmd) == exit_code
+    assert len(api.calls) == 5
+    method, url, h, b = api.calls[-1]
+    assert method == 'POST'
+    assert url.endswith('/api/v1/st-orders')
+    assert h['KC-API-PASSPHRASE'] == signed(b'fake-pass')
+    assert h['KC-API-KEY-VERSION'] == '2'
+    assert h['KC-API-SIGN'] == signed(
+        (h['KC-API-TIMESTAMP'] + 'POST/api/v1/st-orders').encode() + b
+    )
+    body = api.body()
+    assert body['triggerStopUpPrice'] == '115'
+    assert body['triggerStopDownPrice'] == '95'
+    assert body['stopPriceType'] == 'MP'
+    assert body['positionSide'] == 'SHORT'
+    assert body['leverage'] == 3
+    assert body['size'] == 2
+    assert body['postOnly']
+    result = capsys.readouterr()
+    assert 'fake-' not in result.out + result.err
+    assert ('vt --venue kucoin trade get-order' in result.out) == (exit_code != 4)
+
+
+def test_net_close(api: Wire) -> None:
+    api.login()
+    api.reply(*map(good, [SPEC, SPEC, {'positionMode': 0}, MARGIN, [POS], {'orderId': '44'}]))
+    assert run(CLOSE + ' --position-mode one-way') == 0
+    data = api.body()
+    assert data['reduceOnly'] is True
+    assert data['positionSide'] == 'BOTH'
+    assert 'leverage' not in data
+    assert api.calls[-1][1].endswith('/api/v1/orders')
+
+
+@pytest.mark.parametrize(
+    'difference',
+    [{'currentQty': 1}, {'currentQty': -1}, {'crossMode': False}, {'positionSide': 'LONG'}],
+)
+def test_conflicts(api: Wire, difference: dict[str, object]) -> None:
+    api.login()
+    api.reply(*map(good, [SPEC, SPEC, {'positionMode': 0}, MARGIN, [POS | difference]]))
+    assert run(CLOSE + ' --position-mode one-way') == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+def test_cancel_and_reads(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    api.reply(*map(good, [SPEC, SPEC, MODE, ORDER, {'cancelledOrderIds': ['1234']}]))
+    assert run(F + 'trade cancel-order --symbol XBTUSDTM --order-ids 1234') == 0
+    assert api.calls[-1][0] == 'DELETE'
+    for cmd, replies in [
+        ('account get-position-mode', [MODE]),
+        ('account get-margin-mode --symbol XBTUSDTM', [MARGIN]),
+        ('account get-positions --symbol XBTUSDTM', [[POS]]),
+        ('account get-balance', [{'currency': 'USDT', 'uid': 'PRIVATE'}]),
+        ('account get-fee-rates --symbol XBTUSDTM', [SPEC, FEE]),
+        (
+            'account get-max-order-size --symbol XBTUSDTM --price 100 --leverage 5',
+            [SPEC, {'symbol': SYM, 'maxBuyOpenSize': 4, 'maxSellOpenSize': 0}],
+        ),
+        ('trade get-order --symbol XBTUSDTM --client-id ABC123', [ORDER]),
+        ('trade get-open-orders --symbol XBTUSDTM', [{'items': [ORDER]}]),
+        ('trade get-open-algo-orders --symbol XBTUSDTM', [{'items': [ORDER]}]),
+        ('trade get-fills --symbol XBTUSDTM', [{'items': [ORDER]}]),
+    ]:
+        api.reply(*map(good, replies))
+        assert run(F + cmd, '') == 0
+        _, url, h, _ = api.calls[-1]
+        u = urlsplit(url)
+        assert h['KC-API-SIGN'] == signed(
+            (h['KC-API-TIMESTAMP'] + 'GET' + u.path + ('?' + u.query if u.query else '')).encode()
+        )
+    api.host = 'api.kucoin.com'
+    api.reply(good({'permission': 'General,Futures', 'apiKey': 'PRIVATE'}))
+    assert run(F + 'account get-permissions', '') == 0
+    assert 'PRIVATE' not in capsys.readouterr().out
+
+
+def test_cash_order(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    api.reply(*map(good, [SPOT, {'orderId': 'A1'}, SO, SPOT, SO, {'orderId': 'A1'}]))
+    assert run(CASH) == 0
+    lookup = json.loads(capsys.readouterr().out)['lookup']
+    assert api.body()['funds'] == '10'
+    assert 'size' not in api.body()
+    assert run(lookup.removeprefix('vt '), '') == 0
+    assert run(S + 'trade cancel-order --symbol BTC-USDT --order-ids A1') == 0
+    assert api.calls[-1][0] == 'DELETE'
+
+
+def test_cash_history(api: Wire) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    api.reply(
+        *map(
+            good,
+            [
+                [{'currency': 'USDT', 'type': 'trade'}],
+                SPOT,
+                [FEE | {'symbol': 'BTC-USDT'}],
+                [SO],
+                {'items': [TRADE | {'symbol': 'BTC-USDT', 'orderId': 'A1'}]},
+                SO,
+            ],
+        )
+    )
+    for cmd in (
+        'account get-balance',
+        'account get-fee-rates --symbol BTC-USDT',
+        'trade get-open-orders --symbol BTC-USDT',
+        'trade get-fills --symbol BTC-USDT',
+        'trade get-order --client-id ABC123 --symbol BTC-USDT',
+    ):
+        assert run(S + cmd, '') == 0

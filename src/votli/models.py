@@ -392,6 +392,7 @@ class FixedProtection(Model):
 
 
 class PlaceOrder(Single, LimitPolicy, FixedProtection):
+    leverage: Amount | None = None
     reduce_only: bool = False
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
@@ -636,7 +637,8 @@ class Capabilities(Model):
 
     native_unit: QuantityUnit
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
-    max_size_scope: Literal['margin_mode', 'position_side'] | None = None
+    entry_leverage_required: bool = False
+    max_size_scope: Literal['margin_mode', 'position_side', 'price_leverage'] | None = None
     position_mode_scope: Literal['symbol', 'product', 'account'] | None = None
     position_mode_reference: bool = False
     margin_mode_scope: Literal['symbol', 'account', 'order'] | None = None
@@ -753,6 +755,11 @@ class Capabilities(Model):
             raise ValueError('An activation price is required')
 
     def _check_size_query(self, request: GetMaxOrderSize) -> None:
+        if self.max_size_scope == 'price_leverage':
+            _need(request.position_side is None and request.margin_mode is None, 'max_size_scope')
+            if request.price is None or request.leverage is None:
+                raise ValueError('Provide a price and leverage')
+            return
         if self.max_size_scope == 'margin_mode':
             _need(request.position_side is None, 'max_size_scope')
             if request.margin_mode is None:
@@ -821,6 +828,11 @@ class Capabilities(Model):
             _need(self.isolated_hedge_leverage in ('shared', 'both-or-side'), 'shared_leverage')
 
     def _check_order(self, request: PlaceOrder) -> None:
+        if self.entry_leverage_required and request.action == 'open':
+            if request.leverage is None or positive(request.leverage) % 1:
+                raise ValueError('Opening this contract requires an explicit whole leverage')
+        elif request.leverage is not None:
+            _need(False, 'entry_leverage')
         if request.reduce_only:
             _need(
                 self.reduce_only and (request.one_way or self.hedge_reduce_only_via is not None),

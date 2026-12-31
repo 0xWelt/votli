@@ -20,7 +20,8 @@
   <a href="https://www.bybit.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.bybit.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Bybit</kbd></a> &nbsp;
   <a href="https://www.bitget.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.bitget.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Bitget</kbd></a> &nbsp;
   <a href="https://www.gate.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.gate.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Gate</kbd></a> &nbsp;
-  <a href="https://www.mexc.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.mexc.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> MEXC</kbd></a>
+  <a href="https://www.mexc.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.mexc.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> MEXC</kbd></a> &nbsp;
+  <a href="https://www.kucoin.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kucoin.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> KuCoin</kbd></a>
 </p>
 
 ## 安装
@@ -30,10 +31,11 @@
 ```sh
 uv tool install --python 3.14 votli
 vt --version
-vt skill install
 ```
 
-本地开发请在仓库根目录运行 `uv tool install -e .`。Skill 安装到 `~/.agents/skills/votli/`（macOS / Linux）。安装后重新加载 Agent。
+本地开发请在仓库根目录运行 `uv tool install -e .`。
+
+如需安装随附的 Skill，运行 `vt skill install` 后重新加载 Agent。
 
 安装器将 `~/.agents/skills/votli` 整个目录软链接到工具自带的 Skill。工具路径变化后重新运行 `vt skill install`。用 `vt skill uninstall` 仅移除链接。
 

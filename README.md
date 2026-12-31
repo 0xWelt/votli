@@ -20,7 +20,8 @@
   <a href="https://www.bybit.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.bybit.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Bybit</kbd></a> &nbsp;
   <a href="https://www.bitget.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.bitget.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Bitget</kbd></a> &nbsp;
   <a href="https://www.gate.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.gate.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Gate</kbd></a> &nbsp;
-  <a href="https://www.mexc.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.mexc.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> MEXC</kbd></a>
+  <a href="https://www.mexc.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.mexc.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> MEXC</kbd></a> &nbsp;
+  <a href="https://www.kucoin.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kucoin.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> KuCoin</kbd></a>
 </p>
 
 ## Install
@@ -30,10 +31,11 @@ Install [Votli from PyPI](https://pypi.org/project/votli/) with [uv](https://doc
 ```sh
 uv tool install --python 3.14 votli
 vt --version
-vt skill install
 ```
 
-For local development, run `uv tool install -e .` from the repository root. Reload your agent to discover the skill in `~/.agents/skills/votli/` (macOS/Linux).
+For local development, run `uv tool install -e .` from the repository root.
+
+To install the bundled skill, run `vt skill install` and reload your agent.
 
 The installer links the entire `~/.agents/skills/votli` directory to the bundled skill. If the tool moves, run `vt skill install` again. Use `vt skill uninstall` to remove only the link.
 

@@ -72,6 +72,7 @@ FIELDS = {
     'gate': ('api_key', 'secret_key'),
     'bitget': ('api_key', 'secret_key', 'passphrase'),
     'mexc': ('api_key', 'secret_key'),
+    'kucoin': ('api_key', 'secret_key', 'passphrase', 'key_version'),
 }
 type Sections = dict[str, dict[str, str]]
 
@@ -122,6 +123,8 @@ def decode(data: bytes | None) -> Sections:
         for venue, values in sections.items():
             keys = FIELDS[venue]
             if not isinstance(values, dict) or set(values) != set(keys):
+                raise ValueError
+            if venue == 'kucoin' and values['key_version'] not in ('2', '3'):
                 raise ValueError
             if any(
                 not isinstance(v, str) or not re.fullmatch(r'[!-~]+', v) for v in values.values()

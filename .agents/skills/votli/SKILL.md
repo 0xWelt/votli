@@ -32,7 +32,7 @@ Use `account get-balance` with an optional `--asset`. OKX and Bybit balances may
 
 Separate public data, authorized private reads, offline previews and explicitly approved live actions. Confirm venue, symbol, side, position side, margin mode, order type, quantity, unit, prices and protection. Never carry credentials, IDs, quantities or approval between venues.
 
-Use `vt --venue <venue> <module> <operation>`. Always name the venue even though the default is OKX. Put options after the operation. Use the full native `--symbol`. Use `--unit contract` on OKX, Gate and MEXC. Quantities on Binance, Bybit and Bitget require `--unit base`. One unit covers the entire order, batch or tier schedule. Check contract size, increments, bounds and totals. Confirm reference price, rounding and tolerance for any requested notional. Votli never converts units. Omit units on queries.
+Use `vt --venue <venue> <module> <operation>`. Always name the venue even though the default is OKX. Put options after the operation. Use the full native `--symbol`. Use `--unit contract` on OKX, Gate, MEXC and KuCoin. Quantities on Binance, Bybit and Bitget require `--unit base`. One unit covers the entire order, batch or tier schedule. Check contract size, increments, bounds and totals. Confirm reference price, rounding and tolerance for any requested notional. Votli never converts units. Omit units on queries.
 
 In either position mode, verify the preview's `effect` for each single order.
 
@@ -117,6 +117,7 @@ Use `account get-fee-rates --symbol SYMBOL` on an authorized terminal. Read `sco
 For USDT perpetuals, `account get-max-order-size --symbol SYMBOL` is a signed, point-in-time estimate. Check `maxSizeScope` first.
 
 - OKX requires `--margin-mode cross|isolated` and returns both `maxBuy` and `maxSell` in contracts. Optional `--price` and `--leverage` change only the estimate. Without them OKX uses its current limit price and leverage. Portfolio margin cross can be unavailable.
+- KuCoin requires both `--price` and `--leverage`. Read `maxBuyOpenSize` and `maxSellOpenSize` in contracts.
 - Bitget requires `--position-side long|short` and returns `maxOpen` in base units. Give `--price` for a limit order or omit it for market.
 
 Never substitute instrument limits, balance times leverage or a previous estimate. No capacity is reserved.
@@ -164,6 +165,10 @@ For limit orders, `--time-in-force gtc|ioc|fok` applies to every leg. GTC is the
 Use `BTC_USDT` for a USDT perpetual and `BTCUSDT` for spot. Contract sizes are in contracts. API-ineligible contracts are excluded. An entry uses the existing leverage matching the requested margin mode and direction. Confirm it with `account get-leverage`. A hedge close uses the native close-side code. A one-way close uses reduce-only.
 
 Check both `possiblyTruncated` and the warning on open orders. A contract open-order page is account-wide at the venue. Verify a known reference with `trade get-order`. Use `trade get-open-algo-orders` for untriggered TP/SL only. A cash market print can have a null trade ID. It cannot confirm a personal fill.
+
+### KuCoin Classic
+
+Use `XBTUSDTM` for the native BTC perpetual and `BTC-USDT` for spot. Ask the owner to use the key version (2 or 3) shown in their key settings during login. Never infer it from the endpoint version. For futures entries, `entryLeverageRequired` means an explicit whole `--leverage` is mandatory. Omit leverage for closes. Confirm the existing margin and position modes. A fixed attached TP and SL share one source, last by default. Inspect open stops and fills separately. Funding history covers the latest 30 days at most. Spot balances cover the trading account.
 
 ## Fixed protection
 

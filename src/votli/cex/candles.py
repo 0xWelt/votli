@@ -1,13 +1,21 @@
 """Native candles only. Preserve the exchange's volume unit and explicit finality."""
 
+import re
 from typing import TYPE_CHECKING
 
-from votli.cex.common import Row, number, positive
+from votli.cex.common import Row, positive
 from votli.cex.prices import epoch_ms
 
 
 if TYPE_CHECKING:
     from votli import models as m
+
+
+def volume(value: object) -> str:
+    # Aggregated fills can have more decimal places than a single order.
+    if not isinstance(value, str) or not re.fullmatch(r'[0-9]{1,36}(?:\.[0-9]{1,36})?', value):
+        raise ValueError('Invalid native candle volume')
+    return value
 
 
 def candle(values: object, *, quote_at: int = 6, confirm: bool = False) -> Row:
@@ -25,8 +33,8 @@ def candle(values: object, *, quote_at: int = 6, confirm: bool = False) -> Row:
         'high': values[2],
         'low': values[3],
         'close': values[4],
-        'volume': format(number(values[5]), 'f'),
-        'quoteVolume': format(number(values[quote_at]), 'f'),
+        'volume': volume(values[5]),
+        'quoteVolume': volume(values[quote_at]),
         'closed': values[8] == '1' if confirm else None,
     }
 

@@ -84,12 +84,13 @@ jobs:
               test "$(vt --version)" = "Votli $RELEASE_VERSION"
             fi
             vt --version
-            "$UV_TOOL_DIR/votli/bin/python" -c 'import votli; assert all(issubclass(cls, votli.CEX) and votli.VENUES[cls.name] is cls for cls in (votli.OKX, votli.Binance, votli.Bybit, votli.Bitget, votli.Gate, votli.MEXC))'
-            vt capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "gate", "mexc", "okx"])'
-            for venue in okx binance bybit bitget gate mexc; do
+            "$UV_TOOL_DIR/votli/bin/python" -c 'import votli; assert all(issubclass(cls, votli.CEX) and votli.VENUES[cls.name] is cls for cls in (votli.OKX, votli.Binance, votli.Bybit, votli.Bitget, votli.Gate, votli.MEXC, votli.KuCoin))'
+            vt capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "gate", "kucoin", "mexc", "okx"])'
+            for venue in okx binance bybit bitget gate mexc kucoin; do
               case "$venue" in
                 okx) symbol=BTC-USDT-SWAP; unit=contract ;;
                 gate|mexc) symbol=BTC_USDT; unit=contract ;;
+                kucoin) symbol=XBTUSDTM; unit=contract ;;
                 *) symbol=BTCUSDT; unit=base ;;
               esac
               vt --venue "$venue" capabilities | jq -e --arg v "$venue" --arg u "$unit" \
@@ -100,6 +101,7 @@ jobs:
               case "$venue" in
                 okx) symbol=BTC-USDT ;;
                 mexc) symbol=BTCUSDT ;;
+                kucoin) symbol=BTC-USDT ;;
               esac
               vt --venue "$venue" --product spot capabilities | jq -e --arg v "$venue" \
                 '.ok and .product == "spot" and .venues[$v].commands.trade["place-order"].supported and (.venues[$v].commands.trade["close-position"].supported | not)'
