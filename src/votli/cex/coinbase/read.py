@@ -24,6 +24,9 @@ STATES = {
     'FAILED': 'rejected',
     'EXPIRED': 'expired',
     'PENDING': 'pending',
+    'CANCEL_QUEUED': 'cancel_pending',
+    'EDIT_QUEUED': 'edit_pending',
+    'QUEUED': 'pending',
 }
 HISTORY = 'orders/historical/'
 
@@ -204,3 +207,33 @@ async def fill_history(api: Client, symbol: str) -> Row:
                 continue
             archive.add(fill(item, symbol) | {'tradeTimeMs': stamp})
     return archive.report() | {'excluded': excluded}
+
+
+async def order_history(api: Client, symbol: str) -> Row:
+    path = HISTORY + 'batch'
+    archive = records.OrderHistory(symbol, PATH + path, 'createdMs')
+    async for items in pages(
+        api,
+        path,
+        'orders',
+        product_type='SPOT',
+        product_ids=symbol,
+        order_placement_source='RETAIL_ADVANCED',
+        start_date=timestamp(archive.start),
+        end_date=timestamp(archive.end),
+        limit=100,
+    ):
+        if len(items) > 100:
+            raise ValueError('Oversized Coinbase order page')
+        for item in items:
+            if item.get('order_placement_source', 'RETAIL_ADVANCED') != 'RETAIL_ADVANCED':
+                raise ValueError('Unexpected Coinbase order source')
+            if type(item.get('size_in_quote')) is not bool:
+                raise ValueError('Unknown Coinbase order unit')
+            archive.add(
+                order(item, symbol) | {'createdMs': market.milliseconds(item.get('created_time'))}
+            )
+    return archive.report() | {
+        'scope': 'RETAIL_ADVANCED',
+        'warning': 'Only Advanced Trade orders visible to the current portfolio and source.',
+    }

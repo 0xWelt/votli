@@ -15,6 +15,8 @@ from votli.cex.spot import records
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from votli.cex.spot import models as s
 
 STATES = {
@@ -138,39 +140,80 @@ def fill(item: Row, symbol: str, key: str) -> Row:
     )
 
 
-async def fill_history(api: Client, symbol: str, key: str) -> Row:
-    archive = records.FillHistory(symbol, '/0/private/TradesHistory', 'tradeTimeMs')
+async def history_rows(
+    api: Client,
+    archive: records.History,
+    path: str,
+    collection: str,
+    maximum: int,
+    timestamp: str,
+    **params: object,
+) -> AsyncIterator[tuple[Row, int]]:
     # The native start is exclusive, the end inclusive, both in whole seconds.
     start = archive.start // 1000 - 1
     end = (archive.end + 999) // 1000
-    params: Row = {
-        'pair': symbol,
-        'type': 'no position',
-        'start': start,
-        'end': end,
-        'limit': 100,
-        'consolidate_taker': False,
-        'with_cursor': True,
-    }
+    query: Row = {'start': start, 'end': end, 'with_cursor': True, **params}
 
     async def page(cursor: str | None) -> tuple[list[Row], str | None]:
-        result = await api.get('TradesHistory', **(params | ({'cursor': cursor} if cursor else {})))
-        trades = row(result.get('trades'))
-        if len(trades) > 100:
-            raise ValueError('Oversized Kraken trade page')
+        result = await api.get(path, **(query | ({'cursor': cursor} if cursor else {})))
+        entries = row(result.get(collection))
+        if len(entries) > maximum:
+            raise ValueError('Oversized Kraken history page')
         meta = result.get('cursor')
         token = row(meta).get('next') if meta is not None else None
-        return [row(item) | {'id': tid} for tid, item in trades.items()], text(
+        return [row(item) | {'id': key} for key, item in entries.items()], text(
             token
         ) if token not in (None, '') else None
 
     async for items in records.pages(page, delay=2.1):
         for item in items:
-            record = fill(item, symbol, key)
-            seconds = number(decimal_string(item.get('time')))
+            seconds = number(decimal_string(item.get(timestamp)))
             if not start < seconds <= end:
-                raise ValueError('Out-of-window Kraken fill')
+                raise ValueError('Out-of-window Kraken record')
             stamp = epoch_ms(int(seconds * 1000))
             if archive.start <= stamp < archive.end:
-                archive.add(record | {'tradeTimeMs': stamp})
+                yield item, stamp
+
+
+async def fill_history(api: Client, symbol: str, key: str) -> Row:
+    archive = records.FillHistory(symbol, '/0/private/TradesHistory', 'tradeTimeMs')
+    async for item, stamp in history_rows(
+        api,
+        archive,
+        'TradesHistory',
+        'trades',
+        100,
+        'time',
+        pair=symbol,
+        type='no position',
+        limit=100,
+        consolidate_taker=False,
+    ):
+        archive.add(fill(item, symbol, key) | {'tradeTimeMs': stamp})
     return archive.report()
+
+
+async def order_history(api: Client, symbol: str, key: str) -> Row:
+    archive = records.OrderHistory(symbol, '/0/private/ClosedOrders', 'closedMs')
+    excluded = 0
+    async for item, stamp in history_rows(
+        api,
+        archive,
+        'ClosedOrders',
+        'closed',
+        50,
+        'closetm',
+        closetime='close',
+    ):
+        desc = row(item.get('descr'))
+        if text(desc.get('pair')) not in (key, symbol) or text(desc.get('leverage')) != 'none':
+            excluded += 1
+            continue
+        if item.get('status') not in ('closed', 'canceled', 'expired'):
+            raise ValueError('Expected a closed Kraken order')
+        archive.add(parse(item, symbol, key, text(item['id'])) | {'closedMs': stamp})
+    return archive.report() | {
+        'scope': 'closed',
+        'excluded': excluded,
+        'warning': 'Filtered by closing time and cash pair. Check open orders separately.',
+    }

@@ -11,3 +11,5 @@ Follow the [Votli workflow](../votli/SKILL.md). Use ephemeral synthetic keys and
 - Use [CDP ECDSA signing](https://docs.cdp.coinbase.com/coinbase-app/authentication-authorization/api-key-authentication). Bind a fresh short-lived JWT to the method, host and path. Keep signed headers out of diagnostics.
 - Check [order configuration](https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/guides/orders). Native orders and one-ID cancellation acknowledgements require identity checks. The order-ID path requires an exchange ID. Search paginated cash history for an exact client ID when necessary.
 - [List Fills](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills) filters by sequence timestamps. Follow opaque cursors and review trade times, reversals and each size denomination separately.
+
+For [historical orders](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-orders), specify the Advanced Trade source and product. Page by cursor using a fixed half-open creation window. Pending changes do not establish a completed order.

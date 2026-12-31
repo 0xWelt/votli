@@ -292,3 +292,75 @@ def test_incomplete_fill_history(
     assert len(api.calls) == (2 if update else 3)
     assert not list(Path().glob('*.json'))
     verify(api)
+
+
+CLOSED_HISTORY = P + 'trade get-order-history --symbol XBTUSD'
+
+
+def test_closed_history(
+    api: Wire, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    login()
+    end = 1_800_000_000_123
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    start = end - 7 * 86_400_000
+    data = ORDER | {
+        'opentm': start // 1000 - 10,
+        'closetm': start / 1000,
+        'status': 'canceled',
+        'vol_exec': '0.03',
+        'userref': 'sensitive',
+    }
+    api.reply(
+        SPEC,
+        good(
+            {
+                'closed': {
+                    'OABC01-12345-123456': data
+                    | {'descr': {'pair': 'XETHZUSD', 'leverage': 'none'}},
+                    'OABC02-12345-123456': data | {'descr': {'pair': KEY, 'leverage': '3:1'}},
+                    'OABC03-12345-123456': data | {'closetm': end / 1000},
+                },
+                'cursor': {'next': 'abc+/'},
+                'count': 0,
+            }
+        ),
+        good({'closed': {OID: data}, 'cursor': {}}),
+    )
+    assert run(CLOSED_HISTORY, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert 'sensitive' not in str(report)
+    assert report['count'] == 1
+    assert report['excluded'] == 2
+    assert report['source'] == '/0/private/ClosedOrders'
+    assert report['windowField'] == 'closedMs'
+    record = report['data'][0]
+    assert record['ordId'] == OID
+    assert record['state'] == 'canceled'
+    assert record['closedMs'] == start
+    assert record['accFillSz'] == '0.03'
+    assert api.body(1)['closetime'] == 'close'
+    assert 'pair' not in api.body(1)
+    assert api.body(2)['cursor'] == 'abc+/'
+    verify(api)
+
+
+@pytest.mark.parametrize('update', [{'status': 'open'}, {'closetm': None}, {'vol_exec': '100'}, {}])
+def test_invalid_closed_history(
+    api: Wire, monkeypatch: pytest.MonkeyPatch, update: dict[str, object]
+) -> None:
+    login()
+    end = 1_800_000_000_123
+    monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: end * 1_000_000))
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
+    page = good(
+        {
+            'closed': {OID: ORDER | {'status': 'expired', 'closetm': 1_800_000_000.0} | update},
+            'cursor': {'next': 'dup'},
+        }
+    )
+    api.reply(SPEC, page, page)
+    assert run(CLOSED_HISTORY + ' --export-dir .', '') == 1
+    assert not list(Path().glob('*.json'))
+    verify(api)
