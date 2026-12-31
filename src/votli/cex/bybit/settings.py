@@ -1,0 +1,57 @@
+"""Native bybit account configuration, independent of order submission."""
+
+from typing import TYPE_CHECKING
+
+from votli.cex.bybit import read
+from votli.cex.bybit.client import ORIGIN, Client
+from votli.cex.orders import Ack
+from votli.cex.rest import Call, row
+from votli.cex.settings import Settings, margin, state
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+    from votli.cex.common import Row
+
+
+class NativeSettings(Settings):
+    def __init__(self) -> None:
+        self.api = Client()
+
+    async def margin_mode(self) -> str:
+        info = await self.api.get('account/info')
+        return margin(info.get('marginMode'), 'REGULAR_MARGIN', 'ISOLATED_MARGIN')
+
+    async def leverage(self, symbol: str, _margin_mode: str) -> Row:
+        active = await self.margin_mode()
+        if active == 'isolated':
+            data = await self.api.get('position/symbol-info', category='linear', symbol=symbol)
+            entries = read.scoped(data, symbol)
+        else:
+            entries = await read.positions(self.api, symbol)
+        values = {i.get('positionIdx'): i.get('leverage') for i in entries}
+        if len(values) != len(entries) or not all(type(v) is int for v in values):
+            raise ValueError('Ambiguous Bybit leverage response')
+        if values.keys() == {0}:
+            return state('one-way', active, values[0], values[0])
+        if values.keys() == {1, 2}:
+            return state('hedge', active, values[1], values[2])
+        raise ValueError('Incomplete Bybit leverage information')
+
+    async def set_leverage(self, req: m.SetLeverage, target: Row) -> Ack:
+        params = {
+            'category': 'linear',
+            'symbol': req.symbol,
+            'buyLeverage': target['long'],
+            'sellLeverage': target['short'],
+        }
+        status, raw = await Call('/v5/position/set-leverage', method='POST', payload=params).send(
+            ORIGIN, self.api.sign
+        )
+        result = row(raw)
+        code = result.get('retCode')
+        if status == 200 and type(code) is int and code == 0 and result.get('result') == {}:
+            return Ack('accepted', code='0')
+        if status < 500 and code in (10001, 10005, 110013, 110043):
+            return Ack('rejected', code=str(code))
+        return Ack()

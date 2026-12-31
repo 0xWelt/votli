@@ -4,6 +4,7 @@ from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.bitget import market, read
 from votli.cex.bitget.client import Client
+from votli.cex.bitget.settings import NativeSettings
 from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.rest import identifier
 from votli.cex.runtime import emit
@@ -11,13 +12,17 @@ from votli.cex.runtime import emit
 
 class Bitget(CEX):
     name = 'bitget'
+    settings = NativeSettings
     capabilities = m.Capabilities(
+        isolated_hedge_leverage='both-or-side',
         native_unit=m.QuantityUnit.BASE,
         operations=frozenset(
             {
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetLeverage,
+                m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetCandles,

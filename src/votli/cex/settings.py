@@ -1,0 +1,150 @@
+"""Native account settings. A preview never touches credentials or changes the account."""
+
+import asyncio
+from typing import TYPE_CHECKING, ClassVar
+
+from votli import models as m
+from votli.cex.common import Row, number, positive
+from votli.cex.orders import Ack
+from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit, require_terminal
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from votli.cex.base import CEX
+
+
+def leverage(value: object) -> str:
+    return format(number(str(value)).normalize(), 'f')
+
+
+def mode(raw: object, hedge: str, single: str) -> str:
+    if raw == hedge:
+        return 'hedge'
+    if raw == single:
+        return 'one-way'
+    raise UnsupportedError('Unrecognized position mode', capability='position_mode')
+
+
+def margin(raw: object, cross: str = 'cross', isolated: str = 'isolated') -> str:
+    if raw == cross:
+        return 'cross'
+    if raw == isolated:
+        return 'isolated'
+    raise UnsupportedError('Unrecognized margin mode', capability='margin_mode')
+
+
+def state(position_mode: str, margin_mode: str, buy: object, sell: object) -> Row:
+    return {
+        'positionMode': position_mode,
+        'marginMode': margin_mode,
+        'long': leverage(buy),
+        'short': leverage(sell),
+    }
+
+
+class Settings:
+    scope: ClassVar[str] = 'symbol'
+    whole: ClassVar[bool] = False
+
+    async def leverage(self, symbol: str, margin_mode: str, /) -> Row:
+        raise NotImplementedError
+
+    async def set_leverage(self, req: m.SetLeverage, target: Row, /) -> Ack:
+        raise NotImplementedError
+
+
+async def change(
+    plan: Row,
+    read: Callable[[], Awaitable[Row]],
+    target: Callable[[Row], Row],
+    write: Callable[[Row], Awaitable[Ack]],
+) -> int:
+    """Check scope before the only write, then verify with a fresh read. Never retry."""
+    require_terminal()
+    current = await read()
+    desired = target(current)
+    if current == desired:
+        emit(**plan, status='unchanged', current=current, verified=True)
+        return 0
+    emit(**plan, status='preview', current=current, change=desired)
+    result = Ack()
+    after = None
+    try:
+        require_terminal()
+        result = await write(desired)
+        if result.status == 'accepted':
+            after = await read()
+            if after != desired:
+                result = Ack(code=result.code)
+    except (
+        ValueError,
+        TypeError,
+        ArithmeticError,
+        KeyError,
+        IndexError,
+        RejectedError,
+        OSError,
+        EOFError,
+        KeyboardInterrupt,
+        asyncio.CancelledError,
+    ):
+        result = Ack()
+    emit(
+        **plan,
+        status=result.status,
+        verified=result.status == 'accepted',
+        current=after,
+        exchangeCode=result.code,
+    )
+    return receipt_exit(result.status)
+
+
+async def operate(venue: CEX, req: m.GetLeverage | m.SetLeverage) -> int:
+    adapter = venue.settings
+    plan: Row = {
+        'venue': venue.name,
+        'action': req.operation,
+        'symbol': req.symbol,
+        'marginMode': req.margin_mode,
+        'scope': adapter.scope,
+    }
+    if isinstance(req, m.GetLeverage):
+        require_terminal()
+        current = await adapter().leverage(req.symbol, req.margin_mode)
+        if current['marginMode'] != req.margin_mode:
+            raise ValueError('Requested margin mode is not active')
+        emit(**plan, data=[current])
+        return 0
+    amount = positive(req.leverage)
+    if adapter.whole and amount % 1:
+        raise ValueError('Expected whole leverage')
+    value = leverage(req.leverage)
+    plan.update(
+        positionMode=req.position_mode,
+        positionSide=req.position_side,
+        leverage=value,
+        warning='Changing leverage can affect existing positions and orders. Verify the scope before submitting.',
+        lookup=f'vt --venue {venue.name} account get-leverage --symbol {req.symbol} --margin-mode {req.margin_mode}',
+    )
+    if req.check or req.submit:
+        await venue.market.get_instrument(req.symbol)
+    if not req.submit:
+        emit(**plan, status='preview', productChecked=req.check)
+        return 0
+    require_terminal()
+    api = adapter()
+
+    def update(current: Row) -> Row:
+        if current['positionMode'] != req.position_mode or current['marginMode'] != req.margin_mode:
+            raise ValueError('Leverage scope mismatch. No mode change requested')
+        sides = ('long', 'short') if req.position_side == 'both' else (req.position_side,)
+        return current | dict.fromkeys(sides, value)
+
+    return await change(
+        plan,
+        lambda: api.leverage(req.symbol, req.margin_mode),
+        update,
+        lambda target: api.set_leverage(req, target),
+    )

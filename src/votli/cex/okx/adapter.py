@@ -9,6 +9,7 @@ from votli.cex.common import Row, identify, positive, references
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import instrument, product_terms, protection
+from votli.cex.okx.settings import NativeSettings
 from votli.cex.runtime import (
     RejectedError,
     client_id,
@@ -362,13 +363,17 @@ async def trade(args: m.WriteRequest) -> int:
 
 class OKX(CEX):
     name = 'okx'
+    settings = NativeSettings
     capabilities = m.Capabilities(
+        isolated_hedge_leverage='per-side',
         native_unit=m.QuantityUnit.CONTRACT,
         operations=frozenset(
             {
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetLeverage,
+                m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetCandles,

@@ -198,6 +198,16 @@ def decimal_text(value: object) -> object:
 type Amount = Annotated[str | Decimal, BeforeValidator(decimal_text)]
 
 
+class GetLeverage(Symbol):
+    margin_mode: Literal['cross', 'isolated']
+
+
+class SetLeverage(Write):
+    margin_mode: Literal['cross', 'isolated']
+    leverage: Amount
+    position_side: Literal['long', 'short', 'both'] = 'both'
+
+
 class Sized(Write):
     unit: Literal['contract', 'base'] | None = None
 
@@ -336,6 +346,7 @@ class Capabilities(Model):
     candle_limit: int = Field(default=0, ge=0)
     funding_history_limit: int = Field(default=0, ge=0)
     position_modes: tuple[Literal['hedge', 'one-way'], ...] = ()
+    isolated_hedge_leverage: Literal['shared', 'per-side', 'both-or-side'] | None = None
     market_order: bool = False
     limit_order: bool = False
     attached_protection: bool = False
@@ -361,7 +372,9 @@ class Capabilities(Model):
     def check(self, request: Request) -> None:
         self.require(type(request))
 
-        if isinstance(request, GetFundingRateHistory):
+        if isinstance(request, SetLeverage):
+            self._check_leverage(request)
+        elif isinstance(request, GetFundingRateHistory):
             _need(request.limit <= self.funding_history_limit, 'funding_history_limit')
         elif isinstance(request, GetCandles):
             _need(request.interval in self.candle_intervals, 'candle_interval')
@@ -385,6 +398,16 @@ class Capabilities(Model):
                     _need(self.amend_oco, 'amend_oco')
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
             _need(self.algo_client_lookup, 'algo_client_lookup')
+
+    def _check_leverage(self, request: SetLeverage) -> None:
+        by_side = request.margin_mode == 'isolated' and not request.one_way
+        if request.position_side != 'both':
+            _need(
+                by_side and self.isolated_hedge_leverage in ('per-side', 'both-or-side'),
+                'side_leverage',
+            )
+        elif by_side:
+            _need(self.isolated_hedge_leverage in ('shared', 'both-or-side'), 'shared_leverage')
 
     def _check_order(self, request: PlaceOrder) -> None:
         if request.order_type == 'market':

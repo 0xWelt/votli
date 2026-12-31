@@ -40,6 +40,8 @@ BATCH = '/api/v5/trade/batch-orders'
 CANCEL = '/api/v5/trade/cancel-order'
 CANCEL_BATCH = '/api/v5/trade/cancel-batch-orders'
 AMEND = '/api/v5/trade/amend-order'
+LEVERAGE = '/api/v5/account/leverage-info'
+SET_LEVERAGE = '/api/v5/account/set-leverage'
 CONFIG = '/api/v5/account/config'
 ORDER = '/api/v5/trade/order'
 # Timeouts, system errors, repeated requests and the dual-use 51412 code
@@ -148,6 +150,7 @@ async def transport(
 async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
     allowed = (
         {
+            LEVERAGE,
             CONFIG,
             POSITIONS,
             BALANCE,

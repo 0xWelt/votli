@@ -10,6 +10,7 @@ from votli.cex.base import CEX
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, read, receipt
 from votli.cex.binance.fields import client_id
+from votli.cex.binance.settings import NativeSettings
 from votli.cex.common import number, positive, references
 from votli.cex.runtime import UnsupportedError, emit, hidden_input, require_terminal
 
@@ -130,13 +131,17 @@ async def trade(args: m.WriteRequest) -> int:
 
 class Binance(CEX):
     name = 'binance'
+    settings = NativeSettings
     capabilities = m.Capabilities(
+        isolated_hedge_leverage='shared',
         native_unit=m.QuantityUnit.BASE,
         operations=frozenset(
             {
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetLeverage,
+                m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetCandles,

@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'get_leverage': '查询合约的原生杠杆设置',
+    'set_leverage': '设置杠杆，默认仅预览，核对保证金模式和影响方向',
     'get_funding_rate': '最新原生资金费率和下一结算时间',
     'get_funding_rate_history': '最近的资金费率结算记录，按时间升序',
     'get_candles': '原生 K 线，按 UTC 开始时间升序，查询周期和上限见 capabilities',
@@ -59,6 +61,7 @@ HELP = {
     'side': 'buy 买入，sell 卖出',
     'order_type': 'limit 需指定 --price，market 不带价格',
     'position_mode': '订单要求的当前账户模式，默认 hedge。one-way 不会自动切换账户',
+    'leverage': '目标杠杆倍数，使用正十进制数',
     'position_side': 'long 或 short，平仓指持仓方向',
     'margin_mode': 'cross 或 isolated',
     'tp_pct': '止盈幅度百分数，1 至 10 档',
@@ -177,6 +180,8 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: st
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
         hint = HELP.get(name)
+        if name == 'position_side' and model is m.SetLeverage:
+            hint = '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage'
         if name == 'order' and caps.batch_protection:
             hint = HELP[name] + '，可追加 TP SL'
         # Still parse unsupported inputs so callers get a structured capability error.
