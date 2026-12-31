@@ -15,6 +15,7 @@ from votli import create_exchange
 from votli.cex.spot import records
 
 from tests import spot_fixtures as fx
+from tests import test_kucoin as ku
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -369,3 +370,128 @@ def test_bybit_bad_page(monkeypatch: pytest.MonkeyPatch, last: object) -> None:
     assert run(command('bybit') + ' --export-dir .', '') == 1
     assert len(api.calls) == 2
     assert not list(Path.cwd().glob('vt-*.json'))
+
+
+def bit_fill(i: int) -> Row:
+    return {
+        'symbol': 'BTCUSDT',
+        'orderId': '32',
+        'tradeId': str(i),
+        'size': '0.2',
+        'priceAvg': '11',
+        'side': 'buy',
+        'cTime': str(END - 1),
+        'feeDetail': {'feeCoin': 'BTC', 'totalFee': '-0.01', 'note': 'PRIVATE'},
+        'userId': 'PRIVATE',
+    }
+
+
+def ku_fill(i: int) -> Row:
+    return {
+        'symbol': 'BTC-USDT',
+        'orderId': 'ab321',
+        'tradeId': str(1200 + i),
+        'id': i,
+        'size': '0.3',
+        'price': '11',
+        'side': 'sell',
+        'createdAt': START,
+        'tradeType': 'TRADE',
+        'fee': '0.003',
+        'feeCurrency': 'USDT',
+        'note': 'PRIVATE',
+    }
+
+
+def test_bitget_older(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = private(monkeypatch, 'bitget')
+    api.reply(
+        fx.bitget([bit_fill(i) for i in range(2, 102)]),
+        fx.bitget([bit_fill(1) | {'cTime': str(START // 1000)}]),
+    )
+    assert run(command('bitget'), '') == 0
+    raw = capsys.readouterr().out
+    assert 'PRIVATE' not in raw
+    report = json.loads(raw)
+    assert report['count'] == 101
+    assert report['data'][-1]['createdMs'] == str(START)
+    assert report['data'][0]['feeDetail'] == {'feeCoin': 'BTC', 'totalFee': '-0.01'}
+    assert api.params(1)['idLessThan'] == ['2']
+    for i in (0, 1):
+        assert api.params(i)['startTime'] == [str(START)]
+        assert api.params(i)['endTime'] == [str(END - 1)]
+        assert '/api/v2/spot/trade/fills?' in api.calls[i][1]
+
+
+def test_kucoin_hf(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = Wire(monkeypatch, 'kucoin', 'api.kucoin.com')
+    api.login()
+    api.reply(
+        ku.good({'items': [ku_fill(i) for i in range(101, 1, -1)], 'lastId': 2}),
+        ku.good({'items': [ku_fill(1)], 'lastId': 1}),
+    )
+    assert run(ku.S + 'trade get-fill-history --symbol BTC-USDT', '') == 0
+    out = capsys.readouterr().out
+    assert 'PRIVATE' not in out
+    result = json.loads(out)
+    assert result['count'] == 101
+    assert result['data'][-1]['tradeId'] == '1201'
+    assert result['data'][-1]['feeCurrency'] == 'USDT'
+    assert '/api/v1/hf/fills?' in api.calls[1][1]
+    assert api.params(1) == {
+        'symbol': ['BTC-USDT'],
+        'lastId': ['2'],
+        'startAt': [str(START)],
+        'endAt': [str(END - 1)],
+        'limit': ['100'],
+    }
+
+
+def test_mexc_cash(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = Wire(monkeypatch, 'mexc', 'api.mexc.com')
+    api.login()
+    item = binance_fill(2, START) | {'id': 'f10ab', 'orderId': 'abc123'}
+    api.reply([item], [], [], [], [], [], [item | {'id': 'f20bc', 'time': END - 1}])
+    assert run('--venue mexc --product spot trade get-fill-history --symbol BTCUSDT', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 2
+    assert result['data'][0]['ordId'] == 'abc123'
+    assert result['data'][1]['commissionAsset'] == 'BNB'
+    assert all('/api/v3/myTrades?' in c[1] for c in api.calls)
+    assert api.params()['endTime'] == [str(END - 1)]
+    assert len(api.calls) == 7
+
+
+@pytest.mark.parametrize('case', ['other', 'stale', 'duplicate', 'overrun', 'missing_cursor'])
+def test_spot_cursor_failure(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    if case == 'missing_cursor':
+        api = Wire(monkeypatch, 'kucoin', 'api.kucoin.com')
+        api.login()
+        api.reply(ku.good({'items': [ku_fill(i) for i in range(100)]}))
+        cmd = ku.S + 'trade get-fill-history --symbol BTC-USDT'
+    else:
+        api = private(monkeypatch, 'bitget')
+        records1 = [bit_fill(i) for i in range(2, 102)]
+        api.reply(
+            fx.bitget(records1),
+            fx.bitget(
+                [
+                    {
+                        'other': bit_fill(1) | {'symbol': 'ETHUSDT'},
+                        'stale': bit_fill(3),
+                        'duplicate': bit_fill(2),
+                        'overrun': bit_fill(1) | {'cTime': str(END)},
+                    }[case]
+                ]
+            ),
+        )
+        cmd = command('bitget')
+    assert run(cmd + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))
+
+
+def test_kucoin_never_mixes_margin(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = Wire(monkeypatch, 'kucoin', 'api.kucoin.com')
+    api.login()
+    api.reply(ku.good({'items': [ku_fill(1) | {'tradeType': 'MARGIN_TRADE'}]}))
+    assert run(ku.S + 'trade get-fill-history --symbol BTC-USDT', '') == 1

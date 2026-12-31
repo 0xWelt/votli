@@ -26,3 +26,5 @@ For [historical fills](https://www.mexc.com/api-docs/futures/account-and-trading
 Native linear contracts include `_USDC`. Require the matching quote and settlement coins, API availability and explicit contract size.
 
 For inverse perpetuals verify `quoteCoin=USD` and `settleCoin=baseCoin` in the [contract rules](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-info). Preserve `contractSize` in USD.
+
+For [cash trades](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/account-trade-list), keep alphanumeric order and execution IDs. Split saturated time windows. Never assume an exact full page proves completeness.

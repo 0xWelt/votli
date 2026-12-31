@@ -11,7 +11,7 @@ from votli.cex.runtime import order_id
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
 
 def scoped(items: list[Row], symbol: str, key: str = 'symbol') -> list[Row]:
@@ -110,6 +110,25 @@ def my_trade(item: Row, symbol: str, *, validate: Callable[[str], str] = order_i
         extra='commission commissionAsset time quoteQty',
         validate=validate,
     )
+
+
+async def pages(
+    fetch: Callable[[str | None], Awaitable[tuple[list[Row], str | None]]], *, delay: float = 0.25
+) -> AsyncIterator[list[Row]]:
+    """Follow opaque exchange cursors, fail closed on a stalled or cycling archive."""
+    cursor = None
+    seen = set()
+    for _ in range(256):
+        if cursor is not None:
+            await sleep(delay)
+        items, cursor = await fetch(cursor)
+        if cursor is not None and (not cursor or cursor in seen):
+            raise ValueError('Repeated spot archive cursor')
+        yield items
+        if cursor is None:
+            return
+        seen.add(cursor)
+    raise ValueError('Incomplete spot archive')
 
 
 class FillHistory:
