@@ -351,6 +351,7 @@ class OKX(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetCandles,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -374,6 +375,8 @@ class OKX(CEX):
                 m.GetFillHistory,
             }
         ),
+        candle_intervals=tuple(market.INTERVALS),
+        candle_limit=300,
         market_order=True,
         limit_order=True,
         algo_client_lookup=True,
@@ -388,6 +391,7 @@ class OKX(CEX):
         cancel_limit=20,
     )
     _reference = staticmethod(market.reference)
+    _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(instrument)
     validate_client_id = staticmethod(client_id)
     _permissions = staticmethod(check_account)

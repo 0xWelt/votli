@@ -18,6 +18,7 @@ class Bybit(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetCandles,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -41,6 +42,8 @@ class Bybit(CEX):
             }
         ),
         algo_client_lookup=True,
+        candle_intervals=tuple(market.INTERVALS),
+        candle_limit=1000,
         market_order=True,
         partial_amend=True,
         limit_order=True,
@@ -51,6 +54,7 @@ class Bybit(CEX):
         cancel_limit=20,
     )
     _reference = staticmethod(market.reference)
+    _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(market.normalize)
     validate_order_id = staticmethod(identifier)
     validate_client_id = staticmethod(identifier)

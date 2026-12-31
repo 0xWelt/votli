@@ -3,6 +3,7 @@
 import re
 
 from votli import models as m
+from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.gate.client import PREFIX, get
 from votli.cex.rest import Call, fields, one, row, rows
@@ -77,3 +78,36 @@ async def instruments() -> list[Row]:
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
     item = await quote(symbol)
     return item.get('index_price' if index else 'mark_price'), item.get('cur_time')
+
+
+INTERVALS = {v: v for v in ('1m', '5m', '15m', '30m', '1h', '4h', '8h', '1d', '1w')}
+
+
+async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+    items = rows(
+        await get(
+            Call(
+                PREFIX + 'candlesticks',
+                {
+                    'contract': symbol,
+                    'interval': INTERVALS[interval],
+                    'limit': limit,
+                    'timezone': 'utc0',
+                },
+            )
+        )
+    )
+    return [
+        candle(
+            [
+                str(i.get('t')) + '000',
+                i.get('o'),
+                i.get('h'),
+                i.get('l'),
+                i.get('c'),
+                i.get('v'),
+                i.get('sum'),
+            ]
+        )
+        for i in items
+    ]

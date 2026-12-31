@@ -82,6 +82,11 @@ class GetInstrument(Symbol):
     pass
 
 
+class GetCandles(Symbol):
+    interval: str = '1h'
+    limit: int = Field(default=100, ge=1)
+
+
 class GetMarkPrice(Symbol):
     pass
 
@@ -301,6 +306,8 @@ class Capabilities(Model):
 
     native_unit: QuantityUnit
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
+    candle_intervals: tuple[str, ...] = ()
+    candle_limit: int = Field(default=0, ge=0)
     market_order: bool = False
     limit_order: bool = False
     attached_protection: bool = False
@@ -326,7 +333,10 @@ class Capabilities(Model):
     def check(self, request: Request) -> None:
         self.require(type(request))
 
-        if isinstance(request, PlaceOrder):
+        if isinstance(request, GetCandles):
+            _need(request.interval in self.candle_intervals, 'candle_interval')
+            _need(request.limit <= self.candle_limit, 'candle_limit')
+        elif isinstance(request, PlaceOrder):
             self._check_order(request)
         elif isinstance(request, PlaceBatchOrders):
             _need(len(request.order) <= self.batch_limit, 'batch_limit')

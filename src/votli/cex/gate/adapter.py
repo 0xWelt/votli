@@ -17,6 +17,7 @@ class Gate(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetCandles,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -39,6 +40,8 @@ class Gate(CEX):
                 m.CancelAlgoOrder,
             }
         ),
+        candle_intervals=tuple(market.INTERVALS),
+        candle_limit=2000,
         market_order=True,
         partial_amend=True,
         limit_order=True,
@@ -49,6 +52,7 @@ class Gate(CEX):
         algo_client_lookup=False,
     )
     _reference = staticmethod(market.reference)
+    _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(market.normalize)
     validate_client_id = staticmethod(client_id)
     _instrument = staticmethod(market.instrument)
