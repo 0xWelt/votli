@@ -2,6 +2,10 @@
 
 Distinguish a new order's attachments, protection on an existing position and an independent conditional order. Confirm the trigger source, level and child execution separately. Never substitute another price source, execution type or pair of independent orders.
 
+## Protect spot holdings
+
+Use `trade place-algo-order` for an independent cash exit. Specify its actual buy or sell side, base quantity and trigger. A sell TP triggers above the last price, a sell SL below it. Buys reverse these directions. Check `exitOrderTypes` before selecting market execution or supplying `--tp-limit` or `--sl-limit`. Only combine both triggers if `oco` is true. Inspect existing orders and funded balances first. Follow the receipt lookup and verify the resulting order after a trigger.
+
 ## Protect an entry
 
 - For fixed prices check `attachedProtection` and `attachedTriggerTypes`. Use `--tp` or `--sl` for trigger levels and `--tp-type` or `--sl-type` for their sources. Verify any shared or fixed basis.

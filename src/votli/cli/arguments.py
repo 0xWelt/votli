@@ -170,6 +170,7 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
         if action == 'amend_order' and caps.amend_replaces_order:
             return '交易所原生撤单换单，原单可能已撤而新单失败，需核对两单'
         return {
+            'place_algo_order': '独立现货止盈止损，方向是实际买卖方向，仅用基础币数量',
             'place_order': '现货买卖，显式指定基础币或计价币数量',
             'get_balance': '查询现货账户资产',
             'get_instrument': '现货交易对规格',
@@ -256,6 +257,10 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
 
 
 def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
+    if model is s.PlaceAlgoOrder and isinstance(caps, s.Capabilities):
+        if name in ('tp_limit', 'sl_limit'):
+            return 'limit' in caps.exit_order_types
+        return True
     if name == 'trailing':
         return caps.trailing_filter
     if name in ('tp_limit', 'sl_limit'):
@@ -288,9 +293,11 @@ def leverage_sides(caps: m.Capabilities) -> tuple[str, ...]:
 def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
     if (
-        model is s.PlaceOrder
-        and isinstance(caps, s.Capabilities)
-        and caps.attached_limit_required
+        isinstance(caps, s.Capabilities)
+        and (
+            (model is s.PlaceOrder and caps.attached_limit_required)
+            or (model is s.PlaceAlgoOrder and caps.exit_order_types == ('limit',))
+        )
         and name in ('tp_limit', 'sl_limit')
     ):
         hint = '指定相应触发价时必填，仅支持触发后限价'
@@ -413,6 +420,12 @@ def register(
             (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
             (m.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
             (s.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
+            (s.PlaceAlgoOrder, 'tp_type'): caps.exit_trigger_types
+            if isinstance(caps, s.Capabilities)
+            else (),
+            (s.PlaceAlgoOrder, 'sl_type'): caps.exit_trigger_types
+            if isinstance(caps, s.Capabilities)
+            else (),
             (s.PlaceOrder, 'tp_type'): caps.attached_trigger_types,
             (s.PlaceOrder, 'sl_type'): caps.attached_trigger_types,
             (m.SetLeverage, 'margin_mode'): caps.leverage_write_modes,

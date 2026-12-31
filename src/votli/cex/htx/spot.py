@@ -104,6 +104,7 @@ async def history_page(
 class HTXSpot(Spot):
     name = 'htx'
     capabilities = supported(
+        exits=('limit',),
         fill_history=True,
         order_history=True,
         cancel_all_kinds=('all',),
@@ -348,10 +349,29 @@ class HTXSpot(Spot):
 
     async def preflight(self, req: SingleWrite, plan: Row) -> None:
         await super().preflight(req, plan)
-        if req.submit and isinstance(req, s.PlaceOrder):
+        if req.submit and isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder)):
             await self.account_id()
 
+    def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
+        (leg,) = req.legs()
+        return {
+            'symbol': req.symbol.lower(),
+            'source': 'spot-api',
+            'client-order-id': client,
+            'type': req.side + '-stop-limit',
+            'amount': req.quantity,
+            'price': leg.limit,
+            'stop-price': leg.trigger,
+            'operator': 'gte' if leg.above else 'lte',
+        }
+
+    async def place_algo(self, _req: s.PlaceAlgoOrder, payload: Row, _client: str) -> Ack:
+        return await self.submit_cash(payload)
+
     async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
+        return await self.submit_cash(payload)
+
+    async def submit_cash(self, payload: Row) -> Ack:
         status, reply = await self.api.request(
             PATH + 'place', payload | {'account-id': text(self.spot_id)}
         )
@@ -428,7 +448,7 @@ def normalize(item: Row, symbol: str) -> Row:
         filled='filled-amount' if 'filled-amount' in item else 'field-amount',
         states=STATES,
         unit='quote' if item.get('type') == 'buy-market' else 'base',
-        extra='source price type created-at canceled-at finished-at filled-cash-amount field-cash-amount',
+        extra='source price type stop-price operator created-at canceled-at finished-at filled-cash-amount field-cash-amount',
     )
 
 

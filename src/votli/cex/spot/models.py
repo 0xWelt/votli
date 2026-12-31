@@ -2,7 +2,7 @@
 
 import re
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import Field
 
@@ -49,7 +49,24 @@ class AmendOrder(m.Symbol, m.Write):
             positive(self.price)
 
 
-class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, m.FixedProtection):
+def check_levels(high: object, low: object, reference: object) -> None:
+    upper = positive(high) if high is not None else None
+    lower = positive(low) if low is not None else None
+    ref = positive(reference) if reference is not None else None
+    if (upper and lower and lower >= upper) or (
+        ref and ((upper and upper <= ref) or (lower and lower >= ref))
+    ):
+        raise ValueError('Cash exit triggers conflict with the order side or reference price')
+
+
+class CashProtection(m.FixedProtection):
+    def validate_legs(self) -> None:
+        super().validate_legs()
+        if (self.tp_type and self.tp is None) or (self.sl_type and self.sl is None):
+            raise ValueError('A trigger source needs the corresponding exit')
+
+
+class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, CashProtection):
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     quantity: m.Amount
@@ -65,21 +82,13 @@ class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, m.FixedProtection):
         high, low = self.bracket or (
             (self.tp, self.sl) if self.side == 'buy' else (self.sl, self.tp)
         )
-        upper = positive(high) if high is not None else None
-        lower = positive(low) if low is not None else None
-        ref = positive(reference) if reference is not None else None
-        if (upper and lower and lower >= upper) or (
-            ref and ((upper and upper <= ref) or (lower and lower >= ref))
-        ):
-            raise ValueError('Cash exit triggers conflict with the order side or reference price')
+        check_levels(high, low, reference)
 
     def validate_order(self) -> None:
         positive(self.quantity)
         self.validate_legs()
         if self.bracket and (self.tp is not None or self.sl is not None):
             raise ValueError('Choose a native bracket or explicit trigger legs')
-        if (self.tp_type and self.tp is None) or (self.sl_type and self.sl is None):
-            raise ValueError('A trigger source needs the corresponding exit')
         self.check_triggers(self.price)
         if self.order_type == 'market':
             if self.price is not None or self.post_only or self.time_in_force is not None:
@@ -88,6 +97,40 @@ class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, m.FixedProtection):
             positive(self.price)
             if self.post_only and self.time_in_force is not None:
                 raise ValueError('Choose post-only or time in force')
+
+
+class ExitLeg(NamedTuple):
+    kind: Literal['tp', 'sl']
+    trigger: m.Amount
+    limit: m.Amount | None
+    above: bool
+
+
+class PlaceAlgoOrder(m.Symbol, m.Write, CashProtection):
+    """The side is the actual cash trade, independent of earlier fills."""
+
+    side: Literal['buy', 'sell']
+    quantity: m.Amount
+    unit: Literal['base']
+
+    def legs(self) -> tuple[ExitLeg, ...]:
+        result: list[ExitLeg] = []
+        if self.tp is not None:
+            result.append(ExitLeg('tp', self.tp, self.tp_limit, self.side == 'sell'))
+        if self.sl is not None:
+            result.append(ExitLeg('sl', self.sl, self.sl_limit, self.side == 'buy'))
+        return tuple(result)
+
+    def validate_order(self) -> None:
+        positive(self.quantity)
+        self.validate_legs()
+        if not self.legs():
+            raise ValueError('Specify a cash take-profit or stop-loss')
+        self.check_triggers(None)
+
+    def check_triggers(self, reference: object) -> None:
+        high, low = (self.tp, self.sl) if self.side == 'sell' else (self.sl, self.tp)
+        check_levels(high, low, reference)
 
 
 class PlaceBatchOrders(m.Symbol, m.Write, m.LimitPolicy):
@@ -146,6 +189,8 @@ class Capabilities(m.Capabilities):
     attached_time_in_force: tuple[m.TimeInForce, ...] = ()
     attached_limit_required: bool = False
     buy_bracket: bool = False
+    exit_order_types: tuple[Literal['market', 'limit'], ...] = ()
+    exit_trigger_types: tuple[Literal['last'], ...] = ()
     attached_market_buy_units: tuple[Unit, ...] = ()
     attached_market_sell_units: tuple[Unit, ...] = ()
 
@@ -192,6 +237,17 @@ class Capabilities(m.Capabilities):
                 'Limit exits unavailable', capability='attached_limit_protection'
             )
 
+    def check_algo(self, order: PlaceAlgoOrder) -> None:
+        if len(order.legs()) == 2 and not self.oco:
+            raise UnsupportedError('No native paired cash triggers', capability='oco')
+        if order.tp_type == 'mark' or order.sl_type == 'mark':
+            raise UnsupportedError('Cash exits use the last trade', capability='exit_trigger_types')
+        for leg in order.legs():
+            if ('limit' if leg.limit is not None else 'market') not in self.exit_order_types:
+                raise UnsupportedError(
+                    'Unsupported cash exit execution', capability='exit_order_types'
+                )
+
     def check_batch(self, request: Batch) -> None:
         if (
             isinstance(request, CancelOrder)
@@ -214,6 +270,8 @@ class Capabilities(m.Capabilities):
 
     def check(self, request: m.Request) -> None:
         super().check(request)
+        if isinstance(request, PlaceAlgoOrder):
+            self.check_algo(request)
         if isinstance(request, AmendOrder):
             if self.amend_reduction_only and request.price is not None:
                 raise UnsupportedError(
@@ -319,6 +377,20 @@ class Instrument(m.Model):
             price = positive(order.price)
             within(price, self.price_min, self.price_max, self.price_tick)
             within(price * qty, self.min_notional, self.max_notional)
+
+    def validate_algo(self, order: PlaceAlgoOrder) -> None:
+        for leg in order.legs():
+            within(positive(leg.trigger), self.price_min, self.price_max, self.price_tick)
+            self.validate_order(
+                PlaceOrder(
+                    symbol=order.symbol,
+                    side=order.side,
+                    quantity=order.quantity,
+                    unit='base',
+                    order_type='market' if leg.limit is None else 'limit',
+                    price=leg.limit,
+                )
+            )
 
     def validate_amend(self, req: AmendOrder) -> None:
         if self.amend_allowed is False:

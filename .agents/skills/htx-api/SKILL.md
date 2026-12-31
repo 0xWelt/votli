@@ -44,3 +44,5 @@ Page [cash matches](https://huobiapi.github.io/docs/spot/v1/en/#get-the-trade-hi
 Use [one batch](https://huobiapi.github.io/docs/spot/v1/en/#place-a-batch-of-orders) with the working spot account, unique client IDs and explicit spot source. Check success and failure arrays on ID-based cancellation.
 
 For [open-order cancellation](https://huobiapi.github.io/docs/spot/v1/en/#cancel-open-orders), send the exact symbol and working spot account. A positive next-id indicates more targets. Never issue another cancellation automatically.
+
+A [spot stop-limit](https://huobiapi.github.io/docs/spot/v1/en/#place-a-new-order) uses the regular account-scoped order endpoint. Send stop-price, execution price and gte/lte operator separately. Track through the normal order ID or client ID.

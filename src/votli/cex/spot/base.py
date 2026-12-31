@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from votli.cex.base import Registry
 
 
-type SingleWrite = s.PlaceOrder | s.CancelOrder | s.AmendOrder
+type SingleWrite = s.PlaceOrder | s.PlaceAlgoOrder | s.CancelOrder | s.AmendOrder
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 
@@ -73,6 +73,7 @@ class Account(Module['Spot']):
 class Trade(Module['Spot']):
     _registry = OPERATIONS
     place_order = Operation(s.PlaceOrder)
+    place_algo_order = Operation(s.PlaceAlgoOrder)
     place_batch_orders = Operation(s.PlaceBatchOrders)
     amend_batch_orders = Operation(s.AmendBatchOrders)
     amend_order = Operation(s.AmendOrder)
@@ -99,6 +100,8 @@ class Features(TypedDict, total=False):
     order_history: bool
     bills: bool
     buy_bracket: bool
+    exits: tuple[Literal['market', 'limit'], ...]
+    oco: bool
     attached: Literal['market-or-limit', 'limit']
     attached_tif: tuple[m.TimeInForce, ...]
     attached_buy: tuple[s.Unit, ...]
@@ -140,6 +143,7 @@ def supported(
                 s.GetBalance,
                 *([s.GetBills] if features.get('bills') else []),
                 s.PlaceOrder,
+                *([s.PlaceAlgoOrder] if features.get('exits') else []),
                 *([s.PlaceBatchOrders] if features.get('batch_limit') else []),
                 *([s.AmendBatchOrders] if features.get('amend_batch_limit') else []),
                 *([s.AmendOrder] if amend else []),
@@ -152,6 +156,9 @@ def supported(
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
+        exit_order_types=features.get('exits', ()),
+        exit_trigger_types=('last',) if features.get('exits') else (),
+        oco=features.get('oco', False),
         buy_bracket=features.get('buy_bracket', False),
         attached_protection=attached,
         attached_time_in_force=features.get('attached_tif', tif) if attached else (),
@@ -270,7 +277,7 @@ class Spot(CEX):
             self.normalize(req.symbol)
         if isinstance(req, m.Write) and req.submit and req.check:
             raise ValueError('Cannot submit and check together')
-        if isinstance(req, s.PlaceOrder):
+        if isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder)):
             req.validate_order()
         if isinstance(req, s.AmendOrder):
             self.validate_id(req.order_id)
@@ -411,12 +418,16 @@ class Spot(CEX):
         plan.update(base=spec.base, quote=spec.quote)
         if isinstance(req, s.PlaceOrder):
             spec.validate_order(req)
-            if req.attached and req.order_type == 'market':
-                last = text((await self.ticker(req.symbol)).get('lastPrice'))
-                req.check_triggers(last)
-                plan['referenceLastPrice'] = last
+        elif isinstance(req, s.PlaceAlgoOrder):
+            spec.validate_algo(req)
         elif isinstance(req, s.AmendOrder):
             spec.validate_amend(req)
+        if isinstance(req, s.PlaceAlgoOrder) or (
+            isinstance(req, s.PlaceOrder) and req.attached and req.order_type == 'market'
+        ):
+            last = text((await self.ticker(req.symbol)).get('lastPrice'))
+            req.check_triggers(last)
+            plan['referenceLastPrice'] = last
         if not req.submit:
             return
         self.authorize()
@@ -506,8 +517,39 @@ class Spot(CEX):
         )
         return receipt_exit(ack.status)
 
+    def algo_payload(self, req: s.PlaceAlgoOrder, client: str, /) -> Row:
+        raise NotImplementedError
+
+    async def place_algo(self, req: s.PlaceAlgoOrder, payload: Row, client: str, /) -> Ack:
+        raise NotImplementedError
+
+    def prepare_order(self, req: s.PlaceOrder | s.PlaceAlgoOrder, client: str, plan: Row) -> Row:
+        if isinstance(req, s.PlaceAlgoOrder):
+            payload = self.algo_payload(req, client)
+            plan.update(
+                protection='standalone',
+                warning='An independent cash exit can use existing assets. Check available funds and other orders.',
+            )
+        else:
+            payload = self.payload(req, client)
+            plan['protection'] = (
+                'bracket' if req.bracket else 'attached' if req.attached else 'none'
+            )
+            if req.bracket:
+                plan['warning'] = (
+                    'The resting limit and stop are linked. A limit fill disables the stop. Stop repricing can leave the exit unfilled.'
+                )
+        plan.update(
+            order=self.preview_order(payload),
+            quantityUnit=req.unit,
+            side=req.side,
+            quantity=req.quantity,
+            clOrdId=client,
+        )
+        return payload
+
     async def write(self, req: SingleWrite) -> int:
-        placing = isinstance(req, s.PlaceOrder)
+        placing = isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder))
         client = self.new_id() if placing else None
         oid = req.order_ids[0] if isinstance(req, s.CancelOrder) else None
         plan: Row = {
@@ -519,20 +561,8 @@ class Spot(CEX):
         if req.submit:
             require_terminal()
         await self.preflight(req, plan)
-        if isinstance(req, s.PlaceOrder):
-            payload = self.payload(req, text(client))
-            if req.bracket:
-                plan['warning'] = (
-                    'The resting limit and stop are linked. A limit fill disables the stop. Stop repricing can leave the exit unfilled.'
-                )
-            plan.update(
-                order=self.preview_order(payload),
-                protection='bracket' if req.bracket else 'attached' if req.attached else 'none',
-                quantityUnit=req.unit,
-                side=req.side,
-                quantity=req.quantity,
-                clOrdId=client,
-            )
+        if isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder)):
+            payload = self.prepare_order(req, text(client), plan)
         elif isinstance(req, s.AmendOrder):
             oid = req.order_id
             payload, client = self.plan_change(req, plan)
@@ -545,6 +575,8 @@ class Spot(CEX):
             require_terminal()
             if isinstance(req, s.PlaceOrder):
                 ack = await self.place(req, payload, text(client))
+            elif isinstance(req, s.PlaceAlgoOrder):
+                ack = await self.place_algo(req, payload, text(client))
             elif isinstance(req, s.AmendOrder):
                 ack = (
                     await self.replace(req, payload, client)
@@ -594,7 +626,8 @@ class Spot(CEX):
             warning='Verify fills, balances and any requested exits separately. Never automatically retry an uncertain order.',
             **(
                 {'protectionVerified': False}
-                if isinstance(req, s.PlaceOrder) and req.attached
+                if isinstance(req, s.PlaceAlgoOrder)
+                or (isinstance(req, s.PlaceOrder) and req.attached)
                 else {}
             ),
         )
@@ -614,7 +647,7 @@ class Spot(CEX):
             event.update(venue=self.name, product=self.product, action=request.operation)
             if isinstance(request, (m.Archive, s.GetBills)):
                 event = export_history(event, request.export_dir)
-            if isinstance(request, s.PlaceOrder):
+            if isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder)):
                 event['quantityUnit'] = request.unit
             events.append(deepcopy(event))
             if self.sink:
@@ -627,7 +660,7 @@ class Spot(CEX):
                 isinstance(request, s.CancelOrder) and len(request.order_ids) > 1
             ):
                 code = await batch.run(self, request)
-            elif isinstance(request, (s.PlaceOrder, s.CancelOrder, s.AmendOrder)):
+            elif isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder, s.CancelOrder, s.AmendOrder)):
                 code = await self.write(request)
             else:
                 record(await self.read(request))
