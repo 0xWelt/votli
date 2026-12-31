@@ -4,6 +4,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from votli.cex.orders import Ack, Leg, report_orders
+from votli.cex.rest import text
 from votli.cex.runtime import RejectedError, emit, require_terminal
 from votli.cex.spot import models as s
 
@@ -47,7 +48,7 @@ async def prepare(venue: Spot, req: s.Batch) -> tuple[list[Leg], list[Row]]:
     if spec:
         validate_sizes(spec, req)
     if req.submit:
-        venue.authorize()
+        await venue.prepare_batch(req)
     legs: list[Leg] = []
     bodies: list[Row] = []
     if isinstance(req, s.PlaceBatchOrders):
@@ -121,3 +122,16 @@ async def run(venue: Spot, req: s.Batch) -> int:
     ):
         acks = []
     return report(acks)
+
+
+def identify(legs: list[Leg], results: dict[str, Ack], *, anonymous: int = 0) -> list[Ack]:
+    """Pair unique receipts by reference. Attribute unnamed failures only by exact exclusion."""
+    targets = [text(leg.client_id or leg.order_id) for leg in legs]
+    if (
+        len(set(targets)) != len(targets)
+        or not results.keys() <= set(targets)
+        or len(results) + anonymous > len(targets)
+    ):
+        return []
+    missing = Ack('rejected') if anonymous and len(results) + anonymous == len(targets) else Ack()
+    return [results.get(key, missing) for key in targets]

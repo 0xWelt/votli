@@ -5,10 +5,10 @@ from votli.cex.common import Row, number, positive
 from votli.cex.kucoin import market
 from votli.cex.kucoin.client import Client, public
 from votli.cex.kucoin.read import fees
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.rest import Call, fields, identifier, row, rows, text
+from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
-from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
 
 
@@ -50,6 +50,7 @@ class KuCoinSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        batch_limit=20,
         amend='partial',
         replaces=True,
         bills=True,
@@ -284,6 +285,35 @@ class KuCoinSpot(Spot):
         if data.get('clientOid') != client or data.get('symbol', req.symbol) != req.symbol:
             return Ack()
         return Ack('accepted', identifier(text(data.get('newOrderId'))), '200000')
+
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+        call = Call(ORDERS + '/multi', method='POST', payload={'orderList': bodies})
+        status, raw = await call.send(self.api.origin, self.api.sign)
+        reply = row(raw)
+        if status != 200 or reply.get('code') != '200000':
+            return []
+        results: dict[str, Ack] = {}
+        anonymous = 0
+        for item in rows(reply.get('data')):
+            if item.get('symbol', req.symbol) != req.symbol:
+                return []
+            if (
+                item.get('success') is False
+                and not item.get('orderId')
+                and not item.get('clientOid')
+            ):
+                anonymous += 1
+                continue
+            client = text(item.get('clientOid'))
+            if client in results:
+                return []
+            if item.get('success') is True and not item.get('failMsg'):
+                results[client] = Ack('accepted', identifier(text(item.get('orderId'))))
+            elif item.get('success') is False and not item.get('orderId'):
+                results[client] = Ack('rejected')
+            else:
+                return []
+        return batch.identify(legs, results, anonymous=anonymous)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.api.write(

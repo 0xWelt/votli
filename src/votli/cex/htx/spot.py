@@ -5,12 +5,12 @@ from votli.cex.common import Row, number, positive
 from votli.cex.fees import rates, schedule
 from votli.cex.htx import market
 from votli.cex.htx.client import Client, envelope, public
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import decimal_string, one, row, rows, text
 from votli.cex.runtime import order_id
+from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
-from votli.cex.spot import records
 from votli.cex.spot.base import SingleWrite, Spot, supported
 
 
@@ -106,6 +106,8 @@ class HTXSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        batch_limit=10,
+        cancel_limit=50,
         bills=True,
         recent_trades_limit=100,
         book_limit=100,
@@ -119,6 +121,7 @@ class HTXSpot(Spot):
 
     def authorize(self) -> None:
         self.api = Client(spot=True)
+        self.spot_id: str | None = None
 
     @staticmethod
     async def _fees(symbol: str, *, spot: bool) -> Row:
@@ -173,9 +176,12 @@ class HTXSpot(Spot):
         return await market.candles(req.symbol, req.interval, req.limit, spot=True)
 
     async def account_id(self) -> str:
+        if self.spot_id is not None:
+            return self.spot_id
         data = rows(await self.api.get('/v1/account/accounts'))
         account = one([i for i in data if i.get('type') == 'spot' and i.get('state') == 'working'])
-        return order_id(decimal_string(account.get('id')))
+        self.spot_id = order_id(decimal_string(account.get('id')))
+        return self.spot_id
 
     async def balance(self, asset: str | None) -> list[Row]:
         account = await self.account_id()
@@ -333,16 +339,46 @@ class HTXSpot(Spot):
             data['price'] = req.price
         return data
 
+    async def prepare_batch(self, _req: s.Batch) -> None:
+        self.authorize()
+        if isinstance(_req, s.PlaceBatchOrders):
+            await self.account_id()
+
     async def preflight(self, req: SingleWrite, plan: Row) -> None:
         await super().preflight(req, plan)
         if req.submit and isinstance(req, s.PlaceOrder):
-            self.spot_id = await self.account_id()
+            await self.account_id()
 
     async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
         status, reply = await self.api.request(
-            PATH + 'place', payload | {'account-id': self.spot_id}
+            PATH + 'place', payload | {'account-id': text(self.spot_id)}
         )
         return receipt(status, reply)
+
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+        if isinstance(req, s.CancelOrder):
+            status, reply = await self.api.request(
+                PATH + 'batchcancel', {'order-ids': list(req.order_ids)}
+            )
+            if status != 200 or reply.get('status') != 'ok':
+                return []
+            return cancellation(legs, row(reply.get('data')))
+        data = [body | {'account-id': text(self.spot_id)} for body in bodies]
+        status, reply = await self.api.request('/v1/order/batch-orders', data)
+        if status != 200 or reply.get('status') != 'ok':
+            return []
+        results: dict[str, Ack] = {}
+        for item in rows(reply.get('data')):
+            client = text(item.get('client-order-id'))
+            if client in results or item.get('symbol', req.symbol.lower()) != req.symbol.lower():
+                return []
+            if 'order-id' in item and not item.get('err-code'):
+                results[client] = Ack('accepted', order_id(decimal_string(item['order-id'])))
+            elif 'order-id' not in item:
+                results[client] = receipt(status, item | {'status': 'error'})
+            else:
+                return []
+        return batch.identify(legs, results)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         self.normalize(symbol)
@@ -363,3 +399,26 @@ def normalize(item: Row, symbol: str) -> Row:
         unit='quote' if item.get('type') == 'buy-market' else 'base',
         extra='source price type created-at canceled-at finished-at filled-cash-amount field-cash-amount',
     )
+
+
+def cancellation(legs: list[Leg], data: Row) -> list[Ack]:
+    succeeded = data.get('success')
+    if not isinstance(succeeded, list):
+        return []
+    results: dict[str, Ack] = {}
+    for key in succeeded:
+        oid = order_id(text(key))
+        if oid in results:
+            return []
+        results[oid] = Ack('accepted', oid)
+    for item in rows(data.get('failed')):
+        oid = order_id(text(item.get('order-id')))
+        if oid in results:
+            return []
+        code = item.get('err-code')
+        results[oid] = (
+            Ack('rejected', code='order-orderstate-error')
+            if code == 'order-orderstate-error'
+            else Ack()
+        )
+    return batch.identify(legs, results)

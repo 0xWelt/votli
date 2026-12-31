@@ -39,3 +39,5 @@ Use `lastId` from [Classic cash executions](https://www.kucoin.com/docs-new/rest
 Query the [HF ledger](https://www.kucoin.com/docs-new/rest/account-info/account-funding/get-account-ledgers-tradehf) with the last entry ID. Preserve amount and direction. Do not infer a complete account or pair result from HF entries.
 
 [Modify Order](https://www.kucoin.com/docs-new/rest/spot-trading/orders/modify-order) is a native cancellation and replacement. Require the original client reference and a distinct new order ID. Check the original and replacement before any further action.
+
+Match [HF batch](https://www.kucoin.com/docs-new/rest/spot-trading/orders/batch-add-orders) results by clientOid. Some failures omit their ID. Never associate their free text with a specific order.
