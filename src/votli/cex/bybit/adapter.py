@@ -4,6 +4,7 @@ from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.bybit import market, read
 from votli.cex.bybit.client import Client
+from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import BybitOrders
 from votli.cex.rest import identifier
 from votli.cex.runtime import emit
@@ -11,13 +12,17 @@ from votli.cex.runtime import emit
 
 class Bybit(CEX):
     name = 'bybit'
+    settings = NativeSettings
     capabilities = m.Capabilities(
+        isolated_hedge_leverage='both-or-side',
         native_unit=m.QuantityUnit.BASE,
         operations=frozenset(
             {
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetLeverage,
+                m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetCandles,

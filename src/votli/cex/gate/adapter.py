@@ -4,19 +4,24 @@ from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.gate import market, read
 from votli.cex.gate.client import Client, client_id
+from votli.cex.gate.settings import NativeSettings
 from votli.cex.gate.trade import GateOrders
 from votli.cex.runtime import emit
 
 
 class Gate(CEX):
     name = 'gate'
+    settings = NativeSettings
     capabilities = m.Capabilities(
+        isolated_hedge_leverage='shared',
         native_unit=m.QuantityUnit.CONTRACT,
         operations=frozenset(
             {
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetLeverage,
+                m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetCandles,

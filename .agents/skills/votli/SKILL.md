@@ -77,6 +77,12 @@ Bybit uses native `BTCUSDT` symbols and V5 unified accounts with HMAC keys. Hist
 
 Binance history covers symbol-specific fills and income within 89 days. Distinguish adjustments from trading results. Use `--export-dir` only with explicit permission and a private directory.
 
+## Leverage
+
+Use `account get-leverage --symbol SYMBOL --margin-mode cross|isolated` to inspect both sides. Preview `account set-leverage` with the same options and `--leverage VALUE`. Specify the actual position mode. Shared leverage applies to both sides. For isolated hedge mode check `isolatedHedgeLeverage` before choosing `--position-side long|short|both`. OKX requires one side for isolated hedge and can apply cross leverage at underlying scope. Bybit and Bitget may need both values in one native request. A Gate cross limit of zero has venue-specific meaning. Never switch margin mode as part of a leverage change.
+
+Account settings require separate explicit approval of the scope and target. Preview is offline. `--check` only verifies the public product. A live setting request reads current values first, skips unchanged settings and checks the result once after acceptance. Inspect `verified`. Uncertain responses require read-only verification, never a retry.
+
 ## Preview native orders
 
 - `trade place-order` takes `--order-type market` without a price or `--order-type limit` with `--price`. Omitting protection creates an unprotected entry. Inspect `attachedProtection` per order, highlight missing stops and never discard requested protection. Closing orders cannot attach new protection.

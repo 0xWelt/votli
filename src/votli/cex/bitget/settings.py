@@ -1,0 +1,55 @@
+"""Native bitget account configuration, independent of order submission."""
+
+from typing import TYPE_CHECKING
+
+from votli.cex.bitget.client import ORIGIN, PREFIX, PRODUCT, Client
+from votli.cex.orders import Ack
+from votli.cex.rest import Call, row
+from votli.cex.settings import Settings, leverage, margin, mode, state
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+    from votli.cex.common import Row
+
+
+class NativeSettings(Settings):
+    whole = True
+
+    def __init__(self) -> None:
+        self.api = Client()
+
+    async def config(self, symbol: str) -> Row:
+        item = row(await self.api.get('account/account', symbol=symbol, marginCoin='USDT'))
+        if item.get('marginCoin') != 'USDT' or item.get('symbol', symbol) != symbol:
+            raise ValueError('Wrong Bitget account scope')
+        return item
+
+    async def leverage(self, symbol: str, _margin_mode: str) -> Row:
+        data = await self.config(symbol)
+        active = margin(data.get('marginMode'), 'crossed')
+        position = mode(data.get('posMode'), 'hedge_mode', 'one_way_mode')
+        if active == 'cross':
+            value = data.get('crossedMarginLeverage')
+            return state(position, active, value, value)
+        return state(
+            position, active, data.get('isolatedLongLever'), data.get('isolatedShortLever')
+        )
+
+    async def set_leverage(self, req: m.SetLeverage, target: Row) -> Ack:
+        params = {'symbol': req.symbol, 'productType': PRODUCT, 'marginCoin': 'USDT'}
+        if req.margin_mode == 'isolated' and not req.one_way:
+            params.update(longLeverage=str(target['long']), shortLeverage=str(target['short']))
+        else:
+            params['leverage'] = leverage(req.leverage)
+        status, raw = await Call(
+            PREFIX + 'account/set-leverage', method='POST', payload=params
+        ).send(ORIGIN, self.api.sign)
+        result = row(raw)
+        if status == 200 and result.get('code') == '00000':
+            info = row(result.get('data'))
+            if str(info.get('symbol')).upper() == req.symbol and info.get('marginCoin') == 'USDT':
+                return Ack('accepted', code='00000')
+        if status < 500 and result.get('code') in ('40009', '40014', '40017', '40774'):
+            return Ack('rejected', code=str(result['code']))
+        return Ack()

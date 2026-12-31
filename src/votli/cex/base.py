@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from contextvars import Token
 
+    from votli.cex.settings import Settings
+
 
 class InvalidRequestError(ValueError):
     """A command-level validation failure before any requests are sent."""
@@ -78,6 +80,8 @@ class Market(Module):
 
 
 class Account(Module):
+    get_leverage = Operation(m.GetLeverage)
+    set_leverage = Operation(m.SetLeverage)
     get_permissions = Operation(m.GetPermissions)
     get_balance = Operation(m.GetBalance)
     get_positions = Operation(m.GetPositions)
@@ -107,6 +111,7 @@ class CEX(ABC):
 
     name: ClassVar[str]
     capabilities: ClassVar[m.Capabilities]
+    settings: ClassVar[type[Settings]]
     validate_order_id = staticmethod(order_id)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -227,6 +232,10 @@ class CEX(ABC):
                 self.validate_client_id(client)
 
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+        if isinstance(request, (m.GetLeverage, m.SetLeverage)):
+            from votli.cex.settings import operate
+
+            return await operate(self, request)
         if isinstance(request, m.GetInstruments):
             from votli.cex.catalog import discover
 
@@ -298,7 +307,7 @@ class CEX(ABC):
         events: list[Row] = []
 
         def record(event: Row) -> None:
-            if not isinstance(request, m.GetPermissions):
+            if not isinstance(request, (m.GetPermissions, m.SetLeverage, m.GetLeverage)):
                 event['quantityUnit'] = self.capabilities.native_unit.value
             if 'action' in event:
                 event['action'] = request.operation

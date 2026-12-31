@@ -53,7 +53,8 @@ AMEND = Endpoint(TRADE, 'modify_order', '/fapi/v1/order', 'PUT')
 CANCEL = Endpoint(TRADE, 'cancel_order', '/fapi/v1/order', 'DELETE')
 CANCEL_BATCH = Endpoint(TRADE, 'cancel_multiple_orders', '/fapi/v1/batchOrders', 'DELETE')
 CANCEL_ALGO = Endpoint(TRADE, 'cancel_algo_order', '/fapi/v1/algoOrder', 'DELETE')
-WRITES = (PLACE, BATCH, PROTECT, AMEND, CANCEL, CANCEL_BATCH, CANCEL_ALGO)
+SET_LEVERAGE = Endpoint(ACCOUNT, 'set_leverage', '/fapi/v1/leverage', 'POST')
+WRITES = (SET_LEVERAGE, PLACE, BATCH, PROTECT, AMEND, CANCEL, CANCEL_BATCH, CANCEL_ALGO)
 KEY = Endpoint(PERMISSIONS, 'get_api_key_permission', '/sapi/v1/account/apiRestrictions')
 
 
@@ -116,6 +117,7 @@ READS = (
     KEY,
 )
 REQUIRED = {
+    SET_LEVERAGE: {'symbol', 'leverage'},
     PLACE: {'symbol', 'side', 'type', 'position_side', 'quantity', 'new_client_order_id'},
     BATCH: {'batch_orders'},
     CANCEL: {'symbol', 'order_id'},
