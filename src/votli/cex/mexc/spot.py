@@ -1,15 +1,17 @@
 """Native MEXC V3 cash orders and receipt checks."""
 
+import json
+
 from votli import models as m
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.mexc import market
 from votli.cex.mexc.client import SPOT, Client, public
 from votli.cex.mexc.read import fees
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.rest import fields, identifier, row, rows, text
+from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
-from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
 
 
@@ -30,6 +32,7 @@ class MEXCSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        batch_limit=20,
         recent_trades_limit=1000,
         book_limit=5000,
         intervals=INTERVALS,
@@ -176,6 +179,24 @@ class MEXCSpot(Spot):
         ):
             return Ack('accepted', identifier(records.reference(item, 'orderId')))
         return rejection(status, item)
+
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+        data = json.dumps(bodies, ensure_ascii=False, separators=(',', ':'))
+        status, raw = await self.api.spot('batchOrders', 'POST', batchOrders=data)
+        if status != 200:
+            return []
+        results: dict[str, Ack] = {}
+        for item in rows(raw):
+            client = text(item.get('newClientOrderId'))
+            if client in results or item.get('symbol', req.symbol) != req.symbol:
+                return []
+            if item.get('orderId') is not None:
+                if item.get('symbol') != req.symbol or 'code' in item:
+                    return []
+                results[client] = Ack('accepted', identifier(records.reference(item, 'orderId')))
+            else:
+                results[client] = rejection(status, item)
+        return batch.identify(legs, results)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         status, raw = await self.api.spot('order', 'DELETE', symbol=symbol, orderId=oid)

@@ -1,6 +1,7 @@
 """One exchange write per batch. Reconcile IDs, never assume all rows succeeded."""
 
 import asyncio
+import hmac
 import json
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -11,6 +12,9 @@ from votli import SPOT_VENUES, create_exchange
 from votli.cex.okx.spot import OKXSpot
 
 from tests import spot_fixtures as fx
+from tests import test_htx as ht
+from tests import test_kucoin as ku
+from tests import test_mexc as mx
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -237,3 +241,95 @@ def test_batch_caps(desk: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert data['cancelLimit'] == (20 if v == 'gate' else 10)
     assert run(batch(v) + ' --order 97 0.5' * 9) == 3
     assert not desk.calls
+
+
+@pytest.mark.parametrize('venue', ['kucoin', 'htx', 'mexc'])
+@pytest.mark.parametrize('case', ['ok', 'partial', 'missing', 'duplicate', 'timeout'])
+def test_entry_ids(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], venue: str, case: str
+) -> None:
+    ids = iter(['cid1', 'cid2'])
+    monkeypatch.setattr(SPOT_VENUES[venue], 'new_id', staticmethod(lambda: next(ids)))
+    host = {'kucoin': 'api.kucoin.com', 'mexc': 'api.mexc.com', 'htx': 'api.huobi.pro'}[venue]
+    api = Wire(monkeypatch, venue, host)
+    api.login()
+    symbol = 'BTC-USDT' if venue == 'kucoin' else 'BTCUSDT'
+    cmd = (
+        fx.prefix(venue)
+        + f'trade place-batch-orders --symbol {symbol} --side buy --unit base --order 98 0.3 --order 99 0.4'
+    )
+    first: Row
+    second: Row
+    if venue == 'kucoin':
+        api.reply(ku.good(ku.SPOT))
+        first = {'success': True, 'clientOid': 'cid1', 'orderId': 'k1'}
+        second = {'success': True, 'clientOid': 'cid2', 'orderId': 'k2'}
+        failure = {'success': False, 'failMsg': 'sensitive'}
+    elif venue == 'htx':
+        api.reply(ht.ok([ht.PAIR]), ht.ok([ht.ACCOUNT]))
+        first = {'client-order-id': 'cid1', 'order-id': 101}
+        second = {'client-order-id': 'cid2', 'order-id': 102}
+        failure = {
+            'client-order-id': 'cid2',
+            'err-code': 'order-value-min-error',
+            'err-msg': 'sensitive',
+        }
+    else:
+        api.reply(mx.CASH)
+        first = {'newClientOrderId': 'cid1', 'symbol': symbol, 'orderId': 'mx1'}
+        second = {'newClientOrderId': 'cid2', 'symbol': symbol, 'orderId': 'mx2'}
+        failure = {'newClientOrderId': 'cid2', 'code': 30002, 'msg': 'sensitive'}
+    entries = (
+        [first]
+        if case == 'missing'
+        else [first if case == 'duplicate' else failure if case == 'partial' else second, first]
+    )
+    reply = ht.ok(entries) if venue == 'htx' else ku.good(entries) if venue == 'kucoin' else entries
+    api.reply(TimeoutError() if case == 'timeout' else reply)
+    assert run(cmd) == {'ok': 0, 'partial': 5}.get(case, 6)
+    output = capsys.readouterr().out
+    assert 'sensitive' not in output
+    assert 'account-id' not in output
+    report = json.loads(output)
+    assert [i['clOrdId'] for i in report['results']] == ['cid1', 'cid2']
+    assert len([m for m, *_ in api.calls if m == 'POST']) == 1
+    path = urlsplit(api.calls[-1][1]).path
+    if venue == 'kucoin':
+        assert path == '/api/v1/hf/orders/multi'
+        assert [r['size'] for r in json.loads(api.calls[-1][3])['orderList']] == ['0.3', '0.4']
+    elif venue == 'mexc':
+        assert path == '/api/v3/batchOrders'
+        assert [r['quantity'] for r in json.loads(api.params()['batchOrders'][0])] == ['0.3', '0.4']
+        head, signature = urlsplit(api.calls[-1][1]).query.rsplit('&signature=', 1)
+        assert signature == hmac.digest(b'fake-secret', head.encode(), 'sha256').hex()
+    else:
+        assert path == '/v1/order/batch-orders'
+        assert [r['account-id'] for r in json.loads(api.calls[-1][3])] == ['404', '404']
+
+
+@pytest.mark.parametrize(
+    ('success', 'failed', 'code'),
+    [
+        (['123', '456'], [], 0),
+        (['123'], [{'order-id': '456', 'err-code': 'order-orderstate-error'}], 5),
+        (['123', '123'], [], 6),
+        (['123'], [], 6),
+        (['123', '888'], [], 6),
+    ],
+)
+def test_htx_id_cancel(
+    monkeypatch: pytest.MonkeyPatch, success: list[str], failed: list[Row], code: int
+) -> None:
+    api = Wire(monkeypatch, 'htx', 'api.huobi.pro')
+    api.login()
+    api.reply(
+        ht.ok([ht.PAIR]),
+        ht.ok([ht.ACCOUNT]),
+        ht.ok(ht.SO | {'id': 123}),
+        ht.ok(ht.SO | {'id': 456}),
+        ht.ok({'success': success, 'failed': failed}),
+    )
+    assert run(ht.S + 'trade cancel-order --symbol BTCUSDT --order-ids 123 456') == code
+    assert len([m for m, *_ in api.calls if m == 'POST']) == 1
+    assert urlsplit(api.calls[-1][1]).path == '/v1/order/orders/batchcancel'
+    assert api.body() == {'order-ids': ['123', '456']}

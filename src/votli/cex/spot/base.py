@@ -393,6 +393,9 @@ class Spot(CEX):
     def cancel_payload(self, symbol: str, oid: str) -> Row:
         return {'symbol': symbol, 'orderId': oid}
 
+    async def prepare_batch(self, _req: s.Batch) -> None:
+        self.authorize()
+
     async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row], /) -> list[Ack]:
         raise NotImplementedError
 

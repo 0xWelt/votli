@@ -40,3 +40,5 @@ Page [cash matches](https://huobiapi.github.io/docs/spot/v1/en/#get-the-trade-hi
 [Search historical orders](https://huobiapi.github.io/docs/spot/v1/en/#search-historical-orders) in windows up to 48 hours. Match the working cash account before reporting a terminal order. Canceled API orders have only two hours of retention.
 
 [Account history](https://huobiapi.github.io/docs/spot/v1/en/#get-account-history) covers one hour per request. Pass next-id as from-id within that hour and pace each page. Keep account identifiers private.
+
+Use [one batch](https://huobiapi.github.io/docs/spot/v1/en/#place-a-batch-of-orders) with the working spot account, unique client IDs and explicit spot source. Check success and failure arrays on ID-based cancellation.
