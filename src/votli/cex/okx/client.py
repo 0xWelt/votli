@@ -39,6 +39,7 @@ FUNDING = '/api/v5/public/funding-rate'
 FUNDING_HISTORY = '/api/v5/public/funding-rate-history'
 INDEX = '/api/v5/market/index-tickers'
 MARK = '/api/v5/public/mark-price'
+ORDER_HISTORY = '/api/v5/trade/orders-history'
 FILL_HISTORY = '/api/v5/trade/fills-history'
 BILLS = '/api/v5/account/bills-archive'
 CYCLES = '/api/v5/account/positions-history'
@@ -170,6 +171,7 @@ async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
             ORDER,
             ALGOS,
             ALGO,
+            ORDER_HISTORY,
             FILL_HISTORY,
             BILLS,
             CYCLES,
