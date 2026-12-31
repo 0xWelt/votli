@@ -8,6 +8,16 @@ from votli.cex.okx.order import RatioProtection, check_size, ladder, order, pric
 
 
 def targets(args: m.WriteRequest, terms: Row) -> list[Row]:
+    items = build(args, terms)
+    if args.one_way and isinstance(args, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceLadder)):
+        for item in items:
+            item['posSide'] = 'net'
+            if args.action == 'close':
+                item['reduceOnly'] = True
+    return items
+
+
+def build(args: m.WriteRequest, terms: Row) -> list[Row]:
     symbol = args.symbol
     if isinstance(args, m.AlgoWrite):
         desired = algos.target(args, terms)

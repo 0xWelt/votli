@@ -173,6 +173,8 @@ def accepted(action: str, item: Row, raw: Row) -> Row:
     actual = fields.order(raw, strategy=action == 'protect')
     if actual['closePosition'] or any(actual[k] != item[k] for k in ('side', 'posSide')):
         raise ValueError('回执方向不符')
+    if item.get('reduceOnly') is True and actual['reduceOnly'] is not True:
+        raise ValueError('Unconfirmed reduce-only receipt')
     if action != 'protect':
         return ordinary(action, item, actual)
     leg = 'tp' if 'tpTriggerPx' in item else 'sl'

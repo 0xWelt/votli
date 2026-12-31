@@ -261,7 +261,7 @@ def test_read_only_account(wire: Mock, capsys: pytest.CaptureFixture[str], mode:
         'authenticated': True,
         'perm': 'unknown',
         'posMode': mode if mode != 'private-value' else 'unknown',
-        'supported': mode == 'long_short_mode',
+        'supported': mode in ('net_mode', 'long_short_mode'),
     }
 
 
@@ -296,7 +296,7 @@ def test_account_permissions(
         'authenticated': True,
         'perm': expected,
         'posMode': 'net_mode',
-        'supported': False,
+        'supported': True,
     }
 
 

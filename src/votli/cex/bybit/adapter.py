@@ -48,6 +48,7 @@ class Bybit(CEX):
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=200,
         candle_limit=1000,
+        position_modes=('hedge', 'one-way'),
         market_order=True,
         partial_amend=True,
         limit_order=True,

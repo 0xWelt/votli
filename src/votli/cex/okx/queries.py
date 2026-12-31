@@ -3,7 +3,7 @@
 import re
 from decimal import Decimal
 
-from votli.cex.common import Row, number, positive, remaining
+from votli.cex.common import Row, net_size, number, positive, remaining
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import check_size, price, protection
 
@@ -109,16 +109,30 @@ async def balance(auth: okx.Auth) -> Row:
     raise ValueError('余额响应格式错误')
 
 
+async def check_entry(symbol: str, auth: okx.Auth, direction: str, margin: str) -> None:
+    positions = await scoped(okx.POSITIONS, symbol, auth)
+    for r in positions:
+        if r.get('posSide') != 'net' or r.get('mgnMode') not in ('cross', 'isolated'):
+            raise ValueError('Unexpected OKX net position')
+        if r['mgnMode'] == margin:
+            net_size(r.get('pos'), direction)
+
+
 async def check_close(symbol: str, auth: okx.Auth, item: Row) -> None:
     direction, margin = item['posSide'], item['tdMode']
     positions = await scoped(okx.POSITIONS, symbol, auth)
     row = okx.one(
         [r for r in positions if r.get('posSide') == direction and r.get('mgnMode') == margin]
     )
-    size = positive(row.get('pos'))
+    intent = 'long' if item['side'] == 'sell' else 'short'
+    size = net_size(row.get('pos'), intent) if direction == 'net' else positive(row.get('pos'))
     available = row.get('availPos')
     if available not in (None, ''):
-        size_cap = number(available)
+        size_cap = (
+            net_size(available, intent)
+            if direction == 'net' and str(available).startswith('-')
+            else number(available)
+        )
     else:
         size_cap = size
     # OKX only documents availPos for MARGIN and OPTION. Verify SWAP reservations independently.
@@ -136,7 +150,7 @@ async def reserved(
         raise ValueError('挂单页已满，无法确认全部冻结量')
     for order in pending:
         if (
-            order.get('posSide') not in ('long', 'short')
+            order.get('posSide') not in (('net',) if direction == 'net' else ('long', 'short'))
             or order.get('tdMode') not in ('cross', 'isolated')
             or order.get('side') not in ('buy', 'sell')
         ):
@@ -146,17 +160,24 @@ async def reserved(
     return frozen
 
 
-async def amend_snapshot(symbol: str, auth: okx.Auth, item: Row, terms: Row) -> Row:
+async def amend_snapshot(
+    symbol: str, auth: okx.Auth, item: Row, terms: Row, *, one_way: bool = False
+) -> Row:
     row = await detail(symbol, auth, ordId=str(item['ordId']))
     remaining(row)
     direction = row.get('posSide')
+    if one_way:
+        if direction != 'net' or str(row.get('reduceOnly')).lower() != 'false':
+            raise ValueError('Only net limit entries can be amended')
+        direction = 'long' if row.get('side') == 'buy' else 'short'
+        await check_entry(symbol, auth, direction, str(row.get('tdMode')))
     if (
         direction not in ('long', 'short')
         or row.get('tdMode') not in ('cross', 'isolated')
         or row.get('side') != ('buy' if direction == 'long' else 'sell')
         or row.get('ordType') != 'limit'
     ):
-        raise ValueError('仅支持修改双向持仓的限价开仓单')
+        raise ValueError('仅支持修改匹配方向的限价开仓单')
     attached = row.get('attachAlgoOrds')
     if attached is None or attached == []:
         attached = [row]

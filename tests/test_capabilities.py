@@ -51,7 +51,7 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
         'defaultVenue': 'okx',
         'scope': 'adapter',
         'product': 'usdt_perpetual',
-        'orderPositionMode': 'hedge',
+        'defaultPositionMode': 'hedge',
         'accountChecked': False,
         'instrumentChecked': False,
     }

@@ -20,6 +20,10 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         'tradeSide': 'close' if req.action == 'close' else 'open',
         'orderType': 'limit' if leg.price else 'market',
     }
+    if req.one_way:
+        data.pop('tradeSide')
+        data['side'] = req.side
+        data['reduceOnly'] = 'YES' if req.action == 'close' else 'NO'
     if leg.price:
         data.update(price=leg.price, force='gtc')
     if leg.tp:
@@ -42,7 +46,9 @@ def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
     return result | {
         'clientOid': leg.client_id,
         'planType': 'profit_plan' if leg.tp else 'loss_plan',
-        'holdSide': req.position_side,
+        'holdSide': ('buy' if req.position_side == 'long' else 'sell')
+        if req.one_way
+        else req.position_side,
     }
 
 
@@ -135,14 +141,18 @@ class BitgetOrders(Orders):
             )
         return result
 
+    @property
+    def mode(self) -> str:
+        return 'one_way_mode' if self.req.one_way else 'hedge_mode'
+
     async def prepare(self) -> None:
         req = self.req
         self.api = Client()
         if (await read.permissions(self.api))['canTrade'] is not True:
             raise ValueError('Bitget order permission unavailable')
         account = row(await self.api.get('account/account', symbol=self.symbol, marginCoin='USDT'))
-        if account.get('posMode') != 'hedge_mode' or account.get('marginCoin') != 'USDT':
-            raise UnsupportedError('Expected USDT hedge mode', capability='hedge_mode')
+        if account.get('posMode') != self.mode or account.get('marginCoin') != 'USDT':
+            raise UnsupportedError('Bitget position mode mismatch', capability='position_mode')
         if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceAlgoOrder)):
             expected = 'crossed' if req.margin_mode == 'cross' else 'isolated'
             if account.get('marginMode') != expected:
@@ -155,21 +165,26 @@ class BitgetOrders(Orders):
     async def check_position(
         self, req: m.PlaceOrder | m.PlaceBatchOrders | m.PlaceAlgoOrder, mode: str
     ) -> None:
-        if req.action == 'open' or (
-            req.action == 'batch' and not any(i.tp or i.sl for i in self.items)
-        ):
+        protected_batch = req.action == 'batch' and any(i.tp or i.sl for i in self.items)
+        if not req.one_way and req.action in ('open', 'batch') and not protected_batch:
             return
         positions = await read.positions(self.api, self.symbol)
+        if req.one_way:
+            for position in positions:
+                if position.get('posMode') != self.mode or (
+                    number(position.get('total')) and position.get('holdSide') != req.position_side
+                ):
+                    raise ValueError('Bitget net position mismatch')
         matches = [i for i in positions if i.get('holdSide') == req.position_side]
         if req.action in ('open', 'batch'):
-            if any(number(i.get('total')) for i in matches):
+            if protected_batch and any(number(i.get('total')) for i in matches):
                 raise UnsupportedError(
                     'Cannot guarantee a per-entry preset on an existing position',
                     capability='attached_protection',
                 )
             return
         target = one(matches)
-        if target.get('posMode') != 'hedge_mode' or target.get('marginMode') != mode:
+        if target.get('posMode') != self.mode or target.get('marginMode') != mode:
             raise ValueError('Unexpected position mode')
         bound = 'available' if req.action == 'close' else 'total'
         if positive(self.items[0].quantity) > positive(target.get(bound)):
@@ -179,7 +194,7 @@ class BitgetOrders(Orders):
         current = await read.detail(
             self.api, self.symbol, algo=self.algo, order_id=oid, active_only=True
         )
-        if current.get('posMode') != 'hedge_mode':
+        if current.get('posMode') != self.mode:
             raise ValueError('Unexpected order mode')
         if self.algo:
             kind = current.get('planType')
@@ -194,14 +209,23 @@ class BitgetOrders(Orders):
                 self.data['planType'] = kind
             elif isinstance(self.req, m.AmendAlgoOrder) and (
                 (kind == 'profit_plan') != (self.req.tp is not None)
-                or current.get('posSide') != self.req.position_side
+                or current.get('posSide') != ('net' if self.req.one_way else self.req.position_side)
+                or (
+                    self.req.one_way
+                    and current.get('side')
+                    != ('buy' if self.req.position_side == 'short' else 'sell')
+                )
                 or current.get('executePrice') not in ('', '0', None)
             ):
                 raise ValueError('Mismatched Bitget trigger')
         elif isinstance(self.req, m.AmendOrder):
             if (
                 current.get('state') not in ('live', 'new')
-                or current.get('tradeSide') != 'open'
+                or (
+                    current.get('reduceOnly') != 'NO'
+                    if self.req.one_way
+                    else current.get('tradeSide') != 'open'
+                )
                 or current.get('orderType') != 'limit'
                 or any(
                     current.get(k) not in ('', '0', None)
@@ -212,6 +236,17 @@ class BitgetOrders(Orders):
                     'Only unprotected, unfilled limit entries can be replaced',
                     capability='amend_order',
                 )
+            if self.req.one_way:
+                for position in await read.positions(self.api, self.symbol):
+                    if position.get('posMode') != self.mode or position.get('holdSide') not in (
+                        'long',
+                        'short',
+                    ):
+                        raise ValueError('Unexpected Bitget position')
+                    if number(position.get('total')) and (
+                        'buy' if position.get('holdSide') == 'long' else 'sell'
+                    ) != current.get('side'):
+                        raise ValueError('Bitget net order direction mismatch')
         elif current.get('state') not in ('live', 'new', 'partially_filled'):
             raise ValueError('Order not open')
 

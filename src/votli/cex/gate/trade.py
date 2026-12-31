@@ -192,11 +192,14 @@ class GateOrders(Orders):
         req = self.req
         self.api = Client()
         mode = await read.account(self.api)
-        if mode.get('position_mode') != 'dual' or mode.get('in_dual_mode', True) is not True:
-            raise UnsupportedError('Expected Gate dual position mode', capability='hedge_mode')
+        if mode.get('position_mode') != ('single' if req.one_way else 'dual') or mode.get(
+            'in_dual_mode', not req.one_way
+        ) is not (not req.one_way):
+            raise UnsupportedError('Gate position mode mismatch', capability='position_mode')
         if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceAlgoOrder)):
-            positions = await read.positions(self.api, self.symbol)
-            current = one([p for p in positions if p.get('mode') == 'dual_' + req.position_side])
+            positions = await read.positions(self.api, self.symbol, one_way=req.one_way)
+            expected = 'single' if req.one_way else 'dual_' + req.position_side
+            current = one([p for p in positions if p.get('mode') == expected])
             direction(req, current, self.items[0])
         targets = []
         for item in self.items:
@@ -207,6 +210,15 @@ class GateOrders(Orders):
                 if detail['status'] != 'open':
                     raise ValueError('Gate order no longer open')
                 targets.append(detail)
+        if (
+            isinstance(req, m.AmendOrder)
+            and req.one_way
+            and targets[0].get('is_reduce_only') is not True
+        ):
+            position = one(await read.positions(self.api, self.symbol, one_way=True))
+            size = signed(position.get('size'))
+            if size and size * signed(targets[0].get('size')) <= 0:
+                raise ValueError('Gate net order direction mismatch')
         self.call = self.request(targets)
 
     def request(self, targets: list[Row]) -> Call:

@@ -58,7 +58,12 @@ def order_id(data: Row) -> str:
     return value
 
 
-async def positions(api: Client, symbol: str) -> list[Row]:
+async def positions(api: Client, symbol: str, *, one_way: bool = False) -> list[Row]:
+    if one_way:
+        data = scoped(row(await api.get('positions/' + symbol)), symbol)
+        if data.get('mode') != 'single':
+            raise ValueError('Gate position mode mismatch')
+        return [data]
     return [scoped(item, symbol) for item in rows(await api.get('dual_comp/positions/' + symbol))]
 
 
@@ -127,7 +132,15 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
     if isinstance(req, m.GetTicker):
         raise TypeError('Use public ticker')
     if isinstance(req, m.GetPositions):
-        return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
+        mode = (await account(api)).get('position_mode')
+        if mode not in ('dual', 'single'):
+            raise ValueError('Unsupported Gate position mode')
+        return {
+            'data': [
+                fields(i, POSITION)
+                for i in await positions(api, req.symbol, one_way=mode == 'single')
+            ]
+        }
     if isinstance(req, m.Archive):
         return await history(api, req)
     if isinstance(req, (m.GetOrder, m.GetAlgoOrder)):

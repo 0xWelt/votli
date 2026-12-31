@@ -17,7 +17,7 @@ Separate public data, authorized private reads, offline previews and explicitly 
 
 Use `vt --venue <venue> <module> <operation>`. Always name the venue even though the default is OKX. Put options after the operation. Use the full native `--symbol`. Use `--unit contract` on OKX and Gate. Quantities on Binance, Bybit and Bitget require `--unit base`. One unit covers the entire order, batch or tier schedule. Check contract size, increments, bounds and totals. Confirm reference price, rounding and tolerance for any requested notional. Votli never converts units. Omit units on queries.
 
-In hedge mode, verify the preview's `effect` for each single order.
+In either position mode, verify the preview's `effect` for each single order.
 
 | Intent | --side | --position-side |
 | --- | --- | --- |
@@ -25,6 +25,10 @@ In hedge mode, verify the preview's `effect` for each single order.
 | Close long | sell | long |
 | Open short | sell | short |
 | Close short | buy | short |
+
+## Position mode
+
+Check `positionModes` on the adapter and the actual position mode before an order. Hedge is the default. Use `--position-mode one-way` explicitly on order, amendment and cancellation commands for a net account. Keep `--position-side long` or `short` as the intended exposure and use the same buy/sell table in either mode. Votli does not switch modes to place an order. Closes are reduction-only. An opposing net position blocks an opening order. Net positions can change before a resting order executes, so verify fills, direction and protection again.
 
 ## Offline examples
 
@@ -59,7 +63,7 @@ For `account get-position-history` inspect `positionHistoryKind` in capabilities
 | Module | Operations | Check |
 | --- | --- | --- |
 | market | `get-instrument`, `get-ticker` | Public rules, native units, prices and timestamps |
-| account | `get-permissions`, `get-balance`, `get-positions` | Authentication, hedge mode, margin and exposure |
+| account | `get-permissions`, `get-balance`, `get-positions` | Authentication, position mode, margin and exposure |
 | account | `get-bills`, `get-position-history` | Paged native records. Inspect the source and history window |
 | trade | `get-open-orders`, `get-open-algo-orders` | Check both ordinary and strategy orders, remaining quantities and `possiblyTruncated` |
 | trade | `get-order`, `get-algo-order` | Use one matching ID. Ordinary orders take `--order-id` or `--client-id`. Strategies take `--algo-id` or `--algo-client-id` |
@@ -67,7 +71,7 @@ For `account get-position-history` inspect `positionHistoryKind` in capabilities
 
 Gate uses API v4 and native contract symbols such as `BTC_USDT`. Read both the contract multiplier and quantity step. Fractional contracts are possible. Futures access alone does not establish trading permission. Use the numeric ID for price-triggered orders. Ordinary `t-` client references have limited retention. Keep exchange IDs and check fills if a lookup is inconclusive. Paged history covers seven days.
 
-Bitget uses Classic V2 USDT-FUTURES, not UTA V3. Use native symbols such as BTCUSDT. It requires an API key, secret and passphrase. Paged histories cover seven days. The conditional order queries cover the native profit_loss family. Check margin mode and hedge mode per symbol.
+Bitget uses Classic V2 USDT-FUTURES, not UTA V3. Use native symbols such as BTCUSDT. It requires an API key, secret and passphrase. Paged histories cover seven days. The conditional order queries cover the native profit_loss family. Check the margin and position modes per symbol.
 
 Bybit uses native `BTCUSDT` symbols and V5 unified accounts with HMAC keys. History covers seven days. Position history is closed PnL only. Key permissions do not prove the position mode for a particular instrument. Inspect `positionIdx` per symbol (1 long, 2 short, 0 one-way). Treat the absence of an order in recent and historical reads as inconclusive.
 
@@ -80,7 +84,7 @@ Binance history covers symbol-specific fills and income within 89 days. Distingu
 - `trade place-batch-orders` and `trade place-ladder` open positions only. Repeat `--order PRICE QUANTITY` per batch row. Venues with `batchProtection` also accept `PRICE QUANTITY TP SL`. The existing OKX ladder computes levels locally and sends one native batch. Supply `--lot` for offline sizing. Never reproduce it on an unsupported venue.
 - Use `trade place-algo-order` for an existing position. Confirm each trigger basis separately. Never interchange mark and last prices. Count each OCO pair once and independent conditions separately. Check all closing orders and protection against the position.
 - For ordinary changes use `trade amend-order` with the new total quantity or price and `trade cancel-order` with exact `--order-ids`. Strategy changes use `trade amend-algo-order` or `trade cancel-algo-order` with `--algo-id`. Require separate authority for changes.
-- Gate uses signed contract sizes on the wire. Supply positive quantities to Votli. Require dual mode and the selected position margin mode. Verify each stop and its expiry. Use a single TP or SL to protect an existing position. Gate has no queryable client ID for these price orders. If the receipt is lost, inspect open triggers and fills before further action.
+- Gate uses signed contract sizes on the wire. Supply positive quantities to Votli. Verify single or dual mode and the selected position margin mode. Verify each stop and its expiry. Use a single TP or SL to protect an existing position. Gate has no queryable client ID for these price orders. If the receipt is lost, inspect open triggers and fills before further action.
 - Bitget Classic uses `tradeSide` and the position side on the wire. Keep the CLI buy/sell convention above. An ordinary amendment requires both new total quantity and price, cancels the original and creates a replacement asynchronously. Get approval for that change. Check both the old order and `newClientOid`. Protected orders cannot be replaced. Use individual native TP or SL, never infer OCO from two orders.
 - Bybit fixed attachments use Partial mode and the actual filled size. A paired position stop uses one native partial trading-stop request without a group ID. Inspect both legs, their sizes and binding in open conditional orders. Never retry on missing IDs. Only amend individual closing stops. Order acknowledgements are asynchronous. Verify the final state before acting again.
 - Binance has no equivalent attached protection, ladder, OCO or in-place strategy edit here. Stop on unsupported requests. Never synthesize orders, cancel and replace, or switch venues.

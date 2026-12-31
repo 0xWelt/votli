@@ -13,3 +13,5 @@ Follow the [Votli workflow](../votli/SKILL.md). Confirm all terms first. Specify
 - Require explicit private authorization for each live plan. Stop before credential input, stale data, possible duplicates or changed conditions. Never bypass owner-only checks. Reconcile unknown receipts without retrying. Match rawResponse.data by ID and preserve msg, sMsg and subCode as diagnostic data only.
 
 [Products](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) · [Signatures](https://www.okx.com/docs-v5/en/#overview-rest-authentication-signature) · [Orders](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order) · [Batch](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) · [Cancel](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-cancel-multiple-orders) · [Amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order)
+
+Net orders require posSide net. Confirm signed position direction and reduceOnly on closes.
