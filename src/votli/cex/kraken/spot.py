@@ -6,7 +6,7 @@ from votli.cex.common import Row, positive
 from votli.cex.kraken import market, read
 from votli.cex.kraken.client import Client
 from votli.cex.orders import Ack
-from votli.cex.rest import row, text
+from votli.cex.rest import identifier, row, text
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
 
@@ -45,6 +45,7 @@ class KrakenSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        amend='partial',
         bills=True,
         recent_trades_limit=1000,
         book_limit=500,
@@ -159,6 +160,30 @@ class KrakenSpot(Spot):
                 return Ack('accepted', read.txid(text(ids[0])))
             return Ack()
         return failure(status, reply.get('error'))
+
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        if current.get('orderType') != 'limit':
+            raise ValueError('Expected a Kraken cash limit')
+        return text(current.get('limitPrice')), 'post' in str(current.get('oflags', '')).split(',')
+
+    def amendment(self, req: s.AmendOrder, current: Row | None) -> Row:
+        data: Row = {'txid': read.txid(req.order_id), 'pair': req.symbol}
+        if req.price is not None:
+            data['limit_price'] = req.price
+            if current and self.limit_terms(current)[1]:
+                data['post_only'] = True
+        if req.quantity is not None:
+            data['order_qty'] = req.quantity
+        return data
+
+    async def amend(self, req: s.AmendOrder, payload: Row) -> Ack:
+        status, reply = await self.api.request('AmendOrder', **payload)
+        if status == 200 and reply.get('error') == []:
+            result = row(reply.get('result'))
+            if result.get('txid', req.order_id) != req.order_id:
+                return Ack()
+            return Ack('accepted', req.order_id, amend_id=identifier(text(result.get('amend_id'))))
+        return failure(status, reply.get('error')) if not reply.get('result') else Ack()
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         status, reply = await self.api.request('CancelOrder', pair=symbol, txid=read.txid(oid))

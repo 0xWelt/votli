@@ -34,6 +34,7 @@ class CoinbaseSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        amend='both',
         recent_trades_limit=100,
         book_limit=100,
         intervals=market.INTERVALS,
@@ -143,6 +144,31 @@ class CoinbaseSpot(Spot):
                 'INVALID_ORDER_CONFIGURATION',
             ):
                 return Ack('rejected', code=str(code))
+        return Ack()
+
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        if current.get('configuration') not in (
+            'limit_limit_gtc',
+            'limit_limit_gtd',
+        ) or current.get('hasAttached'):
+            raise ValueError('Expected a resting Coinbase limit without attached orders')
+        return text(current.get('limit_price')), current.get('post_only') is True
+
+    def amendment(self, req: s.AmendOrder, _current: Row | None) -> Row:
+        return {'order_id': req.order_id, 'price': text(req.price), 'size': text(req.quantity)}
+
+    async def amend(self, req: s.AmendOrder, payload: Row) -> Ack:
+        status, reply = await self.api.post('orders/edit', payload)
+        if (
+            status >= 500
+            or reply.get('order_id', req.order_id) != req.order_id
+            or reply.get('product_id', req.symbol) != req.symbol
+        ):
+            return Ack()
+        if status == 200 and reply.get('success') is True and reply.get('errors') in (None, []):
+            return Ack('accepted', req.order_id)
+        if reply.get('success') is False and rows(reply.get('errors')):
+            return Ack('rejected', code='edit_failed')
         return Ack()
 
     async def cancel(self, symbol: str, oid: str) -> Ack:

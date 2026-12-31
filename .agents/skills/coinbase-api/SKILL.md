@@ -13,3 +13,5 @@ Follow the [Votli workflow](../votli/SKILL.md). Use ephemeral synthetic keys and
 - [List Fills](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills) filters by sequence timestamps. Follow opaque cursors and review trade times, reversals and each size denomination separately.
 
 For [historical orders](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-orders), specify the Advanced Trade source and product. Page by cursor using a fixed half-open creation window. Pending changes do not establish a completed order.
+
+[Edit Order](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/edit-order) requires both limit price and size. Check the resting order configuration first. Keep attached-order changes outside ordinary edits.

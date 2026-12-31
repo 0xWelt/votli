@@ -158,6 +158,7 @@ class Ack:
     status: str = 'unknown'
     order_id: str | None = None
     code: str | None = None
+    amend_id: str | None = None
 
 
 class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m.WriteRequest](ABC):

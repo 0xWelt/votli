@@ -446,6 +446,7 @@ class Spot(CEX):
             clOrdId=client,
             status=ack.status,
             code=ack.code,
+            **({'amendId': ack.amend_id} if ack.amend_id else {}),
             lookup=lookup,
             warning='Verify fills and balances separately. Never automatically retry an uncertain order.',
         )
