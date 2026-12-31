@@ -1,5 +1,6 @@
 """The offline command catalog follows the actual CEX bindings and venue flags."""
 
+import asyncio
 import json
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
@@ -7,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 from pydantic.alias_generators import to_camel
 
-from votli import VENUES, envfile, transport
+from votli import OKX, VENUES, UnsupportedError, envfile, transport
 from votli import models as m
 from votli.cex.base import OPERATIONS
 
@@ -97,3 +98,37 @@ def test_invalid_usage(command: str, capsys: pytest.CaptureFixture[str]) -> None
     error = json.loads(capsys.readouterr().out)
     assert error['error']['code'] == 'invalid_arguments'
     assert 'venues' not in error
+
+
+def test_exact_request_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    caps = m.Capabilities(native_unit=m.QuantityUnit.CONTRACT)
+    for group in OPERATIONS.values():
+        for action, model in group.items():
+            assert not caps.supports(model)
+            with pytest.raises(UnsupportedError) as exc:
+                caps.require(model)
+            assert exc.value.capability == action
+    monkeypatch.setattr(OKX, 'capabilities', caps)
+    with pytest.raises(UnsupportedError, match='get_instrument'):
+        asyncio.run(OKX().market.get_instrument('BTC-USDT-SWAP'))
+    with pytest.raises(UnsupportedError, match='get_ticker'):
+        asyncio.run(OKX().market.get_ticker(symbol='BTC-USDT-SWAP'))
+
+
+def test_feature_is_independent_of_operation() -> None:
+    caps = m.Capabilities(native_unit=m.QuantityUnit.BASE, operations=frozenset({m.PlaceOrder}))
+    order = m.PlaceOrder(
+        symbol='BTCUSDT',
+        quantity='1',
+        unit='base',
+        order_type='market',
+        side='sell',
+        position_side='short',
+        margin_mode='cross',
+    )
+    with pytest.raises(UnsupportedError, match='market_order'):
+        caps.check(order)
+    for adapter in VENUES.values():
+        assert adapter.capabilities.operations <= {
+            model for group in OPERATIONS.values() for model in group.values()
+        }

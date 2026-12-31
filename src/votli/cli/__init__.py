@@ -154,6 +154,7 @@ def main() -> int:
     except InvalidRequestError as exc:
         raise SystemExit(response.finish(Exit.INVALID_ARGUMENTS, str(exc))) from None
     except UnsupportedError as exc:
+        response.capability = exc.capability or response.action
         message = f'不支持：{exc}'
         response.result.update(
             status='not_sent' if isinstance(args, m.Write) else 'unsupported',

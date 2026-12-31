@@ -143,6 +143,7 @@ def test_unsupported_has_no_fallback(wire: Mock, capsys: pytest.CaptureFixture[s
     result = document(capsys, 3, 'unsupported')
     assert result['status'] == 'not_sent'
     assert result['supported'] is False
+    assert result['error']['capability'] == 'attached_protection'
     assert not result['events']
     wire.connect.assert_not_called()
     wire.credentials.assert_not_called()

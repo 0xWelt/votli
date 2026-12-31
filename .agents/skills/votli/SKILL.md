@@ -9,7 +9,7 @@ Run `vt --version` and stop unless it identifies Votli. Inspect `vt --help` and 
 
 ## Discover support
 
-Run `vt capabilities` offline for all venues or select one with `--venue`. Read `venues[venue].commands[module][operation]` using CLI names. Check `supported` and `access` (`public_read`, `private_read` or `write`) before choosing a command. A supported command may lack a requested feature. Inspect `nativeUnit`, `unitRequiredForQuantity`, `batchLimit`, `cancelLimit` and protection flags such as `attachedProtection` and `oco`. Stop if the requested capability is missing. This describes the installed adapter only. It does not check a contract, access an account or authorize trading.
+Run `vt capabilities` offline for all venues or select one with `--venue`. Read `venues[venue].commands[module][operation]` using CLI names. Check `supported` and `access` (`public_read`, `private_read` or `write`) before choosing a command. A supported command may lack a requested feature. Inspect `nativeUnit`, `unitRequiredForQuantity`, `batchLimit`, `cancelLimit` and protection flags such as `attachedProtection` and `oco`. Check `marketOrder`, `limitOrder`, `batchProtection` and `algoClientLookup` separately. Stop if the requested capability is missing. On exit 3, `error.capability` identifies the unavailable feature or operation in snake_case. This describes the installed adapter only. It does not check a contract, access an account or authorize trading.
 
 ## Confirm intent
 

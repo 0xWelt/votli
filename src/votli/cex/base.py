@@ -63,6 +63,7 @@ class Operation[**P]:
 
 class Market(Module):
     async def get_instrument(self, symbol: str) -> m.Instrument:
+        self._exchange.capabilities.require(m.GetInstrument)
         with self._exchange.scope(), localcontext(prec=80):
             return await self._exchange._instrument(self._exchange.normalize_symbol(symbol))
 
@@ -206,6 +207,7 @@ class CEX(ABC):
                 )
         except ValueError as exc:
             raise InvalidRequestError(str(exc)) from None
+        self.capabilities.check(request)
         if isinstance(request, m.GetInstrument):
             with self.scope(), localcontext(prec=80):
                 spec = await self._instrument(request.symbol)

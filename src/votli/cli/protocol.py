@@ -27,6 +27,7 @@ class Response:
     venue: str | None = None
     action: str | None = None
     submitting: bool = False
+    capability: str | None = None
     events: list[Row] = field(default_factory=list)
     result: Row = field(default_factory=dict)
 
@@ -70,6 +71,8 @@ class Response:
                 else outcome.name.lower()
             )
             error = {'code': reason, 'message': message or MESSAGES.get(outcome, '操作失败。')}
+            if outcome == Exit.UNSUPPORTED and self.capability:
+                error['capability'] = self.capability
         output(
             self.result
             | {

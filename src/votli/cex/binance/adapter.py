@@ -132,13 +132,31 @@ class Binance(CEX):
     name = 'binance'
     capabilities = m.Capabilities(
         native_unit=m.QuantityUnit.BASE,
-        attached_protection=False,
-        dynamic_protection=False,
-        split_take_profit=False,
-        oco=False,
-        ladder=False,
-        amend_algo=False,
-        position_history=False,
+        operations=frozenset(
+            {
+                m.GetInstrument,
+                m.GetTicker,
+                m.GetPermissions,
+                m.GetBalance,
+                m.GetPositions,
+                m.GetBills,
+                m.PlaceOrder,
+                m.PlaceBatchOrders,
+                m.GetOrder,
+                m.GetOpenOrders,
+                m.AmendOrder,
+                m.CancelOrder,
+                m.PlaceAlgoOrder,
+                m.GetAlgoOrder,
+                m.GetOpenAlgoOrders,
+                m.CancelAlgoOrder,
+                m.GetFills,
+                m.GetFillHistory,
+            }
+        ),
+        market_order=True,
+        limit_order=True,
+        algo_client_lookup=True,
         batch_limit=5,
         cancel_limit=10,
     )

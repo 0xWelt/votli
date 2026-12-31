@@ -313,9 +313,7 @@ def test_delisting_does_not_bypass_other_checks(ready: Mock, change: dict) -> No
         LADDER.replace('count 3', 'count 4'),
         LADDER.replace('count 3', 'count 21'),
         BATCH.replace('88', '103'),
-        BATCH + ' --order 100 1 90 110' * 19,
         'trade cancel-order --symbol ANTUSDT --order-ids 1 1',
-        'trade cancel-order --symbol ANTUSDT --order-ids ' + ' '.join(map(str, range(1, 22))),
         'trade amend-order --symbol ANTUSDT --order-id 123',
         CLOSE.replace('2', '0'),
         LADDER.replace('ANTUSDT', 'ETH-USDT-SWAP'),
@@ -787,3 +785,24 @@ def test_open_protection(
 def test_batch_mixed_protection(capsys: pytest.CaptureFixture[str]) -> None:
     assert run(BATCH.replace(' 90 110', ''), '') == 0
     assert json.loads(capsys.readouterr().out)['attachedProtection'] == ['none', 'tp_sl']
+
+
+@pytest.mark.parametrize(
+    ('command', 'feature'),
+    [
+        (BATCH + ' --order 100 1 90 110' * 19, 'batch_limit'),
+        (
+            'trade cancel-order --symbol ANTUSDT --order-ids ' + ' '.join(map(str, range(1, 22))),
+            'cancel_limit',
+        ),
+    ],
+)
+def test_exceeding_native_limit_never_splits(
+    command: str, feature: str, wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(command) == 3
+    data = json.loads(capsys.readouterr().out)
+    assert data['status'] == 'not_sent'
+    assert data['error']['capability'] == feature
+    wire.connect.assert_not_called()
+    wire.credentials.assert_not_called()
