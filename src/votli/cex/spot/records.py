@@ -1,6 +1,7 @@
 """Validate product identity and keep private fields on a strict allowlist."""
 
 import time
+from asyncio import sleep
 from typing import TYPE_CHECKING
 
 from votli.cex.common import Row, number, positive
@@ -10,7 +11,7 @@ from votli.cex.runtime import order_id
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
 
 def scoped(items: list[Row], symbol: str, key: str = 'symbol') -> list[Row]:
@@ -95,6 +96,22 @@ def fill(
     }
 
 
+def my_trade(item: Row, symbol: str, *, validate: Callable[[str], str] = order_id) -> Row:
+    buyer = item.get('isBuyer')
+    if type(buyer) is not bool:
+        raise ValueError('Unknown spot fill side')
+    return fill(
+        item,
+        symbol,
+        trade='id',
+        price='price',
+        qty='qty',
+        side='buy' if buyer else 'sell',
+        extra='commission commissionAsset time quoteQty',
+        validate=validate,
+    )
+
+
 class FillHistory:
     """Freeze a seven-day UTC window and require distinct, scoped spot fills."""
 
@@ -106,8 +123,12 @@ class FillHistory:
         self.start = self.end - 7 * 86_400_000
         self.data: dict[tuple[str, str], Row] = {}
 
+    @staticmethod
+    def _key(record: Row) -> tuple[str, str]:
+        return text(record['ordId']), identifier(text(record['tradeId']))
+
     def add(self, record: Row) -> None:
-        key = text(record['ordId']), identifier(text(record['tradeId']))
+        key = self._key(record)
         stamp = epoch_ms(record.get(self.timestamp))
         if (
             record.get('instId') != self.symbol
@@ -116,6 +137,43 @@ class FillHistory:
         ):
             raise ValueError('Duplicate or out-of-scope spot fill')
         self.data[key] = record
+
+    async def partition(
+        self, fetch: Callable[[int, int], Awaitable[list[Row]]], *, width: int, limit: int
+    ) -> Row:
+        """Split full time pages when a native ID cursor cannot be combined with dates."""
+        calls = 0
+
+        async def collect(start: int, stop: int) -> None:
+            nonlocal calls
+            if calls >= 256:
+                raise ValueError('Spot fill history request limit reached')
+            if calls:
+                await sleep(0.25)
+            calls += 1
+            page = await fetch(start, stop)
+            if len(page) > limit:
+                raise ValueError('Oversized spot fills page')
+            seen = {self._key(row): row for row in page}
+            if len(seen) != len(page) or any(
+                not start <= epoch_ms(row.get(self.timestamp)) < stop for row in page
+            ):
+                raise ValueError('Duplicate or out-of-window spot fill')
+            if len(page) < limit:
+                for row in page:
+                    self.add(row)
+                return
+            if stop - start <= 1:
+                raise ValueError('Cannot verify all fills in one millisecond')
+            mid = (start + stop) // 2
+            await collect(start, mid)
+            await collect(mid, stop)
+            if any(self.data.get(key) != row for key, row in seen.items()):
+                raise ValueError('Spot fills changed during pagination')
+
+        for begin in range(self.start, self.end, width):
+            await collect(begin, min(begin + width, self.end))
+        return self.report()
 
     def report(self, *, sort_by: str | None = None) -> Row:
         return {

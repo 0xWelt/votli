@@ -31,6 +31,7 @@ START = END - 7 * DAY
 def freeze(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: END * 1_000_000))
     monkeypatch.setattr('votli.cex.okx.spot.sleep', AsyncMock())
+    monkeypatch.setattr(records, 'sleep', AsyncMock())
 
 
 def command(venue: str) -> str:
@@ -189,3 +190,105 @@ def test_empty_api_and_private_guards(monkeypatch: pytest.MonkeyPatch) -> None:
 
     asyncio.run(check())
     assert len(api.calls) == 1
+
+
+def binance_fill(trade: int, stamp: int) -> Row:
+    return {
+        'symbol': 'BTCUSDT',
+        'id': trade,
+        'orderId': 123,
+        'isBuyer': False,
+        'time': stamp,
+        'price': '100',
+        'qty': '0.1',
+        'quoteQty': '10',
+        'commission': '0.0001',
+        'commissionAsset': 'BNB',
+        'account': 'sensitive',
+    }
+
+
+def test_binance_split(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = private(monkeypatch, 'binance')
+    left = [binance_fill(i, START) for i in range(500)]
+    right = [binance_fill(i, START + DAY // 2) for i in range(500, 1000)]
+    later = binance_fill(1000, END - 1)
+    api.reply(left + right, left, right, [], [], [], [], [], [later])
+    assert run(command('binance'), '') == 0
+    content = capsys.readouterr().out
+    assert 'sensitive' not in content
+    report = json.loads(content)
+    assert report['count'] == 1001
+    assert report['source'] == '/api/v3/myTrades'
+    assert report['venue'] == 'binance'
+    assert report['product'] == 'spot'
+    row = report['data'][0]
+    assert row['tradeId'] == '1000'
+    assert row['ordId'] == '123'
+    assert row['side'] == 'sell'
+    assert row['time'] == END - 1
+    assert row['quantityUnit'] == 'base'
+    assert row['commission'] == '0.0001'
+    assert row['commissionAsset'] == 'BNB'
+    bounds = [(b, b + DAY) for b in range(START, END, DAY)]
+    bounds[1:1] = [(START, START + DAY // 2), (START + DAY // 2, START + DAY)]
+    assert len(api.calls) == len(bounds)
+    for idx, (start, stop) in enumerate(bounds):
+        method, url, _, _ = api.calls[idx]
+        assert method == 'GET'
+        assert urlsplit(url).path == report['source']
+        params = api.params(idx)
+        assert params['symbol'] == ['BTCUSDT']
+        assert params['limit'] == ['1000']
+        assert params['startTime'] == [str(start)]
+        assert params['endTime'] == [str(stop - 1)]
+        assert 'fromId' not in params
+        assert 'signature' in params
+
+
+@pytest.mark.parametrize(
+    'case',
+    [
+        'symbol',
+        'duplicate',
+        'wrong-day',
+        'side',
+        'changed',
+        'oversized',
+        'id',
+        'fee',
+        'currency',
+        'same-page',
+    ],
+)
+def test_binance_partial(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    api = private(monkeypatch, 'binance')
+    item = binance_fill(1, START)
+    if case == 'changed':
+        api.reply([binance_fill(i, START) for i in range(1000)], [item], [])
+    elif case == 'same-page':
+        api.reply([item, item])
+    elif case == 'oversized':
+        api.reply([binance_fill(i, START) for i in range(1001)])
+    elif case == 'duplicate':
+        api.reply([item], [binance_fill(1, START + DAY)])
+    else:
+        patch = {
+            'symbol': {'symbol': 'ETHUSDT'},
+            'side': {'isBuyer': 0},
+            'id': {'id': False},
+            'fee': {'commission': 'invalid'},
+            'currency': {'commissionAsset': ''},
+            'wrong-day': {'time': START + DAY},
+        }
+        api.reply([item | patch[case]])
+    assert run(command('binance') + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))
+
+
+def test_single_millisecond_saturation() -> None:
+    archive = records.FillHistory('BTCUSDT', '/api/v3/myTrades', 'time')
+    archive.start = archive.end - 1
+    data = [records.my_trade(binance_fill(1, archive.start), archive.symbol)]
+    with pytest.raises(ValueError, match='millisecond'):
+        asyncio.run(archive.partition(AsyncMock(return_value=data), width=DAY, limit=1))
