@@ -25,3 +25,5 @@ Net orders require posSide net. Confirm signed position direction and reduceOnly
 [Order book](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-order-book) sizes are contracts for swaps and base units for cash. A crossed book can occur during an auction.
 
 [Recent trades](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-trades) report taker side, not the account side.
+
+Separate [contracts, coin amounts and USD values](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-open-interest).

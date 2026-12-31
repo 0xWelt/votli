@@ -397,6 +397,7 @@ class OKX(Perpetual):
                 m.GetRecentTrades,
                 m.GetOrderBook,
                 m.GetCandles,
+                m.GetOpenInterest,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -454,6 +455,7 @@ class OKX(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)

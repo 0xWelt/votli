@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'get_open_interest': '查合约未平仓量，保留交易所原始统计口径和时间',
     'get_recent_trades': '市场公开成交，保留主动方和原生数量，默认 20 笔',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',
     'close_position': '按指定持仓方向原生市价全平，不指定数量',

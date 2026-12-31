@@ -103,6 +103,10 @@ class GetCandles(Symbol):
     limit: int = Field(default=100, ge=1)
 
 
+class GetOpenInterest(Symbol):
+    pass
+
+
 class GetMarkPrice(Symbol):
     pass
 
@@ -434,6 +438,7 @@ MarketRead = (
     | GetRecentTrades
     | GetOrderBook
     | GetCandles
+    | GetOpenInterest
     | GetMarkPrice
     | GetIndexPrice
 )

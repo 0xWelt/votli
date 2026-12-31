@@ -24,3 +24,5 @@ Position index 0 selects one-way. Index 1 selects the long hedge position and 2 
 [V5 depth](https://bybit-exchange.github.io/docs/v5/market/orderbook) uses `spot` or `linear`. Match the returned symbol before reading prices.
 
 [Recent public trades](https://bybit-exchange.github.io/docs/v5/market/recent-trade) return `execId`. Spot supports at most 60 prints per request.
+
+[Linear tickers](https://bybit-exchange.github.io/docs/v5/market/tickers) expose both single and double-sided open interest without an observation timestamp.

@@ -9,6 +9,7 @@ from votli.cex.bybit.client import get, records
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.funding import entry
+from votli.cex.interest import observation
 from votli.cex.prints import report, trade
 from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
@@ -191,4 +192,18 @@ async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
             )
             for i in rows(result.get('list'))
         ],
+    )
+
+
+async def interest(symbol: str) -> Row:
+    item = await product('tickers', symbol)
+    return observation(
+        symbol,
+        item.get('symbol'),
+        item.get('openInterest'),
+        None,
+        scope='both_sides',
+        quoteValue=item.get('openInterestValue'),
+        singleSideOpenInterest=item.get('singleOpenInterest'),
+        singleSideQuoteValue=item.get('singleOpenInterestValue'),
     )
