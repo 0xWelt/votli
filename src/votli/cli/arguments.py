@@ -87,6 +87,7 @@ HELP = {
     'trigger_direction': 'up 上穿，down 下穿',
     'algo_type': '选择止盈、止损或原生双保护类型。与 --trigger、--trailing 互斥',
     'trailing': '使用追踪止损专用接口核对原生策略 ID',
+    'price_match': '跟踪委托触发后的原生最优成交档位',
     'trigger': '选择独立触发单，查询和撤销时须匹配原策略类型',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
@@ -213,7 +214,9 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
             'unit': caps.trailing_scope == 'quantity',
             'callback_pct': 'pct' in caps.trailing_callbacks,
             'callback_distance': 'distance' in caps.trailing_callbacks,
-            'trigger_type': len(caps.trailing_trigger_types) > 1,
+            'trigger_type': len(caps.trailing_trigger_types) > 1
+            or 'native' in caps.trailing_trigger_types,
+            'price_match': bool(caps.trailing_price_matches),
         }.get(name, True)
     if model is m.GetMaxOrderSize:
         return name in ('price', 'symbol', caps.max_size_scope) or (
@@ -260,6 +263,12 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         hint = '开仓必填正整数杠杆，平仓省略'
     if model is s.PlaceOrder and name == 'unit':
         hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'
+    if model is m.PlaceTrailingStop and name == 'trigger_type':
+        hint = (
+            '跟踪参考价。native 表示由交易所决定'
+            if 'native' in caps.trailing_trigger_types
+            else '跟踪参考价'
+        )
     if model is m.PlaceTriggerOrder:
         hint = {
             'validity_hours': '触发委托有效小时数',
@@ -302,6 +311,13 @@ def register(
             ...
             if field.is_required()
             or (name == 'validity_hours' and caps.trigger_validity_hours and caps.supports(model))
+            or (
+                model is m.PlaceTrailingStop
+                and (
+                    (name == 'price_match' and caps.trailing_price_matches)
+                    or (name == 'trigger_type' and caps.trailing_trigger_types == ('native',))
+                )
+            )
             else field.default
         )
         annotation: Any = field.annotation
@@ -320,6 +336,8 @@ def register(
             (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
             (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,
             (m.PlaceTriggerOrder, 'validity_hours'): caps.trigger_validity_hours,
+            (m.PlaceTrailingStop, 'price_match'): caps.trailing_price_matches,
+            (m.PlaceTrailingStop, 'trigger_type'): caps.trailing_trigger_types,
         }.get((model, name))
         # Still parse unsupported inputs so callers get a structured capability error.
         binding = typer.Option(

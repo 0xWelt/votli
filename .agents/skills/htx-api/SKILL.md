@@ -15,6 +15,8 @@ A standalone [strategy order](https://www.htx.com/en-us/opend/newApiPages/?id=8c
 
 A standalone trigger uses the last traded price and a limit child. Verify the trigger direction before sending. HTX infers the direction on acceptance. The strategy endpoint does not document reduce-only on one-way triggers.
 
+For [trailing stops](https://www.htx.com/zh-cn/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b72756dd7), `callback_rate` is a fraction. Use `active_price` as in the native example. Specify a matching depth, and distinguish the local last-price reference from the venue-controlled tracking basis.
+
 A [V5 strategy lookup](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b96340830) needs its family and a unique native or client ID. Verify the contract, side and state before [cancellation](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b935d4997). The ID of a generated ordinary order is a separate reference.
 
 Use [V5 financial records](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b930b8bee) for contract bills. Keep the signed amount, currency and native type. Check the type before combining realized results, settlements, fees or funding.

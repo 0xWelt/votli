@@ -257,3 +257,61 @@ def test_trigger_moved(api: Wire) -> None:
     )
     assert run(BUY) == 1
     assert all(c[0] == 'GET' for c in api.calls)
+
+
+TRAIL = (
+    P
+    + 'trade place-trailing-stop'
+    + SIZE
+    + ' --callback-pct 5 --price-match optimal_10 --trigger-type native'
+)
+
+
+def test_native_tracking(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(TRAIL, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['triggerType'] == 'native'
+    assert result['referencePriceType'] == 'last'
+    assert result['order']['callback_rate'] == '0.05'
+    assert 'active_price' not in result['order']
+    for flag in (' --price-match optimal_10', ' --trigger-type native'):
+        with pytest.raises(SystemExit):
+            run(TRAIL.replace(flag, ''), '')
+    for cmd in [
+        TRAIL.replace('native', 'last'),
+        TRAIL.replace('callback-pct', 'callback-distance'),
+    ]:
+        assert run(cmd, '') == 3
+    assert not api.calls
+
+
+@pytest.mark.parametrize('one_way', [False, True])
+def test_submit_trail(api: Wire, capsys: pytest.CaptureFixture[str], *, one_way: bool) -> None:
+    prices = [ok([SPEC]), TICK, ok([BAR])]
+    api.reply(
+        *prices,
+        v5(NET if one_way else MODE),
+        v5([POS if one_way else LONG]),
+        *prices,
+        v5([ACCEPTED]),
+    )
+    cmd = TRAIL + ' --activation-price 120' + (' --position-mode one-way' if one_way else '')
+    assert run(cmd) == 0
+    assert sum(c[0] == 'POST' for c in api.calls) == 1
+    body = api.body()
+    assert body['type'] == 'trailing_stop'
+    assert body['position_side'] == ('both' if one_way else 'long')
+    assert body['reduce_only'] is one_way
+    assert body['side'] == 'sell'
+    assert body['active_price'] == '120'
+    assert body['order_price_type'] == 'optimal_10'
+    assert body['callback_rate'] == '0.05'
+    assert 'trigger_price_type' not in body
+    report = json.loads(capsys.readouterr().out)
+    assert report['lookup'] == 'vt ' + LOOKUP + ' --trailing'
+
+
+def test_wrong_trail_position(api: Wire) -> None:
+    api.reply(ok([SPEC]), TICK, ok([BAR]), v5(MODE), v5([LONG | {'direction': 'sell'}]))
+    assert run(TRAIL) == 1
+    assert all(c[0] == 'GET' for c in api.calls)

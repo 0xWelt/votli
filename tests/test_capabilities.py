@@ -44,6 +44,7 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
 SUPPORTED = {
     'htx': NATIVE_SWAPS
     | {
+        'place_trailing_stop',
         'place_trigger_order',
         'place_algo_order',
         'cancel_algo_order',
