@@ -264,8 +264,16 @@ class Single(Directional):
         return (self.quantity,)
 
 
+TimeInForce = Literal['gtc', 'ioc', 'fok']
+
+
 class LimitPolicy(Model):
     post_only: bool = False
+    time_in_force: TimeInForce | None = None
+
+    @property
+    def tif(self) -> TimeInForce:
+        return self.time_in_force or 'gtc'
 
 
 class PlaceOrder(Single, LimitPolicy):
@@ -378,6 +386,7 @@ class Capabilities(Model):
     isolated_hedge_leverage: Literal['shared', 'per-side', 'both-or-side'] | None = None
     market_order: bool = False
     limit_order: bool = False
+    time_in_force: tuple[TimeInForce, ...] = ()
     post_only: bool = False
     attached_protection: bool = False
     batch_protection: bool = False
@@ -427,6 +436,8 @@ class Capabilities(Model):
     def _check_policy(self, request: LimitPolicy) -> None:
         if request.post_only:
             _need(self.post_only, 'post_only')
+        if request.time_in_force is not None:
+            _need(request.time_in_force in self.time_in_force, 'time_in_force')
         if isinstance(request, PlaceOrder):
             self._check_order(request)
         elif isinstance(request, PlaceBatchOrders):

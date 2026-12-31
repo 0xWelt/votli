@@ -152,6 +152,16 @@ def ordinary(action: str, expected: Row, actual: Row) -> Row:
             raise ValueError('撤单状态不符')
     else:
         correct = 'filled' if done == size else 'partially_filled' if done else 'live'
+        tif = expected.get('timeInForce')
+        if tif == 'FOK' and 0 < done < size:
+            raise ValueError('Unexpected partial fill on FOK')
+        # IOC/FOK can expire without filling the entire quantity.
+        if (
+            tif in ('IOC', 'FOK')
+            and done < size
+            and state in ('expired', 'expired_in_match', 'canceled')
+        ):
+            correct = state
         if state != correct or (action != 'close' and actual['reduceOnly']):
             raise ValueError('受理状态与成交数量不符')
     price = expected.get('newPx', expected.get('px'))
@@ -322,7 +332,12 @@ def report(action: str, items: list[Row], reply: Reply | None) -> tuple[Row, int
         result.update(results[0])
     else:
         result['results'] = results
-    if status != 'unknown' and action in ('open', 'batch') and items[0]['ordType'] == 'limit':
+    if (
+        status != 'unknown'
+        and action in ('open', 'batch')
+        and items[0]['ordType'] == 'limit'
+        and items[0].get('timeInForce') not in ('FOK', 'IOC')
+    ):
         ids = [
             str(r['ordId'])
             for r in results

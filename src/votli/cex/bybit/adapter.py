@@ -65,6 +65,7 @@ class Bybit(CEX):
         partial_amend=True,
         limit_order=True,
         post_only=True,
+        time_in_force=('gtc', 'ioc', 'fok'),
         attached_protection=True,
         batch_protection=True,
         oco=True,

@@ -103,6 +103,8 @@ Read `marginModeScope`. Use `account get-margin-mode --symbol SYMBOL` for a symb
 
 Use `--post-only` only on limit orders. It applies to every batch or ladder leg. Check `postOnly` and verify each order by ID. A crossing order may be rejected or cancelled. Never remove the flag or resubmit automatically. A Bitget replacement needs confirmed GTC.
 
+For limit orders, `--time-in-force gtc|ioc|fok` applies to every leg. GTC is the default. Choose it or `--post-only`, never both. IOC may fill partially before the remainder expires. FOK must fill in full or expire without a fill. Check fills on every leg even after a successful acknowledgement.
+
 ## Machine-readable results
 
 Parse stdout once as JSON, even on errors. Successful help, `--version` and `--skill-path` use plain text. Keep stderr separate for prompts and immediate live previews. The final object retains earlier previews and changes in `events`. Check `schemaVersion` (1), `venue`, `action`, `ok`, `status`, `exitCode` and `error`. An unresolved venue or operation can be null. Route failures by `error.code`, never by localized messages or the exchange's own `code`.

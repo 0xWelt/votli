@@ -414,6 +414,7 @@ class OKX(CEX):
         market_order=True,
         limit_order=True,
         post_only=True,
+        time_in_force=('gtc', 'ioc', 'fok'),
         algo_client_lookup=True,
         attached_protection=True,
         batch_protection=True,

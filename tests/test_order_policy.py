@@ -80,3 +80,56 @@ def test_native_policy() -> None:
         assert bg.order(req, item)['force'] == 'post_only'
         assert by.order(req, item)['timeInForce'] == 'PostOnly'
         assert gt.order(req, item)['tif'] == 'poc'
+
+
+@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('policy', ['gtc', 'fok', 'ioc'])
+def test_tif_preview(venue: str, policy: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert policy in VENUES[venue].capabilities.time_in_force
+    cmd = (
+        command(venue, 'place-batch-orders')
+        + '--order 99 1 --order 100 2 --time-in-force '
+        + policy
+    )
+    assert run(cmd, '') == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['timeInForce'] == policy
+    for order in data['orders']:
+        if venue == 'okx':
+            assert order['ordType'] == ('limit' if policy == 'gtc' else policy)
+        elif venue == 'binance':
+            assert order['timeInForce'] == policy.upper()
+            assert ('selfTradePreventionMode' in order) == (policy != 'fok')
+
+
+@pytest.mark.parametrize('policy', ['gtc', 'fok', 'ioc'])
+def test_native_tif(policy: m.TimeInForce) -> None:
+    req = m.PlaceOrder(
+        symbol='BTCUSDT',
+        position_side='short',
+        margin_mode='cross',
+        side='buy',
+        order_type='limit',
+        price='99',
+        quantity='1',
+        time_in_force=policy,
+    )
+    item = legs(req, lambda: 'cl1')[0]
+    assert bg.order(req, item)['force'] == policy
+    assert by.order(req, item)['timeInForce'] == policy.upper()
+    assert gt.order(req, item)['tif'] == policy
+
+
+@pytest.mark.parametrize(
+    'flags',
+    [
+        'market --time-in-force gtc',
+        'limit --price 100 --time-in-force fok --post-only',
+        'limit --price 100 --time-in-force DAY',
+    ],
+)
+def test_bad_policy(wire: Mock, flags: str) -> None:
+    with pytest.raises(SystemExit, match='2'):
+        run(command('okx') + '--quantity 1 --order-type ' + flags)
+    wire.credentials.assert_not_called()
+    wire.connect.assert_not_called()
