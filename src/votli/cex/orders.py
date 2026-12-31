@@ -183,6 +183,10 @@ def report_orders(
     results = []
     for leg, ack in zip(items, acks, strict=True):
         ref = leg.reference(algo=algo)
+        if product == 'spot' and leg.order_id and leg.client_id:
+            ref['originalLookup'] = (
+                f'{trade_prefix(venue, product)} get-order --symbol {symbol} --order-id {leg.order_id}'
+            )
         if ack.order_id:
             ref['algoId' if algo else 'ordId'] = ack.order_id
         if ack.code is not None:

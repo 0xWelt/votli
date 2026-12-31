@@ -44,3 +44,5 @@ Follow [spot order history](https://www.bitget.com/legacy-docs/classic/spot/trad
 Use a [billing cursor](https://www.bitget.com/legacy-docs/classic/spot/account/Get-Account-Bills) based on bill ID. Interpret quantity with the business type. Account changes include events outside trading.
 
 [Native replacement](https://www.bitget.com/legacy-docs/classic/spot/trade/Cancel-Replace-Order) needs a fresh client reference. A failure can leave the old order canceled. [Concurrent fills](https://www.bitget.com/zh-CN/support/articles/12560603777727) reduce what can be rebooked. Reconcile both IDs.
+
+Use single-symbol [entry batches](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Place-Orders) and [cancellation batches](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Cancel-Orders). For [replacements](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Cancel-Replace-Order), retain both references and check each new client ID, including failed rows.

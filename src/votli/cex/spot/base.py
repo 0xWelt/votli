@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
     from votli.cex.base import Registry
 
-REPLACEMENT = 'The venue cancels and replaces in one request. The old order can be canceled even if replacement fails. Verify both orders and cumulative fills. Do not retry automatically.'
 
 type SingleWrite = s.PlaceOrder | s.CancelOrder | s.AmendOrder
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
@@ -155,6 +154,7 @@ class Spot(CEX):
     operations = OPERATIONS
     separator: ClassVar[str] = ''
     fill_warning: ClassVar[str] = ''
+    batch_read_delay: ClassVar[float] = 0.0
     validate_id = staticmethod(order_id)
     validate_client = staticmethod(identifier)
 
@@ -422,7 +422,7 @@ class Spot(CEX):
             client = self.replacement_client(payload, current)
             if client is not None or req.submit:
                 self.validate_client(text(client))
-            plan.update(replacementClientId=client, warning=REPLACEMENT)
+            plan.update(replacementClientId=client, warning=batch.REPLACEMENT)
         return payload, client
 
     def replacement_report(self, req: s.AmendOrder, ack: Ack, client: str | None) -> int:
@@ -442,7 +442,7 @@ class Spot(CEX):
             amendReplacesOrder=True,
             originalLookup=prefix + f'--order-id {req.order_id}',
             lookup=lookup,
-            warning=REPLACEMENT,
+            warning=batch.REPLACEMENT,
         )
         return receipt_exit(ack.status)
 

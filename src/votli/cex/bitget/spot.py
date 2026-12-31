@@ -6,14 +6,14 @@ from votli import models as m
 from votli.cex.bitget import market
 from votli.cex.bitget.client import ORIGIN, Client, get
 from votli.cex.bitget.fees import fees
-from votli.cex.bitget.trade import reject
+from votli.cex.bitget.trade import correlate, reject
 from votli.cex.candles import arrays
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import Call, fields, one, row, rows, text
 from votli.cex.runtime import order_id
+from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
-from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
 
 
@@ -65,12 +65,16 @@ def fill(item: Row, symbol: str) -> Row:
 
 class BitgetSpot(Spot):
     name = 'bitget'
+    batch_read_delay = 0.11
     _fees = staticmethod(fees)
     capabilities = supported(
         fill_history=True,
         order_history=True,
         amend='both',
         replaces=True,
+        batch_limit=50,
+        amend_batch_limit=50,
+        cancel_limit=50,
         bills=True,
         recent_trades_limit=100,
         book_limit=150,
@@ -323,6 +327,27 @@ class BitgetSpot(Spot):
             return Ack()
         return Ack('accepted', order_id(text(data.get('orderId'))), '00000')
 
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+        if isinstance(req, s.AmendBatchOrders):
+            path = 'batch-cancel-replace-order'
+            data: Row = {'orderList': bodies}
+        else:
+            path = 'batch-orders' if isinstance(req, s.PlaceBatchOrders) else 'batch-cancel-order'
+            data = {
+                'symbol': req.symbol,
+                'batchMode': 'single',
+                'orderList': [{k: v for k, v in b.items() if k != 'symbol'} for b in bodies],
+            }
+        status, raw = await Call(PREFIX + 'trade/' + path, method='POST', payload=data).send(
+            ORIGIN, self.api.sign
+        )
+        reply = row(raw)
+        if status != 200 or reply.get('code') != '00000':
+            return []
+        if isinstance(req, s.AmendBatchOrders):
+            return replacements(req.symbol, legs, rows(reply.get('data')))
+        return correlate(legs, row(reply.get('data')), symbol=req.symbol)
+
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.submit(
             'cancel-order', {'symbol': symbol, 'orderId': oid, 'tpslType': 'normal'}
@@ -343,3 +368,17 @@ def normalize(item: Row, symbol: str) -> Row:
         unit='quote' if item.get('orderType') == 'market' and item.get('side') == 'buy' else 'base',
         extra='price priceAvg quoteVolume orderType force cTime uTime presetTakeProfitPrice presetStopLossPrice',
     )
+
+
+def replacements(symbol: str, legs: list[Leg], items: list[Row]) -> list[Ack]:
+    result: dict[str, Ack] = {}
+    for item in items:
+        client = text(item.get('clientOid'))
+        if client in result or item.get('symbol', symbol) != symbol:
+            return []
+        result[client] = (
+            Ack('accepted', order_id(text(item.get('orderId'))))
+            if item.get('success') == 'success'
+            else Ack()
+        )
+    return batch.identify(legs, result)

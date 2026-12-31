@@ -77,13 +77,18 @@ def reject(code: object) -> Ack:
     return Ack()
 
 
-def correlate(legs: list[Leg], data: Row) -> list[Ack]:
+def correlate(legs: list[Leg], data: Row, *, symbol: str | None = None) -> list[Ack]:
     ok = rows(data.get('successList'))
     failed = rows(data.get('failureList'))
     indexed: dict[str, Ack] = {}
     for success, items in ((True, ok), (False, failed)):
         for entry in items:
             key = text(entry.get('orderId' if legs[0].order_id else 'clientOid'))
+            if symbol and (
+                entry.get('symbol', symbol) != symbol
+                or (success and entry.get('errorCode') not in (None, '', '00000'))
+            ):
+                return []
             if key in indexed:
                 return []
             indexed[key] = (

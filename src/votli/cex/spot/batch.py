@@ -14,6 +14,9 @@ if TYPE_CHECKING:
     from votli.cex.spot.base import Spot
 
 
+REPLACEMENT = 'The venue cancels and replaces in one request. The old order can be canceled even if replacement fails. Verify both orders and cumulative fills. Do not retry automatically.'
+
+
 def validate(venue: Spot, req: s.Batch) -> None:
     if isinstance(req, s.PlaceBatchOrders):
         for item in req.rows():
@@ -41,6 +44,46 @@ def validate_sizes(spec: s.Instrument, req: s.Batch) -> None:
             spec.validate_amend(change)
 
 
+async def amendments(
+    venue: Spot, req: s.AmendBatchOrders, spec: s.Instrument | None
+) -> tuple[list[Leg], list[Row]]:
+    legs: list[Leg] = []
+    bodies: list[Row] = []
+    clients: set[str] = set()
+    originals = set()
+    for change in req.changes():
+        if req.submit and bodies and venue.batch_read_delay:
+            await asyncio.sleep(venue.batch_read_delay)
+        current = await venue.check_change(spec, change) if spec and req.submit else None
+        payload = venue.amendment(change, current)
+        client = None
+        if venue.capabilities.amend_replaces_order:
+            client = venue.validate_client(text(venue.replacement_client(payload, current)))
+            if current:
+                originals.add(current.get('clOrdId'))
+            clients.add(client)
+        legs.append(Leg(order_id=change.order_id, client_id=client))
+        bodies.append(payload)
+    if clients and (len(clients) != len(legs) or not clients.isdisjoint(originals)):
+        raise ValueError('Replacement client IDs must be fresh')
+    return legs, bodies
+
+
+def consistent(legs: list[Leg], acks: list[Ack], *, replaces: bool) -> bool:
+    originals = {leg.order_id for leg in legs}
+    for leg, ack in zip(legs, acks, strict=True):
+        if ack.status != 'accepted':
+            continue
+        if not ack.order_id:
+            return False
+        if replaces:
+            if ack.order_id in originals:
+                return False
+        elif leg.order_id and ack.order_id != leg.order_id:
+            return False
+    return True
+
+
 async def prepare(venue: Spot, req: s.Batch) -> tuple[list[Leg], list[Row]]:
     if req.submit:
         require_terminal()
@@ -59,13 +102,12 @@ async def prepare(venue: Spot, req: s.Batch) -> tuple[list[Leg], list[Row]]:
         if len({i.client_id for i in legs}) != len(legs):
             raise ValueError('Repeated cash order client ID')
     elif isinstance(req, s.AmendBatchOrders):
-        for change in req.changes():
-            current = await venue.check_change(spec, change) if spec and req.submit else None
-            legs.append(Leg(order_id=change.order_id))
-            bodies.append(venue.amendment(change, current))
+        return await amendments(venue, req, spec)
     else:
         for oid in req.order_ids:
             if req.submit:
+                if bodies and venue.batch_read_delay:
+                    await asyncio.sleep(venue.batch_read_delay)
                 await venue.active(req.symbol, oid)
             legs.append(Leg(order_id=oid))
             bodies.append(venue.cancel_payload(req.symbol, oid))
@@ -74,6 +116,7 @@ async def prepare(venue: Spot, req: s.Batch) -> tuple[list[Leg], list[Row]]:
 
 async def run(venue: Spot, req: s.Batch) -> int:
     legs, bodies = await prepare(venue, req)
+    replacing = isinstance(req, s.AmendBatchOrders) and venue.capabilities.amend_replaces_order
     emit(
         instId=req.symbol,
         scope='cash',
@@ -82,7 +125,10 @@ async def run(venue: Spot, req: s.Batch) -> int:
         environment='live' if req.submit else 'public' if req.check else 'offline',
         productChecked=req.submit or req.check,
         orders=bodies,
-        warning='One native batch can have mixed outcomes. Verify each order separately.',
+        amendReplacesOrder=replacing,
+        warning=REPLACEMENT
+        if replacing
+        else 'One native batch can have mixed outcomes. Verify each order separately.',
     )
     if not req.submit:
         return 0
@@ -100,11 +146,7 @@ async def run(venue: Spot, req: s.Batch) -> int:
 
     try:
         acks = await venue.submit_batch(req, legs, bodies)
-        if any(
-            ack.status == 'accepted'
-            and (not ack.order_id or (leg.order_id and leg.order_id != ack.order_id))
-            for leg, ack in zip(legs, acks, strict=True)
-        ):
+        if not consistent(legs, acks, replaces=replacing):
             return report([])
     except asyncio.CancelledError:
         report([])
