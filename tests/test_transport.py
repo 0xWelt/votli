@@ -53,6 +53,7 @@ def test_reject_cross_venue_hosts(venue: str, monkeypatch: pytest.MonkeyPatch) -
         'kucoin': 'api-futures.kucoin.com',
         'htx': 'api.hbdm.com',
         'coinbase': 'api.coinbase.com',
+        'kraken': 'api.kraken.com',
     }
     assert hosts.keys() == set(ALL_VENUES)
     connect = AsyncMock(side_effect=aiohttp.ServerDisconnectedError())

@@ -75,6 +75,7 @@ FIELDS = {
     'kucoin': ('api_key', 'secret_key', 'passphrase', 'key_version'),
     'htx': ('api_key', 'secret_key'),
     'coinbase': ('api_key', 'secret_key'),
+    'kraken': ('api_key', 'secret_key'),
 }
 type Sections = dict[str, dict[str, str]]
 

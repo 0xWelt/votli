@@ -1,0 +1,53 @@
+"""Kraken Spot REST. Bind nonces to the exact serialized request body."""
+
+import base64
+import hashlib
+import hmac
+import time
+from typing import TYPE_CHECKING
+
+from votli.cex.rest import Call, credential, row
+from votli.cex.runtime import RejectedError
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
+ORIGIN = 'https://api.kraken.com'
+
+
+def result(status: int, raw: object) -> Row:
+    reply = row(raw)
+    if status != 200 or reply.get('error') != []:
+        raise RejectedError('Kraken request failed')
+    return row(reply.get('result'))
+
+
+async def public(method: str, **params: object) -> Row:
+    return result(*await Call('/0/public/' + method, params).send(ORIGIN))
+
+
+class Client:
+    def __init__(self) -> None:
+        self.key, secret = credential('kraken')
+        try:
+            self.secret = base64.b64decode(secret, validate=True)
+        except ValueError:
+            raise ValueError('Invalid Kraken API secret') from None
+        self.last = 0
+
+    async def request(self, method: str, **params: object) -> tuple[int, Row]:
+        nonce = self.last = max(self.last + 1, time.time_ns() // 1_000_000)
+
+        def sign(_method: str, path: str, _query: str, body: bytes) -> dict[str, str]:
+            digest = hashlib.sha256(str(nonce).encode() + body).digest()
+            signature = hmac.digest(self.secret, path.encode() + digest, 'sha512')
+            return {'API-Key': self.key, 'API-Sign': base64.b64encode(signature).decode()}
+
+        call = Call('/0/private/' + method, method='POST', payload={'nonce': nonce, **params})
+        status, data = await call.send(ORIGIN, sign)
+        return status, row(data)
+
+    async def get(self, method: str, **params: object) -> Row:
+        return result(*await self.request(method, **params))

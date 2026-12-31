@@ -1,0 +1,221 @@
+"""Kraken spot alias, nonce and cash-only transaction tests."""
+
+import base64
+import hashlib
+import hmac
+import json
+from urllib.parse import urlsplit
+
+import pytest
+
+from votli import envfile
+from votli.cex.kraken.spot import KrakenSpot
+
+from tests.helpers import run
+from tests.rest_helpers import Wire
+
+
+P = '--venue kraken --product spot '
+BUY = (
+    P
+    + 'trade place-order --symbol XBTUSD --side buy --unit quote --quantity 50 --order-type market'
+)
+OID = 'OABCDE-12345-123456'
+CID = 'a' * 32
+SYM = 'XBTUSD'
+KEY = 'XXBTZUSD'
+CANCEL = P + 'trade cancel-order --symbol XBTUSD --order-ids ' + OID
+PAIR = {
+    'altname': SYM,
+    'wsname': 'XBT/USD',
+    'aclass_base': 'currency',
+    'aclass_quote': 'currency',
+    'lot_multiplier': 1,
+    'ordermin': '0.00006',
+    'costmin': '0.5',
+    'tick_size': '0.1',
+    'lot_decimals': 8,
+    'cost_decimals': 5,
+    'status': 'online',
+}
+ORDER = {
+    'status': 'open',
+    'cl_ord_id': CID,
+    'descr': {'pair': SYM, 'type': 'buy', 'leverage': 'none'},
+    'vol': '0.1',
+    'vol_exec': '0',
+}
+TRADE = {
+    'pair': KEY,
+    'ordertxid': OID,
+    'margin': '0.0',
+    'type': 'sell',
+    'vol': '0.1',
+    'price': '100',
+}
+BAR = [1700000000, '100', '102', '99', '101', '101', '0.1', 32]
+
+
+def good(value: object) -> dict[str, object]:
+    return {'error': [], 'result': value}
+
+
+SPEC = good({KEY: PAIR})
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    monkeypatch.setattr(KrakenSpot, 'new_id', staticmethod(lambda: CID))
+    return Wire(monkeypatch, 'kraken', 'api.kraken.com')
+
+
+def login() -> None:
+    envfile.save('kraken', lambda: ('offline-key', base64.b64encode(b'local-only').decode()))
+
+
+def verify(api: Wire) -> None:
+    for method, url, h, b in api.calls:
+        path = urlsplit(url).path
+        if '/public/' in path:
+            assert 'API-Key' not in h
+            continue
+        assert method == 'POST'
+        assert h['API-Key'] == 'offline-key'
+        digest = hashlib.sha256(str(json.loads(b)['nonce']).encode() + b).digest()
+        assert (
+            h['API-Sign']
+            == base64.b64encode(
+                hmac.digest(b'local-only', path.encode() + digest, 'sha512')
+            ).decode()
+        )
+
+
+def test_cash_market(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(SPEC)
+    assert run(P + 'market get-instruments', '') == 0
+    capsys.readouterr()
+    for op, data in [
+        ('get-ticker', {'c': ['100.1', '1']}),
+        ('get-order-book', {'asks': [['101', '1', 1700000001]], 'bids': [['99', '2', 1700000002]]}),
+        ('get-recent-trades', [['102', '0.3', 1700000000.125, 'b', 'l', '', 42]]),
+        ('get-candles', [BAR, [1700003600, *BAR[1:]]]),
+    ]:
+        api.reply(SPEC, good({KEY: data}))
+        assert run(P + 'market ' + op + ' --symbol XBTUSD', '') == 0
+        result = json.loads(capsys.readouterr().out)
+        if op == 'get-candles':
+            assert [i['closed'] for i in result['data']] == [True, False]
+            assert result['data'][0]['volume'] == '0.1'
+            assert result['data'][0]['quoteVolume'] is None
+        if op == 'get-recent-trades':
+            assert result['data'][0]['timestamp'] == 1700000000125
+    verify(api)
+
+
+def test_identity(api: Wire) -> None:
+    api.reply(
+        SPEC, good({'WRONG': {'c': ['100.1', '1']}}), good({KEY: PAIR | {'status': 'post_only'}})
+    )
+    assert run(P + 'market get-ticker --symbol XBTUSD', '') == 1
+    assert run(BUY, '--check') != 0
+    with pytest.raises(SystemExit) as error:
+        run(CANCEL.replace(OID, '42'))
+    assert error.value.code == 2
+    assert len(api.calls) == 3
+
+
+@pytest.mark.parametrize(
+    ('policy', 'field', 'value'),
+    [
+        (' --time-in-force ioc', 'timeinforce', 'IOC'),
+        (' --post-only', 'oflags', 'post'),
+        (' --time-in-force fok', 'timeinforce', 'FOK'),
+    ],
+)
+def test_limit(
+    api: Wire, policy: str, field: str, value: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cmd = (
+        P
+        + 'trade place-order --symbol XBTUSD --side sell --unit base --quantity 1 --order-type limit --price 100'
+    )
+    assert run(cmd + policy, '') == 0
+    payload = json.loads(capsys.readouterr().out)['order']
+    assert payload[field] == value
+    assert 'leverage' not in payload
+    assert run(BUY.replace('side buy', 'side sell'), '') == 3
+    assert not api.calls
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        (good({'txid': [OID]}), 0),
+        ({'error': ['EOrder:Insufficient funds']}, 4),
+        (good({'txid': [OID, OID]}), 6),
+        ({'error': ['EService:Unavailable']}, 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_write_once(
+    api: Wire, reply: object, code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    login()
+    api.reply(SPEC, reply)
+    assert run(BUY) == code
+    assert api.body()['oflags'] == 'viqc'
+    assert api.body()['cl_ord_id'] == CID
+    assert len(api.calls) == 2
+    result = capsys.readouterr()
+    assert 'offline-key' not in result.out + result.err
+    if code == 6:
+        api.reply(SPEC, good({'open': {}}), good({'closed': {OID: ORDER | {'status': 'closed'}}}))
+        assert run(json.loads(result.out)['lookup'].removeprefix('vt '), '') == 0
+        assert int(str(api.body(-2)['nonce'])) < int(str(api.body()['nonce']))
+        assert api.body()['cl_ord_id'] == CID
+    verify(api)
+
+
+@pytest.mark.parametrize(('count', 'code'), [(1, 0), (2, 6), (True, 6), (0, 6)])
+def test_cancel(api: Wire, count: int, code: int) -> None:
+    login()
+    api.reply(SPEC, good({OID: ORDER}), good({'count': count}))
+    assert run(CANCEL) == code
+    assert api.calls[-1][1].endswith('/CancelOrder')
+    assert api.body()['txid'] == OID
+    assert api.body()['pair'] == SYM
+    verify(api)
+
+
+def test_margin_order(api: Wire) -> None:
+    login()
+    api.reply(SPEC, good({OID: ORDER | {'descr': {'pair': SYM, 'leverage': '2'}}}))
+    assert run(CANCEL) == 1
+    assert len(api.calls) == 2
+
+
+def test_reads(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    login()
+    api.reply(
+        good({'BTC': '0.1', 'BTC.S': '1'}),
+        SPEC,
+        SPEC,
+        good({'fees': {KEY: {'fee': '0.4'}}, 'fees_maker': {KEY: {'fee': '0.25'}}}),
+        SPEC,
+        good({'open': {OID: ORDER}}),
+        SPEC,
+        good({'trades': {'T1': TRADE}}),
+    )
+    for op in (
+        'account get-balance',
+        'account get-fee-rates --symbol XBTUSD',
+        'trade get-open-orders --symbol XBTUSD',
+        'trade get-fills --symbol XBTUSD',
+    ):
+        assert run(P + op, '') == 0
+        data = json.loads(capsys.readouterr().out)['data']
+        if 'fee-rates' in op:
+            assert data == [{'maker': '0.0025', 'taker': '0.004'}]
+        if 'balance' in op:
+            assert data == [{'asset': 'BTC', 'balance': '0.1'}]
+    verify(api)

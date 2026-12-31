@@ -1,0 +1,152 @@
+"""Kraken REST spot by AssetPairs altname, without margin or order groups."""
+
+from typing import TYPE_CHECKING
+
+from votli.cex.common import Row, positive
+from votli.cex.kraken import market, read
+from votli.cex.kraken.client import Client
+from votli.cex.orders import Ack
+from votli.cex.rest import row, text
+from votli.cex.spot import models as s
+from votli.cex.spot.base import Spot, supported
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from votli import models as m
+
+
+def failure(status: int, errors: object) -> Ack:
+    if (
+        status < 500
+        and isinstance(errors, list)
+        and len(errors) == 1
+        and errors[0]
+        in (
+            'EOrder:Insufficient funds',
+            'EOrder:Order minimum not met',
+            'EOrder:Cost minimum not met',
+            'EOrder:Tick size check failed',
+            'EOrder:Invalid price',
+            'EAPI:Invalid key',
+            'EAPI:Invalid signature',
+            'EAPI:Invalid nonce',
+            'EGeneral:Permission denied',
+        )
+    ):
+        return Ack('rejected', code=str(errors[0]))
+    return Ack()
+
+
+class KrakenSpot(Spot):
+    name = 'kraken'
+    validate_id = staticmethod(read.txid)
+    capabilities = supported(
+        recent_trades_limit=1000,
+        book_limit=500,
+        intervals=market.INTERVALS,
+        limit=720,
+        buy=('base', 'quote'),
+        sell=('base',),
+    )
+    _fees = staticmethod(read.fees)
+    api: Client
+
+    def __init__(self, *, sink: Callable[[Row], None] | None = None):
+        super().__init__(sink=sink)
+        self.keys: dict[str, str] = {}
+
+    def authorize(self) -> None:
+        self.api = Client()
+
+    async def catalog(self, symbol: str | None) -> list[Row]:
+        data = await market.catalog(symbol)
+        if symbol and len(data) == 1 and data[0].get('altname') == symbol:
+            self.keys[symbol] = text(data[0].get('nativeKey'))
+        return data
+
+    @classmethod
+    def parse(cls, entry: Row) -> s.Instrument:
+        if (
+            entry.get('aclass_base') != 'currency'
+            or entry.get('aclass_quote') != 'currency'
+            or entry.get('lot_multiplier') != 1
+        ):
+            raise ValueError('Expected a Kraken currency pair')
+        status = entry.get('status')
+        if status not in ('online', 'post_only', 'limit_only'):
+            raise ValueError('Unavailable Kraken pair')
+        base, quote = text(entry.get('wsname')).split('/')
+        kinds = (
+            ('LIMIT_MAKER',)
+            if status == 'post_only'
+            else ('LIMIT', 'LIMIT_MAKER')
+            if status == 'limit_only'
+            else ('LIMIT', 'MARKET', 'LIMIT_MAKER')
+        )
+        pair = cls.pair(entry | {'lhs': base, 'rhs': quote}, 'altname', 'lhs', 'rhs')
+        return s.Instrument(
+            **pair,
+            price_tick=positive(entry.get('tick_size')),
+            minimum=positive(entry.get('ordermin')),
+            step=s.precision(entry.get('lot_decimals')),
+            quote_step=s.precision(entry.get('cost_decimals')),
+            min_notional=s.optional(entry.get('costmin')),
+            market_min_notional=s.optional(entry.get('costmin')),
+            order_types=kinds,
+        )
+
+    async def ticker(self, symbol: str) -> Row:
+        return await market.ticker(symbol, self.keys[symbol])
+
+    async def bars(self, req: m.GetCandles) -> list[Row]:
+        return await market.candles(req, self.keys[req.symbol])
+
+    async def _trades(self, req: m.GetRecentTrades) -> Row:
+        return await market.prints(req, self.keys[req.symbol])
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        return await market.book(req, self.keys[req.symbol])
+
+    async def balance(self, asset: str | None) -> list[Row]:
+        return await read.balances(self.api, asset)
+
+    async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
+        if req.symbol not in self.keys:
+            await self.instrument(req.symbol)
+        return await read.orders(self.api, req, self.keys[req.symbol])
+
+    def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        data: Row = {
+            'pair': req.symbol,
+            'type': req.side,
+            'ordertype': req.order_type,
+            'volume': req.quantity,
+            'cl_ord_id': client,
+        }
+        if req.unit == 'quote':
+            data['oflags'] = 'viqc'
+        if req.price:
+            data['price'] = req.price
+            if req.post_only:
+                data['oflags'] = 'post'
+            else:
+                data['timeinforce'] = req.tif.upper()
+        return data
+
+    async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
+        status, reply = await self.api.request('AddOrder', **payload)
+        if status == 200 and reply.get('error') == []:
+            ids = row(reply.get('result')).get('txid')
+            if isinstance(ids, list) and len(ids) == 1:
+                return Ack('accepted', read.txid(text(ids[0])))
+            return Ack()
+        return failure(status, reply.get('error'))
+
+    async def cancel(self, symbol: str, oid: str) -> Ack:
+        status, reply = await self.api.request('CancelOrder', pair=symbol, txid=read.txid(oid))
+        if status == 200 and reply.get('error') == []:
+            count = row(reply.get('result')).get('count')
+            return Ack('accepted', oid) if type(count) is int and count == 1 else Ack()
+        return failure(status, reply.get('error'))
