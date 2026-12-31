@@ -11,7 +11,12 @@ from votli.cex.runtime import RejectedError
 
 ORIGIN = 'https://api.gateio.ws'
 PREFIX = '/api/v4/futures/usdt/'
+BTC_PREFIX = '/api/v4/futures/btc/'
 DECIMAL = {'X-Gate-Size-Decimal': '1'}
+
+
+def prefix(symbol: str) -> str:
+    return BTC_PREFIX if symbol == 'BTC_USD' else PREFIX
 
 
 def client_id(value: str) -> str:
@@ -21,21 +26,23 @@ def client_id(value: str) -> str:
 
 
 class Client:
-    def __init__(self) -> None:
+    def __init__(self, *, inverse: bool = False) -> None:
+        self.prefix = BTC_PREFIX if inverse else PREFIX
+        self.currency = 'BTC' if inverse else 'USDT'
         self.key, self.secret = credential('gate')
 
     def sign(self, method: str, path: str, query: str, body: bytes) -> dict[str, str]:
         stamp = str(time.time_ns() // 1_000_000_000)
         message = '\n'.join((method, path, query, hashlib.sha512(body).hexdigest(), stamp))
         return {
-            **(DECIMAL if path.startswith(PREFIX) else {}),
+            **(DECIMAL if path.startswith((PREFIX, BTC_PREFIX)) else {}),
             'KEY': self.key,
             'Timestamp': stamp,
             'SIGN': hmac.digest(self.secret.encode(), message.encode(), 'sha512').hex(),
         }
 
     async def get(self, path: str, **query: object) -> object:
-        return await get(Call(PREFIX + path, query), self)
+        return await get(Call(self.prefix + path, query), self)
 
 
 async def get(call: Call, client: Client | None = None) -> object:

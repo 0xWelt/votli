@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.book import snapshot
-from votli.cex.candles import candle
+from votli.cex.candles import base_turnover, candle
 from votli.cex.common import Row, positive
 from votli.cex.funding import entry
 from votli.cex.interest import observation
@@ -32,8 +32,8 @@ INTERVALS = {
 }
 
 
-def normalize(symbol: str, *, settle: str = 'USDT') -> str:
-    if not re.fullmatch(r'[A-Z0-9]{1,32}_' + re.escape(settle), symbol):
+def normalize(symbol: str, *, quote_currency: str = 'USDT') -> str:
+    if not re.fullmatch(r'[A-Z0-9]{1,32}_' + re.escape(quote_currency), symbol):
         raise ValueError('Expected a MEXC contract for the requested settlement currency')
     return symbol
 
@@ -42,13 +42,13 @@ def value(raw: object) -> Decimal:
     return positive(decimal_string(raw))
 
 
-def parse(item: Row, *, settle: str = 'USDT') -> m.Instrument:
-    name = normalize(text(item.get('symbol')), settle=settle)
+def parse(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument:
+    name = normalize(text(item.get('symbol')), quote_currency=quote_currency)
     base = text(item.get('baseCoin'))
     if (
-        name != base + '_' + settle
-        or item.get('quoteCoin') != settle
-        or item.get('settleCoin') != settle
+        name != base + '_' + quote_currency
+        or item.get('quoteCoin') != quote_currency
+        or item.get('settleCoin') != (base if quote_currency == 'USD' else quote_currency)
         or item.get('state') != 0
         or item.get('futureType') != 1
         or item.get('apiAllowed') is not True
@@ -60,9 +60,13 @@ def parse(item: Row, *, settle: str = 'USDT') -> m.Instrument:
     maximum = value(item.get('maxVol'))
     return m.Instrument(
         venue='mexc',
-        quote=settle,
-        settle=settle,
-        product=settle.lower() + '_perpetual',
+        quote=quote_currency,
+        settle=base if quote_currency == 'USD' else quote_currency,
+        product='coin_perpetual'
+        if quote_currency == 'USD'
+        else quote_currency.lower() + '_perpetual',
+        inverse=quote_currency == 'USD',
+        contract_value_currency='USD' if quote_currency == 'USD' else None,
         symbol=name,
         base=base,
         quantity_unit=m.QuantityUnit.CONTRACT,
@@ -81,8 +85,10 @@ async def instruments() -> list[Row]:
     return rows(await public(CONTRACT + 'detail/country'))
 
 
-async def instrument(symbol: str, *, settle: str = 'USDT') -> m.Instrument:
-    result = parse(row(await public(CONTRACT + 'detail/country', symbol=symbol)), settle=settle)
+async def instrument(symbol: str, *, quote_currency: str = 'USDT') -> m.Instrument:
+    result = parse(
+        row(await public(CONTRACT + 'detail/country', symbol=symbol)), quote_currency=quote_currency
+    )
     if result.symbol != symbol:
         raise ValueError('MEXC product mismatch')
     return result
@@ -144,10 +150,11 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
         if type(column) is not list:
             raise ValueError('Expected MEXC candle column')
         columns.append(column)
-    return [
+    items = [
         candle([str(item[0]) + '000', *[decimal_string(v) for v in item[1:]]])
         for item in zip(*columns, strict=True)
     ]
+    return base_turnover(items) if symbol.endswith('_USD') else items
 
 
 async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:

@@ -1,17 +1,24 @@
 """Direct USDT futures. Quantity is in contracts, including decimal contracts."""
 
 import re
+from decimal import Decimal
 
 from votli import models as m
 from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.funding import entry
-from votli.cex.gate.client import PREFIX, get
+from votli.cex.gate.client import BTC_PREFIX, PREFIX, get, prefix
 from votli.cex.interest import observation
 from votli.cex.prints import report, trade
 from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
+
+
+def inverse_symbol(symbol: str) -> str:
+    if symbol != 'BTC_USD':
+        raise ValueError('Expected Gate BTC_USD')
+    return symbol
 
 
 def normalize(symbol: str) -> str:
@@ -21,21 +28,21 @@ def normalize(symbol: str) -> str:
 
 
 async def instrument(symbol: str) -> m.Instrument:
-    data = row(await get(Call(PREFIX + 'contracts/' + symbol)))
+    data = row(await get(Call(prefix(symbol) + 'contracts/' + symbol)))
     if data.get('name') != symbol:
         raise ValueError('Gate instrument mismatch')
-    return parse_instrument(data)
+    return parse_instrument(data, inverse=symbol == 'BTC_USD')
 
 
-def parse_instrument(data: Row) -> m.Instrument:
-    symbol = normalize(str(data.get('name')))
+def parse_instrument(data: Row, *, inverse: bool = False) -> m.Instrument:
+    symbol = (inverse_symbol if inverse else normalize)(str(data.get('name')))
     if (
         data.get('name') != symbol
-        or data.get('type') != 'direct'
+        or data.get('type') != ('inverse' if inverse else 'direct')
         or data.get('status') != 'trading'
         or data.get('in_delisting') is not False
     ):
-        raise UnsupportedError('Expected a trading USDT perpetual', capability='instrument')
+        raise UnsupportedError('Expected a trading Gate perpetual', capability='instrument')
     minimum = positive(data.get('order_size_min'))
     fractional = data.get('enable_decimal')
     if type(fractional) is not bool or (not fractional and minimum % 1):
@@ -45,9 +52,14 @@ def parse_instrument(data: Row) -> m.Instrument:
     return m.Instrument(
         venue='gate',
         symbol=symbol,
-        base=symbol[:-5],
+        base='BTC' if inverse else symbol[:-5],
+        settle='BTC' if inverse else 'USDT',
+        quote='USD' if inverse else 'USDT',
+        product='coin_perpetual' if inverse else 'usdt_perpetual',
+        inverse=inverse,
+        contract_value_currency='USD' if inverse else None,
         quantity_unit=m.QuantityUnit.CONTRACT,
-        contract_size=positive(data.get('quanto_multiplier')),
+        contract_size=Decimal(1) if inverse else positive(data.get('quanto_multiplier')),
         price_tick=positive(data.get('order_price_round')),
         step=minimum,
         minimum=minimum,
@@ -59,7 +71,7 @@ def parse_instrument(data: Row) -> m.Instrument:
 
 
 async def quote(symbol: str) -> Row:
-    data = one(rows(await get(Call(PREFIX + 'tickers', {'contract': symbol}))))
+    data = one(rows(await get(Call(prefix(symbol) + 'tickers', {'contract': symbol}))))
     if data.get('contract') != symbol:
         raise ValueError('Gate ticker mismatch')
     return data
@@ -75,8 +87,8 @@ async def ticker(symbol: str) -> Row:
     }
 
 
-async def instruments() -> list[Row]:
-    return rows(await get(Call(PREFIX + 'contracts')))
+async def instruments(*, inverse: bool = False) -> list[Row]:
+    return rows(await get(Call((BTC_PREFIX if inverse else PREFIX) + 'contracts')))
 
 
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
@@ -91,7 +103,7 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
     items = rows(
         await get(
             Call(
-                PREFIX + 'candlesticks',
+                prefix(symbol) + 'candlesticks',
                 {
                     'contract': symbol,
                     'interval': INTERVALS[interval],
@@ -119,7 +131,7 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
 
 async def funding(symbol: str, limit: int | None) -> list[Row]:
     if limit is None:
-        i = row(await get(Call(PREFIX + 'contracts/' + symbol)))
+        i = row(await get(Call(prefix(symbol) + 'contracts/' + symbol)))
         if i.get('name') != symbol:
             raise ValueError('Gate funding contract mismatch')
         return [
@@ -130,7 +142,9 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
                 kind='current',
             )
         ]
-    data = rows(await get(Call(PREFIX + 'funding_rate', {'contract': symbol, 'limit': limit})))
+    data = rows(
+        await get(Call(prefix(symbol) + 'funding_rate', {'contract': symbol, 'limit': limit}))
+    )
     return [entry(i.get('r'), str(i.get('t')) + '000', 'r') for i in data]
 
 
@@ -138,7 +152,7 @@ async def book(req: m.GetOrderBook) -> Row:
     data = row(
         await get(
             Call(
-                PREFIX + 'order_book',
+                prefix(req.symbol) + 'order_book',
                 {'contract': req.symbol, 'limit': req.limit, 'with_id': 'true'},
             )
         )
@@ -152,7 +166,9 @@ async def book(req: m.GetOrderBook) -> Row:
 
 
 async def trades(req: m.GetRecentTrades) -> Row:
-    data = rows(await get(Call(PREFIX + 'trades', {'contract': req.symbol, 'limit': req.limit})))
+    data = rows(
+        await get(Call(prefix(req.symbol) + 'trades', {'contract': req.symbol, 'limit': req.limit}))
+    )
     result = []
     for i in data:
         size = str(i.get('size'))
@@ -177,7 +193,10 @@ async def interest(symbol: str) -> Row:
     item = one(
         rows(
             await get(
-                Call(PREFIX + 'contract_stats', {'contract': symbol, 'interval': '5m', 'limit': 1})
+                Call(
+                    prefix(symbol) + 'contract_stats',
+                    {'contract': symbol, 'interval': '5m', 'limit': 1},
+                )
             )
         )
     )

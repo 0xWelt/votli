@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 class MEXC(Perpetual):
     name = 'mexc'
-    settlement = 'USDT'
+    quote_currency = 'USDT'
     settings = NativeSettings
     capabilities = m.Capabilities(
         operations=frozenset(
@@ -71,19 +71,19 @@ class MEXC(Perpetual):
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:
-        return market.normalize(symbol, settle=cls.settlement)
+        return market.normalize(symbol, quote_currency=cls.quote_currency)
 
     validate_client_id = staticmethod(client_id)
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
-        return await market.instrument(symbol, settle=cls.settlement)
+        return await market.instrument(symbol, quote_currency=cls.quote_currency)
 
     _instruments = staticmethod(market.instruments)
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> m.Instrument:
-        return market.parse(data, settle=cls.settlement)
+        return market.parse(data, quote_currency=cls.quote_currency)
 
     _candles = staticmethod(market.candles)
     _trades = staticmethod(market.trades)
@@ -104,7 +104,13 @@ class MEXC(Perpetual):
             await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
         else:
-            data = await read.query(Client(), args, settle=cls.settlement)
+            data = await read.query(
+                Client(),
+                args,
+                settle=args.asset
+                if isinstance(args, m.GetBalance) and args.asset
+                else cls.quote_currency,
+            )
         emit(venue='mexc', action=args.operation, instId=getattr(args, 'symbol', None), **data)
         return 0
 
@@ -115,14 +121,29 @@ class MEXC(Perpetual):
 
 class USDCOrders(MEXCOrders):
     product = 'usdc_perpetual'
-    instrument = staticmethod(partial(market.instrument, settle='USDC'))
+    instrument = staticmethod(partial(market.instrument, quote_currency='USDC'))
 
 
 class MEXCUSDC(MEXC):
     product = 'usdc_perpetual'
-    settlement = 'USDC'
+    quote_currency = 'USDC'
     capabilities = native_contract(MEXC.capabilities)
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await USDCOrders(args).run()
+
+
+class CoinOrders(MEXCOrders):
+    product = 'coin_perpetual'
+    instrument = staticmethod(partial(market.instrument, quote_currency='USD'))
+
+
+class MEXCInverse(MEXC):
+    product = 'coin_perpetual'
+    quote_currency = 'USD'
+    capabilities = native_contract(MEXC.capabilities, inverse=True)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await CoinOrders(args).run()

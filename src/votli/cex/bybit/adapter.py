@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 class Bybit(Perpetual):
     name = 'bybit'
-    settlement = 'USDT'
+    quote_currency = 'USDT'
     settings = NativeSettings
     closing = NativeClose
     cancellation = NativeCancel
@@ -132,20 +132,24 @@ class Bybit(Perpetual):
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:
-        return market.normalize(symbol, settle=cls.settlement)
+        return market.normalize(symbol, quote_currency=cls.quote_currency)
 
     validate_order_id = staticmethod(identifier)
     validate_client_id = staticmethod(identifier)
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
-        return await market.instrument(symbol, settle=cls.settlement)
+        return await market.instrument(symbol, quote_currency=cls.quote_currency)
 
-    _instruments = staticmethod(market.instruments)
+    @classmethod
+    async def _instruments(cls) -> list[Row]:
+        return await market.instruments(
+            category='inverse' if cls.quote_currency == 'USD' else 'linear'
+        )
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> m.Instrument:
-        return market.parse_instrument(data, settle=cls.settlement)
+        return market.parse_instrument(data, quote_currency=cls.quote_currency)
 
     @staticmethod
     async def _permissions() -> int:
@@ -158,7 +162,13 @@ class Bybit(Perpetual):
             await cls._instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
         else:
-            result = await read.query(Client(), args, settle=cls.settlement)
+            result = await read.query(
+                Client(),
+                args,
+                settle=args.asset
+                if isinstance(args, m.GetBalance) and args.asset
+                else cls.quote_currency,
+            )
         emit(venue='bybit', action=args.action, instId=getattr(args, 'symbol', None), **result)
         return 0
 
@@ -178,14 +188,29 @@ class Bybit(Perpetual):
 
 class USDCOrders(BybitOrders):
     product = 'usdc_perpetual'
-    instrument = staticmethod(partial(market.instrument, settle='USDC'))
+    instrument = staticmethod(partial(market.instrument, quote_currency='USDC'))
 
 
 class BybitUSDC(Bybit):
     product = 'usdc_perpetual'
-    settlement = 'USDC'
+    quote_currency = 'USDC'
     capabilities = native_contract(Bybit.capabilities)
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await USDCOrders(args).run()
+
+
+class CoinOrders(BybitOrders):
+    product = 'coin_perpetual'
+    instrument = staticmethod(partial(market.instrument, quote_currency='USD'))
+
+
+class BybitInverse(Bybit):
+    product = 'coin_perpetual'
+    quote_currency = 'USD'
+    capabilities = native_contract(Bybit.capabilities, inverse=True)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await CoinOrders(args).run()

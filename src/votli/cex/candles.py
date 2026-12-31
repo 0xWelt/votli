@@ -55,3 +55,11 @@ def series(req: m.GetCandles, data: list[Row]) -> Row:
         'quoteUnit': 'USDT',
         'data': sorted(data, key=lambda r: str(r['openTime'])),
     }
+
+
+def base_turnover(items: list[Row]) -> list[Row]:
+    """Inverse candles often report base turnover instead of quote turnover."""
+    for item in items:
+        item['baseVolume'] = item['quoteVolume']
+        item['quoteVolume'] = None
+    return items

@@ -1,5 +1,7 @@
 """Native Gate USDT perpetual adapter."""
 
+from typing import TYPE_CHECKING
+
 from votli import models as m
 from votli.cex.base import Perpetual
 from votli.cex.gate import market, read
@@ -11,11 +13,17 @@ from votli.cex.gate.settings import NativeSettings
 from votli.cex.gate.trade import GateOrders
 from votli.cex.gate.trailing import NativeTrailing
 from votli.cex.gate.trigger import NativeTrigger
+from votli.cex.products import native_contract
 from votli.cex.runtime import emit
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
 
 
 class Gate(Perpetual):
     name = 'gate'
+    inverse = False
     settings = NativeSettings
     closing = NativeClose
     cancellation = NativeCancel
@@ -113,24 +121,50 @@ class Gate(Perpetual):
     normalize_symbol = staticmethod(market.normalize)
     validate_client_id = staticmethod(client_id)
     _instrument = staticmethod(market.instrument)
-    _instruments = staticmethod(market.instruments)
-    _parse_instrument = staticmethod(market.parse_instrument)
 
-    @staticmethod
-    async def _permissions() -> int:
-        emit(venue='gate', **await read.permissions(Client()))
+    @classmethod
+    async def _instruments(cls) -> list[Row]:
+        return await market.instruments(inverse=cls.inverse)
+
+    @classmethod
+    def _parse_instrument(cls, data: Row) -> m.Instrument:
+        return market.parse_instrument(data, inverse=cls.inverse)
+
+    @classmethod
+    async def _permissions(cls) -> int:
+        emit(venue='gate', **await read.permissions(Client(inverse=cls.inverse)))
         return 0
 
-    @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    @classmethod
+    async def _read(cls, args: m.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await market.instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
         else:
-            result = await read.query(Client(), args)
+            result = await read.query(Client(inverse=cls.inverse), args)
         emit(venue='gate', action=args.action, instId=getattr(args, 'symbol', None), **result)
         return 0
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await GateOrders(args).run()
+
+
+class InverseOrders(GateOrders):
+    product = 'coin_perpetual'
+
+
+class GateInverse(Gate):
+    product = 'coin_perpetual'
+    inverse = True
+    normalize_symbol = staticmethod(market.inverse_symbol)
+    capabilities = native_contract(Gate.capabilities, inverse=True)
+
+    def validate(self, request: m.Request) -> None:
+        super().validate(request)
+        if isinstance(request, m.GetBalance) and request.asset != 'BTC':
+            raise ValueError('Gate inverse margin is BTC')
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await InverseOrders(args).run()

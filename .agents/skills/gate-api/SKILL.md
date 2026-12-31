@@ -32,3 +32,5 @@ Use [wallet fees](https://www.gate.com/docs/developers/apiv4/en/wallet/). Select
 Use [batch_amend_orders](https://www.gate.com/docs/developers/apiv4/en/futures/) with up to ten distinct order IDs. Keep each original sign and check quantity against fills.
 
 [Update position margin](https://www.gate.com/docs/developers/apiv4/en/futures/) using the mode-specific endpoint and signed change. Hedge mode also requires dual_side.
+
+The [BTC inverse contract](https://www.gate.com/help/futures/futures/22144) has a USD 1 face value. Use the `btc` settlement path for both public and signed requests. Never infer this face value from the direct contracts’ multiplier.

@@ -278,19 +278,25 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
     return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in data]
 
 
-async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
+async def book(req: m.GetOrderBook, *, spot: bool = False, coin: bool = False) -> Row:
     data = api.row(
-        await api.get(api.SPOT_DEPTH if spot else api.DEPTH, symbol=req.symbol, limit=req.limit)
+        await api.get(
+            api.SPOT_DEPTH if spot else api.CM_DEPTH if coin else api.DEPTH,
+            symbol=req.symbol,
+            limit=req.limit,
+        )
     )
     return snapshot(
         req, data.get('bids'), data.get('asks'), data.get('E'), data.get('lastUpdateId')
     )
 
 
-async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
+async def trades(req: m.GetRecentTrades, *, spot: bool = False, coin: bool = False) -> Row:
     data = api.rows(
         await api.get(
-            api.SPOT_TRADES if spot else api.PUBLIC_TRADES, symbol=req.symbol, limit=req.limit
+            api.SPOT_TRADES if spot else api.CM_TRADES if coin else api.PUBLIC_TRADES,
+            symbol=req.symbol,
+            limit=req.limit,
         )
     )
     result = []

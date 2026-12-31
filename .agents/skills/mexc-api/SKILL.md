@@ -12,3 +12,5 @@ Use the [Votli workflow](../votli/SKILL.md). Keep account access and trades out 
 - Treat a missing ID as unknown. Reconcile by [external ID](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-order-by-external-id) before any further action. A placement receipt alone cannot establish TP or SL status.
 
 Native linear contracts include `_USDC`. Require the matching quote and settlement coins, API availability and explicit contract size.
+
+For inverse perpetuals verify `quoteCoin=USD` and `settleCoin=baseCoin` in the [contract rules](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-info). Preserve `contractSize` in USD.

@@ -93,7 +93,7 @@ class Leg:
             or qty % step
         ):
             raise ValueError('Quantity outside native bounds or step')
-        notional = qty * (spec.contract_size or 1) * reference
+        notional = qty * (spec.contract_size or 1) * (1 if spec.inverse else reference)
         if not close and spec.min_notional and notional < spec.min_notional:
             raise ValueError('Below native minimum notional')
 
@@ -260,6 +260,9 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
     async def check(self) -> Row:
         spec = await type(self).instrument(self.symbol)
         tick = await type(self).ticker(self.symbol)
+        return self.check_terms(spec, tick)
+
+    def check_terms(self, spec: m.Instrument, tick: Row) -> Row:
         last = positive(tick.get('lastPrice'))
         mark = positive(tick.get('markPrice'))
         req = self.req

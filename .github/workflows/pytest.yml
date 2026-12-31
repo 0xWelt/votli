@@ -128,6 +128,21 @@ jobs:
               jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "mexc"'
             vt --venue kucoin --product usdc_perpetual trade place-order --symbol XBTUSDCM --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
               jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "kucoin"'
+            vt --product coin_perpetual capabilities | jq -e '.ok and (.venues | keys == ["binance", "bybit", "gate", "htx", "kucoin", "mexc", "okx"])'
+            vt --venue okx --product coin_perpetual trade place-order --symbol BTC-USD-SWAP --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "okx"'
+            vt --venue bybit --product coin_perpetual trade place-order --symbol BTCUSD --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "bybit"'
+            vt --venue mexc --product coin_perpetual trade place-order --symbol BTC_USD --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "mexc"'
+            vt --venue kucoin --product coin_perpetual trade place-order --symbol XBTUSDM --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "kucoin"'
+            vt --venue gate --product coin_perpetual trade place-order --symbol BTC_USD --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "gate"'
+            vt --venue binance --product coin_perpetual trade place-order --symbol BTCUSD_PERP --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "binance"'
+            vt --venue htx --product coin_perpetual trade place-order --symbol BTC-USD --margin-mode native --position-side short --side buy --order-type limit --price 100 --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "htx"'
             mkdir -p "$RUNNER_TEMP/isolated-home"
             HOME="$RUNNER_TEMP/isolated-home" vt skill install
             test -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"

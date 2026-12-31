@@ -12,10 +12,11 @@ from votli.cex.okx.amend import NativeAmend
 from votli.cex.okx.capacity import max_size
 from votli.cex.okx.close import NativeClose
 from votli.cex.okx.fees import fees
-from votli.cex.okx.order import instrument, product_terms, protection
+from votli.cex.okx.order import instrument, inverse_symbol, product_name, product_terms, protection
 from votli.cex.okx.settings import NativeSettings
 from votli.cex.okx.trailing import NativeTrailing
 from votli.cex.okx.trigger import NativeTrigger
+from votli.cex.products import native_contract, trade_prefix
 from votli.cex.runtime import (
     RejectedError,
     client_id,
@@ -131,7 +132,9 @@ async def query(args: m.ReadRequest) -> int:
         emit(**report)
         return 0
     if isinstance(args, m.GetBalance):
-        return show_query(args, [await queries.balance(credentials('只读查询'))])
+        return show_query(
+            args, [await queries.balance(credentials('只读查询'), args.asset or 'USDT')]
+        )
     if isinstance(args, m.GetTicker):
         return show_query(args, [okx.one(await queries.scoped(okx.TICKER, args.symbol))])
     if isinstance(args, m.Recent) and not 1 <= args.limit <= 100:
@@ -256,6 +259,7 @@ async def check_market_open(args: m.PlaceOrder, config: Row, item: Row, terms: R
 
 
 def report(args: m.WriteRequest, rows: list[Row], receipt: Row) -> int:
+    prefix = trade_prefix('okx', product_name(args.symbol))
     statuses = {row['status'] for row in rows}
     status = rows[0]['status'] if len(statuses) == 1 else 'partial'
     if 'unknown' in statuses:
@@ -265,16 +269,14 @@ def report(args: m.WriteRequest, rows: list[Row], receipt: Row) -> int:
                 if isinstance(args, m.AlgoWrite):
                     flag = '--algo-id' if 'algoId' in row else '--algo-client-id'
                     value = row.get('algoId') or row.get('algoClOrdId')
-                    row['lookup'] = (
-                        f'vt --venue okx trade get-algo-order --symbol {args.symbol} {flag} {value}'
-                    )
+                    row['lookup'] = f'{prefix} get-algo-order --symbol {args.symbol} {flag} {value}'
                     continue
                 option = (
                     f'--client-id {row["clOrdId"]}'
                     if 'clOrdId' in row
                     else f'--order-id {row["ordId"]}'
                 )
-                row['lookup'] = f'vt --venue okx trade get-order --symbol {args.symbol} {option}'
+                row['lookup'] = f'{prefix} get-order --symbol {args.symbol} {option}'
     result: Row = {
         'status': status,
         'environment': 'live',
@@ -296,8 +298,7 @@ def report(args: m.WriteRequest, rows: list[Row], receipt: Row) -> int:
         ids = [str(r['ordId']) for r in rows if r['status'] == 'accepted']
         if ids:
             result['cancelPreview'] = (
-                f'vt --venue okx trade cancel-order --symbol {args.symbol} --order-ids '
-                + ' '.join(ids)
+                f'{prefix} cancel-order --symbol {args.symbol} --order-ids ' + ' '.join(ids)
             )
     emit(**result)
     return receipt_exit(status)
@@ -494,13 +495,19 @@ class OKX(Perpetual):
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> m.Instrument:
-        symbol = instrument(str(data.get('instId')))
+        symbol = cls.normalize_symbol(str(data.get('instId')))
         return cls._spec(symbol, product_terms(symbol, data))
 
     @classmethod
     def _spec(cls, symbol: str, t: Row) -> m.Instrument:
+        inverse = cls.product == 'coin_perpetual'
         return m.Instrument(
             venue=cls.name,
+            product=cls.product,
+            inverse=inverse,
+            contract_value_currency='USD' if inverse else None,
+            settle=symbol.partition('-')[0] if inverse else 'USDT',
+            quote='USD' if inverse else 'USDT',
             symbol=symbol,
             base=symbol.split('-', maxsplit=1)[0],
             quantity_unit=cls.capabilities.native_unit,
@@ -533,3 +540,9 @@ class OKX(Perpetual):
                 or request.tp_pct == ()
             ):
                 raise ValueError('Invalid percentage protection')
+
+
+class OKXInverse(OKX):
+    product = 'coin_perpetual'
+    normalize_symbol = staticmethod(inverse_symbol)
+    capabilities = native_contract(OKX.capabilities, inverse=True)

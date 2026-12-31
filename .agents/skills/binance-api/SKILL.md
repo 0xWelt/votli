@@ -38,3 +38,5 @@ Read [futures commission](https://developers.binance.com/docs/derivatives/usds-m
 [Modify isolated margin](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Modify-Isolated-Position-Margin) with type 1 or 2 and the expected position side. Verify the isolated wallet.
 
 USDⓈ-M USDC perpetuals use the same hostname. Require exact quote and margin assets in [exchange information](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Exchange-Information).
+
+Use the COIN-M [order API](https://developers.binance.com/docs/derivatives/coin-margined-futures/trade/rest-api) on `dapi.binance.com`. Check the exact symbol, pair, contract size, margin asset and filters. Position risk is pair-scoped and may include dated contracts. Filter it again by exact symbol before a close.

@@ -45,35 +45,42 @@ CASH = {
 }
 
 
-def normalize(symbol: str, *, settle: str = 'USDT') -> str:
-    if not re.fullmatch(r'[A-Z0-9]{1,32}' + re.escape(settle) + 'M', symbol):
+def normalize(symbol: str, *, quote_currency: str = 'USDT') -> str:
+    if not re.fullmatch(r'[A-Z0-9]{1,32}' + re.escape(quote_currency) + 'M', symbol):
         raise ValueError('Expected a KuCoin perpetual for this currency')
     return symbol
 
 
-def parse(item: Row, *, settle: str = 'USDT') -> m.Instrument:
-    symbol = normalize(text(item.get('symbol')), settle=settle)
+def parse(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument:
+    symbol = normalize(text(item.get('symbol')), quote_currency=quote_currency)
     base = text(item.get('baseCurrency'))
     if (
-        symbol != base + settle + 'M'
-        or item.get('quoteCurrency') != settle
-        or item.get('settleCurrency') != settle
-        or item.get('isInverse') is not False
+        symbol != base + quote_currency + 'M'
+        or item.get('quoteCurrency') != quote_currency
+        or item.get('settleCurrency') != (base if quote_currency == 'USD' else quote_currency)
+        or item.get('isInverse') is not (quote_currency == 'USD')
         or 'expireDate' not in item
         or item['expireDate'] is not None
         or item.get('status') != 'Open'
     ):
         raise ValueError('Unavailable KuCoin perpetual')
     lot = positive(decimal_string(item.get('lotSize')))
+    multiplier = decimal_string(item.get('multiplier'))
+    if multiplier.startswith('-') != (quote_currency == 'USD'):
+        raise ValueError('KuCoin multiplier direction mismatch')
     return m.Instrument(
         venue='kucoin',
-        quote=settle,
-        settle=settle,
-        product=settle.lower() + '_perpetual',
+        quote=quote_currency,
+        settle=base if quote_currency == 'USD' else quote_currency,
+        product='coin_perpetual'
+        if quote_currency == 'USD'
+        else quote_currency.lower() + '_perpetual',
+        inverse=quote_currency == 'USD',
+        contract_value_currency='USD' if quote_currency == 'USD' else None,
         symbol=symbol,
         base=base,
         quantity_unit=m.QuantityUnit.CONTRACT,
-        contract_size=positive(decimal_string(item.get('multiplier'))),
+        contract_size=positive(multiplier.removeprefix('-')),
         price_tick=positive(decimal_string(item.get('tickSize'))),
         minimum=lot,
         step=lot,
@@ -95,8 +102,8 @@ async def info(symbol: str) -> Row:
     return data
 
 
-async def instrument(symbol: str, *, settle: str = 'USDT') -> m.Instrument:
-    return parse(await info(symbol), settle=settle)
+async def instrument(symbol: str, *, quote_currency: str = 'USDT') -> m.Instrument:
+    return parse(await info(symbol), quote_currency=quote_currency)
 
 
 async def ticker(symbol: str) -> Row:

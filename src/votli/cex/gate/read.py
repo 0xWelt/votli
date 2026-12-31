@@ -29,7 +29,7 @@ CLOSED = 'contract time side pnl pnl_pnl pnl_fund pnl_fee max_size accum_size fi
 
 async def account(api: Client) -> Row:
     data = row(await api.get('accounts'))
-    if data.get('currency') != 'USDT':
+    if data.get('currency') != api.currency:
         raise ValueError('Unexpected settlement currency')
     return data
 
@@ -135,7 +135,9 @@ def trail_data(raw: object) -> Row:
 
 def trail_info(symbol: str, item: Row) -> Row:
     scoped(item, symbol)
-    if item.get('settle', 'usdt') != 'usdt' or item.get('status') not in ('open', 'finished'):
+    if item.get('settle', 'btc' if symbol == 'BTC_USD' else 'usdt') != (
+        'btc' if symbol == 'BTC_USD' else 'usdt'
+    ) or item.get('status') not in ('open', 'finished'):
         raise ValueError('Unexpected Gate trail record')
     return {'id': order_id(item), 'ordType': 'trail'} | fields(
         item,
