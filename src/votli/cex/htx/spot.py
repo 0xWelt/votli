@@ -6,6 +6,7 @@ from votli.cex.fees import rates, schedule
 from votli.cex.htx import market
 from votli.cex.htx.client import Client, public
 from votli.cex.orders import Ack
+from votli.cex.prices import epoch_ms
 from votli.cex.rest import decimal_string, one, row, rows, text
 from votli.cex.runtime import order_id
 from votli.cex.spot import models as s
@@ -53,9 +54,51 @@ def receipt(status: int, reply: Row, oid: str | None = None) -> Ack:
     return Ack()
 
 
+def fill(item: Row, symbol: str) -> Row:
+    return records.fill(
+        item,
+        symbol,
+        trade='trade-id',
+        order_key='order-id',
+        price='price',
+        qty='filled-amount',
+        side=side(item),
+        extra='filled-fees fee-currency created-at role source match-id filled-points fee-deduct-currency fee-deduct-state',
+    )
+
+
+async def matches(api: Client, symbol: str, start: int, end: int) -> list[Row]:
+    # The cursor is a non-sequential record ID, not the public trade ID.
+    params: Row = {'symbol': symbol, 'size': 500, 'start-time': start, 'end-time': end - 1}
+    found: dict[str, Row] = {}
+
+    async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+        extra = {'from': cursor, 'direct': 'next'} if cursor else {}
+        items = rows(await api.get('/v1/order/matchresults', **(params | extra)))
+        if len(items) > 500:
+            raise ValueError('Oversized HTX match page')
+        next_id = order_id(records.reference(items[-1], 'id')) if len(items) == 500 else None
+        return records.scoped(items, symbol), next_id
+
+    last = None
+    async for items in records.pages(page):
+        for index, item in enumerate(items):
+            key = order_id(records.reference(item, 'id'))
+            if not start <= epoch_ms(item.get('created-at')) < end:
+                raise ValueError('HTX match outside requested window')
+            if key in found:
+                if not index and key == last and item == found[key]:
+                    continue
+                raise ValueError('Repeated HTX match ID')
+            found[key] = item
+            last = key
+    return list(found.values())
+
+
 class HTXSpot(Spot):
     name = 'htx'
     capabilities = supported(
+        fill_history=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=market.INTERVALS,
@@ -145,21 +188,25 @@ class HTXSpot(Spot):
                 account_row[key] = format(number(entry.get('balance')), 'f')
         return list(result.values())
 
+    async def fill_history(self, symbol: str) -> Row:
+        archive = records.FillHistory(symbol, '/v1/order/matchresults', 'created-at')
+        excluded = 0
+        width = 48 * 3600 * 1000
+        for start in range(archive.start, archive.end, width):
+            items = await matches(self.api, symbol.lower(), start, min(archive.end, start + width))
+            for item in items:
+                if not text(item.get('source')).startswith('spot-'):
+                    excluded += 1
+                    continue
+                archive.add(fill(item, symbol))
+        return archive.report() | {'excluded': excluded}
+
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         symbol = req.symbol.lower()
         if isinstance(req, m.GetFills):
             data = rows(await self.api.get('/v1/order/matchresults', symbol=symbol, size=req.limit))
             return [
-                records.fill(
-                    i,
-                    req.symbol,
-                    trade='trade-id',
-                    order_key='order-id',
-                    price='price',
-                    qty='filled-amount',
-                    side=side(i),
-                    extra='filled-fees fee-currency created-at role source',
-                )
+                fill(i, req.symbol)
                 for i in records.scoped(data, symbol)
                 if text(i.get('source')).startswith('spot-')
             ]
