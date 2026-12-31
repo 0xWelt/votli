@@ -42,3 +42,5 @@ See the [options API](https://github.com/gateio/gateapi-python/blob/master/docs/
 Use the signed [wallet schedule](https://www.gate.com/docs/developers/apiv4/en/wallet/) with `delivery_*` fields for dated contracts. The [options account](https://www.gate.com/docs/developers/apiv4/en/options/) verifies read access but does not expose a key trading grant. A public option contract schedule cannot verify account discounts.
 
 [Spot fills](https://www.gate.com/docs/developers/apiv4/en/spot/) use an order-end window. The account filter is deprecated. Match order IDs before attributing cash fills, and retain fractional milliseconds. A bounded execution view may omit trades on older or still-open orders.
+
+Use [finished spot orders](https://www.gate.com/docs/developers/apiv4/en/spot/#list-orders) with the explicit spot account and a window based on order end. Check finish_as and filled_amount before reporting a complete fill.

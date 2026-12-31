@@ -13,7 +13,7 @@ from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack
 from votli.cex.prices import epoch_ms
 from votli.cex.prints import report, trade
-from votli.cex.rest import Call, fields, one, row, rows, text
+from votli.cex.rest import Call, decimal_string, fields, one, row, rows, text
 from votli.cex.runtime import RejectedError, order_id
 from votli.cex.spot import models as s
 from votli.cex.spot import records
@@ -61,6 +61,7 @@ class GateSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         fill_history=True,
+        order_history=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=INTERVALS,
@@ -153,6 +154,52 @@ class GateSpot(Spot):
         items = rows(await get('accounts', {'currency': asset} if asset else {}, self.api))
         return [fields(i, 'available locked') | {'asset': i.get('currency')} for i in items]
 
+    async def order_history(self, symbol: str) -> Row:
+        archive = records.OrderHistory(symbol, PREFIX + 'orders', 'endedMs')
+        start = archive.start // 1000
+        end = (archive.end + 999) // 1000
+        query: Row = {
+            'currency_pair': symbol,
+            'status': 'finished',
+            'account': 'spot',
+            'from': start,
+            'to': end,
+            'limit': 100,
+        }
+
+        async def page(cursor: str | None) -> tuple[list[Row], str | None]:
+            index = int(cursor or '1')
+            items = rows(await get('orders', query | {'page': index}, self.api))
+            if len(items) > 100:
+                raise ValueError('Oversized Gate closed order page')
+            return records.scoped(items, symbol, 'currency_pair'), str(index + 1) if len(
+                items
+            ) == 100 else None
+
+        seen = set()
+        async for items in records.pages(page):
+            for item in items:
+                if item.get('account') != 'spot' or item.get('status') not in (
+                    'closed',
+                    'cancelled',
+                ):
+                    raise ValueError('Expected a finished Gate spot order')
+                record = normalize(item, symbol)
+                key = record['ordId']
+                if key in seen:
+                    raise ValueError('Repeated Gate closed order')
+                seen.add(key)
+                stamp = epoch_ms(int(number(decimal_string(item.get('update_time_ms')))))
+                if not start * 1000 <= stamp < (end + 1) * 1000:
+                    raise ValueError('Gate order outside requested seconds')
+                if archive.start <= stamp < archive.end:
+                    archive.add(record | {'endedMs': stamp})
+        return archive.report() | {
+            'scope': 'finished',
+            'sourceWindow': 'order_end_time',
+            'warning': 'Finished orders only. Window uses the last update of the terminal order.',
+        }
+
     async def fill_history(self, symbol: str) -> Row:
         archive = records.FillHistory(symbol, PREFIX + 'my_trades', 'createdMs')
         params: Row = {
@@ -213,21 +260,7 @@ class GateSpot(Spot):
             raise ValueError('Not a Gate cash record')
         if isinstance(req, m.GetFills):
             return [fill(i, req.symbol) for i in items if i.get('account', 'spot') == 'spot']
-        return [
-            records.order(
-                i,
-                req.symbol,
-                client='text',
-                status='status',
-                quantity='amount',
-                filled='filled_amount',
-                key='id',
-                states=STATES,
-                unit='quote' if i.get('type') == 'market' and i.get('side') == 'buy' else 'base',
-                extra='type price time_in_force filled_total avg_deal_price finish_as',
-            )
-            for i in items
-        ]
+        return [normalize(i, req.symbol) for i in items]
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {
@@ -282,3 +315,40 @@ class GateSpot(Spot):
         ):
             return Ack()
         return Ack('accepted', oid)
+
+
+def normalize(item: Row, symbol: str) -> Row:
+    states = STATES.copy()
+    reason = item.get('finish_as')
+    if item.get('status') == 'closed' and reason != 'filled':
+        states['closed'] = (
+            'canceled'
+            if reason
+            in (
+                'cancelled',
+                'liquidate_cancelled',
+                'small',
+                'depth_not_enough',
+                'trader_not_enough',
+                'ioc',
+                'poc',
+                'fok',
+                'stp',
+                'price_protect_cancelled',
+            )
+            else 'unknown'
+        )
+    if item.get('status') == 'cancelled' and reason in ('open', 'filled'):
+        raise ValueError('Contradictory Gate order result')
+    return records.order(
+        item,
+        symbol,
+        client='text',
+        status='status',
+        quantity='amount',
+        filled='filled_amount',
+        key='id',
+        states=states,
+        unit='quote' if item.get('type') == 'market' and item.get('side') == 'buy' else 'base',
+        extra='type price time_in_force filled_total avg_deal_price finish_as create_time_ms update_time_ms',
+    )

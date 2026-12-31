@@ -67,17 +67,23 @@ def fill(item: Row, symbol: str) -> Row:
     )
 
 
-async def matches(api: Client, symbol: str, start: int, end: int) -> list[Row]:
+async def history_page(
+    api: Client, symbol: str, start: int, end: int, *, orders: bool = False
+) -> list[Row]:
     # The cursor is a non-sequential record ID, not the public trade ID.
-    params: Row = {'symbol': symbol, 'size': 500, 'start-time': start, 'end-time': end - 1}
+    path = '/v1/order/orders' if orders else '/v1/order/matchresults'
+    limit = 100 if orders else 500
+    params: Row = {'symbol': symbol, 'size': limit, 'start-time': start, 'end-time': end - 1}
+    if orders:
+        params['states'] = 'filled,partial-canceled,canceled'
     found: dict[str, Row] = {}
 
     async def page(cursor: str | None) -> tuple[list[Row], str | None]:
         extra = {'from': cursor, 'direct': 'next'} if cursor else {}
-        items = rows(await api.get('/v1/order/matchresults', **(params | extra)))
-        if len(items) > 500:
-            raise ValueError('Oversized HTX match page')
-        next_id = order_id(records.reference(items[-1], 'id')) if len(items) == 500 else None
+        items = rows(await api.get(path, **(params | extra)))
+        if len(items) > limit:
+            raise ValueError('Oversized HTX history page')
+        next_id = order_id(records.reference(items[-1], 'id')) if len(items) == limit else None
         return records.scoped(items, symbol), next_id
 
     last = None
@@ -85,11 +91,11 @@ async def matches(api: Client, symbol: str, start: int, end: int) -> list[Row]:
         for index, item in enumerate(items):
             key = order_id(records.reference(item, 'id'))
             if not start <= epoch_ms(item.get('created-at')) < end:
-                raise ValueError('HTX match outside requested window')
+                raise ValueError('HTX history outside requested window')
             if key in found:
                 if not index and key == last and item == found[key]:
                     continue
-                raise ValueError('Repeated HTX match ID')
+                raise ValueError('Repeated HTX history ID')
             found[key] = item
             last = key
     return list(found.values())
@@ -99,6 +105,7 @@ class HTXSpot(Spot):
     name = 'htx'
     capabilities = supported(
         fill_history=True,
+        order_history=True,
         recent_trades_limit=100,
         book_limit=100,
         intervals=market.INTERVALS,
@@ -188,12 +195,36 @@ class HTXSpot(Spot):
                 account_row[key] = format(number(entry.get('balance')), 'f')
         return list(result.values())
 
+    async def order_history(self, symbol: str) -> Row:
+        account = await self.account_id()
+        archive = records.OrderHistory(symbol, '/v1/order/orders', 'created-at')
+        excluded = 0
+        width = 48 * 3600 * 1000
+        for start in range(archive.start, archive.end, width):
+            entries = await history_page(
+                self.api, symbol.lower(), start, min(start + width, archive.end), orders=True
+            )
+            for item in entries:
+                if order_id(decimal_string(item.get('account-id'))) != account:
+                    excluded += 1
+                    continue
+                if item.get('state') not in ('filled', 'canceled', 'partial-canceled'):
+                    raise ValueError('Expected a terminal HTX order')
+                archive.add(normalize(item, symbol))
+        return archive.report() | {
+            'scope': 'completed',
+            'excluded': excluded,
+            'warning': 'Only the selected cash account. Canceled API orders disappear after two hours. Check open orders separately.',
+        }
+
     async def fill_history(self, symbol: str) -> Row:
         archive = records.FillHistory(symbol, '/v1/order/matchresults', 'created-at')
         excluded = 0
         width = 48 * 3600 * 1000
         for start in range(archive.start, archive.end, width):
-            items = await matches(self.api, symbol.lower(), start, min(archive.end, start + width))
+            items = await history_page(
+                self.api, symbol.lower(), start, min(archive.end, start + width)
+            )
             for item in items:
                 if not text(item.get('source')).startswith('spot-'):
                     excluded += 1
@@ -227,21 +258,7 @@ class HTXSpot(Spot):
             )
         if any(str(i.get('account-id')) != account for i in data):
             raise ValueError('Order belongs to a different account')
-        return [
-            records.order(
-                i | {'side': side(i)},
-                req.symbol,
-                key='id',
-                client='client-order-id',
-                status='state',
-                quantity='amount',
-                filled='filled-amount' if 'filled-amount' in i else 'field-amount',
-                states=STATES,
-                unit='quote' if i.get('type') == 'buy-market' else 'base',
-                extra='source price type created-at filled-cash-amount field-cash-amount',
-            )
-            for i in records.scoped(data, symbol)
-        ]
+        return [normalize(i, req.symbol) for i in records.scoped(data, symbol)]
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         typ = (
@@ -277,3 +294,18 @@ class HTXSpot(Spot):
         self.normalize(symbol)
         status, reply = await self.api.request(PATH + oid + '/submitcancel', {})
         return receipt(status, reply, oid)
+
+
+def normalize(item: Row, symbol: str) -> Row:
+    return records.order(
+        item | {'side': side(item)},
+        symbol,
+        key='id',
+        client='client-order-id',
+        status='state',
+        quantity='amount',
+        filled='filled-amount' if 'filled-amount' in item else 'field-amount',
+        states=STATES,
+        unit='quote' if item.get('type') == 'buy-market' else 'base',
+        extra='source price type created-at canceled-at finished-at filled-cash-amount field-cash-amount',
+    )
