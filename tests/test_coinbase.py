@@ -434,3 +434,47 @@ def test_bad_cash_order_history(
     assert len(api.calls) == (1 if update else 2)
     assert not list(Path().glob('*.json'))
     verify(api, key)
+
+
+EDIT = S + 'trade amend-order --symbol BTC-USD --order-id ' + OID
+CB_LIMIT = ORDER | {
+    'size_in_quote': False,
+    'order_configuration': {
+        'limit_limit_gtc': {'limit_price': '100', 'base_size': '0.3', 'post_only': True}
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        ({'success': True, 'errors': []}, 0),
+        ({'success': True, 'order_id': CID}, 6),
+        ({'success': False, 'errors': [{'edit_failure_reason': 'failed'}]}, 4),
+        ({'success': True, 'errors': [{}]}, 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_edit(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    reply: object,
+    code: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    api.reply(SPEC, {'order': CB_LIMIT}, reply)
+    assert run(EDIT + ' --price 101 --unit base --quantity 0.4') == code
+    assert json.loads(capsys.readouterr().out)['lookup'].endswith('--order-id ' + OID)
+    assert api.body() == {'order_id': OID, 'price': '101', 'size': '0.4'}
+    assert len(api.calls) == 3
+    assert api.calls[-1][1].endswith('/orders/edit')
+    verify(api, key)
+
+
+def test_edit_scope(api: Wire, key: ec.EllipticCurvePublicKey) -> None:
+    assert run(EDIT + ' --price 100') == 3
+    assert not api.calls
+    api.reply(SPEC, {'order': CB_LIMIT | {'attached_order_id': 'attached'}})
+    assert run(EDIT + ' --price 101 --unit base --quantity 0.4') == 1
+    assert len(api.calls) == 2
+    verify(api, key)

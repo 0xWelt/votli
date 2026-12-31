@@ -419,3 +419,46 @@ def test_foreign_ledger(api: Wire, monkeypatch: pytest.MonkeyPatch, update: dict
     assert run(P + 'account get-bills --asset USD --export-dir .', '') == 1
     assert not list(Path().glob('*.json'))
     verify(api)
+
+
+AMEND = P + 'trade amend-order --symbol XBTUSD --order-id ' + OID
+RESTING = ORDER | {
+    'descr': {'pair': KEY, 'type': 'buy', 'leverage': 'none', 'ordertype': 'limit', 'price': '99'},
+    'price': '0',
+    'oflags': 'fciq,post',
+}
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        (good({'amend_id': 'TEZA4R-DSDGT-IJBOJK'}), 0),
+        (good({}), 6),
+        (good({'amend_id': 'xxx', 'txid': 'other'}), 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_amend(api: Wire, reply: object, code: int, capsys: pytest.CaptureFixture[str]) -> None:
+    login()
+    api.reply(SPEC, good({OID: RESTING}), reply)
+    assert run(AMEND + ' --price 100 --quantity 0.2 --unit base') == code
+    report = json.loads(capsys.readouterr().out)
+    if code == 0:
+        assert report['amendId'] == 'TEZA4R-DSDGT-IJBOJK'
+    assert report['lookup'].endswith('--order-id ' + OID)
+    assert len(api.calls) == 3
+    assert api.calls[-1][1].endswith('/AmendOrder')
+    assert api.body()['limit_price'] == '100'
+    assert api.body()['order_qty'] == '0.2'
+    assert api.body()['post_only'] is True
+    assert api.body()['txid'] == OID
+    verify(api)
+
+
+def test_amend_volume_only(api: Wire) -> None:
+    login()
+    api.reply(SPEC, good({OID: RESTING}), good({'amend_id': 'TEST-1'}))
+    assert run(AMEND + ' --quantity 0.2 --unit base') == 0
+    assert 'limit_price' not in api.body()
+    assert 'post_only' not in api.body()
+    verify(api)

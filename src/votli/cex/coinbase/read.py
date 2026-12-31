@@ -96,19 +96,28 @@ def order(i: Row, symbol: str) -> Row:
         state['OPEN'] = 'cancel_pending'
     elif number(i.get('filled_size')):
         state['OPEN'] = 'partially_filled'
-    return records.order(
-        i | {field: config_item.get(field)},
-        symbol,
-        client='client_order_id',
-        status='status',
-        key='order_id',
-        quantity=field,
-        filled='filled_size',
-        states=state,
-        validate=identifier,
-        unit='quote' if quote else 'base',
-        extra='created_time order_type filled_value total_fees average_filled_price',
-    ) | fields(config_item, 'limit_price post_only')
+    return (
+        records.order(
+            i | {field: config_item.get(field)},
+            symbol,
+            client='client_order_id',
+            status='status',
+            key='order_id',
+            quantity=field,
+            filled='filled_size',
+            states=state,
+            validate=identifier,
+            unit='quote' if quote else 'base',
+            extra='created_time order_type filled_value total_fees average_filled_price',
+        )
+        | fields(config_item, 'limit_price post_only')
+        | {
+            'configuration': identifier(next(iter(config))),
+            'hasAttached': bool(
+                i.get('attached_order_id') or i.get('attached_order_configuration')
+            ),
+        }
+    )
 
 
 async def detail(api: Client, req: m.GetOrder) -> Row:

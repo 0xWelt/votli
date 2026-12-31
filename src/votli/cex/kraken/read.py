@@ -82,7 +82,10 @@ def parse(item: Row, symbol: str, key: str, oid: str) -> Row:
         unit='quote' if 'viqc' in flags else 'base',
         validate=txid,
         extra='price cost fee oflags opentm closetm',
-    )
+    ) | {
+        'orderType': text(description['ordertype']) if 'ordertype' in description else None,
+        'limitPrice': text(description['price']) if 'price' in description else None,
+    }
 
 
 async def detail(api: Client, req: m.GetOrder, key: str) -> Row:
