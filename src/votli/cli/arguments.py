@@ -69,6 +69,7 @@ COMMANDS = {
     'amend_algo_order': '修改单个固定数量市价止盈或止损',
     'cancel_algo_order': '按策略标识撤销指定委托',
     'get_order': '订单详情',
+    'get_algo_order_history': '按创建时间查询最近七天的策略委托，触发与实际成交须分别核对',
     'get_order_history': '普通委托历史，按创建时间查询最近七天，保留交易所状态和留存限制',
     'get_fill_history': '历史成交，自动分页',
     'get_fills': '最近成交',
