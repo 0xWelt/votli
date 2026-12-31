@@ -1,10 +1,13 @@
 """Only allowlisted MEXC fields. A symbol-scoped request never leaks other trades."""
 
+from asyncio import sleep
+from time import time_ns
 from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.fees import rates, schedule
-from votli.cex.mexc.client import Client
+from votli.cex.mexc.client import PRIVATE, Client
+from votli.cex.prices import epoch_ms
 from votli.cex.rest import fields, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError, order_id
 
@@ -116,6 +119,75 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
     return await activity(api, req)
 
 
+HISTORY_PAGE = 1000
+FILL_PATH = 'order/list/order_deals/v3'
+
+
+def fill_page(raw: object, page: int) -> tuple[list[Row], int | None]:
+    # The API describes numbered pages but also documents a plain list response.
+    if isinstance(raw, list):
+        return rows(raw), None
+    data = row(raw)
+    entries = rows(data.get('resultList'))
+    count, pages = data.get('totalCount'), data.get('totalPage')
+    if (
+        type(count) is not int
+        or count < 0
+        or type(pages) is not int
+        or type(data.get('currentPage')) is not int
+        or data.get('currentPage') != page
+        or type(data.get('pageSize')) is not int
+        or data.get('pageSize') != HISTORY_PAGE
+        or pages != (count + HISTORY_PAGE - 1) // HISTORY_PAGE
+        or len(entries) != min(HISTORY_PAGE, count - (page - 1) * HISTORY_PAGE)
+    ):
+        raise ValueError('Inconsistent MEXC fill page')
+    return entries, count
+
+
+async def fill_history(api: Client, symbol: str) -> Row:
+    end = time_ns() // 1_000_000
+    start = end - 7 * 86_400_000 + 1
+    records: dict[str, Row] = {}
+    total = None
+    for page in range(1, 257):
+        if page > 1:
+            await sleep(0.11)
+        raw = await api.read(
+            FILL_PATH,
+            symbol=symbol,
+            start_time=start,
+            end_time=end,
+            page_num=page,
+            page_size=HISTORY_PAGE,
+        )
+        entries, count = fill_page(raw, page)
+        if len(entries) > HISTORY_PAGE or (page > 1 and total != count):
+            raise ValueError('MEXC fill pagination changed')
+        total = count
+        for entry in entries:
+            fid = order_id(str(entry.get('id')))
+            if (
+                entry.get('symbol') != symbol
+                or fid in records
+                or not start <= epoch_ms(entry.get('timestamp')) <= end
+            ):
+                raise ValueError('MEXC fill outside request or repeated')
+            records[fid] = fields(entry, FILL)
+        if len(entries) < HISTORY_PAGE or len(records) == count:
+            break
+    else:
+        raise ValueError('MEXC fill history exceeded the page budget')
+    return {
+        'kind': 'fills',
+        'source': PRIVATE + FILL_PATH,
+        'startMs': start,
+        'endMs': end + 1,  # Inclusive native bound to exclusive archive boundary.
+        'count': len(records),
+        'data': sorted(records.values(), key=lambda x: int(str(x['timestamp'])), reverse=True),
+    }
+
+
 async def activity(api: Client, req: m.ReadRequest) -> Row:
     if isinstance(req, m.GetOpenOrders):
         # This endpoint is account-wide. Never present an unscanned remainder as empty.
@@ -127,11 +199,11 @@ async def activity(api: Client, req: m.ReadRequest) -> Row:
             'possiblyTruncated': len(data) >= 100 or len(found) > limit,
             'warning': 'Only ordinary orders in the latest account page. Check stops separately.',
         }
+    if isinstance(req, m.GetFillHistory):
+        return await fill_history(api, req.symbol)
     if isinstance(req, m.GetFills):
         limit = recent_limit(req.limit, 1000)
-        raw = await api.read(
-            'order/list/order_deals/v3', symbol=req.symbol, page_num=1, page_size=limit
-        )
+        raw = await api.read(FILL_PATH, symbol=req.symbol, page_num=1, page_size=limit)
         trades = rows(row(raw).get('resultList') if isinstance(raw, dict) else raw)
         if any(i.get('symbol') != req.symbol for i in trades) or len(trades) > limit:
             raise ValueError('Unexpected MEXC fills')
