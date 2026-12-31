@@ -4,7 +4,8 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.common import number
-from votli.cex.htx.client import Client
+from votli.cex.fees import rate, rates, schedule
+from votli.cex.htx.client import Client, envelope
 from votli.cex.htx.market import DELIVERY_TYPES
 from votli.cex.rest import decimal_string, fields, one, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError, order_id
@@ -21,6 +22,69 @@ ALGO = (
     ORDER
     + ' algo_id algo_client_order_id trigger_price trigger_price_type callback_rate activation_price active_price order_price_type actual_volume actual_price actual_time relation_order_id'
 )
+
+
+async def permissions() -> Row:
+    # This is a key-wide read on the account API, never a futures eligibility check.
+    api = Client(spot=True)
+    item = one(rows(await api.get('/v2/user/api-key', accessKey=api.key)))
+    if item.get('accessKey') != api.key or item.get('status') not in ('normal', 'expired'):
+        raise ValueError('Unexpected HTX key status')
+    active = item['status'] == 'normal'
+    flags = {name.strip() for name in text(item.get('permission')).split(',')}
+    return {
+        'authenticated': True,
+        'scope': 'api_key',
+        'active': active,
+        'canRead': active and 'readOnly' in flags,
+        'canTrade': active and 'trade' in flags,
+        'productEligibilityVerified': False,
+    }
+
+
+async def linear_read(route: str, symbol: str, **params: object) -> object:
+    business = 'futures' if '-USDT-' in symbol else 'swap'
+    status, reply = await Client().request(
+        '/linear-swap-api/v1/swap_' + route,
+        {'contract_code': symbol, 'business_type': business, **params},
+    )
+    return envelope(status, reply, v5=False).get('data')
+
+
+def linear_item(items: object, symbol: str) -> Row:
+    item = one(rows(items))
+    dated = '-USDT-' in symbol
+    pair = symbol.rsplit('-', 1)[0] if dated else symbol
+    if (
+        item.get('contract_code') != symbol
+        or item.get('pair', pair) != pair
+        or item.get('symbol') != pair.removesuffix('-USDT')
+        or item.get('business_type') != ('futures' if dated else 'swap')
+        or item.get('contract_type') not in (DELIVERY_TYPES if dated else ('swap',))
+    ):
+        raise ValueError('Unexpected HTX linear fee or limit contract')
+    return item
+
+
+async def fees(symbol: str, *, spot: bool) -> Row:
+    if spot:
+        raise ValueError('Expected a linear contract')
+    item = linear_item(await linear_read('fee', symbol), symbol)
+    if item.get('fee_asset') != 'USDT':
+        raise ValueError('Unexpected HTX fee currency')
+    detail = {'feeAsset': 'USDT'}
+    if item.get('rpi_fee_rate') not in ('', None):
+        detail['rpiFeeRate'] = rate(item['rpi_fee_rate'])
+    if '-USDT-' in symbol:
+        detail['deliveryFeeRate'] = rate(item.get('delivery_fee'))
+    return schedule(
+        symbol,
+        [
+            rates(item.get(k + '_maker_fee'), item.get(k + '_taker_fee')) | {'effect': k}
+            for k in ('open', 'close')
+        ],
+        **detail,
+    )
 
 
 def client_id(value: str) -> str:

@@ -12,7 +12,7 @@ from votli.cex.htx.read import NativeSettings
 from votli.cex.htx.trade import HTXOrders
 from votli.cex.htx.trigger import NativeTrailing, NativeTrigger
 from votli.cex.products import native_contract
-from votli.cex.runtime import UnsupportedError, emit
+from votli.cex.runtime import emit
 
 
 if TYPE_CHECKING:
@@ -41,6 +41,8 @@ class HTX(Derivative):
                 m.GetMarkPrice,
                 m.GetCandles,
                 m.GetBalance,
+                m.GetFeeRates,
+                m.GetPermissions,
                 m.GetPositionMode,
                 m.GetMarginMode,
                 m.GetLeverage,
@@ -122,6 +124,7 @@ class HTX(Derivative):
     _interest = staticmethod(market.interest)
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _fees = staticmethod(read.fees)
 
     async def _market_read(self, request: m.MarketRead) -> Row:
         result = await super()._market_read(request)
@@ -131,7 +134,8 @@ class HTX(Derivative):
 
     @staticmethod
     async def _permissions() -> int:
-        raise UnsupportedError('get_permissions')
+        emit(venue='htx', **await read.permissions())
+        return 0
 
     @classmethod
     async def _read(cls, args: m.ReadRequest) -> int:

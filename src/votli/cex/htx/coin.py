@@ -365,6 +365,7 @@ class HTXInverse(HTX):
                 m.GetPositions,
                 m.GetBalance,
                 m.GetFeeRates,
+                m.GetPermissions,
                 m.PlaceOrder,
                 m.CancelOrder,
             }
