@@ -1,5 +1,7 @@
 """MEXC native orders. Resolve existing leverage or position IDs before a single write."""
 
+from dataclasses import replace
+
 from votli import models as m
 from votli.cex.common import Row, number, positive
 from votli.cex.mexc import market, read, stops
@@ -95,8 +97,17 @@ class MEXCOrders(Orders):
     api: Client
     payload: object
 
+    def __init__(self, req: m.WriteRequest):
+        super().__init__(req)
+        if isinstance(req, m.PlaceAlgoOrder):
+            # Position plans do not accept an external order ID.
+            self.items[0] = replace(self.items[0], client_id=None)
+
     def preview(self, terms: Row) -> Row:
         plan = super().preview(terms)
+        if isinstance(self.req, m.PlaceAlgoOrder):
+            plan['scope'] = 'tp_sl'
+            plan['nativeOrder'] = stops.prices(self.req, self.items[0])
         if isinstance(self.req, m.CancelAlgoOrder):
             plan['scope'] = 'tp_sl'
         if isinstance(self.req, m.PlaceOrder):
@@ -112,6 +123,12 @@ class MEXCOrders(Orders):
             raise ValueError('MEXC position mode mismatch')
         if isinstance(req, m.PlaceOrder):
             self.payload = await self.placing(req)
+            return
+        if isinstance(req, m.PlaceAlgoOrder):
+            self.payload = await stops.prepare(
+                api, req, self.items[0], await read.positions(api, self.symbol)
+            )
+            emit(venue=self.venue, action=req.operation, instId=self.symbol, change=self.payload)
             return
         if isinstance(req, m.CancelAlgoOrder):
             await stops.detail(api, self.symbol, req.algo_id, pending=True)
@@ -164,16 +181,15 @@ class MEXCOrders(Orders):
 
     async def send(self) -> list[Ack]:
         req = self.req
-        path = (
-            'stoporder/cancel'
-            if isinstance(req, m.CancelAlgoOrder)
-            else 'order/create'
-            if isinstance(req, m.PlaceOrder)
-            else 'order/cancel'
-            if isinstance(req, m.CancelOrder)
-            else 'order/change_limit_order'
-        )
-        status, raw = await self.api.contract(path, self.payload)
+        paths: dict[type[m.Request], str] = {
+            m.PlaceOrder: 'order/create',
+            m.CancelOrder: 'order/cancel',
+            m.AmendOrder: 'order/change_limit_order',
+            m.CancelAlgoOrder: 'stoporder/cancel',
+            m.PlaceAlgoOrder: 'stoporder/place',
+            m.AmendAlgoOrder: 'stoporder/change_plan_price',
+        }
+        status, raw = await self.api.contract(paths[type(req)], self.payload)
         data = row(raw)
         if (
             status != 200
@@ -182,7 +198,7 @@ class MEXCOrders(Orders):
             or data.get('code') != 0
         ):
             return [rejection(data, status)] * len(self.items)
-        if isinstance(req, m.CancelAlgoOrder):
+        if isinstance(req, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
             return [Ack('accepted', req.algo_id, '0')] if data.get('data') is None else []
         if isinstance(req, m.CancelOrder):
             return cancel_results(self.items, data.get('data'))
@@ -192,7 +208,11 @@ class MEXCOrders(Orders):
                 if str(data.get('data')) == req.order_id
                 else []
             )
-        item = row(data.get('data'))
+        if isinstance(req, m.PlaceAlgoOrder):
+            return [stops.placement(data.get('data'), self.symbol)]
+        return self.order_receipt(row(data.get('data')))
+
+    def order_receipt(self, item: Row) -> list[Ack]:
         if (
             item.get('externalOid', self.items[0].client_id) != self.items[0].client_id
             or item.get('symbol', self.symbol) != self.symbol

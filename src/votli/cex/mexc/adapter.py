@@ -51,6 +51,8 @@ class MEXC(Derivative):
                 m.PlaceOrder,
                 m.CancelOrder,
                 m.CancelAlgoOrder,
+                m.PlaceAlgoOrder,
+                m.AmendAlgoOrder,
                 m.AmendOrder,
             }
         ),
@@ -65,6 +67,7 @@ class MEXC(Derivative):
         reduce_only=True,
         hedge_reduce_only_via='trade-side',
         attached_protection=True,
+        position_limit_protection=True,
         attached_trigger_types=('last', 'mark'),
         cancel_limit=50,
         candle_intervals=tuple(market.INTERVALS),
