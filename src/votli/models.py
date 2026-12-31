@@ -532,7 +532,11 @@ class PlaceLadder(Single, LimitPolicy):
     lot: Amount | None = None
 
 
+SelfTradePrevention = Literal['none', 'cancel-both', 'cancel-maker', 'cancel-taker']
+
+
 class PlaceBatchOrders(Directional, LimitPolicy):
+    self_trade_prevention: SelfTradePrevention | None = None
     action: ClassVar = 'batch'
     side: Literal['buy', 'sell']
     order: tuple[tuple[Amount, ...], ...]
@@ -757,6 +761,8 @@ class Capabilities(Model):
     algo_batch_limit: int = Field(default=0, ge=0)
     amend_batch_limit: int = Field(default=0, ge=0)
     batch_limit: int = Field(default=0, ge=0)
+    batch_stp_modes: tuple[SelfTradePrevention, ...] = ()
+    batch_account: Literal['market-maker'] | None = None
     close_position_method: (
         Literal['close-position', 'zero-quantity', 'auto-size', 'flash-close'] | None
     ) = None
@@ -925,6 +931,10 @@ class Capabilities(Model):
             self._check_order(request)
         elif isinstance(request, PlaceBatchOrders):
             _need(len(request.order) <= self.batch_limit, 'batch_limit')
+            if self.batch_stp_modes and request.self_trade_prevention is None:
+                raise ValueError('Choose the native self-trade prevention mode')
+            if request.self_trade_prevention is not None:
+                _need(request.self_trade_prevention in self.batch_stp_modes, 'batch_stp_modes')
             if any(len(row) > 2 for row in request.order):
                 _need(self.batch_protection, 'batch_protection')
 

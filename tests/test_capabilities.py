@@ -73,6 +73,7 @@ SUPPORTED = {
     },
     'mexc': NATIVE_SWAPS
     | {
+        'place_batch_orders',
         'get_algo_order',
         'cancel_algo_order',
         'place_trigger_order',

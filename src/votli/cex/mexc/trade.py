@@ -12,10 +12,10 @@ from votli.cex.rest import decimal_string, one, row, rows, text
 from votli.cex.runtime import UnsupportedError, emit, order_id
 
 
-def order(req: m.PlaceOrder, leg: Leg) -> Row:
+def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     kind = (
         5
-        if req.order_type == 'market'
+        if isinstance(req, m.PlaceOrder) and req.order_type == 'market'
         else 2
         if req.post_only
         else {'gtc': 1, 'ioc': 3, 'fok': 4}[req.tif]
@@ -37,9 +37,9 @@ def order(req: m.PlaceOrder, leg: Leg) -> Row:
     }
     if req.one_way:
         data['reduceOnly'] = req.action == 'close'
-    if leg.tp:
+    if leg.tp and isinstance(req, m.PlaceOrder):
         data.update(takeProfitPrice=leg.tp, profitTrend=2 if req.tp_type == 'mark' else 1)
-    if leg.sl:
+    if leg.sl and isinstance(req, m.PlaceOrder):
         data.update(stopLossPrice=leg.sl, lossTrend=2 if req.sl_type == 'mark' else 1)
     return data
 
@@ -88,6 +88,17 @@ def cancel_results(items: list[Leg], raw: object) -> list[Ack]:
         else:
             results.append(Ack())
     return results
+
+
+async def opening_leverage(api: Client, req: m.PlaceOrder | m.PlaceBatchOrders) -> int:
+    direction = 1 if req.position_side == 'long' else 2
+    kind = 1 if req.margin_mode == 'isolated' else 2
+    leverage = current(await levels(api, req.symbol), direction, kind)
+    if req.one_way:
+        for pos in await read.positions(api, req.symbol):
+            if pos.get('positionType') != direction and number(decimal_string(pos.get('holdVol'))):
+                raise ValueError('Opposing MEXC net position')
+    return leverage
 
 
 class MEXCOrders(Orders):
@@ -172,16 +183,8 @@ class MEXCOrders(Orders):
 
     async def placing(self, req: m.PlaceOrder) -> Row:
         data = order(req, self.items[0])
-        direction = 1 if req.position_side == 'long' else 2
-        kind = 1 if req.margin_mode == 'isolated' else 2
         if req.action == 'open':
-            data['leverage'] = current(await levels(self.api, self.symbol), direction, kind)
-            if req.one_way:
-                for pos in await read.positions(self.api, self.symbol):
-                    if pos.get('positionType') != direction and number(
-                        decimal_string(pos.get('holdVol'))
-                    ):
-                        raise ValueError('Opposing MEXC net position')
+            data['leverage'] = await opening_leverage(self.api, req)
         else:
             pos = await self.closing_position(req)
             data['positionId'] = int(order_id(str(pos.get('positionId'))))
