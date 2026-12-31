@@ -5,7 +5,7 @@ import re
 from abc import abstractmethod
 from copy import deepcopy
 from decimal import localcontext
-from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict
+from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 from uuid import uuid4
 
 from votli import models as m
@@ -13,7 +13,7 @@ from votli.cex import candles
 from votli.cex.base import CEX, InvalidRequestError, Module, Operation
 from votli.cex.catalog import discover
 from votli.cex.common import Row, export_history, number, positive
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.rest import identifier, one, row, text
 from votli.cex.runtime import (
     RejectedError,
@@ -24,6 +24,7 @@ from votli.cex.runtime import (
     receipt_exit,
     require_terminal,
 )
+from votli.cex.spot import batch
 from votli.cex.spot import models as s
 
 
@@ -70,6 +71,8 @@ class Account(Module['Spot']):
 class Trade(Module['Spot']):
     _registry = OPERATIONS
     place_order = Operation(s.PlaceOrder)
+    place_batch_orders = Operation(s.PlaceBatchOrders)
+    amend_batch_orders = Operation(s.AmendBatchOrders)
     amend_order = Operation(s.AmendOrder)
     cancel_order = Operation(s.CancelOrder)
     get_order = Operation(m.GetOrder)
@@ -77,6 +80,18 @@ class Trade(Module['Spot']):
     get_fills = Operation(m.GetFills)
     get_fill_history = Operation(m.GetFillHistory)
     get_order_history = Operation(m.GetOrderHistory)
+
+
+class Features(TypedDict, total=False):
+    fees: bool
+    fill_history: bool
+    order_history: bool
+    bills: bool
+    amend: Literal['partial', 'both', 'reduce']
+    replaces: bool
+    batch_limit: int
+    amend_batch_limit: int
+    cancel_limit: int
 
 
 def supported(
@@ -89,14 +104,10 @@ def supported(
     sell: tuple[s.Unit, ...],
     tif: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok'),
     post_only: bool = True,
-    fees: bool = True,
-    fill_history: bool = False,
-    order_history: bool = False,
-    bills: bool = False,
-    amend: Literal['partial', 'both', 'reduce'] | None = None,
-    replaces: bool = False,
     book_depths: tuple[int, ...] = (),
+    **features: Unpack[Features],
 ) -> s.Capabilities:
+    amend = features.get('amend')
     return s.Capabilities(
         operations=frozenset(
             {
@@ -106,20 +117,25 @@ def supported(
                 m.GetRecentTrades,
                 m.GetOrderBook,
                 m.GetCandles,
-                *([m.GetFeeRates] if fees else []),
+                *([m.GetFeeRates] if features.get('fees', True) else []),
                 s.GetBalance,
-                *([s.GetBills] if bills else []),
+                *([s.GetBills] if features.get('bills') else []),
                 s.PlaceOrder,
+                *([s.PlaceBatchOrders] if features.get('batch_limit') else []),
+                *([s.AmendBatchOrders] if features.get('amend_batch_limit') else []),
                 *([s.AmendOrder] if amend else []),
                 s.CancelOrder,
                 m.GetOrder,
                 s.GetOpenOrders,
                 m.GetFills,
-                *([m.GetFillHistory] if fill_history else []),
-                *([m.GetOrderHistory] if order_history else []),
+                *([m.GetFillHistory] if features.get('fill_history') else []),
+                *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
-        amend_replaces_order=replaces,
+        amend_replaces_order=features.get('replaces', False),
+        batch_limit=features.get('batch_limit', 0),
+        amend_batch_limit=features.get('amend_batch_limit', 0),
+        cancel_limit=features.get('cancel_limit', 1),
         partial_amend=amend in ('partial', 'reduce'),
         amend_reduction_only=amend == 'reduce',
         market_buy_units=buy,
@@ -228,9 +244,8 @@ class Spot(CEX):
         if isinstance(req, s.AmendOrder):
             self.validate_id(req.order_id)
             req.validate_change()
-        if isinstance(req, s.CancelOrder):
-            for oid in req.order_ids:
-                self.validate_id(oid)
+        if isinstance(req, (s.CancelOrder, s.PlaceBatchOrders, s.AmendBatchOrders)):
+            batch.validate(self, req)
         if isinstance(req, m.GetOrder):
             if (req.order_id is None) == (req.client_id is None):
                 raise ValueError('Specify one spot order reference')
@@ -374,6 +389,12 @@ class Spot(CEX):
             plan['current'] = await self.active(req.symbol, req.order_ids[0])
         elif isinstance(req, s.AmendOrder):
             plan['current'] = await self.check_change(spec, req)
+
+    def cancel_payload(self, symbol: str, oid: str) -> Row:
+        return {'symbol': symbol, 'orderId': oid}
+
+    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row], /) -> list[Ack]:
+        raise NotImplementedError
 
     def replacement_client(self, payload: Row, current: Row | None, /) -> str | None:
         raise NotImplementedError
@@ -522,7 +543,11 @@ class Spot(CEX):
                 self.sink(deepcopy(event))
 
         with self.scope(), capture.set(record), localcontext(prec=80):
-            if isinstance(request, (s.PlaceOrder, s.CancelOrder, s.AmendOrder)):
+            if isinstance(request, (s.PlaceBatchOrders, s.AmendBatchOrders)) or (
+                isinstance(request, s.CancelOrder) and len(request.order_ids) > 1
+            ):
+                code = await batch.run(self, request)
+            elif isinstance(request, (s.PlaceOrder, s.CancelOrder, s.AmendOrder)):
                 code = await self.write(request)
             else:
                 record(await self.read(request))

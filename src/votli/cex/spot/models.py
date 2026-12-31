@@ -67,6 +67,47 @@ class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy):
                 raise ValueError('Choose post-only or time in force')
 
 
+class PlaceBatchOrders(m.Symbol, m.Write, m.LimitPolicy):
+    side: Literal['buy', 'sell']
+    order: tuple[tuple[m.Amount, m.Amount], ...] = Field(min_length=2)
+    unit: Literal['base']
+
+    def rows(self) -> tuple[PlaceOrder, ...]:
+        return tuple(
+            PlaceOrder(
+                symbol=self.symbol,
+                side=self.side,
+                order_type='limit',
+                price=p,
+                quantity=q,
+                unit=self.unit,
+                post_only=self.post_only,
+                time_in_force=self.time_in_force,
+            )
+            for p, q in self.order
+        )
+
+
+class AmendBatchOrders(m.Symbol, m.Write):
+    order: tuple[tuple[str, m.Amount, m.Amount], ...] = Field(min_length=2)
+    unit: Literal['base'] | None = None
+
+    def changes(self) -> tuple[AmendOrder, ...]:
+        return tuple(
+            AmendOrder(
+                symbol=self.symbol,
+                order_id=oid,
+                price=None if p == '-' else p,
+                quantity=None if q == '-' else q,
+                unit=self.unit,
+            )
+            for oid, p, q in self.order
+        )
+
+
+type Batch = PlaceBatchOrders | AmendBatchOrders | CancelOrder
+
+
 class Capabilities(m.Capabilities):
     native_unit: m.QuantityUnit = m.QuantityUnit.BASE
     market_buy_units: tuple[Unit, ...]
@@ -80,6 +121,22 @@ class Capabilities(m.Capabilities):
     recent_limit: int = 50
     amend_reduction_only: bool = False
 
+    def check_batch(self, request: Batch) -> None:
+        if isinstance(request, CancelOrder) and len(request.order_ids) > self.cancel_limit:
+            raise UnsupportedError('Too many cash cancellation IDs', capability='cancel_limit')
+        if isinstance(request, PlaceBatchOrders):
+            if self.batch_limit is not None and len(request.order) > self.batch_limit:
+                raise UnsupportedError('Too many cash orders', capability='batch_limit')
+            if request.time_in_force and request.time_in_force not in self.batch_time_in_force:
+                raise UnsupportedError('Unsupported batch policy', capability='batch_time_in_force')
+            for order in request.rows():
+                self.check(order)
+        if isinstance(request, AmendBatchOrders):
+            if len(request.order) > self.amend_batch_limit:
+                raise UnsupportedError('Too many cash amendments', capability='amend_batch_limit')
+            for change in request.changes():
+                self.check(change)
+
     def check(self, request: m.Request) -> None:
         super().check(request)
         if isinstance(request, AmendOrder):
@@ -91,8 +148,8 @@ class Capabilities(m.Capabilities):
                 raise UnsupportedError(
                     'Specify both price and total quantity', capability='partial_amend'
                 )
-        if isinstance(request, CancelOrder) and len(request.order_ids) != 1:
-            raise UnsupportedError('Use one spot order ID', capability='cancel_limit')
+        if isinstance(request, (CancelOrder, PlaceBatchOrders, AmendBatchOrders)):
+            self.check_batch(request)
         if isinstance(request, m.Recent) and not 1 <= request.limit <= self.recent_limit:
             raise UnsupportedError('Spot page size outside range', capability='recent_limit')
         if not isinstance(request, PlaceOrder):

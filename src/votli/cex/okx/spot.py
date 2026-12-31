@@ -7,7 +7,7 @@ from votli.cex.common import Row, number, positive
 from votli.cex.okx import client as api
 from votli.cex.okx import market
 from votli.cex.okx.fees import fees
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.rest import credential, fields, one, rows, text
 from votli.cex.runtime import client_id, order_id
 from votli.cex.spot import models as s
@@ -50,6 +50,9 @@ class OKXSpot(Spot):
         order_history=True,
         bills=True,
         amend='partial',
+        batch_limit=20,
+        amend_batch_limit=20,
+        cancel_limit=20,
         buy=('base', 'quote'),
         sell=('base', 'quote'),
     )
@@ -231,14 +234,23 @@ class OKXSpot(Spot):
         kind = 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif
         return order | {'ordType': kind, 'px': req.price}
 
+    def cancel_payload(self, symbol: str, oid: str) -> Row:
+        return {'instId': symbol, 'ordId': oid}
+
+    async def submit_batch(self, req: s.Batch, _legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+        path = (
+            api.BATCH
+            if isinstance(req, s.PlaceBatchOrders)
+            else api.AMEND_BATCH
+            if isinstance(req, s.AmendBatchOrders)
+            else api.CANCEL_BATCH
+        )
+        response = await api.post(path, self.auth, bodies, receipt={})
+        return [acknowledgement(entry) for entry in api.results(bodies, response)]
+
     async def submit(self, path: str, payload: Row) -> Ack:
         response = await api.post(path, self.auth, [payload], receipt={})
-        entry = one(api.results([payload], response))
-        return Ack(
-            str(entry['status']),
-            text(entry['ordId']) if entry.get('ordId') else None,
-            str(entry.get('sCode', '')),
-        )
+        return acknowledgement(one(api.results([payload], response)))
 
     async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
         return await self.submit(api.ORDER, payload)
@@ -260,7 +272,7 @@ class OKXSpot(Spot):
         return await self.submit(api.AMEND, payload)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
-        return await self.submit(api.CANCEL, {'instId': symbol, 'ordId': oid})
+        return await self.submit(api.CANCEL, self.cancel_payload(symbol, oid))
 
 
 def order_unit(item: Row) -> str | None:
@@ -281,4 +293,12 @@ def normalize(item: Row, symbol: str) -> Row:
         extra='px ordType avgPx tgtCcy cTime uTime',
         key='ordId',
         unit=order_unit(item),
+    )
+
+
+def acknowledgement(entry: Row) -> Ack:
+    return Ack(
+        str(entry['status']),
+        text(entry['ordId']) if entry.get('ordId') else None,
+        str(entry.get('sCode', '')),
     )
