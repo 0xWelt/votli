@@ -1,0 +1,141 @@
+"""Only allowlisted MEXC fields. A symbol-scoped request never leaks other trades."""
+
+from typing import TYPE_CHECKING
+
+from votli import models as m
+from votli.cex.fees import rates, schedule
+from votli.cex.mexc.client import Client
+from votli.cex.rest import fields, recent_limit, row, rows, text
+from votli.cex.runtime import UnsupportedError, order_id
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
+ORDER = 'symbol orderId positionId price vol leverage side category orderType dealAvgPrice dealVol makerFee takerFee feeCurrency openType externalOid state stopLossPrice takeProfitPrice createTime updateTime positionMode reduceOnly'
+POSITION = 'positionId symbol positionType openType holdVol frozenVol state holdAvgPrice liquidatePrice im oim leverage realised pnl updateTime'
+FILL = (
+    'symbol id side vol price fee feeCurrency profit category orderId timestamp positionMode taker'
+)
+
+
+async def permissions(api: Client) -> Row:
+    item = row(await api.get('apiKeyInfo'))
+    flags = set(text(item.get('permissions')).split(','))
+    active = item.get('status') == 'VALID' and item.get('remainingValidity') != 0
+    return {
+        'authenticated': True,
+        'canTrade': active and 'CONTRACT_DEAL_WRITE' in flags,
+        'canTradeSpot': active and 'SPOT_DEAL_WRITE' in flags,
+        'canReadOrders': 'CONTRACT_DEAL_READ' in flags,
+    }
+
+
+async def fees(symbol: str, *, spot: bool) -> Row:
+    api = Client()
+    if spot:
+        reply = row(await api.get('tradeFee', symbol=symbol))
+        if reply.get('code') != 0:
+            raise ValueError('Missing cash fee response')
+        data = row(reply.get('data'))
+        rate = rates(
+            data.get('makerCommission'),
+            data.get('takerCommission'),
+            rpiMaker=data.get('rpiMakerCommission'),
+        )
+    else:
+        data = row(await api.read('account/tiered_fee_rate/v2', symbol=symbol))
+        if data.get('symbol') != symbol:
+            raise ValueError('Fee symbol mismatch')
+        rate = rates(data.get('realMakerFee'), data.get('realTakerFee'))
+    return schedule(symbol, [rate])
+
+
+async def positions(api: Client, symbol: str) -> list[Row]:
+    data = rows(await api.read('position/open_positions', symbol=symbol))
+    if any(i.get('symbol') != symbol for i in data):
+        raise ValueError('Unexpected MEXC position')
+    return data
+
+
+async def detail(api: Client, symbol: str, oid: str | None, client: str | None = None) -> Row:
+    path = 'order/get/' + oid if oid else 'order/external/' + symbol + '/' + text(client)
+    item = row(await api.read(path))
+    if (
+        item.get('symbol') != symbol
+        or (oid and order_id(str(item.get('orderId'))) != oid)
+        or (client and item.get('externalOid') != client)
+    ):
+        raise ValueError('MEXC order mismatch')
+    return item
+
+
+async def query(api: Client, req: m.ReadRequest) -> Row:
+    if isinstance(req, m.GetBalance):
+        return {
+            'data': [
+                fields(
+                    i, 'currency availableBalance cashBalance frozenBalance equity unrealized bonus'
+                )
+                for i in rows(await api.read('account/assets'))
+            ]
+        }
+    if isinstance(req, m.GetPositions):
+        return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
+    if isinstance(req, m.GetOrder):
+        return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
+    if isinstance(req, m.GetOpenAlgoOrders):
+        limit = recent_limit(req.limit, 100)
+        stops = rows(
+            await api.read(
+                'stoporder/list/orders',
+                symbol=req.symbol,
+                is_finished=0,
+                state=1,
+                page_num=1,
+                page_size=limit,
+            )
+        )
+        if len(stops) > limit or any(
+            i.get('symbol') != req.symbol or i.get('state') != 1 for i in stops
+        ):
+            raise ValueError('Unexpected MEXC stop response')
+        return {
+            'scope': 'tp_sl',
+            'data': [
+                fields(
+                    i,
+                    'id orderId positionId symbol positionType state vol stopLossPrice takeProfitPrice lossTrend profitTrend triggerSide',
+                )
+                for i in stops
+            ],
+            'possiblyTruncated': len(stops) == limit,
+        }
+    return await activity(api, req)
+
+
+async def activity(api: Client, req: m.ReadRequest) -> Row:
+    if isinstance(req, m.GetOpenOrders):
+        # This endpoint is account-wide. Never present an unscanned remainder as empty.
+        limit = recent_limit(req.limit, 100)
+        data = rows(await api.read('order/list/open_orders', page_num=1, page_size=100))
+        found = [fields(i, ORDER) for i in data if i.get('symbol') == req.symbol]
+        return {
+            'data': found[:limit],
+            'possiblyTruncated': len(data) >= 100 or len(found) > limit,
+            'warning': 'Only ordinary orders in the latest account page. Check stops separately.',
+        }
+    if isinstance(req, m.GetFills):
+        limit = recent_limit(req.limit, 1000)
+        raw = await api.read(
+            'order/list/order_deals/v3', symbol=req.symbol, page_num=1, page_size=limit
+        )
+        trades = rows(row(raw).get('resultList') if isinstance(raw, dict) else raw)
+        if any(i.get('symbol') != req.symbol for i in trades) or len(trades) > limit:
+            raise ValueError('Unexpected MEXC fills')
+        return {
+            'data': [fields(i, FILL) for i in trades],
+            'possiblyTruncated': len(trades) == limit,
+        }
+    raise UnsupportedError(req.operation)

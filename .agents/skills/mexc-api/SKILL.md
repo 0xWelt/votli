@@ -1,0 +1,12 @@
+---
+name: mexc-api
+description: Check official MEXC Spot V3 and Futures V1 fields, authentication, order units, exchange limits and receipts while developing the Votli REST adapter.
+---
+
+# MEXC REST
+
+Use the [Votli workflow](../votli/SKILL.md). Keep account access and trades out of development. Use the [Spot V3 introduction](https://www.mexc.com/api-docs/spot-v3/introduction) and [Futures introduction](https://www.mexc.com/api-docs/futures/integration-guide) to check signature inputs. Both APIs use `api.mexc.com`. Futures signs the sorted query or actual serialized body with key and timestamp.
+
+- Check [cash orders](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/new-order) and [cash order status](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/query-order). Keep alphanumeric IDs. A response may omit the client ID.
+- Check [contract rules](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-info) and [order parameters](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/place-order). Preserve contract units, margin mode, native directional codes, existing leverage and the external order ID.
+- Treat a missing ID as unknown. Reconcile by [external ID](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-order-by-external-id) before any further action. A placement receipt alone cannot establish TP or SL status.

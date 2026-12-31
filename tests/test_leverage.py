@@ -2,8 +2,6 @@ import json
 
 import pytest
 
-from votli import VENUES
-
 from tests import test_bitget as bg
 from tests import test_bybit as by
 from tests import test_gate as gt
@@ -76,7 +74,7 @@ ACK = {
 }
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 def test_get_and_offline_preview(
     venue: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -91,7 +89,7 @@ def test_get_and_offline_preview(
     assert all(i[0] == 'GET' for i in api.calls)
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 def test_single_verified_write(
     venue: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -129,7 +127,7 @@ def test_single_verified_write(
         assert (api.body(index)[a], api.body(index)[b]) == ('4', '2')
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 @pytest.mark.parametrize('case', ['unchanged', 'timeout', 'stale', 'mode'])
 def test_no_replay(
     venue: str, case: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -158,7 +156,7 @@ def test_no_replay(
         assert all(c[0] == 'GET' for c in api.calls)
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 def test_no_side_leverage_in_cross(venue: str) -> None:
     assert (
         run(

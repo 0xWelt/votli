@@ -2,7 +2,6 @@ import json
 
 import pytest
 
-from votli import VENUES
 from votli.cex.prints import report, trade
 from votli.models import GetRecentTrades
 
@@ -15,7 +14,7 @@ from tests.rest_helpers import Wire
 MS = 1700000000123
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(SYMBOLS))
 @pytest.mark.parametrize('spot', [False, True])
 def test_recent_trades(
     venue: str, spot: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

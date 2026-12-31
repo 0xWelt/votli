@@ -71,6 +71,7 @@ FIELDS = {
     'bybit': ('api_key', 'secret_key'),
     'gate': ('api_key', 'secret_key'),
     'bitget': ('api_key', 'secret_key', 'passphrase'),
+    'mexc': ('api_key', 'secret_key'),
 }
 type Sections = dict[str, dict[str, str]]
 

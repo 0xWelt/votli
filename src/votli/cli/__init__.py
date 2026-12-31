@@ -79,7 +79,9 @@ def choose_venue(action: str) -> str:
     sys.stderr.write(f'选择交易所 ({action})\n')
     choices = {}
     for index, name in enumerate(VENUES, 1):
-        sys.stderr.write(f'  {index}. {name.upper() if name == "okx" else name.title()}\n')
+        sys.stderr.write(
+            f'  {index}. {name.upper() if name in ("okx", "mexc") else name.title()}\n'
+        )
         choices[str(index)] = name
         choices[name] = name
     sys.stderr.write('输入编号或名称，回车取消 > ')

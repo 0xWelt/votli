@@ -1,0 +1,1 @@
+"""MEXC native REST client."""

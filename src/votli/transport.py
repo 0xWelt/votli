@@ -64,6 +64,7 @@ async def send(method: str, url: str, headers: dict[str, str], body: bytes = b''
         'bybit': {'api.bybit.com'},
         'gate': {'api.gateio.ws'},
         'bitget': {'api.bitget.com'},
+        'mexc': {'api.mexc.com'},
     }
     if target.scheme != 'https' or target.host not in hosts[pool.venue] or target.port != 443:
         raise ValueError('Invalid venue origin')

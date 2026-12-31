@@ -1,0 +1,403 @@
+"""MEXC cash and perpetual routing, using synthetic credentials only."""
+
+import hashlib
+import hmac
+import json
+from urllib.parse import urlsplit
+
+import pytest
+
+from votli.cex.mexc.client import decode
+
+from tests.helpers import run
+from tests.rest_helpers import Wire
+
+
+F = '--venue mexc '
+S = F + '--product spot '
+SYM = 'BTC_USDT'
+MS = 1700000000000
+
+
+def good(value: object) -> dict[str, object]:
+    return {'code': 0, 'success': True, 'data': value}
+
+
+SPEC = {
+    'symbol': SYM,
+    'baseCoin': 'BTC',
+    'quoteCoin': 'USDT',
+    'settleCoin': 'USDT',
+    'contractSize': 0.0001,
+    'priceUnit': 0.1,
+    'volUnit': 1,
+    'minVol': 1,
+    'maxVol': 5000,
+    'limitMaxVol': 8000,
+    'apiAllowed': True,
+    'positionOpenType': 3,
+    'futureType': 1,
+    'state': 0,
+}
+TICK = {
+    'symbol': SYM,
+    'lastPrice': 50000,
+    'fairPrice': 50001,
+    'indexPrice': 50002,
+    'holdVol': 42,
+    'timestamp': MS,
+}
+SPOT = {
+    'symbol': 'BTCUSDT',
+    'status': '1',
+    'baseAsset': 'BTC',
+    'quoteAsset': 'USDT',
+    'tradeSideType': 1,
+    'orderTypes': ['LIMIT', 'MARKET', 'LIMIT_MAKER'],
+    'isSpotTradingAllowed': True,
+    'baseSizePrecision': '0.000001',
+    'baseAssetPrecision': 8,
+    'quoteAssetPrecision': 2,
+    'quotePrecision': 2,
+    'quoteAmountPrecisionMarket': '1',
+}
+CASH = {'symbols': [SPOT]}
+ORDER = {
+    'symbol': SYM,
+    'orderId': '1234',
+    'state': 2,
+    'side': 3,
+    'positionMode': 1,
+    'orderType': 1,
+    'dealVol': 1,
+    'vol': 5,
+}
+SO = {
+    'symbol': 'BTCUSDT',
+    'type': 'LIMIT',
+    'orderId': 'abc12',
+    'status': 'NEW',
+    'side': 'BUY',
+    'clientOrderId': 'abc',
+    'Qty': '1',
+    'executedQty': '0',
+}
+POS = {
+    'symbol': SYM,
+    'positionId': 9,
+    'state': 1,
+    'holdVol': 5,
+    'frozenVol': 1,
+    'openType': 2,
+    'positionType': 2,
+}
+LEVEL = {'positionType': 2, 'openType': 2, 'leverage': 7}
+ENTRY = (
+    F
+    + 'trade place-order --symbol BTC_USDT --margin-mode cross --position-side short --quantity 3 --unit contract --order-type limit --price 52000 --side sell --tp 48000 --tp-type mark --sl 56000'
+)
+SPOT_ORDER = (
+    S
+    + 'trade place-order --symbol BTCUSDT --side buy --order-type market --quantity 20 --unit quote'
+)
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    return Wire(monkeypatch, 'mexc', 'api.mexc.com')
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'reply'),
+    [
+        ('get-ticker', TICK),
+        ('get-mark-price', TICK),
+        ('get-index-price', TICK),
+        ('get-open-interest', TICK),
+        ('get-recent-trades', [{'T': 1, 'p': 1.5, 'v': 4, 't': MS, 'i': '32'}]),
+        ('get-order-book', {'version': 2, 'asks': [[7, 1]], 'bids': [[6, 2]], 'timestamp': MS}),
+        ('get-funding-rate', {'symbol': SYM, 'fundingRate': 0.0001, 'nextSettleTime': MS}),
+        (
+            'get-funding-rate-history',
+            {'resultList': [{'symbol': SYM, 'fundingRate': -0.00001, 'settleTime': MS}]},
+        ),
+        (
+            'get-candles',
+            {
+                'time': [MS // 1000],
+                'open': [1],
+                'high': [3],
+                'low': [1],
+                'close': [2],
+                'vol': [55],
+                'amount': [2.01],
+            },
+        ),
+    ],
+)
+def test_market(api: Wire, cmd: str, reply: object, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(good(SPEC), good(reply))
+    assert run(F + f'market {cmd} --symbol {SYM}', '') == 0
+    assert json.loads(capsys.readouterr().out)['quantityUnit'] == 'contract'
+    assert all(not call[2] and '/contract/' in call[1] for call in api.calls)
+
+
+def test_cash_public(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(
+        CASH,
+        [[MS, '100', '102', '99', '101', '1', MS + 1, '101']],
+        CASH,
+        [{'id': None, 'price': '2', 'qty': '2', 'time': MS, 'isBuyerMaker': True}],
+    )
+    assert run(S + 'market get-candles --symbol BTCUSDT', '') == 0
+    assert api.params()['interval'] == ['60m']
+    capsys.readouterr()
+    assert run(S + 'market get-recent-trades --symbol BTCUSDT', '') == 0
+    trade = json.loads(capsys.readouterr().out)['data'][0]
+    assert trade['tradeId'] is None
+    assert trade['takerSide'] == 'sell'
+    assert all(not call[2] and '/api/v3/' in call[1] for call in api.calls)
+
+
+def test_catalog(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(good([SPEC, SPEC | {'apiAllowed': False}, SPEC | {'futureType': 2}]), CASH)
+    for venue in (F, S):
+        assert run(venue + 'market get-instruments', '') == 0
+        assert json.loads(capsys.readouterr().out)['count'] == 1
+
+
+def test_precise_decimal_and_duplicate_keys() -> None:
+    assert str(decode(b'0.000000000000000001')) == '1E-18'
+    with pytest.raises(ValueError, match='Duplicate'):
+        decode(b'{"x":1,"x":2}')
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'response', 'path'),
+    [
+        ('account get-positions --symbol BTC_USDT', [POS], 'position/open_positions'),
+        ('account get-position-mode', 1, 'position/position_mode'),
+        ('account get-balance', [{'currency': 'USDT', 'equity': 1.2}], 'account/assets'),
+        ('trade get-order --symbol BTC_USDT --order-id 1234', ORDER, 'order/get/1234'),
+        (
+            'trade get-order --symbol BTC_USDT --client-id abc',
+            ORDER | {'externalOid': 'abc'},
+            'order/external/BTC_USDT/abc',
+        ),
+        (
+            'trade get-open-orders --symbol BTC_USDT',
+            [ORDER, ORDER | {'symbol': 'OTHER'}],
+            'order/list/open_orders',
+        ),
+        (
+            'trade get-fills --symbol BTC_USDT',
+            [{'symbol': SYM, 'id': '8', 'vol': 1}],
+            'order/list/order_deals/v3',
+        ),
+    ],
+)
+def test_private(
+    api: Wire, cmd: str, response: object, path: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.login()
+    api.reply(good(response))
+    assert run(F + cmd, '') == 0
+    _, url, headers, _ = api.calls[0]
+    assert urlsplit(url).path == '/api/v1/private/' + path
+    source = 'fake-key' + headers['Request-Time'] + urlsplit(url).query
+    assert headers['Signature'] == hmac.digest(b'fake-secret', source.encode(), 'sha256').hex()
+    out = capsys.readouterr()
+    assert 'fake-' not in out.out + out.err
+    assert 'OTHER' not in out.out
+
+
+@pytest.mark.parametrize('case', ['accepted', 'timeout', 'mismatch', 'rejected'])
+def test_entry(api: Wire, case: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(ENTRY, '') == 0
+    assert not api.calls
+    capsys.readouterr()
+    api.login()
+    api.reply(
+        good(SPEC),
+        good(TICK),
+        good(1),
+        good([LEVEL]),
+        {
+            'accepted': good({'orderId': '777', 'ts': MS}),
+            'timeout': TimeoutError(),
+            'mismatch': good({'symbol': 'OTHER', 'orderId': 123}),
+            'rejected': {'success': False, 'code': 2005},
+        }[case],
+    )
+    assert run(ENTRY) == {'accepted': 0, 'rejected': 4, 'timeout': 6, 'mismatch': 6}[case]
+    method, url, headers, body = api.calls[-1]
+    assert method == 'POST'
+    assert url.endswith('/order/create')
+    assert (
+        headers['Signature']
+        == hmac.digest(
+            b'fake-secret', ('fake-key' + headers['Request-Time']).encode() + body, hashlib.sha256
+        ).hex()
+    )
+    data = json.loads(body)
+    assert data['vol'] == '3'
+    assert data['leverage'] == 7
+    assert data['side'] == 3
+    assert data['profitTrend'] == 2
+    assert data['stopLossPrice'] == '56000'
+    assert data['takeProfitPrice'] == '48000'
+    assert 'reduceOnly' not in data
+    assert sum(c[0] == 'POST' for c in api.calls) == 1
+    receipt = json.loads(capsys.readouterr().out)['results'][0]
+    if case != 'rejected':
+        assert 'trade get-order' in receipt['lookup']
+
+
+def test_reduce(api: Wire) -> None:
+    cmd = (
+        F
+        + 'trade place-order --symbol BTC_USDT --order-type market --side buy --position-side short --margin-mode cross --quantity 4 --reduce-only --position-mode one-way'
+    )
+    api.login()
+    api.reply(good(SPEC), good(TICK), good(2), good([POS]), good({'orderId': '77'}))
+    assert run(cmd) == 0
+    assert api.body()['positionId'] == 9
+    assert api.body()['reduceOnly'] is True
+    assert api.body()['side'] == 2
+
+
+def test_insufficient(api: Wire) -> None:
+    api.login()
+    api.reply(good(SPEC), good(TICK), good(1), good([POS]))
+    assert (
+        run(
+            F
+            + 'trade place-order --symbol BTC_USDT --order-type market --side buy --position-side short --margin-mode cross --quantity 5'
+        )
+        == 1
+    )
+    assert all(i[0] == 'GET' for i in api.calls)
+
+
+def test_cancel_amend(api: Wire) -> None:
+    api.login()
+    api.reply(
+        good(SPEC), good(TICK), good(1), good(ORDER), good([{'orderId': 1234, 'errorCode': 0}])
+    )
+    assert run(F + 'trade cancel-order --symbol BTC_USDT --order-ids 1234') == 0
+    assert json.loads(api.calls[-1][3]) == [1234]
+    api.reply(good(SPEC), good(TICK), good(1), good(ORDER), good('1234'))
+    assert (
+        run(F + 'trade amend-order --symbol BTC_USDT --order-id 1234 --price 51000 --quantity 2')
+        == 0
+    )
+    assert api.body() == {'orderId': 1234, 'vol': '2', 'price': '51000'}
+
+
+def test_spot(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(SPOT_ORDER, '') == 0
+    assert not api.calls
+    capsys.readouterr()
+    api.login()
+    api.reply(CASH, {'symbol': 'BTCUSDT', 'side': 'BUY', 'type': 'MARKET', 'orderId': 'abc12'})
+    assert run(SPOT_ORDER) == 0
+    query = urlsplit(api.calls[-1][1]).query
+    message, signature = query.rsplit('&signature=', 1)
+    assert signature == hmac.digest(b'fake-secret', message.encode(), 'sha256').hex()
+    assert api.calls[-1][2]['X-MEXC-APIKEY'] == 'fake-key'
+    assert api.params()['quoteOrderQty'] == ['20']
+    assert 'quantity' not in api.params()
+    lookup = json.loads(capsys.readouterr().out)['lookup']
+    api.reply(SO, CASH, SO, SO | {'status': 'CANCELED'})
+    assert run(lookup.removeprefix('vt '), '') == 0
+    assert run(S + 'trade cancel-order --symbol BTCUSDT --order-ids abc12') == 0
+    assert api.calls[-1][0] == 'DELETE'
+
+
+def test_spot_private(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    api.reply(
+        {
+            'accountType': 'SPOT',
+            'balances': [{'asset': 'BTC', 'free': '1', 'locked': '0', 'uid': 'private-field'}],
+        },
+        [SO],
+        [
+            {
+                'symbol': 'BTCUSDT',
+                'id': 's1',
+                'orderId': 'abc12',
+                'price': '20',
+                'qty': '1',
+                'isBuyer': True,
+            }
+        ],
+    )
+    for cmd in (
+        'account get-balance',
+        'trade get-open-orders --symbol BTCUSDT',
+        'trade get-fills --symbol BTCUSDT',
+    ):
+        assert run(S + cmd, '') == 0
+        assert 'private-field' not in capsys.readouterr().out
+
+
+def test_rates_modes_and_tp_sl(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    api.reply(
+        {'accessKey': 'PRIVATE', 'permissions': 'CONTRACT_DEAL_WRITE', 'status': 'VALID'},
+        good(1),
+        good([LEVEL, LEVEL | {'positionType': 1}]),
+        good(SPEC),
+        good(
+            {'symbol': SYM, 'realMakerFee': 0, 'realTakerFee': '0.0005', 'walletBalance': 'PRIVATE'}
+        ),
+        CASH,
+        {'code': 0, 'data': {'makerCommission': 0, 'takerCommission': 0.001}},
+        good(
+            [
+                {
+                    'symbol': SYM,
+                    'state': 1,
+                    'id': '62',
+                    'vol': 2,
+                    'positionId': 22,
+                    'takeProfitPrice': 43000,
+                    'uid': 'PRIVATE',
+                }
+            ]
+        ),
+    )
+    for cmd in (
+        F + 'account get-permissions',
+        F + 'account get-leverage --symbol BTC_USDT --margin-mode cross',
+        F + 'account get-fee-rates --symbol BTC_USDT',
+        S + 'account get-fee-rates --symbol BTCUSDT',
+        F + 'trade get-open-algo-orders --symbol BTC_USDT',
+    ):
+        assert run(cmd, '') == 0
+        out = capsys.readouterr()
+        assert 'PRIVATE' not in out.out + out.err
+    assert not api.queue
+    assert all(i[0] == 'GET' for i in api.calls)
+
+
+def test_reject_other_product(api: Wire) -> None:
+    api.reply(good(SPEC | {'futureType': 2}))
+    assert run(ENTRY, '--check') == 1
+    assert len(api.calls) == 1
+    assert not api.calls[0][2]
+
+
+def test_no_synthetic_operations(api: Wire) -> None:
+    assert run(ENTRY + ' --tp-limit 47000', '') == 3
+    assert run(F + 'trade amend-order --symbol BTC_USDT --order-id 1 --price 1', '') == 3
+    assert not api.calls
+
+
+def test_spot_uncertain(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    api.reply(CASH, TimeoutError())
+    assert run(SPOT_ORDER) == 6
+    assert '--product spot trade get-order' in json.loads(capsys.readouterr().out)['lookup']
+    assert [i[0] for i in api.calls] == ['GET', 'POST']
