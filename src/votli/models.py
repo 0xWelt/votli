@@ -368,6 +368,7 @@ class LimitPolicy(Model):
 
 
 class PlaceTriggerOrder(Single):
+    leverage: Amount | None = None
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     price: Amount | None = None

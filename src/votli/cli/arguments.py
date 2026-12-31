@@ -195,6 +195,7 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
     if not caps.supports(model):
         return False
     flags: dict[tuple[type[m.Request], str], bool] = {
+        (m.PlaceTriggerOrder, 'leverage'): caps.entry_leverage_required,
         (m.PlaceTriggerOrder, 'validity_hours'): bool(caps.trigger_validity_hours),
         (m.GetBalance, 'asset'): caps.balance_asset_required,
         (m.GetOrder, 'client_id'): caps.order_client_lookup,
@@ -252,7 +253,7 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         hint = '须显式指定 one-way，不会切换账户模式'
     if name == 'margin_mode' and len(caps.order_margin_modes) == 1:
         hint = caps.order_margin_modes[0] + '，使用该产品原生保证金账户，不切换模式'
-    if model is m.PlaceOrder and name == 'leverage':
+    if model in (m.PlaceOrder, m.PlaceTriggerOrder) and name == 'leverage':
         hint = '开仓必填正整数杠杆，平仓省略'
     if model is s.PlaceOrder and name == 'unit':
         hint = '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities'

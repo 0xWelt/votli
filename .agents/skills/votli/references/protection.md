@@ -23,7 +23,7 @@ vt --venue okx --product usdt_perpetual trade place-order --symbol BTC-USDT-SWAP
 
 ## Independent price triggers
 
-`trade place-trigger-order` submits a conditional entry or exit. Set `--trigger-type`, `--trigger-direction` and `--trigger-price` separately from the child order. When `triggerValidityHours` lists choices, confirm one and pass `--validity-hours`. Only a limit child takes `--price`. Confirm closing intent for a reduction. This trigger cannot attach protection.
+`trade place-trigger-order` submits a conditional entry or exit. Set `--trigger-type`, `--trigger-direction` and `--trigger-price` separately from the child order. For an entry, supply `--leverage` if `entryLeverageRequired` is true. When `triggerValidityHours` lists choices, confirm one and pass `--validity-hours`. Only a limit child takes `--price`. Confirm closing intent for a reduction. This trigger cannot attach protection.
 
 Check the reference before approval and again before submission. If `triggerDirection` is inferred, a crossing in transit can change the outcome. Verify the triggered child and its fills. Never submit the child yourself.
 
