@@ -177,6 +177,7 @@ def record(v: str, *, client: str | None = None) -> Row:
             'symbol': symbol,
             'orderId': 123,
             'clientOrderId': cid,
+            'orderListId': -1,
             'status': 'NEW',
             'origQty': '0.5',
             'executedQty': '0',

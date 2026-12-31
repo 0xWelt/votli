@@ -139,7 +139,13 @@ def test_parent_readback(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_unsupported_attachment(monkeypatch: pytest.MonkeyPatch) -> None:
     api = exchange('binance', monkeypatch)
-    assert run(fx.place('binance') + ' --sl 90') == 3
+    assert (
+        run(
+            fx.place('binance').replace('limit --side buy --price 100', 'market --side buy')
+            + ' --sl 90'
+        )
+        == 3
+    )
     assert not api.calls
 
 

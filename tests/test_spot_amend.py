@@ -208,7 +208,7 @@ def test_bn_not_single_reduction(monkeypatch: pytest.MonkeyPatch, changes: Row) 
     api = Wire(monkeypatch, 'binance', 'api.binance.com')
     api.login()
     api.reply(bn_pair(), bn_order() | changes)
-    assert run(BN_CHANGE) == 1
+    assert run(BN_CHANGE) == (3 if 'orderListId' in changes else 1)
     assert len(api.calls) == 2
 
 
