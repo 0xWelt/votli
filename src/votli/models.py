@@ -232,6 +232,11 @@ class SetLeverage(PositionedWrite):
     position_side: Literal['long', 'short', 'both'] = 'both'
 
 
+SettingRequest = (
+    GetPositionMode | SetPositionMode | GetMarginMode | SetMarginMode | GetLeverage | SetLeverage
+)
+
+
 class Sized(PositionedWrite):
     unit: Literal['contract', 'base'] | None = None
 
@@ -383,6 +388,13 @@ class AmendOrder(Sized):
         return () if self.quantity is None else (self.quantity,)
 
 
+CancelKind = Literal['ordinary', 'algo', 'trigger', 'all']
+
+
+class CancelAllOrders(Write, Symbol):
+    order_kind: CancelKind
+
+
 class CancelOrder(PositionedWrite):
     action: ClassVar = 'cancel'
     order_ids: tuple[str, ...]
@@ -461,6 +473,8 @@ class Capabilities(Model):
     algo_client_lookup: bool = False
     amend_replaces_order: bool = False
     batch_limit: int = Field(default=0, ge=0)
+    cancel_all_limit: int | None = Field(default=None, gt=0)
+    cancel_all_kinds: tuple[CancelKind, ...] = ()
     cancel_limit: int = Field(default=0, ge=0)
 
     def supports(self, model: type[Request]) -> bool:
@@ -491,6 +505,8 @@ class Capabilities(Model):
             (request.price is None) != (request.quantity is None)
         ):
             _need(self.partial_amend, 'partial_amend')
+        elif isinstance(request, CancelAllOrders):
+            _need(request.order_kind in self.cancel_all_kinds, 'cancel_all_kinds')
         elif isinstance(request, CancelOrder):
             _need(len(request.order_ids) <= self.cancel_limit, 'cancel_limit')
         elif isinstance(request, PlaceAlgoOrder):

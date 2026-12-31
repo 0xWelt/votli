@@ -9,6 +9,7 @@ from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, read, receipt
+from votli.cex.binance.cancel import NativeCancel
 from votli.cex.binance.fields import client_id
 from votli.cex.binance.settings import NativeSettings
 from votli.cex.binance.trigger import NativeTrigger
@@ -135,6 +136,7 @@ async def trade(args: m.WriteRequest) -> int:
 class Binance(CEX):
     name = 'binance'
     settings = NativeSettings
+    cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = m.Capabilities(
         position_mode_scope='account',
@@ -169,6 +171,7 @@ class Binance(CEX):
                 m.GetOpenOrders,
                 m.AmendOrder,
                 m.CancelOrder,
+                m.CancelAllOrders,
                 m.PlaceAlgoOrder,
                 m.GetAlgoOrder,
                 m.GetOpenAlgoOrders,
@@ -184,6 +187,7 @@ class Binance(CEX):
         market_order=True,
         partial_amend=True,
         limit_order=True,
+        cancel_all_kinds=('ordinary', 'algo'),
         position_limit_protection=True,
         trigger_direction='explicit',
         post_only=True,

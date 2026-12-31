@@ -3,6 +3,7 @@
 from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.gate import market, read
+from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import Client, client_id
 from votli.cex.gate.settings import NativeSettings
 from votli.cex.gate.trade import GateOrders
@@ -13,6 +14,7 @@ from votli.cex.runtime import emit
 class Gate(CEX):
     name = 'gate'
     settings = NativeSettings
+    cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = m.Capabilities(
         position_mode_scope='product',
@@ -52,6 +54,7 @@ class Gate(CEX):
                 m.PlaceBatchOrders,
                 m.AmendOrder,
                 m.CancelOrder,
+                m.CancelAllOrders,
                 m.PlaceAlgoOrder,
                 m.AmendAlgoOrder,
                 m.CancelAlgoOrder,
@@ -65,6 +68,7 @@ class Gate(CEX):
         market_order=True,
         partial_amend=True,
         limit_order=True,
+        cancel_all_kinds=('ordinary', 'algo'),
         position_limit_protection=True,
         trigger_direction='explicit',
         post_only=True,

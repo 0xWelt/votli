@@ -259,3 +259,11 @@ async def position_setting(venue: CEX, req: m.GetPositionMode | m.SetPositionMod
         lambda current: current | {'positionMode': req.position_mode},
         lambda target: api.set_position(symbol, target),
     )
+
+
+async def setting(venue: CEX, request: m.SettingRequest) -> int:
+    if isinstance(request, (m.GetPositionMode, m.SetPositionMode)):
+        return await position_setting(venue, request)
+    if isinstance(request, (m.GetMarginMode, m.SetMarginMode)):
+        return await margin_setting(venue, request)
+    return await operate(venue, request)
