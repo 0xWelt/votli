@@ -68,10 +68,16 @@ SUPPORTED = {
 CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 MISSING = {
-    'gate': {'place_batch_algo_orders', 'get_max_order_size', 'place_ladder'},
-    'bitget': {'place_batch_algo_orders', 'amend_batch_orders', 'place_ladder'},
+    'gate': {'get_order_history', 'place_batch_algo_orders', 'get_max_order_size', 'place_ladder'},
+    'bitget': {
+        'get_order_history',
+        'place_batch_algo_orders',
+        'amend_batch_orders',
+        'place_ladder',
+    },
     'okx': {'place_batch_algo_orders', 'set_margin_mode', 'cancel_all_orders'},
     'binance': {
+        'get_order_history',
         'place_batch_algo_orders',
         'get_max_order_size',
         'close_position',
@@ -79,7 +85,7 @@ MISSING = {
         'amend_algo_order',
         'place_ladder',
     },
-    'bybit': {'get_max_order_size', 'place_ladder'},
+    'bybit': {'get_order_history', 'get_max_order_size', 'place_ladder'},
 }
 
 

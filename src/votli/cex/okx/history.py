@@ -1,11 +1,11 @@
-"""Read scoped three-month archives, using the cursor documented for each endpoint."""
+"""Read scoped OKX archives, using the cursor documented for each endpoint."""
 
 import re
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
 from votli.cex.okx import client as okx
-from votli.cex.okx import queries
+from votli.cex.okx import order_history, queries
 
 
 if TYPE_CHECKING:
@@ -34,6 +34,8 @@ STREAMS = {
 async def fetch(
     symbol: str, kind: str, auth: okx.Auth, *, window: tuple[int, int] | None = None
 ) -> Row:
+    if kind == 'orders':
+        return await order_history.orders(symbol, auth)
     path, key, fields = STREAMS[kind]
     data: list[Row] = []
     params = {'instType': 'SWAP', 'limit': '100'}

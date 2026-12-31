@@ -189,6 +189,10 @@ class GetFillHistory(Archive):
     kind = 'fills'
 
 
+class GetOrderHistory(Archive):
+    kind = 'orders'
+
+
 class GetPositionHistory(Archive):
     kind = 'positions'
     start_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
