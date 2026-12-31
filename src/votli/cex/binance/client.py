@@ -30,6 +30,7 @@ class Endpoint:
     method: str = 'GET'
 
 
+FUNDING = Endpoint(MARKET, 'funding_rate_history', '/fapi/v1/fundingRate')
 CANDLES = Endpoint(MARKET, 'klines', '/fapi/v1/klines')
 INFO = Endpoint(MARKET, 'exchange_information', '/fapi/v1/exchangeInfo')
 MARK = Endpoint(MARKET, 'mark_price', '/fapi/v1/premiumIndex')
@@ -96,6 +97,7 @@ def validate_wire(expected: Row, params: dict[str, list[str]]) -> None:
 
 
 READS = (
+    FUNDING,
     CANDLES,
     INFO,
     MARK,

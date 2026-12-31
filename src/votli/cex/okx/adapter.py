@@ -351,6 +351,8 @@ class OKX(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetFundingRate,
+                m.GetFundingRateHistory,
                 m.GetCandles,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
@@ -376,6 +378,7 @@ class OKX(CEX):
             }
         ),
         candle_intervals=tuple(market.INTERVALS),
+        funding_history_limit=400,
         candle_limit=300,
         market_order=True,
         limit_order=True,
@@ -391,6 +394,7 @@ class OKX(CEX):
         cancel_limit=20,
     )
     _reference = staticmethod(market.reference)
+    _funding = staticmethod(market.funding)
     _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(instrument)
     validate_client_id = staticmethod(client_id)

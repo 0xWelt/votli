@@ -5,6 +5,7 @@ import re
 from votli import models as m
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
+from votli.cex.funding import entry
 from votli.cex.gate.client import PREFIX, get
 from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
@@ -111,3 +112,20 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
         )
         for i in items
     ]
+
+
+async def funding(symbol: str, limit: int | None) -> list[Row]:
+    if limit is None:
+        i = row(await get(Call(PREFIX + 'contracts/' + symbol)))
+        if i.get('name') != symbol:
+            raise ValueError('Gate funding contract mismatch')
+        return [
+            entry(
+                i.get('funding_rate'),
+                str(i.get('funding_next_apply')) + '000',
+                'funding_rate',
+                kind='current',
+            )
+        ]
+    data = rows(await get(Call(PREFIX + 'funding_rate', {'contract': symbol, 'limit': limit})))
+    return [entry(i.get('r'), str(i.get('t')) + '000', 'r') for i in data]

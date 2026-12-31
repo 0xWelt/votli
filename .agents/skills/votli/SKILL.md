@@ -50,6 +50,8 @@ Use `market get-mark-price` or `market get-index-price` with `--symbol` for a sp
 
 Use `market get-candles --symbol SYMBOL --interval 1d --limit 100` for native trade-price bars. See `candleIntervals` and `candleLimit` per venue. The default is 100 hourly bars. `openTime` is UTC epoch milliseconds, ascending. Read `volume` in `quantityUnit` and `quoteVolume` in USDT. Only trust `closed` when explicitly stated. Null means the venue did not confirm finality. Never fill gaps.
 
+Use `market get-funding-rate` for the current or latest venue rate. Check `kind` and `sourceField`. `nextFundingTime` is the scheduled event, not a promise of the rate to be charged. `market get-funding-rate-history --limit 20` returns recent settlements oldest first. Check `fundingHistoryLimit`. Both require `--symbol`. Times are epoch milliseconds. Rates are signed decimal fractions, not percentages.
+
 ## Inspect and reconcile
 
 | Module | Operations | Check |

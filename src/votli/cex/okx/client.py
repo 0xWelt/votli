@@ -28,6 +28,8 @@ ALGOS = '/api/v5/trade/orders-algo-pending'
 ALGO = '/api/v5/trade/order-algo'
 AMEND_ALGO = '/api/v5/trade/amend-algos'
 CANCEL_ALGO = '/api/v5/trade/cancel-algos'
+FUNDING = '/api/v5/public/funding-rate'
+FUNDING_HISTORY = '/api/v5/public/funding-rate-history'
 INDEX = '/api/v5/market/index-tickers'
 MARK = '/api/v5/public/mark-price'
 FILL_HISTORY = '/api/v5/trade/fills-history'
@@ -159,7 +161,7 @@ async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
             CYCLES,
         }
         if auth
-        else {INSTRUMENTS, TICKER, MARK, INDEX}
+        else {INSTRUMENTS, TICKER, MARK, INDEX, FUNDING, FUNDING_HISTORY}
     )
     if path not in allowed:
         raise ValueError('查询权限不匹配')

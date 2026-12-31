@@ -82,6 +82,14 @@ class GetInstrument(Symbol):
     pass
 
 
+class GetFundingRate(Symbol):
+    pass
+
+
+class GetFundingRateHistory(Symbol):
+    limit: int = Field(default=20, ge=1)
+
+
 class GetCandles(Symbol):
     interval: str = '1h'
     limit: int = Field(default=100, ge=1)
@@ -308,6 +316,7 @@ class Capabilities(Model):
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
     candle_intervals: tuple[str, ...] = ()
     candle_limit: int = Field(default=0, ge=0)
+    funding_history_limit: int = Field(default=0, ge=0)
     market_order: bool = False
     limit_order: bool = False
     attached_protection: bool = False
@@ -333,7 +342,9 @@ class Capabilities(Model):
     def check(self, request: Request) -> None:
         self.require(type(request))
 
-        if isinstance(request, GetCandles):
+        if isinstance(request, GetFundingRateHistory):
+            _need(request.limit <= self.funding_history_limit, 'funding_history_limit')
+        elif isinstance(request, GetCandles):
             _need(request.interval in self.candle_intervals, 'candle_interval')
             _need(request.limit <= self.candle_limit, 'candle_limit')
         elif isinstance(request, PlaceOrder):

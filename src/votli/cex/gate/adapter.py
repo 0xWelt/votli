@@ -17,6 +17,8 @@ class Gate(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetFundingRate,
+                m.GetFundingRateHistory,
                 m.GetCandles,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
@@ -41,6 +43,7 @@ class Gate(CEX):
             }
         ),
         candle_intervals=tuple(market.INTERVALS),
+        funding_history_limit=100,
         candle_limit=2000,
         market_order=True,
         partial_amend=True,
@@ -52,6 +55,7 @@ class Gate(CEX):
         algo_client_lookup=False,
     )
     _reference = staticmethod(market.reference)
+    _funding = staticmethod(market.funding)
     _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(market.normalize)
     validate_client_id = staticmethod(client_id)

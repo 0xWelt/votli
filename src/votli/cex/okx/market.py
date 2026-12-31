@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from votli.cex.candles import arrays
+from votli.cex.funding import entry
 from votli.cex.okx import client as api
 
 
@@ -42,3 +43,19 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
     if api.code(data.get('code')) != '0':
         raise ValueError('OKX candle request failed')
     return arrays(data.get('data'), quote_at=7, confirm=True)
+
+
+async def funding(symbol: str, limit: int | None) -> list[Row]:
+    if limit is None:
+        item = api.one(await api.get(api.FUNDING, instId=symbol))
+        data = [item]
+    else:
+        data = await api.get(api.FUNDING_HISTORY, instId=symbol, limit=str(limit))
+    if any(i.get('instId') != symbol or i.get('instType') != 'SWAP' for i in data):
+        raise ValueError('Unexpected OKX funding contract')
+    if limit is None:
+        return [
+            entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate', kind='current')
+            for i in data
+        ]
+    return [entry(i.get('realizedRate'), i.get('fundingTime'), 'realizedRate') for i in data]
