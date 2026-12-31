@@ -263,7 +263,22 @@ def test_cancel_and_reads(api: Wire, capsys: pytest.CaptureFixture[str]) -> None
         ),
         ('trade get-order --symbol XBTUSDTM --client-id ABC123', [ORDER]),
         ('trade get-open-orders --symbol XBTUSDTM', [{'items': [ORDER]}]),
-        ('trade get-open-algo-orders --symbol XBTUSDTM', [{'items': [ORDER]}]),
+        (
+            'trade get-open-algo-orders --symbol XBTUSDTM',
+            [
+                {
+                    'items': [
+                        ORDER
+                        | {
+                            'stop': 'down',
+                            'stopPriceType': 'TP',
+                            'stopPrice': '99',
+                            'stopTriggered': False,
+                        }
+                    ]
+                }
+            ],
+        ),
         ('trade get-fills --symbol XBTUSDTM', [{'items': [ORDER]}]),
     ]:
         api.reply(*map(good, replies))

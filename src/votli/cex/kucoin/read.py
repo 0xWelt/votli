@@ -13,7 +13,7 @@ from votli.cex.kucoin.client import Client
 from votli.cex.positions import bounds
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import decimal_string, fields, identifier, one, recent_limit, row, rows, text
-from votli.cex.runtime import UnsupportedError
+from votli.cex.runtime import UnsupportedError, order_id
 
 
 if TYPE_CHECKING:
@@ -70,7 +70,35 @@ async def positions(api: Client, symbol: str) -> list[Row]:
     return items
 
 
-async def detail(api: Client, symbol: str, oid: str | None, client: str | None = None) -> Row:
+def verify_kind(item: Row, *, strategy: bool) -> None:
+    if strategy:
+        if item.get('stop') not in ('up', 'down') or item.get('stopPriceType') not in (
+            'TP',
+            'MP',
+            'IP',
+        ):
+            raise ValueError('Expected KuCoin stop order')
+        positive(decimal_string(item.get('stopPrice')))
+    elif (
+        item.get('stop') not in ('', None)
+        or item.get('stopTriggered', False) is not False
+        or (
+            item.get('stopPrice') not in (None, '')
+            and number(decimal_string(item.get('stopPrice')))
+        )
+    ):
+        raise ValueError('KuCoin stop order is not an ordinary order')
+
+
+def stop_record(item: Row) -> Row:
+    return fields(item, ORDER + ' stopTriggered stopTriggeredTime') | {
+        'algoId': order_id(text(item.get('id')))
+    }
+
+
+async def detail(
+    api: Client, symbol: str, oid: str | None, client: str | None = None, *, strategy: bool = False
+) -> Row:
     reply = (
         await api.get('/api/v1/orders/' + oid)
         if oid
@@ -83,6 +111,7 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
         or (client and item.get('clientOid') != client)
     ):
         raise ValueError('KuCoin order mismatch')
+    verify_kind(item, strategy=strategy)
     return item
 
 
@@ -331,11 +360,18 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
         return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
     if isinstance(req, m.GetOrder):
         return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
+    if isinstance(req, m.GetAlgoOrder):
+        info = await detail(api, req.symbol, req.algo_id, req.algo_client_id, strategy=True)
+        return {'data': [stop_record(info)], 'scope': 'stopOrders'}
+    return await activity(api, req)
+
+
+async def activity(api: Client, req: m.ReadRequest) -> Row:
     if not isinstance(req, (m.GetFills, m.GetOpenOrders, m.GetOpenAlgoOrders)):
         raise UnsupportedError(req.operation)
     limit = recent_limit(req.limit, 100)
     params: Row = {'symbol': req.symbol, 'currentPage': 1, 'pageSize': limit}
-    if isinstance(req, m.GetOpenOrders):
+    if isinstance(req, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
         params['status'] = 'active'
     path = (
         'orders'
@@ -348,8 +384,16 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
     items = rows(page.get('items'))
     if len(items) > limit or any(i.get('symbol') != req.symbol for i in items):
         raise ValueError('Unexpected KuCoin activity')
+    if isinstance(req, m.GetOpenAlgoOrders):
+        if any(i.get('isActive') is not True or i.get('stopTriggered') is not False for i in items):
+            raise ValueError('Unexpected active KuCoin stop state')
+        for item in items:
+            verify_kind(item, strategy=True)
+        data = [stop_record(i) for i in items]
+    else:
+        data = [fields(i, FILL if path == 'fills' else ORDER) for i in items]
     return {
-        'data': [fields(i, FILL if path == 'fills' else ORDER) for i in items],
+        'data': data,
         'scope': path,
         'possiblyTruncated': len(items) == limit or page.get('totalNum', len(items)) != len(items),
     }
