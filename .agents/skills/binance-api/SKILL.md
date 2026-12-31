@@ -9,6 +9,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 Use `--venue binance --product spot` for the spot REST API. Verify `quoteOrderQtyMarketAllowed` before proposing a quote-sized market order. Reconcile using spot order IDs. [Trading](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) · [Filters](https://developers.binance.com/docs/binance-spot-api-docs/filters)
 
+Query [account trades](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints) in windows up to 24 hours. Never combine `fromId` with time bounds. Split full pages by time and keep each commission asset.
+
 ## USDT perpetuals
 
 Use the [Votli workflow](../votli/SKILL.md). Confirm the venue and position mode. Specify `--unit base` for every quantity. Never inherit OKX permissions, sizes or identifiers.

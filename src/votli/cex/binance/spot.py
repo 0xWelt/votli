@@ -8,7 +8,7 @@ from votli.cex.binance import market
 from votli.cex.binance.fees import fees
 from votli.cex.binance.fields import STATES, client_id
 from votli.cex.candles import arrays
-from votli.cex.common import Row, positive
+from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack
 from votli.cex.rest import credential, fields, rows, text
 from votli.cex.runtime import order_id
@@ -38,6 +38,7 @@ class BinanceSpot(Spot):
         book_limit=5000,
         intervals=market.INTERVALS,
         limit=1000,
+        fill_history=True,
         buy=('base', 'quote'),
         sell=('base', 'quote'),
     )
@@ -137,20 +138,7 @@ class BinanceSpot(Spot):
                 await api.get(api.SPOT_FILLS, self.auth, symbol=req.symbol, limit=req.limit),
                 req.symbol,
             )
-            if any(type(t.get('isBuyer')) is not bool for t in trades):
-                raise ValueError('Unknown spot fill side')
-            return [
-                records.fill(
-                    i,
-                    req.symbol,
-                    trade='id',
-                    price='price',
-                    qty='qty',
-                    side='buy' if i['isBuyer'] else 'sell',
-                    extra='commission commissionAsset time quoteQty',
-                )
-                for i in trades
-            ]
+            return [records.my_trade(i, req.symbol) for i in trades]
         if isinstance(req, m.GetOrder):
             ref = (
                 {'order_id': req.order_id}
@@ -183,6 +171,29 @@ class BinanceSpot(Spot):
                 )
             )
         return result
+
+    async def fill_history(self, symbol: str) -> Row:
+        archive = records.FillHistory(symbol, api.SPOT_FILLS.path, 'time')
+
+        async def page(start: int, stop: int) -> list[Row]:
+            data = await api.get(
+                api.SPOT_FILLS,
+                self.auth,
+                symbol=symbol,
+                start_time=start,
+                end_time=stop - 1,
+                limit=1000,
+            )
+            entries = api.rows(data, symbol)
+            for entry in entries:
+                key = entry.get('id')
+                if type(key) is not int or key < 0:
+                    raise ValueError('Invalid spot execution ID')
+                number(text(entry.get('commission')).removeprefix('-'))
+                text(entry.get('commissionAsset'))
+            return [records.my_trade(i, symbol) for i in entries]
+
+        return await archive.partition(page, width=86_400_000, limit=1000)
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         result: Row = {
