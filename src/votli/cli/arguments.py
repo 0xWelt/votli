@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'get_position_mode': '查询当前持仓模式及原生作用范围',
+    'set_position_mode': '预览切换持仓模式，显式指定影响范围',
     'get_margin_mode': '查询保证金模式与实际作用范围',
     'set_margin_mode': '设置原生保证金模式，账户范围须显式指定',
     'get_leverage': '查询合约的原生杠杆设置',
@@ -182,6 +184,8 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, venue: st
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
         hint = HELP.get(name)
+        if model is m.SetPositionMode and name == 'position_mode':
+            hint = '目标持仓模式，影响范围由 --scope 和交易所决定'
         if name == 'position_side' and model is m.SetLeverage:
             hint = '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage'
         if name == 'order' and caps.batch_protection:

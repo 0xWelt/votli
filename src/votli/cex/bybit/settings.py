@@ -80,3 +80,31 @@ class NativeSettings(Settings):
         if status < 500 and code in (10001, 10005, 3400045):
             return Ack('rejected', code=str(code))
         return Ack()
+
+    async def position_info(self, symbol: str) -> Row:
+        entries = await read.positions(self.api, symbol)
+        indexes = {i.get('positionIdx') for i in entries}
+        if (
+            len(indexes) != len(entries)
+            or not all(type(i) is int for i in indexes)
+            or indexes not in ({0}, {1, 2})
+        ):
+            raise ValueError('Incomplete Bybit position mode')
+        return {'positionMode': 'one-way' if indexes == {0} else 'hedge'}
+
+    async def set_position(self, symbol: str, desired: Row) -> Ack:
+        params = {
+            'category': 'linear',
+            'symbol': symbol,
+            'mode': 3 if desired['positionMode'] == 'hedge' else 0,
+        }
+        status, raw = await Call('/v5/position/switch-mode', method='POST', payload=params).send(
+            ORIGIN, self.api.sign
+        )
+        result = row(raw)
+        code = result.get('retCode')
+        if status == 200 and type(code) is int and code == 0 and result.get('result') == {}:
+            return Ack('accepted', code='0')
+        if status < 500 and code in (10001, 10005, 110024, 110028):
+            return Ack('rejected', code=str(code))
+        return Ack()

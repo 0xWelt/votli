@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 class NativeSettings(Settings):
+    position_warning = ' The setting can apply to both USD-M and COIN-M across all symbols.'
     whole = True
 
     def __init__(self) -> None:
@@ -66,5 +67,18 @@ class NativeSettings(Settings):
         if reply.status == 200 and data.get('code') == 200:
             return Ack('accepted', code='200')
         if reply.status < 500 and data.get('code') in (-4047, -4048, -4168, -2015):
+            return Ack('rejected', code=str(data['code']))
+        return Ack()
+
+    async def position_info(self, _symbol: str) -> Row:
+        return {'positionMode': await self.position_mode()}
+
+    async def set_position(self, _symbol: str, desired: Row) -> Ack:
+        value = 'true' if desired['positionMode'] == 'hedge' else 'false'
+        reply = await api.request(api.SET_POSITION_MODE, self.auth, dual_side_position=value)
+        data = api.row(reply.data)
+        if reply.status == 200 and data.get('code') == 200:
+            return Ack('accepted', code='200')
+        if reply.status < 500 and data.get('code') in (-4067, -4068, -2015):
             return Ack('rejected', code=str(data['code']))
         return Ack()

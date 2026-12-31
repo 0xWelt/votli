@@ -14,6 +14,8 @@ class Bybit(CEX):
     name = 'bybit'
     settings = NativeSettings
     capabilities = m.Capabilities(
+        position_mode_scope='symbol',
+        position_mode_reference=False,
         margin_mode_scope='account',
         isolated_hedge_leverage='both-or-side',
         native_unit=m.QuantityUnit.BASE,
@@ -22,6 +24,8 @@ class Bybit(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetPositionMode,
+                m.SetPositionMode,
                 m.GetMarginMode,
                 m.SetMarginMode,
                 m.GetLeverage,
