@@ -50,6 +50,7 @@ class KuCoinSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        cancel_all_kinds=('ordinary',),
         batch_limit=20,
         amend='partial',
         replaces=True,
@@ -314,6 +315,14 @@ class KuCoinSpot(Spot):
             else:
                 return []
         return batch.identify(legs, results, anonymous=anonymous)
+
+    async def cancel_pair(self, req: m.CancelAllOrders, _observed: set[str]) -> str:
+        call = Call(ORDERS, {'symbol': req.symbol}, method='DELETE')
+        status, raw = await call.send(self.api.origin, self.api.sign)
+        reply = row(raw)
+        if status == 200 and reply.get('code') == '200000' and reply.get('data') == 'success':
+            return 'accepted'
+        return 'unknown'
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.api.write(

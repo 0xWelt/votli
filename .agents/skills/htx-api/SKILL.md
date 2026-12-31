@@ -42,3 +42,5 @@ Page [cash matches](https://huobiapi.github.io/docs/spot/v1/en/#get-the-trade-hi
 [Account history](https://huobiapi.github.io/docs/spot/v1/en/#get-account-history) covers one hour per request. Pass next-id as from-id within that hour and pace each page. Keep account identifiers private.
 
 Use [one batch](https://huobiapi.github.io/docs/spot/v1/en/#place-a-batch-of-orders) with the working spot account, unique client IDs and explicit spot source. Check success and failure arrays on ID-based cancellation.
+
+For [open-order cancellation](https://huobiapi.github.io/docs/spot/v1/en/#cancel-open-orders), send the exact symbol and working spot account. A positive next-id indicates more targets. Never issue another cancellation automatically.

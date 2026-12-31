@@ -70,6 +70,7 @@ class BitgetSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        cancel_all_kinds=('all',),
         amend='both',
         replaces=True,
         batch_limit=50,
@@ -347,6 +348,39 @@ class BitgetSpot(Spot):
         if isinstance(req, s.AmendBatchOrders):
             return replacements(req.symbol, legs, rows(reply.get('data')))
         return correlate(legs, row(reply.get('data')), symbol=req.symbol)
+
+    async def cancellation_ids(self, req: m.CancelAllOrders) -> tuple[list[str], bool]:
+        ids: list[str] = []
+        capped = False
+        for kind in ('normal', 'tpsl'):
+            params: Row = {'symbol': req.symbol, 'tpslType': kind, 'limit': 100}
+            items = rows(await get(Call(PREFIX + 'trade/unfilled-orders', params), self.api))
+            if len(items) > 100:
+                raise ValueError('Unexpected Bitget open order page')
+            capped = capped or len(items) == 100
+            for item in items:
+                if (
+                    text(item.get('symbol')).upper() != req.symbol
+                    or item.get('tpslType', 'normal') != kind
+                    or item.get('status') not in ('new', 'live', 'partially_filled')
+                ):
+                    raise ValueError('Unexpected Bitget open order')
+                ids.append(order_id(text(item.get('orderId'))))
+        return ids, capped
+
+    async def cancel_pair(self, req: m.CancelAllOrders, _observed: set[str]) -> str:
+        call = Call(
+            PREFIX + 'trade/cancel-symbol-order', method='POST', payload={'symbol': req.symbol}
+        )
+        status, raw = await call.send(ORIGIN, self.api.sign)
+        reply = row(raw)
+        if (
+            status == 200
+            and reply.get('code') == '00000'
+            and row(reply.get('data')).get('symbol') == req.symbol
+        ):
+            return 'accepted'
+        return 'unknown'
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.submit(

@@ -50,3 +50,5 @@ Use [finished spot orders](https://www.gate.com/docs/developers/apiv4/en/spot/#l
 [Patch a cash limit](https://www.gate.com/docs/developers/apiv4/en/spot/#amend-single-order) with explicit account and currency pair. Keep the new total above cumulative fills and check the returned order. Never use an empty protection object for an ordinary edit.
 
 Check the native [batch fields](https://www.gate.com/docs/developers/apiv4/en/spot/#batch-place-orders) separately for placement, amendment and cancellation. Each leg must identify the cash account and currency pair. Match results by text or exchange ID.
+
+Always specify both the spot account and one currency pair on [bulk cancellation](https://www.gate.com/docs/developers/apiv4/en/spot/). A missing account can affect margin or unified orders.

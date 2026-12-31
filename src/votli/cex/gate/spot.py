@@ -62,6 +62,7 @@ class GateSpot(Spot):
     capabilities = supported(
         fill_history=True,
         order_history=True,
+        cancel_all_kinds=('ordinary',),
         amend='partial',
         batch_limit=10,
         amend_batch_limit=5,
@@ -402,6 +403,33 @@ class GateSpot(Spot):
             batch_result(leg, payload, matched[text(leg.client_id or leg.order_id)], req.symbol)
             for leg, payload in zip(legs, bodies, strict=True)
         ]
+
+    async def cancel_pair(self, req: m.CancelAllOrders, observed: set[str]) -> str:
+        query: Row = {'account': 'spot', 'currency_pair': req.symbol}
+        status, raw = await Call(PREFIX + 'orders', query, method='DELETE').send(
+            ORIGIN, self.api.sign
+        )
+        if status != 200:
+            return reject(row(raw).get('label')).status if 400 <= status < 500 else 'unknown'
+        completed: set[str] = set()
+        failed: set[str] = set()
+        for item in records.scoped(rows(raw), req.symbol, 'currency_pair'):
+            oid = order_id(text(item.get('id')))
+            if item.get('account') != 'spot' or oid in completed or oid in failed:
+                return 'unknown'
+            if item.get('succeeded') is False:
+                failed.add(oid)
+            elif (
+                item.get('succeeded') is True
+                and item.get('status') in ('closed', 'cancelled')
+                and not item.get('label')
+            ):
+                completed.add(oid)
+            else:
+                return 'unknown'
+        if not observed <= completed | failed or not completed:
+            return 'unknown'
+        return 'partial' if failed else 'accepted'
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         status, raw = await Call(

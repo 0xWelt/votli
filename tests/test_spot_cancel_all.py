@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 import pytest
 
 from tests import spot_fixtures as fx
+from tests import test_htx as ht
+from tests import test_kucoin as ku
 from tests import test_mexc as mx
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -114,3 +116,90 @@ def test_no_account_scope(api: Wire) -> None:
     with pytest.raises(SystemExit):
         run(cmd(api.venue).replace('--symbol BTCUSDT', ''))
     assert not api.calls
+
+
+@pytest.mark.parametrize('case', ['ok', 'partial', 'wrong_account', 'empty', 'mismatch'])
+def test_gate_account(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    client = Wire(monkeypatch, 'gate', fx.ORIGINS['gate'])
+    client.login()
+    item = fx.record('gate')
+    first = item | {'succeeded': True, 'status': 'cancelled'}
+    second = item | {'id': '456'}
+    results = [
+        first,
+        second
+        | {
+            'succeeded': case != 'partial',
+            'status': 'closed',
+            'account': 'unified' if case == 'wrong_account' else 'spot',
+            'id': '999' if case == 'mismatch' else '456',
+        },
+    ]
+    client.reply(fx.product('gate'), [item, second], [] if case == 'empty' else results, [])
+    assert run(cmd('gate', 'ordinary', 'BTC_USDT')) == {'ok': 0, 'partial': 5}.get(case, 6)
+    assert client.params(2) == {'currency_pair': ['BTC_USDT'], 'account': ['spot']}
+    assert [m for m, *_ in client.calls].count('DELETE') == 1
+
+
+@pytest.mark.parametrize('case', ['ok', 'wrong', 'still_tpsl'])
+def test_bitget_asynchronous(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    client = Wire(monkeypatch, 'bitget', fx.ORIGINS['bitget'])
+    client.login()
+    item = fx.record('bitget')
+    stop = item | {'orderId': '999', 'tpslType': 'tpsl'}
+    client.reply(
+        fx.product('bitget'),
+        fx.bitget([item]),
+        fx.bitget([stop]),
+        fx.bitget({'symbol': 'ETHUSDT' if case == 'wrong' else 'BTCUSDT'}),
+        fx.bitget([]),
+        fx.bitget([stop] if case == 'still_tpsl' else []),
+    )
+    assert run(cmd('bitget')) == (0 if case == 'ok' else 6)
+    assert client.params(1)['tpslType'] == ['normal']
+    assert client.params(2)['tpslType'] == ['tpsl']
+    assert client.body(3) == {'symbol': 'BTCUSDT'}
+    assert urlsplit(client.calls[3][1]).path == '/api/v2/spot/trade/cancel-symbol-order'
+    assert [m for m, *_ in client.calls].count('POST') == 1
+
+
+@pytest.mark.parametrize(('data', 'code'), [('success', 0), ('', 6), (None, 6)])
+def test_kucoin_symbol_only(monkeypatch: pytest.MonkeyPatch, data: object, code: int) -> None:
+    client = Wire(monkeypatch, 'kucoin', 'api.kucoin.com')
+    client.login()
+    client.reply(*map(ku.good, [ku.SPOT, [ku.SO], data, []]))
+    assert run(cmd('kucoin', 'ordinary', 'BTC-USDT')) == code
+    assert client.params(2) == {'symbol': ['BTC-USDT']}
+    assert urlsplit(client.calls[2][1]).path == '/api/v1/hf/orders'
+    assert [m for m, *_ in client.calls].count('DELETE') == 1
+
+
+@pytest.mark.parametrize(
+    ('failed', 'cursor', 'code'),
+    [(0, -1, 0), (1, -1, 5), (0, 213, 5), (0, None, 6), (True, -1, 6), (100, -1, 6)],
+)
+def test_htx_not_replayed(
+    monkeypatch: pytest.MonkeyPatch,
+    failed: int,
+    cursor: int | None,
+    code: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = Wire(monkeypatch, 'htx', 'api.huobi.pro')
+    client.login()
+    data = {'success-count': 1, 'failed-count': failed, 'next-id': cursor}
+    client.reply(ht.ok([ht.PAIR]), ht.ok([ht.ACCOUNT]), ht.ok([ht.SO]), ht.ok(data), ht.ok([]))
+    assert run(cmd('htx')) == code
+    assert 'account-id' not in capsys.readouterr().out
+    assert client.body(3) == {'account-id': '404', 'symbol': 'btcusdt', 'size': 100}
+    assert [m for m, *_ in client.calls].count('POST') == 1
+
+
+@pytest.mark.parametrize(
+    ('venue', 'symbol'),
+    [('bybit', 'BTCUSDT'), ('okx', 'BTC-USDT'), ('kraken', 'XBTUSD'), ('coinbase', 'BTC-USD')],
+)
+def test_no_wider_action(monkeypatch: pytest.MonkeyPatch, venue: str, symbol: str) -> None:
+    client = Wire(monkeypatch, venue, 'unused.test')
+    assert run(cmd(venue, 'ordinary', symbol)) == 3
+    assert not client.calls

@@ -41,3 +41,5 @@ Query the [HF ledger](https://www.kucoin.com/docs-new/rest/account-info/account-
 [Modify Order](https://www.kucoin.com/docs-new/rest/spot-trading/orders/modify-order) is a native cancellation and replacement. Require the original client reference and a distinct new order ID. Check the original and replacement before any further action.
 
 Match [HF batch](https://www.kucoin.com/docs-new/rest/spot-trading/orders/batch-add-orders) results by clientOid. Some failures omit their ID. Never associate their free text with a specific order.
+
+Use only [HF cancellation by symbol](https://www.kucoin.com/docs-new/rest/spot-trading/orders/cancel-all-orders-by-symbol) for ordinary cash limits. Re-read pending orders before claiming completion.

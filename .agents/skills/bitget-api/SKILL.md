@@ -46,3 +46,5 @@ Use a [billing cursor](https://www.bitget.com/legacy-docs/classic/spot/account/G
 [Native replacement](https://www.bitget.com/legacy-docs/classic/spot/trade/Cancel-Replace-Order) needs a fresh client reference. A failure can leave the old order canceled. [Concurrent fills](https://www.bitget.com/zh-CN/support/articles/12560603777727) reduce what can be rebooked. Reconcile both IDs.
 
 Use single-symbol [entry batches](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Place-Orders) and [cancellation batches](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Cancel-Orders). For [replacements](https://www.bitget.com/legacy-docs/classic/spot/trade/Batch-Cancel-Replace-Order), retain both references and check each new client ID, including failed rows.
+
+[Cancellation by symbol](https://www.bitget.com/legacy-docs/classic/spot/trade/Cancel-Symbol-Orders) is asynchronous. Check normal and TP/SL [open orders](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Unfilled-Orders) separately.
