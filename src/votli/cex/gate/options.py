@@ -8,6 +8,7 @@ from votli.cex import options
 from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
+from votli.cex.fees import rate
 from votli.cex.gate import read, trade
 from votli.cex.gate.client import ORIGIN, Client, client_id, get
 from votli.cex.interest import observation
@@ -84,6 +85,11 @@ def parse(item: Row) -> m.OptionInstrument:
         price_tick=positive(item.get('order_price_round')),
         minimum_price=number(item.get('mark_price_down')),
         maximum_price=positive(item.get('mark_price_up')),
+        public_fee_rates=(
+            {name: rate(item[name + '_fee_rate']) for name in ('maker', 'taker')}
+            if 'maker_fee_rate' in item and 'taker_fee_rate' in item
+            else None
+        ),
     )
 
 
@@ -205,11 +211,16 @@ async def detail(api: Client, symbol: str, oid: str) -> Row:
     return item
 
 
+async def account(api: Client) -> Row:
+    item = row(await get(Call(PREFIX + 'accounts'), api))
+    if item.get('currency') != 'USDT':
+        raise ValueError('Unexpected Gate options currency')
+    return item
+
+
 async def query(api: Client, req: m.ReadRequest) -> Row:
     if isinstance(req, m.GetBalance):
-        item = row(await get(Call(PREFIX + 'accounts'), api))
-        if item.get('currency') != 'USDT':
-            raise ValueError('Unexpected Gate options currency')
+        item = await account(api)
         return {
             'data': [
                 fields(
@@ -307,6 +318,7 @@ class GateOptions(options.Options):
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
         client_lookup=False,
+        permissions=True,
         market_order=True,
         intervals=tuple(INTERVALS),
         candle_limit=1000,
@@ -321,6 +333,26 @@ class GateOptions(options.Options):
     _interest = staticmethod(interest)
     _candles = staticmethod(candles)
     _reference = staticmethod(reference)
+
+    @staticmethod
+    async def _permissions() -> int:
+        item = await account(Client())
+        flags = {}
+        for name in ('short_enabled', 'mmp_enabled', 'liq_triggered'):
+            if name in item:
+                if type(item[name]) is not bool:
+                    raise ValueError('Unexpected Gate option account flag')
+                flags[name] = item[name]
+        emit(
+            venue='gate',
+            scope='option_account',
+            authenticated=True,
+            canRead=True,
+            canTrade=None,
+            perm='unknown',
+            **flags,
+        )
+        return 0
 
     @staticmethod
     async def _read(args: m.ReadRequest) -> int:

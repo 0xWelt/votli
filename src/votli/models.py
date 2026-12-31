@@ -70,6 +70,7 @@ class OptionInstrument(Instrument):
     minimum_price: Decimal | None = None
     maximum_price: Decimal | None = None
     short_entry: bool | None = None
+    public_fee_rates: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Result(Model):
