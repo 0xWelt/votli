@@ -18,3 +18,5 @@ Follow the [Votli skill](../votli/SKILL.md). Inspect `vt --venue gate capabiliti
 Verify single or dual mode before sending. A positive signed size buys and a negative signed size sells. In dual mode the reduce-only flag determines which side is reduced. Preserve the requested closing quantity. Use a full close only when explicitly authorized for the entire position. Fixed entry protection and a standalone plan-close trigger are distinct. Check the trigger rule, basis, contract amount and expiry. Do not infer an OCO pair. When amending a limit order, a new total at or below filled size would cancel the remainder. Stop in that case.
 
 Preserve signed size and reduce-only semantics in single mode. Split positions are unsupported.
+
+[Futures depth](https://www.gate.com/docs/developers/apiv4/en/futures/) reports contract sizes and update times in seconds. Spot timestamps use milliseconds.

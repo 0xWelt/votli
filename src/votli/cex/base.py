@@ -53,6 +53,9 @@ class CEX(ABC):
             await self.pool.session.close()
             self.pool = None
 
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        raise NotImplementedError
+
     def scope(self) -> Token[transport.Pool]:
         if self.pool is None:
             raise RuntimeError('Open the exchange with async with')
@@ -104,6 +107,7 @@ class Operation[**P]:
 class Market(Module['Perpetual']):
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
+    get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
     get_mark_price = Operation(m.GetMarkPrice)
     get_index_price = Operation(m.GetIndexPrice)
@@ -268,6 +272,26 @@ class Perpetual(CEX):
             elif client is not None:
                 self.validate_client_id(client)
 
+    async def _market_read(self, request: m.MarketRead) -> Row:
+        from votli.cex.candles import series
+        from votli.cex.funding import report
+        from votli.cex.prices import reference_price
+
+        spec = await self._instrument(request.symbol)
+        if isinstance(request, m.GetOrderBook):
+            return await self._book(request) | {'baseUnit': spec.base, 'quoteUnit': spec.quote}
+        if isinstance(request, (m.GetFundingRate, m.GetFundingRateHistory)):
+            limit = request.limit if isinstance(request, m.GetFundingRateHistory) else None
+            return report(request, await self._funding(request.symbol, limit))
+        if isinstance(request, m.GetCandles):
+            return series(
+                request, await self._candles(request.symbol, request.interval, request.limit)
+            )
+        price, timestamp = await self._reference(
+            request.symbol, index=isinstance(request, m.GetIndexPrice)
+        )
+        return reference_price(request, price, timestamp)
+
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
         if isinstance(request, m.ClosePosition):
             return await self.closing(request).run(self)
@@ -286,32 +310,8 @@ class Perpetual(CEX):
 
             record(discover(self._parse_instrument, request, await self._instruments()))
             code = 0
-        elif isinstance(request, (m.GetFundingRate, m.GetFundingRateHistory)):
-            from votli.cex.funding import report
-
-            await self._instrument(request.symbol)
-            limit = request.limit if isinstance(request, m.GetFundingRateHistory) else None
-            record(report(request, await self._funding(request.symbol, limit)))
-            code = 0
-        elif isinstance(request, m.GetCandles):
-            from votli.cex.candles import series
-
-            await self._instrument(request.symbol)
-            record(
-                series(
-                    request,
-                    await self._candles(request.symbol, request.interval, request.limit),
-                )
-            )
-            code = 0
-        elif isinstance(request, (m.GetMarkPrice, m.GetIndexPrice)):
-            from votli.cex.prices import reference_price
-
-            await self._instrument(request.symbol)
-            price, timestamp = await self._reference(
-                request.symbol, index=isinstance(request, m.GetIndexPrice)
-            )
-            record(reference_price(request, price, timestamp))
+        elif isinstance(request, m.MarketRead):
+            record(await self._market_read(request))
             code = 0
         elif isinstance(request, m.GetPermissions):
             code = await self._permissions()

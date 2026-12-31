@@ -38,6 +38,7 @@ class Bybit(Perpetual):
                 m.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
+                m.GetOrderBook,
                 m.GetCandles,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
@@ -68,6 +69,7 @@ class Bybit(Perpetual):
         position_history_kind='closed_pnl',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=200,
+        book_limit=1000,
         candle_limit=1000,
         position_modes=('hedge', 'one-way'),
         market_order=True,
@@ -93,6 +95,7 @@ class Bybit(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
     normalize_symbol = staticmethod(market.normalize)
     validate_order_id = staticmethod(identifier)

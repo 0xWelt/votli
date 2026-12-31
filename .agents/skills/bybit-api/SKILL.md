@@ -20,3 +20,5 @@ Bybit accepts a single native create, amend, cancel or batch call per write. Mar
 [Create](https://bybit-exchange.github.io/docs/v5/order/create-order) · [Batch](https://bybit-exchange.github.io/docs/v5/order/batch-place) · [Stops](https://bybit-exchange.github.io/docs/v5/position/trading-stop) · [Amend](https://bybit-exchange.github.io/docs/v5/order/amend-order)
 
 Position index 0 selects one-way. Index 1 selects the long hedge position and 2 the short hedge position.
+
+[V5 depth](https://bybit-exchange.github.io/docs/v5/market/orderbook) uses `spot` or `linear`. Match the returned symbol before reading prices.

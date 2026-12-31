@@ -4,6 +4,7 @@ import re
 import time
 
 from votli import models as m
+from votli.cex.book import snapshot
 from votli.cex.bybit.client import get, records
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
@@ -151,3 +152,15 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
     if any(i.get('symbol') != symbol for i in data):
         raise ValueError('Bybit funding contract mismatch')
     return [entry(i.get('fundingRate'), i.get('fundingRateTimestamp'), 'fundingRate') for i in data]
+
+
+async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
+    category = 'spot' if spot else 'linear'
+    data = await get(
+        Call(
+            '/v5/market/orderbook', {'category': category, 'symbol': req.symbol, 'limit': req.limit}
+        )
+    )
+    if data.get('s') != req.symbol or data.get('category', category) != category:
+        raise ValueError('Unexpected Bybit order book')
+    return snapshot(req, data.get('b'), data.get('a'), data.get('ts'), data.get('u'))

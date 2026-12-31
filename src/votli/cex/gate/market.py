@@ -3,6 +3,7 @@
 import re
 
 from votli import models as m
+from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.funding import entry
@@ -129,3 +130,20 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
         ]
     data = rows(await get(Call(PREFIX + 'funding_rate', {'contract': symbol, 'limit': limit})))
     return [entry(i.get('r'), str(i.get('t')) + '000', 'r') for i in data]
+
+
+async def book(req: m.GetOrderBook) -> Row:
+    data = row(
+        await get(
+            Call(
+                PREFIX + 'order_book',
+                {'contract': req.symbol, 'limit': req.limit, 'with_id': 'true'},
+            )
+        )
+    )
+
+    def side(name: str) -> list[list[object]]:
+        return [[i.get('p'), i.get('s')] for i in rows(data.get(name))]
+
+    update = number(str(data.get('update')))
+    return snapshot(req, side('bids'), side('asks'), int(update * 1000), data.get('id'))

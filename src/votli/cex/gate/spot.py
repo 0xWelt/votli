@@ -4,6 +4,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from votli import models as m
+from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, positive
 from votli.cex.gate.client import ORIGIN, Client, client_id
@@ -41,7 +42,9 @@ class GateSpot(Spot):
     name = 'gate'
     fill_warning = 'Gate spot trade history can include other funding accounts. Match the order ID before attributing a cash fill.'
     separator = '_'
-    capabilities = supported(intervals=INTERVALS, limit=1000, buy=('quote',), sell=('base',))
+    capabilities = supported(
+        book_limit=100, intervals=INTERVALS, limit=1000, buy=('quote',), sell=('base',)
+    )
     validate_client = staticmethod(client_id)
     api: Client
 
@@ -87,6 +90,14 @@ class GateSpot(Spot):
             )
         )
         return fields(item, 'highest_bid lowest_ask') | {'lastPrice': item.get('last')}
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        data = row(
+            await get(
+                'order_book', {'currency_pair': req.symbol, 'limit': req.limit, 'with_id': 'true'}
+            )
+        )
+        return snapshot(req, data.get('bids'), data.get('asks'), data.get('update'), data.get('id'))
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
         data = await get(

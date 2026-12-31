@@ -4,10 +4,11 @@ import re
 
 from votli import models as m
 from votli.cex.bitget.client import PREFIX, PRODUCT, get
+from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.funding import entry
-from votli.cex.rest import Call, fields, one, rows, text
+from votli.cex.rest import Call, fields, one, row, rows, text
 from votli.cex.runtime import UnsupportedError
 
 
@@ -125,3 +126,15 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
     if any(i.get('symbol') != symbol for i in data):
         raise ValueError('Bitget funding contract mismatch')
     return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in data]
+
+
+async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
+    params: Row = {'symbol': req.symbol, 'limit': req.limit}
+    if spot:
+        call = Call('/api/v2/spot/market/orderbook', params | {'type': 'step0'})
+    else:
+        call = Call(
+            PREFIX + 'market/merge-depth', params | {'productType': PRODUCT, 'precision': 'scale0'}
+        )
+    data = row(await get(call))
+    return snapshot(req, data.get('bids'), data.get('asks'), data.get('ts'))

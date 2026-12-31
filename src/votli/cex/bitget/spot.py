@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex.bitget import market
 from votli.cex.bitget.client import ORIGIN, Client, get
 from votli.cex.bitget.trade import reject
 from votli.cex.candles import arrays
@@ -43,7 +44,9 @@ STATES = {
 
 class BitgetSpot(Spot):
     name = 'bitget'
-    capabilities = supported(intervals=INTERVALS, limit=1000, buy=('quote',), sell=('base',))
+    capabilities = supported(
+        book_limit=150, intervals=INTERVALS, limit=1000, buy=('quote',), sell=('base',)
+    )
     api: Client
 
     def authorize(self) -> None:
@@ -79,6 +82,9 @@ class BitgetSpot(Spot):
             )
         )
         return fields(item, 'bidPr askPr ts') | {'lastPrice': item.get('lastPr')}
+
+    async def _book(self, req: m.GetOrderBook) -> Row:
+        return await market.book(req, spot=True)
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
         return arrays(
