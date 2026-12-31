@@ -54,3 +54,5 @@ Check the native [batch fields](https://www.gate.com/docs/developers/apiv4/en/sp
 Always specify both the spot account and one currency pair on [bulk cancellation](https://www.gate.com/docs/developers/apiv4/en/spot/). A missing account can affect margin or unified orders.
 
 For [spot limit orders](https://www.gate.com/announcements/article/51168), use [explicit trigger and execution prices](https://www.gate.com/docs/developers/apiv4/en/spot/) in each requested stop object. Omitting a price is not a verified market instruction.
+
+[Spot price orders](https://www.gate.com/docs/developers/apiv4/en/spot/#create-a-price-triggered-order) use normal for cash and require an execution price. The source field is not a client ID. Reconcile the strategy ID separately from the fired order. Without a receipt, an open list alone cannot rule out a trigger.

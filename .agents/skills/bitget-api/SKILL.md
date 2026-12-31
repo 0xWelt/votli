@@ -50,3 +50,5 @@ Use single-symbol [entry batches](https://www.bitget.com/legacy-docs/classic/spo
 [Cancellation by symbol](https://www.bitget.com/legacy-docs/classic/spot/trade/Cancel-Symbol-Orders) is asynchronous. Check normal and TP/SL [open orders](https://www.bitget.com/legacy-docs/classic/spot/trade/Get-Unfilled-Orders) separately.
 
 Attach spot exits only on a [normal order](https://www.bitget.com/legacy-docs/classic/spot/trade/Place-Order). Pair each preset price with its matching execute price. A separate TP/SL order cannot use these fields.
+
+[Cash plans](https://www.bitget.com/legacy-docs/classic/spot/plan/Place-Plan-Order) use amount for base size and fill_price for the last trade. Reconcile exact IDs in [current](https://www.bitget.com/legacy-docs/classic/spot/plan/Get-Current-Plan-Order) and [history](https://www.bitget.com/legacy-docs/classic/spot/plan/Get-History-Plan-Order) pages. Do not cancel an executing plan.

@@ -8,6 +8,7 @@ from votli.cex.bitget.client import ORIGIN, Client, get
 from votli.cex.bitget.fees import fees
 from votli.cex.bitget.trade import correlate, reject
 from votli.cex.candles import arrays
+from votli.cex.common import positive
 from votli.cex.orders import Ack, Leg
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import Call, fields, one, row, rows, text
@@ -68,6 +69,9 @@ class BitgetSpot(Spot):
     batch_read_delay = 0.11
     _fees = staticmethod(fees)
     capabilities = supported(
+        exits=('market', 'limit'),
+        algo_types=('plan',),
+        algo_client=True,
         attached='limit',
         attached_buy=('quote',),
         attached_sell=('base',),
@@ -261,6 +265,90 @@ class BitgetSpot(Spot):
             return [fill(i, req.symbol) for i in items]
         return [normalize(i, req.symbol) for i in items]
 
+    validate_algo_id = staticmethod(order_id)
+
+    def algo_kind(self, _req: s.PlaceAlgoOrder) -> str:
+        return 'plan'
+
+    def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
+        (leg,) = req.legs()
+        return {
+            'symbol': req.symbol,
+            'clientOid': client,
+            'side': req.side,
+            'size': req.quantity,
+            'planType': 'amount',
+            'triggerType': 'fill_price',
+            'triggerPrice': leg.trigger,
+            'orderType': 'limit' if leg.limit else 'market',
+            **({'executePrice': leg.limit} if leg.limit else {}),
+        }
+
+    async def place_algo(self, _req: s.PlaceAlgoOrder, payload: Row, _client: str) -> Ack:
+        return await self.submit('place-plan-order', payload)
+
+    async def cancel_algo(self, req: s.CancelAlgoOrder, _current: Row) -> Ack:
+        call = Call(
+            PREFIX + 'trade/cancel-plan-order', method='POST', payload={'orderId': req.algo_id}
+        )
+        status, raw = await call.send(ORIGIN, self.api.sign)
+        reply = row(raw)
+        if status != 200 or reply.get('code') != '00000':
+            return reject(reply.get('code')) if status < 500 else Ack()
+        result = row(reply.get('data'))
+        if (
+            result.get('result') != 'success'
+            or result.get('orderId', req.algo_id) != req.algo_id
+            or result.get('symbol', req.symbol) != req.symbol
+        ):
+            return Ack()
+        return Ack('accepted', req.algo_id, '00000')
+
+    async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
+        if isinstance(req, s.GetOpenAlgoOrders):
+            return (await self.plans(req.symbol, 'current', req.limit, None))[0]
+        for scope in ('current', 'history'):
+
+            async def page(cursor: str | None, scope: str = scope) -> tuple[list[Row], str | None]:
+                return await self.plans(req.symbol, scope, 100, cursor)
+
+            async for items in records.pages(page):
+                matches = [
+                    item
+                    for item in items
+                    if (
+                        item.get('algoId') == req.algo_id
+                        if req.algo_id
+                        else item.get('algoClOrdId') == req.algo_client_id
+                    )
+                ]
+                if matches:
+                    return [one(matches)]
+        raise ValueError('No match in current and available history pages. Status is unknown.')
+
+    async def plans(
+        self, symbol: str, scope: str, limit: int, cursor: str | None
+    ) -> tuple[list[Row], str | None]:
+        params: Row = {'symbol': symbol, 'limit': limit}
+        if cursor:
+            params['idLessThan'] = cursor
+        page = row(await get(Call(PREFIX + 'trade/' + scope + '-plan-order', params), self.api))
+        items = records.scoped(rows(page.get('orderList')), symbol)
+        ids = [int(order_id(text(item.get('orderId')))) for item in items]
+        more = page.get('nextFlag')
+        if (
+            len(ids) > limit
+            or len(set(ids)) != len(ids)
+            or not isinstance(more, bool)
+            or (more and len(ids) < limit)
+            or (cursor and any(i >= int(cursor) for i in ids))
+        ):
+            raise ValueError('Inconsistent Bitget plan page')
+        next_id = order_id(text(page.get('idLessThan'))) if more else None
+        if next_id and int(next_id) != min(ids):
+            raise ValueError('Unexpected Bitget plan cursor')
+        return [plan_record(i, symbol, scope) for i in items], next_id
+
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {
             'symbol': req.symbol,
@@ -424,3 +512,27 @@ def replacements(symbol: str, legs: list[Leg], items: list[Row]) -> list[Ack]:
             else Ack()
         )
     return batch.identify(legs, result)
+
+
+def plan_record(item: Row, symbol: str, scope: str) -> Row:
+    unit = {'total': 'quote', 'amount': 'base'}.get(str(item.get('planType')))
+    status = text(item.get('status'))
+    states = (
+        {'live': 'live', 'not_trigger': 'live', 'executing': 'triggering'}
+        if scope == 'current'
+        else {'executed': 'triggered', 'fail_execute': 'failed', 'cancelled': 'canceled'}
+    )
+    if unit is None or item.get('side') not in ('buy', 'sell'):
+        raise ValueError('Invalid spot plan scope')
+    positive(item.get('size'))
+    positive(item.get('triggerPrice'))
+    return {
+        'instId': symbol,
+        'algoId': order_id(text(item.get('orderId'))),
+        'algoClOrdId': item.get('clientOid') if isinstance(item.get('clientOid'), str) else None,
+        'algoType': 'plan',
+        'state': states.get(status, 'unknown'),
+        'nativeStatus': status,
+        'quantityUnit': unit,
+        **fields(item, 'side orderType executePrice triggerPrice triggerType size cTime uTime'),
+    }
