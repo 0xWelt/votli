@@ -16,7 +16,7 @@ vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --
 
 ## Batch entries
 
-- `trade place-batch-orders` takes repeated `--order PRICE QUANTITY` rows. Confirm `batchAccount` eligibility and `batchTimeInForce`. Supply `--leverage` for all rows when `entryLeverageRequired` is true. If `batchStpModes` lists choices, ask for the self-trade policy and supply `--self-trade-prevention`. Check `batchLimit` and `batchProtection` before using `--order PRICE QUANTITY TP SL`.
+- `trade place-batch-orders` takes repeated `--order PRICE QUANTITY` rows. Confirm `batchAccount` eligibility and `batchTimeInForce`. Supply `--leverage` for all rows when `entryLeverageRequired` is true. If `batchStpModes` lists choices, ask for the self-trade policy and supply `--self-trade-prevention`. Check `batchLimit` and `batchProtection` before using `--order PRICE QUANTITY TP SL`. A null limit means the maximum is unknown. Never split a batch to bypass a limit.
 - `trade place-ladder` calculates equally spaced price levels locally and sends one native entry batch. Supply `--lot` for offline sizing. Verify the quantities and total across levels.
 
 Both open positions. The execution policy applies to every leg. Match each receipt independently. Never replay a partially accepted batch.

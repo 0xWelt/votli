@@ -17,6 +17,8 @@ A standalone trigger uses the last traded price and a limit child. Verify the tr
 
 For [trailing stops](https://www.htx.com/zh-cn/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b72756dd7), `callback_rate` is a fraction. Use `active_price` as in the native example. Specify a matching depth, and distinguish the local last-price reference from the venue-controlled tracking basis.
 
+The [V5 batch route](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-1958935dae1) takes one array. Match each `client_order_id` and result code. The example length does not establish a maximum. Check attached triggers separately.
+
 A [V5 strategy lookup](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b96340830) needs its family and a unique native or client ID. Verify the contract, side and state before [cancellation](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b935d4997). The ID of a generated ordinary order is a separate reference.
 
 Use [V5 financial records](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b930b8bee) for contract bills. Keep the signed amount, currency and native type. Check the type before combining realized results, settlements, fees or funding.

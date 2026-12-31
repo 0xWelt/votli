@@ -52,6 +52,7 @@ class HTX(Derivative):
                 m.GetFillHistory,
                 m.GetBills,
                 m.PlaceOrder,
+                m.PlaceBatchOrders,
                 m.CancelOrder,
                 m.CancelAlgoOrder,
             }
@@ -68,6 +69,8 @@ class HTX(Derivative):
         attached_protection=True,
         attached_trigger_types=('last', 'mark'),
         cancel_limit=1,
+        batch_limit=None,
+        batch_protection=True,
         trigger_filter=True,
         trigger_direction='inferred',
         trigger_price_types=('last',),
