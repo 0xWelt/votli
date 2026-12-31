@@ -55,3 +55,28 @@ class NativeSettings(Settings):
         if status < 500 and code in (10001, 10005, 110013, 110043):
             return Ack('rejected', code=str(code))
         return Ack()
+
+    async def margin_info(self, _symbol: str) -> Row:
+        return {'marginMode': await self.margin_mode()}
+
+    async def set_margin(self, _symbol: str, desired: Row) -> Ack:
+        params = {
+            'setMarginMode': 'ISOLATED_MARGIN'
+            if desired['marginMode'] == 'isolated'
+            else 'REGULAR_MARGIN'
+        }
+        status, raw = await Call('/v5/account/set-margin-mode', method='POST', payload=params).send(
+            ORIGIN, self.api.sign
+        )
+        data = row(raw)
+        code = data.get('retCode')
+        if (
+            status == 200
+            and type(code) is int
+            and code == 0
+            and row(data.get('result')).get('reasons') == []
+        ):
+            return Ack('accepted', code='0')
+        if status < 500 and code in (10001, 10005, 3400045):
+            return Ack('rejected', code=str(code))
+        return Ack()

@@ -45,16 +45,9 @@ class NativeSettings(Settings):
         return state(position, active, value, value)
 
     async def set_leverage(self, req: m.SetLeverage, _target: Row) -> Ack:
-        # Gate couples leverage and margin mode. Never select a different margin mode here.
-        path = (
-            PREFIX + ('' if req.one_way else 'dual_comp/') + 'positions/' + req.symbol + '/leverage'
-        )
-        lev = leverage(req.leverage)
-        params: Row = (
-            {'leverage': lev}
-            if req.margin_mode == 'isolated'
-            else {'leverage': '0', 'cross_leverage_limit': lev}
-        )
+        # Use the mode-specific endpoint. The older leverage=0 API may switch modes.
+        path = PREFIX + 'positions/' + req.symbol + '/set_leverage'
+        params: Row = {'leverage': leverage(req.leverage), 'margin_mode': req.margin_mode}
         status, raw = await Call(path, params, method='POST').send(ORIGIN, self.api.sign)
         if status == 200:
             results = rows(raw) if isinstance(raw, list) else [row(raw)]
@@ -67,5 +60,34 @@ class NativeSettings(Settings):
             'INVALID_PARAM_VALUE',
             'LEVERAGE_TOO_HIGH',
         ):
+            return Ack('rejected', code=str(row(raw)['label']))
+        return Ack()
+
+    async def margin_info(self, symbol: str) -> Row:
+        position = await self.position_mode()
+        items = await read.positions(self.api, symbol, one_way=position == 'one-way')
+        expected = {'dual_long', 'dual_short'} if position == 'hedge' else {'single'}
+        values = {margin(i.get('pos_margin_mode')) for i in items}
+        if (
+            len(values) != 1
+            or len(items) != len(expected)
+            or {i.get('mode') for i in items} != expected
+        ):
+            raise ValueError('Inconsistent Gate margin configuration')
+        return {'marginMode': values.pop(), 'positionMode': position}
+
+    async def set_margin(self, symbol: str, desired: Row) -> Ack:
+        path = (
+            PREFIX
+            + ('dual_comp/' if desired['positionMode'] == 'hedge' else '')
+            + 'positions/cross_mode'
+        )
+        params = {'contract': symbol, 'mode': str(desired['marginMode']).upper()}
+        status, raw = await Call(path, method='POST', payload=params).send(ORIGIN, self.api.sign)
+        if status == 200:
+            items = rows(raw) if isinstance(raw, list) else [row(raw)]
+            if items and all(i.get('contract') == symbol and not i.get('label') for i in items):
+                return Ack('accepted')
+        elif status < 500 and row(raw).get('label') in ('READ_ONLY', 'INVALID_PARAM_VALUE'):
             return Ack('rejected', code=str(row(raw)['label']))
         return Ack()

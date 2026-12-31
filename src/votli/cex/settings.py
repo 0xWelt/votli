@@ -48,6 +48,12 @@ class Settings:
     scope: ClassVar[str] = 'symbol'
     whole: ClassVar[bool] = False
 
+    async def margin_info(self, symbol: str, /) -> Row:
+        raise NotImplementedError
+
+    async def set_margin(self, symbol: str, desired: Row, /) -> Ack:
+        raise NotImplementedError
+
     async def leverage(self, symbol: str, margin_mode: str, /) -> Row:
         raise NotImplementedError
 
@@ -147,4 +153,57 @@ async def operate(venue: CEX, req: m.GetLeverage | m.SetLeverage) -> int:
         lambda: api.leverage(req.symbol, req.margin_mode),
         update,
         lambda target: api.set_leverage(req, target),
+    )
+
+
+def scoped_symbol(venue: CEX, scope: str | None, symbol: str | None) -> str:
+    from votli.cex.base import InvalidRequestError
+
+    if scope in ('symbol', 'order'):
+        if not symbol:
+            raise InvalidRequestError('Specify a symbol for this setting')
+        try:
+            return venue.normalize_symbol(symbol)
+        except ValueError as exc:
+            raise InvalidRequestError(str(exc)) from None
+    if symbol is not None:
+        raise UnsupportedError(
+            'This setting cannot be scoped to a symbol', capability='symbol_scope'
+        )
+    return ''
+
+
+async def margin_setting(venue: CEX, req: m.GetMarginMode | m.SetMarginMode) -> int:
+    scope = venue.capabilities.margin_mode_scope
+    if isinstance(req, m.SetMarginMode) and req.scope != scope:
+        raise UnsupportedError(f'Required scope is {scope}', capability='margin_mode_scope')
+    symbol = scoped_symbol(venue, scope, req.symbol)
+    plan: Row = {
+        'venue': venue.name,
+        'action': req.operation,
+        'scope': scope,
+        'symbol': symbol or None,
+    }
+    if isinstance(req, m.GetMarginMode):
+        require_terminal()
+        emit(**plan, data=[await venue.settings().margin_info(symbol)])
+        return 0
+    plan.update(
+        marginMode=req.margin_mode,
+        warning='This changes margin risk for the entire stated scope. Never close orders or positions to force a switch.',
+        lookup=f'vt --venue {venue.name} account get-margin-mode'
+        + (f' --symbol {symbol}' if symbol else ''),
+    )
+    if symbol and (req.check or req.submit):
+        await venue.market.get_instrument(symbol)
+    if not req.submit:
+        emit(**plan, status='preview', productChecked=bool(symbol and req.check))
+        return 0
+    require_terminal()
+    api = venue.settings()
+    return await change(
+        plan,
+        lambda: api.margin_info(symbol),
+        lambda current: current | {'marginMode': req.margin_mode},
+        lambda target: api.set_margin(symbol, target),
     )

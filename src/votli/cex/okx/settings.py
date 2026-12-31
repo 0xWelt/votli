@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from votli.cex.okx import client as api
 from votli.cex.orders import Ack
 from votli.cex.rest import credential, one, rows
-from votli.cex.settings import Settings, leverage, mode, state
+from votli.cex.settings import Settings, leverage, margin, mode, state
 
 
 if TYPE_CHECKING:
@@ -65,3 +65,10 @@ class NativeSettings(Settings):
         ):
             return Ack()
         return Ack('accepted', code=code)
+
+    async def margin_info(self, symbol: str) -> Row:
+        from votli.cex.okx.queries import scoped
+
+        existing = await scoped(api.POSITIONS, symbol, self.auth)
+        active = {margin(i.get('mgnMode')) for i in existing}
+        return {'marginMode': None, 'activePositionModes': sorted(active), 'selectedPerOrder': True}

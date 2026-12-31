@@ -54,3 +54,17 @@ class NativeSettings(Settings):
         if reply.status < 500 and data.get('code') in (-1102, -2015, -4028, -4161):
             return Ack('rejected', code=str(data['code']))
         return Ack()
+
+    async def margin_info(self, symbol: str) -> Row:
+        raw = await self.config(symbol)
+        return {'marginMode': margin(raw.get('marginType'), 'CROSSED', 'ISOLATED')}
+
+    async def set_margin(self, symbol: str, desired: Row) -> Ack:
+        native = 'ISOLATED' if desired['marginMode'] == 'isolated' else 'CROSSED'
+        reply = await api.request(api.SET_MARGIN, self.auth, symbol=symbol, margin_type=native)
+        data = api.row(reply.data)
+        if reply.status == 200 and data.get('code') == 200:
+            return Ack('accepted', code='200')
+        if reply.status < 500 and data.get('code') in (-4047, -4048, -4168, -2015):
+            return Ack('rejected', code=str(data['code']))
+        return Ack()
