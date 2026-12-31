@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.kucoin import market, read
+from votli.cex.kucoin.actions import NativeCancel, NativeClose
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import NativeSettings
 from votli.cex.kucoin.trade import KuCoinOrders, NativeTrigger
@@ -23,6 +24,8 @@ class KuCoin(Derivative):
     dated = False
     settings = NativeSettings
     trigger = NativeTrigger
+    cancellation = NativeCancel
+    closing = NativeClose
     capabilities = m.Capabilities(
         operations=frozenset(
             {
@@ -55,8 +58,10 @@ class KuCoin(Derivative):
                 m.GetBills,
                 m.GetPositionHistory,
                 m.PlaceOrder,
+                m.ClosePosition,
                 m.PlaceBatchOrders,
                 m.CancelOrder,
+                m.CancelAllOrders,
                 m.CancelAlgoOrder,
             }
         ),
@@ -79,6 +84,8 @@ class KuCoin(Derivative):
         position_limit_protection=True,
         attached_trigger_types=('last', 'mark'),
         cancel_limit=1,
+        cancel_all_kinds=('ordinary', 'algo'),
+        close_position_method='close-order',
         batch_limit=20,
         batch_time_in_force=('gtc', 'ioc'),
         candle_intervals=tuple(market.INTERVALS),

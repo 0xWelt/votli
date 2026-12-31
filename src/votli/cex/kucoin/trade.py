@@ -1,5 +1,7 @@
 """Native futures orders, with optional attached conditional closes in one request."""
 
+from decimal import Decimal
+
 from votli import models as m
 from votli.cex.common import Row, number, positive, side
 from votli.cex.kucoin import market, read
@@ -71,28 +73,40 @@ def protection(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
     return payload | condition('up' if up else 'down', leg.tp or leg.sl, req.tp_type or req.sl_type)
 
 
-def check_position(
-    req: m.PlaceOrder | m.PlaceAlgoOrder | m.PlaceBatchOrders, items: list[Row]
-) -> None:
-    opening = req.action in ('open', 'batch')
+def position_size(req: m.Directional | m.ClosePosition, items: list[Row]) -> Decimal:
     target = 'BOTH' if req.one_way else req.position_side.upper()
-    relevant = [i for i in items if i.get('positionSide') == target]
-    if (req.one_way and len(items) != len(relevant)) or len(relevant) > 1:
+    allowed = ('BOTH',) if req.one_way else ('LONG', 'SHORT')
+    sides = [i.get('positionSide') for i in items]
+    if any(s not in allowed for s in sides) or len(set(sides)) != len(items):
         raise ValueError('Unexpected KuCoin position side')
-    if not relevant and opening:
-        return
+    relevant = [i for i in items if i.get('positionSide') == target]
+    if not relevant:
+        return Decimal(0)
     item = one(relevant)
     qty = decimal_string(item.get('currentQty'))
     size = number(qty.removeprefix('-'))
-    if opening and not size:
-        return
+    if not size and item.get('isOpen') is False:
+        return size
     if (
-        item.get('isOpen') is not True
+        not size
+        or size % 1
+        or item.get('isOpen') is not True
         or item.get('crossMode') is not (req.margin_mode == 'cross')
         or (req.one_way and qty.startswith('-') != (req.position_side == 'short'))
     ):
         raise ValueError('KuCoin position does not match the request')
-    if not isinstance(req, m.PlaceBatchOrders) and not opening and positive(req.quantity) > size:
+    return size
+
+
+def check_position(
+    req: m.PlaceOrder | m.PlaceAlgoOrder | m.PlaceBatchOrders, items: list[Row]
+) -> None:
+    size = position_size(req, items)
+    if (
+        not isinstance(req, m.PlaceBatchOrders)
+        and req.action != 'open'
+        and positive(req.quantity) > size
+    ):
         raise ValueError('Insufficient KuCoin position')
 
 
