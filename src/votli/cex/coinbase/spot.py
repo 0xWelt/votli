@@ -35,6 +35,8 @@ class CoinbaseSpot(Spot):
     validate_id = staticmethod(identifier)
     capabilities = supported(
         buy_bracket=True,
+        exits=('limit',),
+        bracket_sides=('sell',),
         fill_history=True,
         order_history=True,
         cancel_limit=None,
@@ -132,7 +134,44 @@ class CoinbaseSpot(Spot):
             }
         return data
 
+    def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
+        if req.bracket:
+            limit, stop = req.bracket
+            config = {
+                'trigger_bracket_gtc': {
+                    'base_size': req.quantity,
+                    'limit_price': limit,
+                    'stop_trigger_price': stop,
+                }
+            }
+        else:
+            (leg,) = req.legs()
+            config = {
+                'stop_limit_stop_limit_gtc': {
+                    'base_size': req.quantity,
+                    'limit_price': leg.limit,
+                    'stop_price': leg.trigger,
+                    'stop_direction': 'STOP_DIRECTION_STOP_UP'
+                    if leg.above
+                    else 'STOP_DIRECTION_STOP_DOWN',
+                }
+            }
+        return {
+            'product_id': req.symbol,
+            'side': req.side.upper(),
+            'client_order_id': client,
+            'order_configuration': config,
+        }
+
+    async def place_algo(self, req: s.PlaceAlgoOrder, payload: Row, client: str) -> Ack:
+        return await self.submit_cash(req, payload, client)
+
     async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
+        return await self.submit_cash(req, payload, client)
+
+    async def submit_cash(
+        self, req: s.PlaceOrder | s.PlaceAlgoOrder, payload: Row, client: str
+    ) -> Ack:
         status, data = await self.api.post('orders', payload)
         if status == 200 and data.get('success') is True:
             item = row(data.get('success_response'))

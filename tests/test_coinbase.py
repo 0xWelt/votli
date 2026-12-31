@@ -576,3 +576,69 @@ def test_bracket_details(
     assert item['attached_order_id'] == CID
     assert item['bracket'] == {'limit_price': '110', 'stop_trigger_price': '90'}
     verify(api, key)
+
+
+EXIT = S + 'trade place-algo-order --symbol BTC-USD --unit base --quantity 0.1 --side '
+
+
+@pytest.mark.parametrize(
+    ('args', 'level', 'direction'),
+    [
+        ('sell --tp 110 --tp-limit 111', '110', 'UP'),
+        ('sell --sl 90 --sl-limit 89', '90', 'DOWN'),
+        ('buy --tp 90 --tp-limit 89', '90', 'DOWN'),
+        ('buy --sl 110 --sl-limit 111', '110', 'UP'),
+        ('sell --bracket 110 90', '110', ''),
+    ],
+)
+def test_standalone_spot_exit(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    args: str,
+    level: str,
+    direction: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    side = args.split(maxsplit=1)[0].upper()
+    api.reply(SPEC, SPEC, {'success': True, 'success_response': SUCCESS | {'side': side}})
+    assert run(EXIT + args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['events'][0]['protection'] == 'standalone'
+    assert result['protectionVerified'] is False
+    assert len(api.calls) == 3
+    payload = api.body()
+    assert 'attached_order_configuration' not in payload
+    assert payload['side'] == side
+    config = payload['order_configuration']
+    if direction:
+        assert config == {
+            'stop_limit_stop_limit_gtc': {
+                'base_size': '0.1',
+                'limit_price': args.rsplit(maxsplit=1)[-1],
+                'stop_price': level,
+                'stop_direction': 'STOP_DIRECTION_STOP_' + direction,
+            }
+        }
+    else:
+        assert config == {
+            'trigger_bracket_gtc': {
+                'base_size': '0.1',
+                'limit_price': '110',
+                'stop_trigger_price': '90',
+            }
+        }
+        assert 'repricing' in result['events'][0]['warning']
+    verify(api, key)
+
+
+def test_stop_limits_require_prices(api: Wire) -> None:
+    assert run(EXIT + 'buy --bracket 90 110') == 3
+    assert run(EXIT + 'sell --tp 110 --tp-limit 110 --sl 90 --sl-limit 90') == 3
+    assert run(EXIT + 'sell --sl 90') == 3
+    with pytest.raises(SystemExit):
+        run(EXIT + 'sell --bracket 110 90 --sl 90')
+    assert not api.calls
+    api.reply(SPEC, SPEC, SPEC)
+    assert run(EXIT + 'sell --bracket 110.01 90') == 1
+    assert run(EXIT + 'sell --bracket 97 90') == 1
+    assert len(api.calls) == 3
