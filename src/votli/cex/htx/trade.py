@@ -3,7 +3,7 @@
 import secrets
 
 from votli import models as m
-from votli.cex.common import Row, number, positive
+from votli.cex.common import Row, number, positive, side
 from votli.cex.htx import market, read
 from votli.cex.htx.client import Client
 from votli.cex.orders import Ack, Leg, Orders
@@ -41,7 +41,46 @@ def payload(req: m.PlaceOrder, leg: Leg) -> Row:
     return data
 
 
-async def check_position(api: Client, req: m.PlaceOrder) -> None:
+def protection(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
+    family = 'tp' if leg.tp else 'sl'
+    price = req.tp_limit or req.sl_limit
+    data: Row = {
+        'type': family,
+        'algo_client_order_id': leg.client_id,
+        'contract_code': req.symbol,
+        'position_side': 'both' if req.one_way else req.position_side,
+        'side': side(req.position_side, opening=False),
+        'margin_mode': req.margin_mode,
+        'volume': leg.quantity,
+        family + '_type': 'limit' if price else 'market',
+        family + '_trigger_price': leg.tp or leg.sl,
+        # Unlike attached stops on /trade/order, /algo/order spells this source "mark".
+        family + '_trigger_price_type': req.tp_type or req.sl_type or 'last',
+    }
+    if price:
+        data[family + '_order_price'] = price
+    return data
+
+
+async def submit_strategy(api: Client, data: Row) -> Ack:
+    status, reply = await api.request('/v5/algo/order', data)
+    code = reply.get('code')
+    if status != 200 or type(code) is not int or code != 200:
+        if status < 500 and type(code) is int and code in (1066, 1067):
+            return Ack('rejected', code=str(code))
+        return Ack()
+    item = one(rows(reply.get('data')))
+    if (
+        str(item.get('algo_client_order_id')) != data['algo_client_order_id']
+        or item.get('contract_code', data['contract_code']) != data['contract_code']
+        or item.get('type', data['type']) != data['type']
+        or item.get('code', 200) != 200
+    ):
+        return Ack()
+    return Ack('accepted', order_id(decimal_string(item.get('algo_id'))), '200')
+
+
+async def check_position(api: Client, req: m.PlaceOrder | m.PlaceAlgoOrder) -> None:
     items = await read.scoped(api, 'trade/position/opens', req.symbol)
     expected = 'buy' if req.position_side == 'long' else 'sell'
     selected = [i for i in items if i.get('margin_mode') == req.margin_mode]
@@ -76,6 +115,8 @@ class HTXOrders(Orders):
         plan = super().preview(terms)
         if isinstance(self.req, m.PlaceOrder):
             plan.update(nativeOrder=payload(self.req, self.items[0]), orderCeilingChecked=False)
+        if isinstance(self.req, m.PlaceAlgoOrder):
+            plan.update(nativeOrder=protection(self.req, self.items[0]), orderCeilingChecked=False)
         if isinstance(self.req, m.CancelAlgoOrder):
             plan['scope'] = read.kind(self.req)
         return plan
@@ -89,6 +130,10 @@ class HTXOrders(Orders):
             if req.one_way or req.action == 'close':
                 await check_position(self.api, req)
             self.data = payload(req, self.items[0])
+        elif isinstance(req, m.PlaceAlgoOrder):
+            await check_position(self.api, req)
+            self.data = protection(req, self.items[0])
+            self.lookup_suffix = ' --algo-type ' + str(self.data['type'])
         elif isinstance(req, m.CancelAlgoOrder):
             strategy = await read.strategy(self.api, req)
             if strategy.get('state') != 'active' or strategy.get('position_side') not in (
@@ -131,6 +176,8 @@ class HTXOrders(Orders):
     async def send(self) -> list[Ack]:
         if isinstance(self.req, m.CancelAlgoOrder):
             return [await self.cancel_strategy(self.req.algo_id)]
+        if isinstance(self.req, m.PlaceAlgoOrder):
+            return [await submit_strategy(self.api, self.data)]
         cancel = isinstance(self.req, m.CancelOrder)
         path = '/v5/trade/cancel_order' if cancel else '/v5/trade/order'
         status, reply = await self.api.request(path, self.data)

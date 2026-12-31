@@ -6,7 +6,7 @@ import pytest
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import BAR, MODE, SPEC, SYM, TICK, P, ok, v5
+from tests.test_htx import BAR, MODE, NET, POS, SPEC, SYM, TICK, HTXOrders, P, ok, v5
 
 
 LOOKUP = P + 'trade get-algo-order --symbol BTC-USDT --algo-id 45'
@@ -27,6 +27,7 @@ ACK = {'code': 200, 'algo_id': '45'}
 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    monkeypatch.setattr(HTXOrders, 'new_id', staticmethod(lambda: '98'))
     conn = Wire(monkeypatch, 'htx', 'api.hbdm.com')
     conn.login()
     return conn
@@ -120,3 +121,69 @@ def test_unknown_cancel(api: Wire, capsys: pytest.CaptureFixture[str], reply: ob
     (item,) = json.loads(capsys.readouterr().out)['results']
     assert item['lookup'] == 'vt ' + LOOKUP + ' --algo-type sl'
     assert sum(c[0] == 'POST' for c in api.calls) == 1
+
+
+SIZE = ' --symbol BTC-USDT --margin-mode cross --position-side long --quantity 2 --unit contract'
+PROTECT = P + 'trade place-algo-order' + SIZE
+ACCEPTED = {'algo_id': '45', 'algo_client_order_id': '98'}
+LONG = POS | {'position_side': 'long'}
+
+
+@pytest.mark.parametrize(
+    ('args', 'kind'), [(' --tp 120 --tp-type mark --tp-limit 119', 'tp'), (' --sl 85', 'sl')]
+)
+def test_protection(api: Wire, capsys: pytest.CaptureFixture[str], args: str, kind: str) -> None:
+    api.reply(ok([SPEC]), TICK, ok([BAR]), v5(MODE), v5([LONG]), v5([ACCEPTED]))
+    assert run(PROTECT + args) == 0
+    assert len(api.calls) == 6
+    assert api.calls[-1][0] == 'POST'
+    assert '/v5/algo/order?' in api.calls[-1][1]
+    body = api.body()
+    assert body['type'] == kind
+    assert body['side'] == 'sell'
+    assert body['position_side'] == 'long'
+    assert body['volume'] == '2'
+    assert body['algo_client_order_id'] == '98'
+    if kind == 'tp':
+        assert body['tp_trigger_price_type'] == 'mark'
+        assert body['tp_order_price'] == '119'
+        assert body['tp_type'] == 'limit'
+        assert 'sl_type' not in body
+    else:
+        assert body['sl_trigger_price_type'] == 'last'
+        assert body['sl_type'] == 'market'
+        assert 'sl_order_price' not in body
+    (result,) = json.loads(capsys.readouterr().out)['results']
+    assert result['lookup'] == 'vt ' + LOOKUP + ' --algo-type ' + kind
+
+
+def test_protection_scope(api: Wire) -> None:
+    assert run(PROTECT + ' --tp 120 --sl 90', '') == 3
+    assert not api.calls
+    api.reply(ok([SPEC]), TICK, ok([BAR]), v5(MODE), v5([LONG | {'available': '1'}]))
+    assert run(PROTECT + ' --tp 120') == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+@pytest.mark.parametrize(
+    'receipt',
+    [
+        v5([ACCEPTED, ACCEPTED]),
+        v5([ACCEPTED | {'algo_client_order_id': '44'}]),
+        v5([ACCEPTED | {'type': 'tp'}]),
+        v5([]),
+        TimeoutError(),
+    ],
+)
+def test_unverified_position_stop(
+    api: Wire, capsys: pytest.CaptureFixture[str], receipt: object
+) -> None:
+    api.reply(ok([SPEC]), TICK, ok([BAR]), v5(NET), v5([POS]), receipt)
+    assert run(PROTECT + ' --sl 80 --position-mode one-way') == 6
+    assert api.body()['position_side'] == 'both'
+    (result,) = json.loads(capsys.readouterr().out)['results']
+    assert (
+        result['lookup']
+        == 'vt ' + LOOKUP.replace('--algo-id 45', '--algo-client-id 98') + ' --algo-type sl'
+    )
+    assert len(api.calls) == 6
