@@ -68,6 +68,7 @@ async def send(method: str, url: str, headers: dict[str, str], body: bytes = b''
         'kucoin': {'api-futures.kucoin.com', 'api.kucoin.com'},
         'htx': {'api.hbdm.com', 'api.huobi.pro'},
         'coinbase': {'api.coinbase.com'},
+        'kraken': {'api.kraken.com'},
     }
     if target.scheme != 'https' or target.host not in hosts[pool.venue] or target.port != 443:
         raise ValueError('Invalid venue origin')

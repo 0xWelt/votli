@@ -1,0 +1,12 @@
+---
+name: kraken-api
+description: Verify Kraken Spot REST payloads, API signing, trading pairs, order identifiers, cash quantities, fees and reconciliation for Votli.
+---
+
+# Kraken REST
+
+Use the [Votli workflow](../votli/SKILL.md). Develop with synthetic keys and intercepted requests only.
+
+- Follow [Spot REST authentication](https://docs.kraken.com/exchange/guides/rest/authentication). Sign the exact serialized body and path using an increasing nonce. Never log signed requests.
+- Resolve the REST result key from [AssetPairs](https://docs.kraken.com/api-reference/market-data/get-tradable-asset-pairs). Check [OHLC](https://docs.kraken.com/api-reference/market-data/get-ohlc-data) finality and [price-tier fees](https://docs.kraken.com/api-reference/account-data/get-trade-volume). Normalize percentage fees to fractions.
+- Check [order flags](https://docs.kraken.com/api-reference/trading/add-order) for volume in quote and post-only. Use one txid for [cancellation](https://docs.kraken.com/api-reference/trading/cancel-order). Check [direct lookups](https://docs.kraken.com/api-reference/account-data/query-orders-info) or match client IDs in [open](https://docs.kraken.com/api-reference/account-data/get-open-orders) and [closed](https://docs.kraken.com/api-reference/account-data/get-closed-orders) orders. Never retry a write automatically.

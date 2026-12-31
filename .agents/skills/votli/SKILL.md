@@ -34,6 +34,12 @@ Use `vt --venue coinbase --product spot` with an exact pair such as `BTC-USD`. A
 
 The owner uses `vt --venue coinbase login` with a CDP ECDSA key name and single-line PEM with literal `\n` separators. Never request the values. Reconcile an unknown receipt by the original client ID against order history. Failure to find it is inconclusive.
 
+### Kraken spot
+
+Use the exact AssetPairs altname, e.g. `vt --venue kraken --product spot market get-instrument --symbol XBTUSD`. The account balance query uses display names such as BTC, excludes suffixed holdings and does not calculate spendable funds. A market buy accepts quote (`viqc`) or base quantity. Sells and limit orders use base. The newest candle is still open. Book timestamps are per level, so the snapshot time is null. Reported fee rates are fractions.
+
+Use the exchange order txid for a single cancellation. Numeric user references can identify groups and are rejected. Reconcile an unknown receipt by the exact client ID in open and closed orders. Absence is inconclusive. Serialize private requests for each key to keep nonces ordered.
+
 ## Confirm perpetual intent
 
 Separate public data, authorized private reads, offline previews and explicitly approved live actions. Confirm venue, symbol, side, position side, margin mode, order type, quantity, unit, prices and protection. Never carry credentials, IDs, quantities or approval between venues.

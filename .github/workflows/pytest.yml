@@ -114,6 +114,9 @@ jobs:
             vt --venue coinbase --product spot capabilities | jq -e '.ok and .venues.coinbase.commands.trade["place-order"].supported'
             vt --venue coinbase --product spot trade place-order --symbol BTC-USD --side buy --unit quote --quantity 20 --order-type market | \
               jq -e '.ok and .status == "preview" and .product == "spot" and .venue == "coinbase" and .quantityUnit == "quote"'
+            vt --venue kraken --product spot capabilities | jq -e '.ok and .venues.kraken.commands.trade["place-order"].supported'
+            vt --venue kraken --product spot trade place-order --symbol XBTUSD --side buy --unit quote --quantity 20 --order-type market | \
+              jq -e '.ok and .status == "preview" and .product == "spot" and .venue == "kraken" and .quantityUnit == "quote"'
             mkdir -p "$RUNNER_TEMP/isolated-home"
             HOME="$RUNNER_TEMP/isolated-home" vt skill install
             test -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"

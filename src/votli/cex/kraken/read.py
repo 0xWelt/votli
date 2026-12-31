@@ -1,0 +1,137 @@
+"""Kraken txids, exact pair keys and cash-only records."""
+
+import re
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from votli import models as m
+from votli.cex.common import Row, number
+from votli.cex.fees import rate, rates, schedule
+from votli.cex.kraken import market
+from votli.cex.kraken.client import Client
+from votli.cex.rest import one, row, text
+from votli.cex.spot import records
+
+
+if TYPE_CHECKING:
+    from votli.cex.spot import models as s
+
+STATES = {
+    'pending': 'pending',
+    'open': 'live',
+    'closed': 'filled',
+    'canceled': 'canceled',
+    'expired': 'expired',
+}
+
+
+def txid(value: str) -> str:
+    # CancelOrder also accepts a numeric group reference. Never pass one here.
+    if not re.fullmatch(r'O[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{6}', value):
+        raise ValueError('Expected one Kraken spot order txid')
+    return value
+
+
+def fraction(value: object, key: str) -> str:
+    raw = row(row(value).get(key)).get('fee')
+    return format(Decimal(rate(raw)) / 100, 'f')
+
+
+async def fees(symbol: str, *, spot: bool) -> Row:
+    if not spot:
+        raise ValueError('Expected Kraken spot')
+    spec = one(await market.catalog(symbol))
+    if spec.get('altname') != symbol:
+        raise ValueError('Unexpected Kraken pair')
+    key = text(spec.get('nativeKey'))
+    data = await Client().get('TradeVolume', pair=symbol)
+    taker = fraction(data.get('fees'), key)
+    maker = fraction(data['fees_maker'], key) if data.get('fees_maker') else taker
+    return schedule(symbol, [rates(maker, taker)])
+
+
+async def balances(api: Client, asset: str | None) -> list[Row]:
+    data = await api.get('Balance', assetVersion=1)
+    return [
+        {'asset': key, 'balance': format(number(value), 'f')}
+        for key, value in data.items()
+        if '.' not in key and (not asset or key.upper() == asset.upper())
+    ]
+
+
+def parse(item: Row, symbol: str, key: str, oid: str) -> Row:
+    description = row(item.get('descr'))
+    if description.get('pair') not in (symbol, key) or description.get('leverage') != 'none':
+        raise ValueError('Order outside requested Kraken cash pair')
+    states = STATES.copy()
+    if number(item.get('vol_exec')):
+        states['open'] = 'partially_filled'
+    flags = str(item.get('oflags', '')).split(',')
+    return records.order(
+        item | {'side': description.get('type'), 'txid': oid},
+        symbol,
+        key='txid',
+        client='cl_ord_id',
+        status='status',
+        quantity='vol',
+        filled='vol_exec',
+        states=states,
+        unit='quote' if 'viqc' in flags else 'base',
+        validate=txid,
+        extra='price cost fee oflags opentm closetm',
+    )
+
+
+async def detail(api: Client, req: m.GetOrder, key: str) -> Row:
+    if req.order_id:
+        items = await api.get('QueryOrders', txid=req.order_id)
+        if set(items) != {req.order_id}:
+            raise ValueError('Kraken order ID mismatch')
+        return parse(row(items[req.order_id]), req.symbol, key, req.order_id)
+    client = text(req.client_id)
+    for path, field in (('OpenOrders', 'open'), ('ClosedOrders', 'closed')):
+        items = row((await api.get(path, cl_ord_id=client)).get(field))
+        if items:
+            target = one([parse(row(value), req.symbol, key, oid) for oid, value in items.items()])
+            if target.get('clOrdId') != client:
+                raise ValueError('Kraken client ID mismatch')
+            return target
+    raise ValueError('Kraken client ID not found. Outcome remains unknown')
+
+
+async def orders(
+    api: Client, req: m.GetOrder | s.GetOpenOrders | m.GetFills, key: str
+) -> list[Row]:
+    if isinstance(req, m.GetOrder):
+        return [await detail(api, req, key)]
+    if isinstance(req, m.GetFills):
+        data = row(
+            (
+                await api.get('TradesHistory', type='no position', pair=req.symbol, limit=req.limit)
+            ).get('trades')
+        )
+        items = [row(i) | {'id': tid} for tid, i in data.items()]
+        if any(i.get('pair') not in (key, req.symbol) or number(i.get('margin')) for i in items):
+            raise ValueError('Unexpected spot fill')
+        return [
+            records.fill(
+                i,
+                req.symbol,
+                trade='id',
+                order_key='ordertxid',
+                price='price',
+                qty='vol',
+                side=text(i.get('type')),
+                validate=txid,
+                extra='time cost fee maker trade_id',
+            )
+            for i in items
+        ]
+    active = row((await api.get('OpenOrders')).get('open'))
+    data = []
+    for oid, value in active.items():
+        item = row(value)
+        desc = row(item.get('descr'))
+        if desc.get('pair') in (req.symbol, key) and desc.get('leverage') == 'none':
+            data.append(parse(item, req.symbol, key, oid))
+    return data[: req.limit]

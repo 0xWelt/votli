@@ -14,6 +14,7 @@ from votli.cex.gate.adapter import Gate
 from votli.cex.gate.spot import GateSpot
 from votli.cex.htx.adapter import HTX
 from votli.cex.htx.spot import HTXSpot
+from votli.cex.kraken.spot import KrakenSpot
 from votli.cex.kucoin.adapter import KuCoin
 from votli.cex.kucoin.spot import KuCoinSpot
 from votli.cex.mexc.adapter import MEXC
@@ -61,6 +62,7 @@ SPOT_VENUES: dict[str, type[Spot]] = {
         KuCoinSpot,
         HTXSpot,
         CoinbaseSpot,
+        KrakenSpot,
     )
 }
 PRODUCTS: Mapping[str, Mapping[str, type[CEX]]] = {'usdt_perpetual': VENUES, 'spot': SPOT_VENUES}
