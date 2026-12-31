@@ -106,6 +106,8 @@ async def history(api: Client, req: m.Archive) -> Row:
     )
     end = time.time_ns() // 1_000_000_000
     query = {'from': end - 7 * 86400 + 1, 'to': end}
+    if isinstance(req, m.GetPositionHistory) and (window := req.window()):
+        query = {'from': window[0] // 1000, 'to': (window[1] + 999) // 1000}
     result: list[Row] = []
     previous: list[Row] = []
     for offset in range(0, 10000, 100):

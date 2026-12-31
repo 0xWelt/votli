@@ -115,7 +115,12 @@ async def strategies(
 async def query(args: m.ReadRequest) -> int:
     action = args.action
     if isinstance(args, m.Archive):
-        report = await history.fetch(args.symbol, args.kind, credentials('只读查询'))
+        report = await history.fetch(
+            args.symbol,
+            args.kind,
+            credentials('只读查询'),
+            window=args.window() if isinstance(args, m.GetPositionHistory) else None,
+        )
         emit(**report)
         return 0
     if isinstance(args, m.GetBalance):
@@ -377,6 +382,7 @@ class OKX(CEX):
                 m.GetFillHistory,
             }
         ),
+        position_history_kind='updates',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=400,
         candle_limit=300,

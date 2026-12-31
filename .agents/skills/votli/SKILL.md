@@ -52,6 +52,8 @@ Use `market get-candles --symbol SYMBOL --interval 1d --limit 100` for native tr
 
 Use `market get-funding-rate` for the current or latest venue rate. Check `kind` and `sourceField`. `nextFundingTime` is the scheduled event, not a promise of the rate to be charged. `market get-funding-rate-history --limit 20` returns recent settlements oldest first. Check `fundingHistoryLimit`. Both require `--symbol`. Times are epoch milliseconds. Rates are signed decimal fractions, not percentages.
 
+For `account get-position-history` inspect `positionHistoryKind` in capabilities and `historyKind` in the response. OKX returns position updates (default three months), Bitget historical positions, Gate position closes, and Bybit closed PnL (default seven days on the latter three). Specify both `--start-time` inclusive and `--end-time` exclusive in UTC milliseconds for a custom window within venue retention. Bybit accepts up to seven days. Preserve native timestamps and fees. Binance USDⓈ-M lacks an equivalent native history operation here. Never substitute margin adjustments or infer position cycles from fills.
+
 ## Inspect and reconcile
 
 | Module | Operations | Check |

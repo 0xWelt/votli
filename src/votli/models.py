@@ -148,6 +148,15 @@ class GetFillHistory(Archive):
 
 class GetPositionHistory(Archive):
     kind = 'positions'
+    start_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
+    end_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
+
+    def window(self) -> tuple[int, int] | None:
+        if self.start_time is None and self.end_time is None:
+            return None
+        if self.start_time is None or self.end_time is None or self.start_time >= self.end_time:
+            raise ValueError('Provide increasing start-time and end-time in milliseconds')
+        return self.start_time, self.end_time
 
 
 class GetBills(Archive):
@@ -314,6 +323,9 @@ class Capabilities(Model):
 
     native_unit: QuantityUnit
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
+    position_history_kind: (
+        Literal['updates', 'closed_pnl', 'position_history', 'position_close'] | None
+    ) = None
     candle_intervals: tuple[str, ...] = ()
     candle_limit: int = Field(default=0, ge=0)
     funding_history_limit: int = Field(default=0, ge=0)

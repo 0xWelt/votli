@@ -42,6 +42,7 @@ class Gate(CEX):
                 m.CancelAlgoOrder,
             }
         ),
+        position_history_kind='position_close',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
         candle_limit=2000,

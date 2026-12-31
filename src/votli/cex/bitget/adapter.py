@@ -43,6 +43,7 @@ class Bitget(CEX):
                 m.CancelAlgoOrder,
             }
         ),
+        position_history_kind='position_history',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
         candle_limit=1000,
