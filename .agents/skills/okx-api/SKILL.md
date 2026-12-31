@@ -55,3 +55,5 @@ Read [cash bills](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-b
 [Amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order) an active cash limit by exchange ID with new total size and/or price. Keep cxlOnFail disabled. Check fills again after the acknowledgement.
 
 Use [native batches](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) for cash orders. Only one request per batch. Match every row by client or order ID, preserving individual uncertain results.
+
+For [spot order attachments](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order) send fixed triggers in a single `attachAlgoOrds` entry. Market buys must spend quote and market sells must sell base. A parent receipt does not confirm activation.

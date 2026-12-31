@@ -252,7 +252,7 @@ def test_write(api: Wire, case: str, capsys: pytest.CaptureFixture[str]) -> None
         '--unit contract',
         '--margin-mode cross',
         '--reduce-only',
-        '--tp 100',
+        '--tp-pct 5',
         '--time-in-force gtc --post-only',
     ],
 )

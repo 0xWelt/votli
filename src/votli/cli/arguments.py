@@ -260,10 +260,10 @@ def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) ->
     if name in ('tp_limit', 'sl_limit'):
         return (
             caps.attached_limit_protection
-            if model is m.PlaceOrder
+            if model in (m.PlaceOrder, s.PlaceOrder)
             else model is m.PlaceAlgoOrder and caps.position_limit_protection
         )
-    if model is m.PlaceOrder:
+    if model in (m.PlaceOrder, s.PlaceOrder):
         return {
             'leverage': caps.entry_leverage_required,
             'tp_type': bool(caps.attached_trigger_types),
@@ -286,6 +286,8 @@ def leverage_sides(caps: m.Capabilities) -> tuple[str, ...]:
 
 def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
+    if model is s.PlaceOrder and name in ('tp_type', 'sl_type'):
+        hint = '现货触发依据，仅支持 last'
     if name == 'base' and caps.catalog_base_required:
         hint = '必填，选择期权标的资产，例如 BTC'
     if name == 'position_mode' and caps.position_modes == ('one-way',):
@@ -399,6 +401,8 @@ def register(
             (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
             (m.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
             (s.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
+            (s.PlaceOrder, 'tp_type'): caps.attached_trigger_types,
+            (s.PlaceOrder, 'sl_type'): caps.attached_trigger_types,
             (m.SetLeverage, 'margin_mode'): caps.leverage_write_modes,
             (m.SetLeverage, 'position_side'): leverage_sides(caps),
             (m.CancelAllOrders, 'order_kind'): caps.cancel_all_kinds,

@@ -65,7 +65,8 @@ def normalize(item: Row, symbol: str) -> Row:
         states=STATES,
         validate=identifier,
         unit=unit,
-        extra='price orderType timeInForce marketUnit cumExecValue avgPrice createdTime updatedTime',
+        extra='price orderType timeInForce marketUnit cumExecValue avgPrice createdTime updatedTime '
+        'takeProfit stopLoss tpLimitPrice slLimitPrice tpOrderType slOrderType',
     )
 
 
@@ -74,6 +75,7 @@ class BybitSpot(Spot):
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     _fees = staticmethod(fees)
     capabilities = supported(
+        attached=True,
         fill_history=True,
         order_history=True,
         bills=True,
@@ -299,6 +301,15 @@ class BybitSpot(Spot):
             data.update(
                 price=req.price, timeInForce='PostOnly' if req.post_only else req.tif.upper()
             )
+        for key, field, trigger, limit in (
+            ('tp', 'takeProfit', req.tp, req.tp_limit),
+            ('sl', 'stopLoss', req.sl, req.sl_limit),
+        ):
+            if trigger is not None:
+                data[field] = trigger
+                data[key + 'OrderType'] = 'Market' if limit is None else 'Limit'
+                if limit is not None:
+                    data[key + 'LimitPrice'] = limit
         return data
 
     async def submit(self, path: str, payload: Row, leg: Leg) -> Ack:
