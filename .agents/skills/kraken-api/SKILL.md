@@ -19,3 +19,5 @@ Resolve one currency via [Assets](https://docs.kraken.com/api-reference/market-d
 Use [AmendOrder](https://docs.kraken.com/api-reference/trading/amend-order) with one txid. Read the resting limit from the order description. Retain the maker constraint on price edits and keep amend_id separate from the order ID.
 
 [Batch placement](https://docs.kraken.com/api-reference/trading/add-order-batch) preserves request order. [Batch cancellation](https://docs.kraken.com/api-reference/trading/cancel-order-batch) returns a count. Check every ID on one pair, never pass user references, and treat short counts as unresolved.
+
+Use [AddGroup](https://docs.kraken.com/api-reference/trading/add-group) to attach one exit (OTO) or two (bracket). [Templates](https://docs.kraken.com/exchange/guides/general/group-orders) are not active exits. Secondary orders receive new IDs on fills. Reconcile by group, role and primary client ID. Single-order edits or cancellations can affect siblings.

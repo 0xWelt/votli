@@ -138,6 +138,7 @@ class Capabilities(m.Capabilities):
     cancel_limit: int | None = 1
     recent_limit: int = 50
     amend_reduction_only: bool = False
+    attached_time_in_force: tuple[m.TimeInForce, ...] = ()
     attached_limit_required: bool = False
     attached_market_buy_units: tuple[Unit, ...] = ()
     attached_market_sell_units: tuple[Unit, ...] = ()
@@ -155,6 +156,10 @@ class Capabilities(m.Capabilities):
                     'Cannot attach protection in this market unit',
                     capability='attached_market_buy_units' if buy else 'attached_market_sell_units',
                 )
+        elif order.time_in_force and order.time_in_force not in self.attached_time_in_force:
+            raise UnsupportedError(
+                'Unsupported policy for attached exits', capability='attached_time_in_force'
+            )
         for source in (order.tp_type, order.sl_type):
             if source and source not in self.attached_trigger_types:
                 raise UnsupportedError(

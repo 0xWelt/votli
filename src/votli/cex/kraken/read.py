@@ -69,6 +69,15 @@ def parse(item: Row, symbol: str, key: str, oid: str) -> Row:
     states = STATES.copy()
     if number(item.get('vol_exec')):
         states['open'] = 'partially_filled'
+    if item.get('group_role') == 'template':
+        states.update(open='template', pending='template')
+    kind = description.get('ordertype')
+    conditional = kind in ('stop-loss', 'take-profit', 'stop-loss-limit', 'take-profit-limit')
+    limit = (
+        description.get('price2' if conditional else 'price')
+        if kind in ('limit', 'iceberg', 'stop-loss-limit', 'take-profit-limit')
+        else None
+    )
     flags = str(item.get('oflags', '')).split(',')
     return records.order(
         item | {'side': description.get('type'), 'txid': oid},
@@ -81,10 +90,11 @@ def parse(item: Row, symbol: str, key: str, oid: str) -> Row:
         states=states,
         unit='quote' if 'viqc' in flags else 'base',
         validate=txid,
-        extra='price cost fee oflags opentm closetm',
+        extra='price cost fee oflags opentm closetm group_id group_type group_role',
     ) | {
         'orderType': text(description['ordertype']) if 'ordertype' in description else None,
-        'limitPrice': text(description['price']) if 'price' in description else None,
+        'limitPrice': text(limit) if limit else None,
+        **({'triggerPrice': text(description['price'])} if conditional else {}),
     }
 
 

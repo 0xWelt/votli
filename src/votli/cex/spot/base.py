@@ -4,6 +4,7 @@ import asyncio
 import re
 from abc import abstractmethod
 from copy import deepcopy
+from dataclasses import dataclass
 from decimal import localcontext
 from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 from uuid import uuid4
@@ -84,12 +85,21 @@ class Trade(Module['Spot']):
     get_order_history = Operation(m.GetOrderHistory)
 
 
+@dataclass(frozen=True, kw_only=True)
+class GroupAck(Ack):
+    """A receipt for a native group need not identify which ID is the parent."""
+
+    group_id: str
+    member_ids: tuple[str, ...]
+
+
 class Features(TypedDict, total=False):
     fees: bool
     fill_history: bool
     order_history: bool
     bills: bool
     attached: Literal['market-or-limit', 'limit']
+    attached_tif: tuple[m.TimeInForce, ...]
     attached_buy: tuple[s.Unit, ...]
     attached_sell: tuple[s.Unit, ...]
     amend: Literal['partial', 'both', 'reduce']
@@ -142,6 +152,7 @@ def supported(
             }
         ),
         attached_protection=attached,
+        attached_time_in_force=features.get('attached_tif', tif) if attached else (),
         attached_limit_protection=attached,
         attached_limit_required=features.get('attached') == 'limit',
         attached_trigger_types=('last',) if attached else (),
@@ -567,6 +578,11 @@ class Spot(CEX):
             clOrdId=client,
             status=ack.status,
             code=ack.code,
+            **(
+                {'groupId': ack.group_id, 'groupOrderIds': ack.member_ids}
+                if isinstance(ack, GroupAck)
+                else {}
+            ),
             **({'amendId': ack.amend_id} if ack.amend_id else {}),
             lookup=lookup,
             warning='Verify fills, balances and any requested exits separately. Never automatically retry an uncertain order.',
