@@ -1,4 +1,7 @@
-"""Native Bitget USDT perpetual adapter."""
+"""Native Bitget perpetual products."""
+
+from functools import partial
+from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.base import Perpetual
@@ -12,12 +15,18 @@ from votli.cex.bitget.settings import NativeSettings
 from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.bitget.trailing import NativeTrailing
 from votli.cex.bitget.trigger import NativeTrigger
+from votli.cex.products import native_contract
 from votli.cex.rest import identifier
 from votli.cex.runtime import emit
 
 
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
 class Bitget(Perpetual):
     name = 'bitget'
+    settlement = 'USDT'
     settings = NativeSettings
     closing = NativeClose
     cancellation = NativeCancel
@@ -115,27 +124,55 @@ class Bitget(Perpetual):
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
-    normalize_symbol = staticmethod(market.normalize)
+
+    @classmethod
+    def normalize_symbol(cls, symbol: str) -> str:
+        return market.normalize(symbol, settle=cls.settlement)
+
     validate_client_id = staticmethod(identifier)
-    _instrument = staticmethod(market.instrument)
-    _instruments = staticmethod(market.instruments)
-    _parse_instrument = staticmethod(market.parse_instrument)
+
+    @classmethod
+    async def _instrument(cls, symbol: str) -> m.Instrument:
+        return await market.instrument(symbol, settle=cls.settlement)
+
+    @classmethod
+    async def _instruments(cls) -> list[Row]:
+        return await market.instruments(settle=cls.settlement)
+
+    @classmethod
+    def _parse_instrument(cls, data: Row) -> m.Instrument:
+        return market.parse_instrument(data, settle=cls.settlement)
 
     @staticmethod
     async def _permissions() -> int:
         emit(venue='bitget', **await read.permissions(Client()))
         return 0
 
-    @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    @classmethod
+    async def _read(cls, args: m.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
-            await market.instrument(args.symbol)
+            await cls._instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
         else:
-            result = await read.query(Client(), args)
+            result = await read.query(Client(cls.settlement), args)
         emit(venue='bitget', action=args.action, instId=getattr(args, 'symbol', None), **result)
         return 0
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
         return await BitgetOrders(args).run()
+
+
+class USDCOrders(BitgetOrders):
+    product = 'usdc_perpetual'
+    instrument = staticmethod(partial(market.instrument, settle='USDC'))
+
+
+class BitgetUSDC(Bitget):
+    product = 'usdc_perpetual'
+    settlement = 'USDC'
+    capabilities = native_contract(Bitget.capabilities)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await USDCOrders(args).run()

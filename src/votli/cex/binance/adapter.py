@@ -17,6 +17,7 @@ from votli.cex.binance.settings import NativeSettings
 from votli.cex.binance.trailing import NativeTrailing
 from votli.cex.binance.trigger import NativeTrigger
 from votli.cex.common import number, positive, references
+from votli.cex.products import native_contract
 from votli.cex.runtime import UnsupportedError, emit, hidden_input, require_terminal
 
 
@@ -25,12 +26,14 @@ if TYPE_CHECKING:
     from votli.envfile import BinanceAuth
 
 
-def instrument(symbol: str) -> str:
-    if not re.fullmatch(r'[A-Z0-9\u3400-\u4dbf\u4e00-\u9fff]{1,24}USDT', symbol) or symbol in (
+def instrument(symbol: str, *, settle: str = 'USDT') -> str:
+    if not re.fullmatch(
+        r'[A-Z0-9\u3400-\u4dbf\u4e00-\u9fff]{1,24}' + re.escape(settle), symbol
+    ) or symbol in (
         'XANTUSDT',
         'ANTHROPICUSDT',
     ):
-        raise ValueError('需要 Binance 原生 USDT 永续代码，不接受别名')
+        raise ValueError('需要 Binance 原生永续代码，不接受别名')
     return symbol
 
 
@@ -76,7 +79,7 @@ async def check_account() -> int:
     return 0
 
 
-async def query(args: m.ReadRequest) -> int:
+async def query(args: m.ReadRequest, *, settle: str = 'USDT') -> int:
     if isinstance(args, m.GetTicker):
         emit(
             venue='binance',
@@ -86,7 +89,7 @@ async def query(args: m.ReadRequest) -> int:
         )
     else:
         read.validate(args)
-        emit(**(await read.query(args, credentials('只读查询'))))
+        emit(**(await read.query(args, credentials('只读查询'), settle=settle)))
     return 0
 
 
@@ -100,7 +103,7 @@ def not_sent(args: m.WriteRequest, items: list[Row]) -> None:
     )
 
 
-async def trade(args: m.WriteRequest) -> int:
+async def trade(args: m.WriteRequest, *, product: str = 'usdt_perpetual') -> int:
     if isinstance(args, m.PlaceAlgoOrder) and args.has_limits:
         return await NativeTrigger.protection(args).run('binance')
     items = intent.identified(args)
@@ -122,16 +125,16 @@ async def trade(args: m.WriteRequest) -> int:
         raise
     try:
         reply = await api.request(endpoint, auth, **params)
-        result, exit_code = receipt.report(args.action, prepared, reply)
+        result, exit_code = receipt.report(args.action, prepared, reply, product=product)
     except asyncio.CancelledError:
-        result, _ = receipt.report(args.action, prepared, None)
+        result, _ = receipt.report(args.action, prepared, None, product=product)
         emit(**result)
         raise
     except api.NotSentError:
         not_sent(args, items)
         raise
     except ValueError, KeyboardInterrupt, EOFError, OSError:
-        result, exit_code = receipt.report(args.action, prepared, None)
+        result, exit_code = receipt.report(args.action, prepared, None, product=product)
     emit(**result)
     return exit_code
 
@@ -225,11 +228,22 @@ class Binance(Perpetual):
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
-    normalize_symbol = staticmethod(instrument)
+    settlement = 'USDT'
+
+    @classmethod
+    def normalize_symbol(cls, symbol: str) -> str:
+        return instrument(symbol, settle=cls.settlement)
+
     validate_client_id = staticmethod(client_id)
     _permissions = staticmethod(check_account)
-    _read = staticmethod(query)
-    _write = staticmethod(trade)
+
+    @classmethod
+    async def _read(cls, args: m.ReadRequest) -> int:
+        return await query(args, settle=cls.settlement)
+
+    @classmethod
+    async def _write(cls, args: m.WriteRequest) -> int:
+        return await trade(args, product=cls.product)
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
@@ -239,7 +253,7 @@ class Binance(Perpetual):
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> m.Instrument:
-        symbol = instrument(str(data.get('symbol')))
+        symbol = cls.normalize_symbol(str(data.get('symbol')))
         return cls._spec(symbol, market.validate_product(symbol, data))
 
     @classmethod
@@ -247,6 +261,9 @@ class Binance(Perpetual):
         t = market.rules(data, 'close')
         return m.Instrument(
             venue=cls.name,
+            product=cls.product,
+            quote=str(data['quoteAsset']),
+            settle=str(data['marginAsset']),
             symbol=symbol,
             base=symbol[:-4],
             quantity_unit=cls.capabilities.native_unit,
@@ -260,3 +277,9 @@ class Binance(Perpetual):
             market_step=number(t['market_stepSize']) if 'market_stepSize' in t else None,
             market_min=number(t['market_minQty']) if 'market_minQty' in t else None,
         )
+
+
+class BinanceUSDC(Binance):
+    product = 'usdc_perpetual'
+    capabilities = native_contract(Binance.capabilities)
+    settlement = 'USDC'

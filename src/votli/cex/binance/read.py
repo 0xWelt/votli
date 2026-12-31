@@ -32,7 +32,9 @@ async def margin(auth: BinanceAuth, symbol: str) -> str:
 
 async def positions(auth: BinanceAuth, symbol: str) -> list[Row]:
     raw = api.rows((await api.get(api.POSITIONS, auth, symbol=symbol)), symbol)
-    rows = unique([fields.position(r) for r in raw], 'posSide')
+    rows = unique(
+        [fields.position(r, settle=symbol.partition('_')[0][-4:]) for r in raw], 'posSide'
+    )
     if len(rows) > 1 and any(r['posSide'] == 'net' for r in rows):
         raise ValueError('Binance 持仓模式不一致')
     return rows
@@ -123,12 +125,12 @@ def validate(args: m.ReadRequest) -> None:
             fields.identifier(order_id)
 
 
-async def query(args: m.ReadRequest, auth: BinanceAuth) -> Row:
+async def query(args: m.ReadRequest, auth: BinanceAuth, *, settle: str = 'USDT') -> Row:
     action = args.action
     result: Row = {'venue': 'binance', 'action': action}
     if isinstance(args, m.GetBalance):
         raw = api.rows(await api.get(api.BALANCE, auth))
-        row = one([r for r in raw if r.get('asset') == 'USDT'])
+        row = one([r for r in raw if r.get('asset') == settle])
         return result | {'data': [fields.balance(row)]}
     symbol = args.symbol
     result.update(instId=symbol, sizeUnit=symbol[:-4])

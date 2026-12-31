@@ -1,9 +1,9 @@
-"""Bitget Classic USDT futures instruments and ticker."""
+"""Public linear perpetual contract data."""
 
 import re
 
 from votli import models as m
-from votli.cex.bitget.client import PREFIX, PRODUCT, get
+from votli.cex.bitget.client import PREFIX, get, product_type
 from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
@@ -14,35 +14,38 @@ from votli.cex.rest import Call, fields, one, row, rows, text
 from votli.cex.runtime import UnsupportedError
 
 
-def normalize(symbol: str) -> str:
-    if not re.fullmatch('[A-Z0-9]{1,32}USDT', symbol):
-        raise ValueError('Expected a native USDT-FUTURES symbol')
+def normalize(symbol: str, *, settle: str = 'USDT') -> str:
+    suffix = 'PERP' if settle == 'USDC' else 'USDT'
+    if not re.fullmatch('[A-Z0-9]{1,32}' + suffix, symbol):
+        raise ValueError('Expected a native Bitget symbol for this settlement currency')
     return symbol
 
 
 async def product(path: str, symbol: str) -> Row:
-    data = await get(Call(PREFIX + 'market/' + path, {'productType': PRODUCT, 'symbol': symbol}))
+    data = await get(
+        Call(PREFIX + 'market/' + path, {'productType': product_type(symbol), 'symbol': symbol})
+    )
     item = one(rows(data))
     if item.get('symbol') != symbol:
         raise ValueError('Unexpected Bitget instrument')
     return item
 
 
-async def instrument(symbol: str) -> m.Instrument:
+async def instrument(symbol: str, *, settle: str = 'USDT') -> m.Instrument:
     data = await product('contracts', symbol)
-    return parse_instrument(data)
+    return parse_instrument(data, settle=settle)
 
 
-def parse_instrument(data: Row) -> m.Instrument:
-    symbol = normalize(str(data.get('symbol')))
+def parse_instrument(data: Row, *, settle: str = 'USDT') -> m.Instrument:
+    symbol = normalize(str(data.get('symbol')), settle=settle)
     coins = data.get('supportMarginCoins')
     if (
         data.get('symbolType') != 'perpetual'
         or data.get('symbolStatus') != 'normal'
         or data.get('baseCoin') != symbol[:-4]
-        or data.get('quoteCoin') != 'USDT'
+        or data.get('quoteCoin') != settle
         or not isinstance(coins, list)
-        or 'USDT' not in coins
+        or settle not in coins
         or data.get('offTime') not in ('-1', '', '0')
     ):
         raise UnsupportedError('Expected an active perpetual', capability='instrument')
@@ -53,6 +56,9 @@ def parse_instrument(data: Row) -> m.Instrument:
     minimum = positive(data.get('minTradeNum'))
     return m.Instrument(
         venue='bitget',
+        quote=settle,
+        settle=settle,
+        product=settle.lower() + '_perpetual',
         symbol=symbol,
         base=symbol[:-4],
         quantity_unit=m.QuantityUnit.BASE,
@@ -77,8 +83,8 @@ async def ticker(symbol: str) -> Row:
     }
 
 
-async def instruments() -> list[Row]:
-    return rows(await get(Call(PREFIX + 'market/contracts', {'productType': PRODUCT})))
+async def instruments(*, settle: str = 'USDT') -> list[Row]:
+    return rows(await get(Call(PREFIX + 'market/contracts', {'productType': settle + '-FUTURES'})))
 
 
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
@@ -103,7 +109,7 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
         Call(
             PREFIX + 'market/candles',
             {
-                'productType': PRODUCT,
+                'productType': product_type(symbol),
                 'symbol': symbol,
                 'granularity': INTERVALS[interval],
                 'limit': limit,
@@ -121,7 +127,12 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
         await get(
             Call(
                 PREFIX + 'market/history-fund-rate',
-                {'symbol': symbol, 'productType': PRODUCT, 'pageSize': limit, 'pageNo': 1},
+                {
+                    'symbol': symbol,
+                    'productType': product_type(symbol),
+                    'pageSize': limit,
+                    'pageNo': 1,
+                },
             )
         )
     )
@@ -136,7 +147,8 @@ async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
         call = Call('/api/v2/spot/market/orderbook', params | {'type': 'step0'})
     else:
         call = Call(
-            PREFIX + 'market/merge-depth', params | {'productType': PRODUCT, 'precision': 'scale0'}
+            PREFIX + 'market/merge-depth',
+            params | {'productType': product_type(req.symbol), 'precision': 'scale0'},
         )
     data = row(await get(call))
     return snapshot(req, data.get('bids'), data.get('asks'), data.get('ts'))
@@ -147,7 +159,7 @@ async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
     call = (
         Call('/api/v2/spot/market/fills', params)
         if spot
-        else Call(PREFIX + 'market/fills', params | {'productType': PRODUCT})
+        else Call(PREFIX + 'market/fills', params | {'productType': product_type(req.symbol)})
     )
     return report(
         req,
@@ -168,7 +180,12 @@ async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
 
 async def interest(symbol: str) -> Row:
     data = row(
-        await get(Call(PREFIX + 'market/open-interest', {'productType': PRODUCT, 'symbol': symbol}))
+        await get(
+            Call(
+                PREFIX + 'market/open-interest',
+                {'productType': product_type(symbol), 'symbol': symbol},
+            )
+        )
     )
     item = one(rows(data.get('openInterestList')))
     return observation(symbol, item.get('symbol'), item.get('size'), data.get('ts'))

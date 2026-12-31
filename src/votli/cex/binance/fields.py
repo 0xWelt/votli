@@ -87,19 +87,19 @@ def flag(value: object) -> bool:
 
 def balance(raw: Row) -> Row:
     return {
-        'ccy': 'USDT',
+        'ccy': token(raw.get('asset')),
         'cashBal': amount(raw.get('balance')),
         'availBal': amount(raw.get('availableBalance')),
     }
 
 
-def position(raw: Row) -> Row:
+def position(raw: Row, *, settle: str = 'USDT') -> Row:
     side = choice(raw.get('positionSide'), DIRECTIONS)
     qty = Decimal(amount(raw.get('positionAmt')))
     if (
         (qty < 0 and side == 'long')
         or (qty > 0 and side == 'short')
-        or raw.get('marginAsset', 'USDT') != 'USDT'
+        or raw.get('marginAsset', settle) != settle
     ):
         raise ValueError('Binance 仓位方向、结算币种与数量不符')
     entry = number(raw.get('entryPrice'))

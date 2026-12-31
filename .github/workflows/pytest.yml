@@ -117,6 +117,17 @@ jobs:
             vt --venue kraken --product spot capabilities | jq -e '.ok and .venues.kraken.commands.trade["place-order"].supported'
             vt --venue kraken --product spot trade place-order --symbol XBTUSD --side buy --unit quote --quantity 20 --order-type market | \
               jq -e '.ok and .status == "preview" and .product == "spot" and .venue == "kraken" and .quantityUnit == "quote"'
+            vt --product usdc_perpetual capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "kucoin", "mexc"])'
+            vt --venue binance --product usdc_perpetual trade place-order --symbol BTCUSDC --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \
+              jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "binance"'
+            vt --venue bybit --product usdc_perpetual trade place-order --symbol BTCPERP --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \
+              jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "bybit"'
+            vt --venue bitget --product usdc_perpetual trade place-order --symbol BTCPERP --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \
+              jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "bitget"'
+            vt --venue mexc --product usdc_perpetual trade place-order --symbol BTC_USDC --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "mexc"'
+            vt --venue kucoin --product usdc_perpetual trade place-order --symbol XBTUSDCM --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "kucoin"'
             mkdir -p "$RUNNER_TEMP/isolated-home"
             HOME="$RUNNER_TEMP/isolated-home" vt skill install
             test -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"

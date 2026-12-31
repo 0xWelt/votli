@@ -77,7 +77,7 @@ class Response:
         output(
             self.result
             | {
-                **({'product': self.product} if self.product == 'spot' else {}),
+                **({'product': self.product} if self.product != 'usdt_perpetual' else {}),
                 'schemaVersion': 1,
                 'ok': outcome == Exit.OK,
                 'venue': self.result.get('venue', self.venue),

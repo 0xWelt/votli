@@ -1,4 +1,7 @@
-"""Bybit unified linear USDT perpetual adapter."""
+"""Native Bybit perpetual products."""
+
+from functools import partial
+from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.base import Perpetual
@@ -11,12 +14,18 @@ from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import BybitOrders
 from votli.cex.bybit.trailing import NativeTrailing
 from votli.cex.bybit.trigger import NativeTrigger
+from votli.cex.products import native_contract
 from votli.cex.rest import identifier
 from votli.cex.runtime import emit
 
 
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
 class Bybit(Perpetual):
     name = 'bybit'
+    settlement = 'USDT'
     settings = NativeSettings
     closing = NativeClose
     cancellation = NativeCancel
@@ -120,25 +129,36 @@ class Bybit(Perpetual):
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
-    normalize_symbol = staticmethod(market.normalize)
+
+    @classmethod
+    def normalize_symbol(cls, symbol: str) -> str:
+        return market.normalize(symbol, settle=cls.settlement)
+
     validate_order_id = staticmethod(identifier)
     validate_client_id = staticmethod(identifier)
-    _instrument = staticmethod(market.instrument)
+
+    @classmethod
+    async def _instrument(cls, symbol: str) -> m.Instrument:
+        return await market.instrument(symbol, settle=cls.settlement)
+
     _instruments = staticmethod(market.instruments)
-    _parse_instrument = staticmethod(market.parse_instrument)
+
+    @classmethod
+    def _parse_instrument(cls, data: Row) -> m.Instrument:
+        return market.parse_instrument(data, settle=cls.settlement)
 
     @staticmethod
     async def _permissions() -> int:
         emit(venue='bybit', **await read.permissions(Client()))
         return 0
 
-    @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    @classmethod
+    async def _read(cls, args: m.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
-            await market.instrument(args.symbol)
+            await cls._instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
         else:
-            result = await read.query(Client(), args)
+            result = await read.query(Client(), args, settle=cls.settlement)
         emit(venue='bybit', action=args.action, instId=getattr(args, 'symbol', None), **result)
         return 0
 
@@ -154,3 +174,18 @@ class Bybit(Perpetual):
             and window[1] - window[0] > 7 * 86_400_000
         ):
             raise ValueError('Bybit closed PnL accepts at most seven days per query')
+
+
+class USDCOrders(BybitOrders):
+    product = 'usdc_perpetual'
+    instrument = staticmethod(partial(market.instrument, settle='USDC'))
+
+
+class BybitUSDC(Bybit):
+    product = 'usdc_perpetual'
+    settlement = 'USDC'
+    capabilities = native_contract(Bybit.capabilities)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await USDCOrders(args).run()

@@ -40,6 +40,10 @@ Use the exact AssetPairs altname, e.g. `vt --venue kraken --product spot market 
 
 Use the exchange order txid for a single cancellation. Numeric user references can identify groups and are rejected. Reconcile an unknown receipt by the exact client ID in open and closed orders. Absence is inconclusive. Serialize private requests for each key to keep nonces ordered.
 
+### USDC perpetuals
+
+Use `vt --product usdc_perpetual capabilities` to select a venue. Keep `--venue VENUE --product usdc_perpetual` on every exchange operation. For BTC, the native pairs are Binance `BTCUSDC`, Bitget and Bybit `BTCPERP` (all `--unit base`), MEXC `BTC_USDC` and KuCoin `XBTUSDCM` (both `--unit contract`). Always check instrument metadata before trading. Only use the operations shown for this product. KuCoin entries require leverage. USDT authorization does not extend to USDC. Verify the settlement asset in the result.
+
 ## Confirm perpetual intent
 
 Separate public data, authorized private reads, offline previews and explicitly approved live actions. Confirm venue, symbol, side, position side, margin mode, order type, quantity, unit, prices and protection. Never carry credentials, IDs, quantities or approval between venues.

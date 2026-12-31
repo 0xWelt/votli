@@ -31,6 +31,7 @@ class Quantity(Model):
 
 class Instrument(Model):
     venue: str
+    product: str = Field(default='usdt_perpetual', exclude_if=lambda v: v == 'usdt_perpetual')
     symbol: str
     base: str
     quote: str = 'USDT'

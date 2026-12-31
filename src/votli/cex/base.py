@@ -314,7 +314,7 @@ class Perpetual(CEX):
         if isinstance(request, m.GetCandles):
             return series(
                 request, await self._candles(request.symbol, request.interval, request.limit)
-            )
+            ) | {'quoteUnit': spec.quote}
         price, timestamp = await self._reference(
             request.symbol, index=isinstance(request, m.GetIndexPrice)
         )
@@ -428,6 +428,8 @@ class Perpetual(CEX):
         events: list[Row] = []
 
         def record(event: Row) -> None:
+            if self.product != 'usdt_perpetual':
+                event['product'] = self.product
             if not isinstance(
                 request, (m.GetPermissions, m.GetFeeRates, m.SettingRequest, m.CancelAllOrders)
             ):

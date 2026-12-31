@@ -1,10 +1,10 @@
-"""Native classic futures reads, scoped to one USDT symbol."""
+"""Native classic futures reads, scoped to one native symbol."""
 
 import time
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.bitget.client import Client, get
+from votli.cex.bitget.client import Client, currency, get
 from votli.cex.positions import bounds
 from votli.cex.rest import Call, fields, identifier, one, recent_limit, row, rows, text
 
@@ -46,7 +46,7 @@ def scoped(data: object, symbol: str) -> list[Row]:
     items = rows(data)
     if any(
         text(item.get('symbol')).upper() != symbol
-        or text(item.get('marginCoin', 'USDT')).upper() != 'USDT'
+        or text(item.get('marginCoin', currency(symbol))).upper() != currency(symbol)
         for item in items
     ):
         raise ValueError('Bitget symbol mismatch')
@@ -55,7 +55,7 @@ def scoped(data: object, symbol: str) -> list[Row]:
 
 async def positions(api: Client, symbol: str) -> list[Row]:
     return scoped(
-        await api.get('position/single-position', symbol=symbol, marginCoin='USDT'), symbol
+        await api.get('position/single-position', symbol=symbol, marginCoin=api.settle), symbol
     )
 
 
@@ -160,7 +160,7 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
             'data': [
                 fields(i, 'marginCoin locked available accountEquity unrealizedPL')
                 for i in data
-                if i.get('marginCoin') == 'USDT'
+                if i.get('marginCoin') == api.settle
             ]
         }
     if isinstance(req, m.GetTicker):

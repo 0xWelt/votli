@@ -34,3 +34,5 @@ Use [moving_plan](https://www.bitget.com/docs/catalog/classic-contract-plan/clas
 The [Classic execution endpoints](https://www.bitget.com/docs/catalog/classic-contract-trade/classic-contract-trade) do not expose a native batch replacement for ordinary orders.
 
 [Adjust margin](https://www.bitget.com/docs/catalog/classic-contract-account/classic-contract-account) uses the signed amount with the isolated hold side. Verify marginSize.
+
+Use `USDC-FUTURES`, `marginCoin=USDC` and `PERP` symbols together. Check [contract details](https://www.bitget.com/api-doc/contract/market/Get-All-Symbols-Contracts) and never substitute `USDT-FUTURES`.

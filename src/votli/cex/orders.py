@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from votli import models as m
 from votli.cex.common import Row, positive, side
+from votli.cex.products import trade_prefix
 from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit, require_terminal
 
 
@@ -159,6 +160,7 @@ class Ack:
 
 
 class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m.WriteRequest](ABC):
+    product: ClassVar[str] = 'usdt_perpetual'
     lookup_suffix: str = ''
     venue: ClassVar[str]
     instrument: ClassVar[Callable[[str], Awaitable[m.Instrument]]]
@@ -310,7 +312,7 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
             if ack.code is not None:
                 ref['code'] = ack.code
             if ack.status in ('accepted', 'unknown'):
-                prefix = f'vt --venue {self.venue} trade '
+                prefix = trade_prefix(self.venue, self.product) + ' '
                 which = 'algo-' if self.algo else ''
                 oid = ack.order_id or (None if leg.client_id else leg.order_id)
                 if oid or leg.client_id:

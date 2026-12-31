@@ -32,9 +32,9 @@ INTERVALS = {
 }
 
 
-def normalize(symbol: str) -> str:
-    if not re.fullmatch(r'[A-Z0-9]{1,32}_USDT', symbol):
-        raise ValueError('Expected a MEXC USDT contract')
+def normalize(symbol: str, *, settle: str = 'USDT') -> str:
+    if not re.fullmatch(r'[A-Z0-9]{1,32}_' + re.escape(settle), symbol):
+        raise ValueError('Expected a MEXC contract for the requested settlement currency')
     return symbol
 
 
@@ -42,13 +42,13 @@ def value(raw: object) -> Decimal:
     return positive(decimal_string(raw))
 
 
-def parse(item: Row) -> m.Instrument:
-    name = normalize(text(item.get('symbol')))
+def parse(item: Row, *, settle: str = 'USDT') -> m.Instrument:
+    name = normalize(text(item.get('symbol')), settle=settle)
     base = text(item.get('baseCoin'))
     if (
-        name != base + '_USDT'
-        or item.get('quoteCoin') != 'USDT'
-        or item.get('settleCoin') != 'USDT'
+        name != base + '_' + settle
+        or item.get('quoteCoin') != settle
+        or item.get('settleCoin') != settle
         or item.get('state') != 0
         or item.get('futureType') != 1
         or item.get('apiAllowed') is not True
@@ -60,6 +60,9 @@ def parse(item: Row) -> m.Instrument:
     maximum = value(item.get('maxVol'))
     return m.Instrument(
         venue='mexc',
+        quote=settle,
+        settle=settle,
+        product=settle.lower() + '_perpetual',
         symbol=name,
         base=base,
         quantity_unit=m.QuantityUnit.CONTRACT,
@@ -78,8 +81,8 @@ async def instruments() -> list[Row]:
     return rows(await public(CONTRACT + 'detail/country'))
 
 
-async def instrument(symbol: str) -> m.Instrument:
-    result = parse(row(await public(CONTRACT + 'detail/country', symbol=symbol)))
+async def instrument(symbol: str, *, settle: str = 'USDT') -> m.Instrument:
+    result = parse(row(await public(CONTRACT + 'detail/country', symbol=symbol)), settle=settle)
     if result.symbol != symbol:
         raise ValueError('MEXC product mismatch')
     return result

@@ -80,10 +80,10 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
-async def query(api: Client, req: m.ReadRequest) -> Row:
+async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
     if isinstance(req, m.GetBalance):
-        item = row(await api.get('/api/v1/account-overview', currency='USDT'))
-        if item.get('currency') != 'USDT':
+        item = row(await api.get('/api/v1/account-overview', currency=settle))
+        if item.get('currency') != settle:
             raise ValueError('Unexpected settlement currency')
         return {
             'data': [
