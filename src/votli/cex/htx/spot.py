@@ -11,7 +11,7 @@ from votli.cex.rest import decimal_string, one, row, rows, text
 from votli.cex.runtime import order_id
 from votli.cex.spot import models as s
 from votli.cex.spot import records
-from votli.cex.spot.base import Spot, supported
+from votli.cex.spot.base import SingleWrite, Spot, supported
 
 
 PATH = '/v1/order/orders/'
@@ -333,7 +333,7 @@ class HTXSpot(Spot):
             data['price'] = req.price
         return data
 
-    async def preflight(self, req: s.PlaceOrder | s.CancelOrder, plan: Row) -> None:
+    async def preflight(self, req: SingleWrite, plan: Row) -> None:
         await super().preflight(req, plan)
         if req.submit and isinstance(req, s.PlaceOrder):
             self.spot_id = await self.account_id()

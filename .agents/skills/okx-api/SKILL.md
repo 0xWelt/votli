@@ -51,3 +51,5 @@ For [options](https://www.okx.com/en-gb/help/i-okx-options-introduction), look u
 For cash order history, filter by `cTime`, `instType=SPOT` and `tdMode=cash`. Follow `ordId` to older orders. Incomplete cancellations have only two hours of retention.
 
 Read [cash bills](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-bills-details-last-7-days) with the SPOT instrument filter and bill currency. Page using bill IDs and preserve signed balance changes.
+
+[Amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order) an active cash limit by exchange ID with new total size and/or price. Keep cxlOnFail disabled. Check fills again after the acknowledgement.

@@ -49,6 +49,7 @@ class OKXSpot(Spot):
         fill_history=True,
         order_history=True,
         bills=True,
+        amend='partial',
         buy=('base', 'quote'),
         sell=('base', 'quote'),
     )
@@ -241,6 +242,22 @@ class OKXSpot(Spot):
 
     async def place(self, _req: s.PlaceOrder, payload: Row, _client: str) -> Ack:
         return await self.submit(api.ORDER, payload)
+
+    def limit_terms(self, current: Row) -> tuple[str, bool]:
+        if current.get('ordType') not in ('limit', 'post_only'):
+            raise ValueError('Expected an ordinary OKX limit')
+        return text(current.get('px')), current.get('ordType') == 'post_only'
+
+    def amendment(self, req: s.AmendOrder) -> Row:
+        body: Row = {'instId': req.symbol, 'ordId': req.order_id, 'cxlOnFail': False}
+        if req.price is not None:
+            body['newPx'] = req.price
+        if req.quantity is not None:
+            body['newSz'] = req.quantity
+        return body
+
+    async def amend(self, _req: s.AmendOrder, payload: Row) -> Ack:
+        return await self.submit(api.AMEND, payload)
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.submit(api.CANCEL, {'instId': symbol, 'ordId': oid})
