@@ -44,6 +44,7 @@ class KuCoin(Derivative):
                 m.GetMaxOrderSize,
                 m.GetPositions,
                 m.GetOpenAlgoOrders,
+                m.GetAlgoOrder,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
@@ -52,6 +53,7 @@ class KuCoin(Derivative):
                 m.GetPositionHistory,
                 m.PlaceOrder,
                 m.CancelOrder,
+                m.CancelAlgoOrder,
             }
         ),
         native_unit=m.QuantityUnit.CONTRACT,
@@ -68,6 +70,7 @@ class KuCoin(Derivative):
         reduce_only=True,
         hedge_reduce_only_via='position-side',
         attached_protection=True,
+        algo_client_lookup=True,
         attached_trigger_types=('last', 'mark'),
         cancel_limit=1,
         candle_intervals=tuple(market.INTERVALS),

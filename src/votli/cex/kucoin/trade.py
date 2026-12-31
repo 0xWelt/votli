@@ -80,9 +80,14 @@ class KuCoinOrders(Orders):
         req = self.req
         if await mode(self.api) != req.position_mode:
             raise ValueError('KuCoin position mode mismatch')
-        if isinstance(req, m.CancelOrder):
-            oid = req.order_ids[0]
-            item = await read.detail(self.api, self.symbol, oid)
+        if isinstance(req, (m.CancelOrder, m.CancelAlgoOrder)):
+            strategy = isinstance(req, m.CancelAlgoOrder)
+            oid = req.algo_id if isinstance(req, m.CancelAlgoOrder) else req.order_ids[0]
+            item = await read.detail(self.api, self.symbol, oid, strategy=strategy)
+            if strategy and (
+                item.get('stopTriggered') is not False or item.get('cancelExist') is not False
+            ):
+                raise ValueError('Cannot verify untriggered KuCoin stop')
             if item.get('isActive') is not True or item.get('positionSide') not in (
                 ('BOTH',) if req.one_way else ('LONG', 'SHORT')
             ):
