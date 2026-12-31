@@ -12,7 +12,7 @@ from votli import Binance
 from votli.cex import order_history
 from votli.cex.binance import history
 
-from tests.binance_fixtures import ORDER, STAMP
+from tests.binance_fixtures import ALGO, ORDER, STAMP
 from tests.helpers import run
 from tests.public import HOSTS
 from tests.rest_helpers import Wire
@@ -136,4 +136,90 @@ def test_native_state(
 def test_duplicate_order(binance: Wire) -> None:
     binance.reply([ACTIVE, ACTIVE])
     assert run(COMMAND, '') == 1
+    assert len(binance.calls) == 1
+
+
+STRATEGIES = '--venue binance trade get-algo-order-history --symbol BTCUSDT'
+CONDITION = ALGO | {'createTime': START, 'triggerTime': 0, 'private': 'omit'}
+
+
+def test_strategy_pages(binance: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    triggered = CONDITION | {
+        'algoId': 567,
+        'createTime': STAMP,
+        'triggerTime': STAMP,
+        'algoStatus': 'TRIGGERED',
+        'actualOrderId': '123',
+        'actualQty': '0',
+    }
+    binance.reply([CONDITION, triggered], [CONDITION], [triggered])
+    assert run(STRATEGIES + ' --export-dir .', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['action'] == 'get_algo_order_history'
+    assert result['kind'] == 'algo_orders'
+    assert result['source'] == '/fapi/v1/allAlgoOrders'
+    assert result['scope'] == 'active_and_closed'
+    assert result['count'] == 2
+    assert result['warning']
+    content = Path(result['file']).read_text()
+    assert 'omit' not in content
+    linked, active = json.loads(content)['data']
+    assert linked['nativeState'] == 'TRIGGERED'
+    assert linked['state'] == 'triggered'
+    assert linked['triggerTime'] == str(STAMP)
+    assert linked['actualOrdId'] == '123'
+    assert linked['algoId'] == '567'
+    assert 'ordId' not in linked
+    assert 'accFillSz' not in linked
+    assert linked['orderLookups'] == [
+        'vt --venue binance trade get-order --symbol BTCUSDT --order-id 123'
+    ]
+    assert active['orderLookups'] == []
+    assert 'triggerTime' not in active
+    assert len(binance.calls) == 3
+    for i, (method, url, *_) in enumerate(binance.calls):
+        assert method == 'GET'
+        assert result['source'] + '?' in url
+        assert binance.params(i)['symbol'] == ['BTCUSDT']
+        assert 'algoId' not in binance.params(i)
+
+
+@pytest.mark.parametrize(
+    ('status', 'child'), [('CANCELED', 0), ('EXPIRED', None), ('FINISHED', '0'), ('TRIGGERED', '')]
+)
+def test_absent_child(
+    binance: Wire, capsys: pytest.CaptureFixture[str], status: str, child: object
+) -> None:
+    binance.reply([CONDITION | {'algoStatus': status, 'actualOrderId': child}])
+    assert run(STRATEGIES, '') == 0
+    (entry,) = json.loads(capsys.readouterr().out)['data']
+    assert entry['nativeState'] == status
+    assert entry['orderLookups'] == []
+    assert 'actualOrdId' not in entry
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'symbol': 'BTCUSDC'},
+        {'actualOrderId': '123 --submit'},
+        {'algoId': 0},
+        {'algoStatus': 'FILLED'},
+        {'algoType': 'OTHER'},
+        {'triggerTime': False},
+        {'triggerTime': START - 1},
+        {'createTime': END},
+        {'createTime': START - 1},
+        {'updateTime': START - 1},
+    ],
+)
+def test_malformed_strategy(binance: Wire, change: dict[str, object]) -> None:
+    binance.reply([CONDITION | change])
+    assert run(STRATEGIES + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))
+
+
+def test_duplicate_strategy(binance: Wire) -> None:
+    binance.reply([CONDITION, CONDITION])
+    assert run(STRATEGIES, '') == 1
     assert len(binance.calls) == 1
