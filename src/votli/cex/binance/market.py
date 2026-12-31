@@ -25,11 +25,19 @@ CATEGORIES = {
 
 
 async def product(symbol: str) -> Row:
-    products = api.rows(api.row(await api.get(api.INFO)).get('symbols'))
+    products = await instruments()
     matches = [p for p in products if p.get('symbol') == symbol]
     if len(matches) != 1:
         raise UnsupportedError('找不到唯一的 Binance USDT 永续合约')
     p = matches[0]
+    return validate_product(symbol, p)
+
+
+async def instruments() -> list[Row]:
+    return api.rows(api.row(await api.get(api.INFO)).get('symbols'))
+
+
+def validate_product(symbol: str, p: Row) -> Row:
     underlying = p.get('underlyingType')
     category = p.get('contractType')
     valid = isinstance(category, str) and underlying in CATEGORIES.get(category, ())

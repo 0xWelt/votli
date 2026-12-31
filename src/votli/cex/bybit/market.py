@@ -26,6 +26,11 @@ async def product(path: str, name: str) -> Row:
 
 async def instrument(symbol: str) -> m.Instrument:
     item = await product('instruments-info', symbol)
+    return parse_instrument(item)
+
+
+def parse_instrument(item: Row) -> m.Instrument:
+    symbol = normalize(str(item.get('symbol')))
     if (
         item.get('contractType') != 'LinearPerpetual'
         or item.get('status') != 'Trading'
@@ -67,3 +72,27 @@ async def ticker(symbol: str) -> Row:
         item,
         'symbol lastPrice markPrice indexPrice bid1Price ask1Price fundingRate nextFundingTime',
     ) | {'receivedAt': time.time_ns() // 1_000_000}
+
+
+async def instruments() -> list[Row]:
+    from urllib.parse import unquote
+
+    from votli.cex.rest import text
+
+    query: Row = {'category': 'linear', 'limit': 1000}
+    result: list[Row] = []
+    seen: set[str] = set()
+    for _ in range(100):
+        page = await get(Call('/v5/market/instruments-info', query))
+        if page.get('category') != 'linear':
+            raise ValueError('Unexpected Bybit market')
+        result.extend(records(page))
+        raw = page.get('nextPageCursor')
+        if raw == '':
+            return result
+        cursor = unquote(text(raw))
+        if cursor in seen:
+            raise ValueError('Repeated instrument cursor')
+        query['cursor'] = cursor
+        seen.add(cursor)
+    raise ValueError('Instrument pagination limit reached')

@@ -25,6 +25,11 @@ async def product(path: str, symbol: str) -> Row:
 
 async def instrument(symbol: str) -> m.Instrument:
     data = await product('contracts', symbol)
+    return parse_instrument(data)
+
+
+def parse_instrument(data: Row) -> m.Instrument:
+    symbol = normalize(str(data.get('symbol')))
     coins = data.get('supportMarginCoins')
     if (
         data.get('symbolType') != 'perpetual'
@@ -65,3 +70,7 @@ async def ticker(symbol: str) -> Row:
     return fields(data, 'symbol markPrice indexPrice bidPr askPr fundingRate ts') | {
         'lastPrice': data['lastPr']
     }
+
+
+async def instruments() -> list[Row]:
+    return rows(await get(Call(PREFIX + 'market/contracts', {'productType': PRODUCT})))

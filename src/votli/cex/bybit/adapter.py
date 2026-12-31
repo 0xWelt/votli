@@ -16,6 +16,7 @@ class Bybit(CEX):
         operations=frozenset(
             {
                 m.GetInstrument,
+                m.GetInstruments,
                 m.GetTicker,
                 m.GetPermissions,
                 m.GetBalance,
@@ -51,6 +52,8 @@ class Bybit(CEX):
     validate_order_id = staticmethod(identifier)
     validate_client_id = staticmethod(identifier)
     _instrument = staticmethod(market.instrument)
+    _instruments = staticmethod(market.instruments)
+    _parse_instrument = staticmethod(market.parse_instrument)
 
     @staticmethod
     async def _permissions() -> int:

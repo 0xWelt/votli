@@ -67,6 +67,7 @@ class Market(Module):
         with self._exchange.scope(), localcontext(prec=80):
             return await self._exchange._instrument(self._exchange.normalize_symbol(symbol))
 
+    get_instruments = Operation(m.GetInstruments)
     get_ticker = Operation(m.GetTicker)
 
 
@@ -136,6 +137,14 @@ class CEX(ABC):
     @staticmethod
     @abstractmethod
     async def _instrument(symbol: str) -> m.Instrument: ...
+
+    @staticmethod
+    def _parse_instrument(data: Row, /) -> m.Instrument:
+        raise NotImplementedError
+
+    @staticmethod
+    async def _instruments() -> list[Row]:
+        raise NotImplementedError
 
     @staticmethod
     @abstractmethod
@@ -234,7 +243,12 @@ class CEX(ABC):
                 self.sink(deepcopy(event))
 
         with self.scope(), capture.set(record), localcontext(prec=80):
-            if isinstance(request, m.GetPermissions):
+            if isinstance(request, m.GetInstruments):
+                from votli.cex.catalog import discover
+
+                record(discover(self._parse_instrument, request, await self._instruments()))
+                code = 0
+            elif isinstance(request, m.GetPermissions):
                 code = await self._permissions()
             elif isinstance(request, m.WriteRequest):
                 code = await self._write(request)

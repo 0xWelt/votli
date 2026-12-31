@@ -135,6 +135,7 @@ class Binance(CEX):
         operations=frozenset(
             {
                 m.GetInstrument,
+                m.GetInstruments,
                 m.GetTicker,
                 m.GetPermissions,
                 m.GetBalance,
@@ -169,7 +170,18 @@ class Binance(CEX):
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
-        t = market.rules(await market.product(symbol), 'close')
+        return cls._spec(symbol, await market.product(symbol))
+
+    _instruments = staticmethod(market.instruments)
+
+    @classmethod
+    def _parse_instrument(cls, data: Row) -> m.Instrument:
+        symbol = instrument(str(data.get('symbol')))
+        return cls._spec(symbol, market.validate_product(symbol, data))
+
+    @classmethod
+    def _spec(cls, symbol: str, data: Row) -> m.Instrument:
+        t = market.rules(data, 'close')
         return m.Instrument(
             venue=cls.name,
             symbol=symbol,
