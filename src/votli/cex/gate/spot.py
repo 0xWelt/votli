@@ -8,6 +8,7 @@ from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.gate.client import ORIGIN, Client, client_id
+from votli.cex.gate.fees import fees
 from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack
 from votli.cex.prints import report, trade
@@ -43,6 +44,7 @@ class GateSpot(Spot):
     name = 'gate'
     fill_warning = 'Gate spot trade history can include other funding accounts. Match the order ID before attributing a cash fill.'
     separator = '_'
+    _fees = staticmethod(fees)
     capabilities = supported(
         recent_trades_limit=100,
         book_limit=100,

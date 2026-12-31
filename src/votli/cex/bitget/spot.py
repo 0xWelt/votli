@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.bitget import market
 from votli.cex.bitget.client import ORIGIN, Client, get
+from votli.cex.bitget.fees import fees
 from votli.cex.bitget.trade import reject
 from votli.cex.candles import arrays
 from votli.cex.orders import Ack
@@ -44,6 +45,7 @@ STATES = {
 
 class BitgetSpot(Spot):
     name = 'bitget'
+    _fees = staticmethod(fees)
     capabilities = supported(
         recent_trades_limit=100,
         book_limit=150,

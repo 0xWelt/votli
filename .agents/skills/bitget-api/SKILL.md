@@ -24,3 +24,5 @@ Use `step0` on spot and `scale0` for unmerged [Classic futures depth](https://ww
 Classic `/api/v2/spot/market/fills` and `/api/v2/mix/market/fills` are public market prints. Do not use them as order receipts.
 
 [Classic open interest](https://www.bitget.com/docs/catalog/classic-contract-market/classic-contract-market) is quoted in the base asset.
+
+[Trade rate](https://www.bitget.com/docs/catalog/classic-common-public/classic-common) uses the Classic common endpoint with businessType `spot` or `mix`.

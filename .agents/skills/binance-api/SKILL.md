@@ -28,3 +28,5 @@ Depth and bookTicker are different. Spot depth has a sequence but no exchange ti
 For spot and [USDⓈ-M trades](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Recent-Trades-List), `isBuyerMaker=true` means the taker sold.
 
 [Open interest](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Open-Interest) is an unsigned public read with a transaction time.
+
+Read [futures commission](https://developers.binance.com/docs/derivatives/usds-margined-futures/account/rest-api/User-Commission-Rate) separately from [spot fee components](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints). Preserve the discount flags.

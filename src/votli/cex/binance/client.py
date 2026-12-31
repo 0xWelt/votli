@@ -52,6 +52,8 @@ MARK = Endpoint(MARKET, 'mark_price', '/fapi/v1/premiumIndex')
 PRICE = Endpoint(MARKET, 'symbol_price_ticker_v2', '/fapi/v2/ticker/price')
 BOOK = Endpoint(MARKET, 'symbol_order_book_ticker', '/fapi/v1/ticker/bookTicker')
 CONFIG = Endpoint(ACCOUNT, 'futures_account_configuration', '/fapi/v1/accountConfig')
+FEES = Endpoint(ACCOUNT, 'fees', '/fapi/v1/commissionRate')
+SPOT_FEES = Endpoint(ACCOUNT, 'spot_fees', '/api/v3/account/commission')
 BALANCE = Endpoint(ACCOUNT, 'futures_account_balance_v3', '/fapi/v3/balance')
 SYMBOL = Endpoint(ACCOUNT, 'symbol_configuration', '/fapi/v1/symbolConfig')
 INCOME = Endpoint(ACCOUNT, 'get_income_history', '/fapi/v1/income')
@@ -153,6 +155,8 @@ READS = (
     PRICE,
     BOOK,
     CONFIG,
+    FEES,
+    SPOT_FEES,
     BALANCE,
     SYMBOL,
     INCOME,

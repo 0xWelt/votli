@@ -6,6 +6,7 @@ from votli.cex.bybit import market, read
 from votli.cex.bybit.cancel import NativeCancel
 from votli.cex.bybit.client import Client
 from votli.cex.bybit.close import NativeClose
+from votli.cex.bybit.fees import fees
 from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import BybitOrders
 from votli.cex.bybit.trigger import NativeTrigger
@@ -45,6 +46,7 @@ class Bybit(Perpetual):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
+                m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
                 m.GetPositionHistory,
@@ -98,6 +100,7 @@ class Bybit(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)

@@ -6,6 +6,7 @@ from votli.cex.gate import market, read
 from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import Client, client_id
 from votli.cex.gate.close import NativeClose
+from votli.cex.gate.fees import fees
 from votli.cex.gate.settings import NativeSettings
 from votli.cex.gate.trade import GateOrders
 from votli.cex.gate.trigger import NativeTrigger
@@ -44,6 +45,7 @@ class Gate(Perpetual):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
+                m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
                 m.GetPositionHistory,
@@ -92,6 +94,7 @@ class Gate(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)

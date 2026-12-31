@@ -10,6 +10,7 @@ from votli.cex.base import Perpetual
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, read, receipt
 from votli.cex.binance.cancel import NativeCancel
+from votli.cex.binance.fees import fees
 from votli.cex.binance.fields import client_id
 from votli.cex.binance.settings import NativeSettings
 from votli.cex.binance.trigger import NativeTrigger
@@ -164,6 +165,7 @@ class Binance(Perpetual):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
+                m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
                 m.GetBills,
@@ -206,6 +208,7 @@ class Binance(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)

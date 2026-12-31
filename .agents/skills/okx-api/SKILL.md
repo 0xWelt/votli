@@ -27,3 +27,5 @@ Net orders require posSide net. Confirm signed position direction and reduceOnly
 [Recent trades](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-trades) report taker side, not the account side.
 
 Separate [contracts, coin amounts and USD values](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-open-interest).
+
+Use [feeGroup](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-fee-rates) with instId for cash or instFamily for swaps. Positive rates indicate rebates.

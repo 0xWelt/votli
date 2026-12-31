@@ -1,0 +1,26 @@
+"""Bitget Classic authenticated fee lookup."""
+
+from typing import TYPE_CHECKING
+
+from votli.cex.bitget.client import Client, get
+from votli.cex.fees import rates, schedule
+from votli.cex.rest import Call, row
+
+
+if TYPE_CHECKING:
+    from votli.cex.common import Row
+
+
+async def fees(symbol: str, *, spot: bool) -> Row:
+    result = row(
+        await get(
+            Call(
+                '/api/v2/common/trade-rate',
+                {'symbol': symbol, 'businessType': 'spot' if spot else 'mix'},
+            ),
+            Client(),
+        )
+    )
+    if result.get('symbol', symbol) != symbol:
+        raise ValueError('Unexpected Bitget fee symbol')
+    return schedule(symbol, [rates(result.get('makerFeeRate'), result.get('takerFeeRate'))])

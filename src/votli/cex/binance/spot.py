@@ -5,6 +5,7 @@ from urllib.parse import parse_qsl
 from votli import models as m
 from votli.cex.binance import client as api
 from votli.cex.binance import market
+from votli.cex.binance.fees import fees
 from votli.cex.binance.fields import STATES, client_id
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
@@ -31,6 +32,7 @@ def reject(response: api.Reply, body: Row) -> Ack:
 
 class BinanceSpot(Spot):
     name = 'binance'
+    _fees = staticmethod(fees)
     capabilities = supported(
         recent_trades_limit=1000,
         book_limit=5000,

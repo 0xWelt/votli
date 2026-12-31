@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, ClassVar, Self, overload
 from votli import models as m
 from votli import transport
 from votli.cex.common import Row, export_history, side
-from votli.cex.runtime import UnsupportedError, capture, order_id
+from votli.cex.runtime import UnsupportedError, capture, order_id, require_terminal
 
 
 if TYPE_CHECKING:
@@ -52,6 +52,10 @@ class CEX(ABC):
         if self.pool is not None:
             await self.pool.session.close()
             self.pool = None
+
+    @staticmethod
+    async def _fees(symbol: str, *, spot: bool) -> Row:
+        raise NotImplementedError
 
     async def _trades(self, req: m.GetRecentTrades) -> Row:
         raise NotImplementedError
@@ -133,6 +137,7 @@ class Account(Module):
     set_margin_mode = Operation(m.SetMarginMode)
     get_leverage = Operation(m.GetLeverage)
     set_leverage = Operation(m.SetLeverage)
+    get_fee_rates = Operation(m.GetFeeRates)
     get_permissions = Operation(m.GetPermissions)
     get_balance = Operation(m.GetBalance)
     get_positions = Operation(m.GetPositions)
@@ -332,6 +337,11 @@ class Perpetual(CEX):
         elif isinstance(request, m.MarketRead):
             record(await self._market_read(request))
             code = 0
+        elif isinstance(request, m.GetFeeRates):
+            require_terminal()
+            await self._instrument(request.symbol)
+            record(await self._fees(request.symbol, spot=False))
+            code = 0
         elif isinstance(request, m.GetPermissions):
             code = await self._permissions()
         elif isinstance(request, m.WriteRequest):
@@ -396,7 +406,9 @@ class Perpetual(CEX):
         events: list[Row] = []
 
         def record(event: Row) -> None:
-            if not isinstance(request, (m.GetPermissions, m.SettingRequest, m.CancelAllOrders)):
+            if not isinstance(
+                request, (m.GetPermissions, m.GetFeeRates, m.SettingRequest, m.CancelAllOrders)
+            ):
                 event['quantityUnit'] = self.capabilities.native_unit.value
             if 'action' in event:
                 event['action'] = request.operation
