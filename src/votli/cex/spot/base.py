@@ -89,7 +89,7 @@ class Features(TypedDict, total=False):
     fill_history: bool
     order_history: bool
     bills: bool
-    attached: bool
+    attached: Literal['market-or-limit', 'limit']
     attached_buy: tuple[s.Unit, ...]
     attached_sell: tuple[s.Unit, ...]
     amend: Literal['partial', 'both', 'reduce']
@@ -115,7 +115,7 @@ def supported(
     **features: Unpack[Features],
 ) -> s.Capabilities:
     amend = features.get('amend')
-    attached = features.get('attached', False)
+    attached = 'attached' in features
     return s.Capabilities(
         operations=frozenset(
             {
@@ -143,6 +143,7 @@ def supported(
         ),
         attached_protection=attached,
         attached_limit_protection=attached,
+        attached_limit_required=features.get('attached') == 'limit',
         attached_trigger_types=('last',) if attached else (),
         attached_market_buy_units=features.get('attached_buy', ()),
         attached_market_sell_units=features.get('attached_sell', ()),

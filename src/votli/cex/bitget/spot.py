@@ -68,6 +68,9 @@ class BitgetSpot(Spot):
     batch_read_delay = 0.11
     _fees = staticmethod(fees)
     capabilities = supported(
+        attached='limit',
+        attached_buy=('quote',),
+        attached_sell=('base',),
         fill_history=True,
         order_history=True,
         cancel_all_kinds=('all',),
@@ -268,6 +271,10 @@ class BitgetSpot(Spot):
         }
         if req.price is not None:
             data.update(price=req.price, force='post_only' if req.post_only else req.tif)
+        if req.tp is not None:
+            data.update(presetTakeProfitPrice=req.tp, executeTakeProfitPrice=req.tp_limit)
+        if req.sl is not None:
+            data.update(presetStopLossPrice=req.sl, executeStopLossPrice=req.sl_limit)
         return data
 
     async def submit(self, path: str, payload: Row) -> Ack:
@@ -400,7 +407,8 @@ def normalize(item: Row, symbol: str) -> Row:
         filled='baseVolume',
         states=STATES,
         unit='quote' if item.get('orderType') == 'market' and item.get('side') == 'buy' else 'base',
-        extra='price priceAvg quoteVolume orderType force cTime uTime presetTakeProfitPrice presetStopLossPrice',
+        extra='price priceAvg quoteVolume orderType force cTime uTime presetTakeProfitPrice presetStopLossPrice '
+        'executeTakeProfitPrice executeStopLossPrice',
     )
 
 

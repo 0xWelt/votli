@@ -60,6 +60,7 @@ class GateSpot(Spot):
     separator = '_'
     _fees = staticmethod(fees)
     capabilities = supported(
+        attached='limit',
         fill_history=True,
         order_history=True,
         cancel_all_kinds=('ordinary',),
@@ -320,6 +321,10 @@ class GateSpot(Spot):
         }
         if req.price is not None:
             data['price'] = req.price
+        if req.tp is not None:
+            data['stop_profit'] = {'trigger_price': req.tp, 'order_price': req.tp_limit}
+        if req.sl is not None:
+            data['stop_loss'] = {'trigger_price': req.sl, 'order_price': req.sl_limit}
         return data
 
     async def place(self, req: s.PlaceOrder, payload: Row, client: str) -> Ack:
@@ -471,7 +476,7 @@ def normalize(item: Row, symbol: str) -> Row:
         )
     if item.get('status') == 'cancelled' and reason in ('open', 'filled'):
         raise ValueError('Contradictory Gate order result')
-    return records.order(
+    data = records.order(
         item,
         symbol,
         client='text',
@@ -483,6 +488,10 @@ def normalize(item: Row, symbol: str) -> Row:
         unit='quote' if item.get('type') == 'market' and item.get('side') == 'buy' else 'base',
         extra='type price time_in_force filled_total avg_deal_price finish_as create_time_ms update_time_ms',
     )
+    for key in ('stop_profit', 'stop_loss'):
+        if item.get(key):
+            data[key] = fields(row(item[key]), 'trigger_price order_price')
+    return data
 
 
 def batch_result(leg: Leg, payload: Row, item: Row, symbol: str) -> Ack:

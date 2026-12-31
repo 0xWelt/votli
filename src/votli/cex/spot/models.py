@@ -138,6 +138,7 @@ class Capabilities(m.Capabilities):
     cancel_limit: int | None = 1
     recent_limit: int = 50
     amend_reduction_only: bool = False
+    attached_limit_required: bool = False
     attached_market_buy_units: tuple[Unit, ...] = ()
     attached_market_sell_units: tuple[Unit, ...] = ()
 
@@ -159,6 +160,10 @@ class Capabilities(m.Capabilities):
                 raise UnsupportedError(
                     'Unsupported cash trigger source', capability='attached_trigger_types'
                 )
+        if self.attached_limit_required and not order.limit_only:
+            raise UnsupportedError(
+                'Specify a limit for every cash exit', capability='attached_limit_required'
+            )
         if order.has_limits and not self.attached_limit_protection:
             raise UnsupportedError(
                 'Limit exits unavailable', capability='attached_limit_protection'

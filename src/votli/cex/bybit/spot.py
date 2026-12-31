@@ -75,7 +75,7 @@ class BybitSpot(Spot):
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     _fees = staticmethod(fees)
     capabilities = supported(
-        attached=True,
+        attached='market-or-limit',
         fill_history=True,
         order_history=True,
         bills=True,

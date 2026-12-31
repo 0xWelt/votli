@@ -141,3 +141,65 @@ def test_unsupported_attachment(monkeypatch: pytest.MonkeyPatch) -> None:
     api = exchange('binance', monkeypatch)
     assert run(fx.place('binance') + ' --sl 90') == 3
     assert not api.calls
+
+
+@pytest.mark.parametrize('venue', ['gate', 'bitget'])
+def test_explicit_execution_limits(
+    venue: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = exchange(venue, monkeypatch)
+    cmd = fx.place(venue) + ' --tp 110 --sl 90 --tp-limit 109'
+    assert run(cmd) == 3
+    assert not api.calls
+    capsys.readouterr()
+    api.login()
+    api.reply(fx.product(venue), fx.ack(venue))
+    assert run(cmd + ' --sl-limit 89') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['protectionVerified'] is False
+    assert [call[0] for call in api.calls] == ['GET', 'POST']
+    order = api.body()
+    assert order == result['events'][0]['order']
+    if venue == 'gate':
+        assert order['stop_profit'] == {'trigger_price': '110', 'order_price': '109'}
+        assert order['stop_loss'] == {'trigger_price': '90', 'order_price': '89'}
+        detail = {
+            'stop_profit': {'trigger_price': '110', 'order_price': '109', 'secret': 'forbidden'}
+        }
+    else:
+        assert order['presetTakeProfitPrice'] == '110'
+        assert order['executeTakeProfitPrice'] == '109'
+        assert order['presetStopLossPrice'] == '90'
+        assert order['executeStopLossPrice'] == '89'
+        detail = {'presetTakeProfitPrice': '110', 'executeTakeProfitPrice': '109'}
+    api.reply(fx.listing(venue, fx.record(venue) | detail, detail=True))
+    assert (
+        run(fx.prefix(venue) + f'trade get-order --symbol {fx.SYMBOLS[venue]} --order-id 123', '')
+        == 0
+    )
+    report = capsys.readouterr().out
+    assert 'forbidden' not in report
+    current = json.loads(report)['data'][0]
+    for key in detail:
+        assert current[key] == order[key]
+
+
+@pytest.mark.parametrize('venue', ['gate', 'bitget'])
+def test_limit_exit_on_market_parent(
+    venue: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = exchange(venue, monkeypatch)
+    cmd = (
+        fx.prefix(venue)
+        + f'trade place-order --symbol {fx.SYMBOLS[venue]} --side sell --order-type market --unit base --quantity 1 --sl 105 --sl-limit 106'
+    )
+    if venue == 'gate':
+        assert run(cmd) == 3
+        assert not api.calls
+        return
+    api.reply(fx.product(venue), fx.tick(venue))
+    assert run(cmd, '--check') == 0
+    order = json.loads(capsys.readouterr().out)['order']
+    assert order['executeStopLossPrice'] == '106'
+    assert 'price' not in order
+    assert 'presetTakeProfitPrice' not in order
