@@ -107,7 +107,7 @@ async def cancel(venue: Spot, req: s.CancelAlgoOrder) -> int:
         return 0
     require_terminal()
     try:
-        ack = await venue.cancel_algo(req)
+        ack = await venue.cancel_algo(req, item)
     except asyncio.CancelledError:
         report(venue, req.symbol, req.algo_type, Ack(), cancel_id=req.algo_id)
         raise

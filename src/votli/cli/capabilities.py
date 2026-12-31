@@ -46,6 +46,7 @@ def describe(caps: m.Capabilities) -> Row:
             'market_sell_units',
             'limit_units',
             'buy_bracket',
+            'bracket_stop_limit',
             'bracket_sides',
             'cash_algo_types',
             'algo_client_lookup',

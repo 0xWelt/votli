@@ -442,3 +442,92 @@ def test_cash_stop_list(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(KC_OPEN, '') == 1
     assert run(KC_OPEN, '') == 1
     assert run(KC_OPEN.replace('stop', 'unknown'), '') != 0
+
+
+GROUP = {'orderId': 'group1', 'clientOid': 'ref', 'symbol': 'BTC-USDT', 'status': 'NEW'}
+MEMBER = {
+    'symbol': 'BTC-USDT',
+    'side': 'sell',
+    'status': 'NEW',
+    'size': '1.00000000000000000000',
+    'price': '110',
+    'stopPrice': '110',
+}
+DETAIL = GROUP | {
+    'orders': [
+        MEMBER | {'id': 'first'},
+        MEMBER | {'id': 'second', 'stopPrice': '90', 'price': '89'},
+    ]
+}
+CANCEL_GROUP = KC_CANCEL.replace('stop', 'oco').replace('vs1', 'group1')
+
+
+@pytest.mark.parametrize('side', ['buy', 'sell'])
+def test_kucoin_bracket(api: Wire, side: str, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    cmd = KC_EXIT.replace('sell', side)
+    args = '--bracket 110 90 89' if side == 'sell' else '--bracket 90 110 111'
+    assert run(cmd + '--bracket 110 90' if side == 'sell' else cmd + '--bracket 90 110') == 3
+    assert not api.calls
+    capsys.readouterr()
+    api.reply(*map(good, [SPOT, {'price': '100'}, {'orderId': 'group1'}, DETAIL]))
+    assert run(cmd + args) == 0
+    assert api.calls[-1][1].endswith('/api/v3/oco/order')
+    body = api.body()
+    assert body['side'] == side
+    assert body['tradeType'] == 'TRADE'
+    assert [body[k] for k in ('price', 'stopPrice', 'limitPrice')] == args.split()[1:]
+    placed = json.loads(capsys.readouterr().out)
+    assert placed['algoId'] == 'group1'
+    assert placed['algoType'] == 'oco'
+    assert run(placed['lookup'].removeprefix('vt '), '') == 0
+    assert api.calls[-1][1].endswith('/oco/order/details/group1')
+
+
+@pytest.mark.parametrize(
+    ('ids', 'code'),
+    [
+        (['second', 'first'], 0),
+        (['first'], 6),
+        (['group1'], 6),
+        (['first', 'first'], 6),
+        (['other', 'first'], 6),
+    ],
+)
+def test_kucoin_oco_receipt(api: Wire, ids: list[str], code: int) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    api.reply(*map(good, [SPOT, DETAIL, {'cancelledOrderIds': ids}]))
+    assert run(CANCEL_GROUP) == code
+    assert api.calls[-1][1].endswith('/oco/order/group1')
+    assert [c[0] for c in api.calls] == ['GET', 'GET', 'DELETE']
+
+
+def test_kucoin_oco_reconcile(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    page = {'items': [GROUP], 'currentPage': 1, 'pageSize': 20, 'totalNum': 1}
+    api.reply(*map(good, [page, GROUP, DETAIL]))
+    assert run(KC_OPEN.replace('stop', 'oco'), '') == 0
+    capsys.readouterr()
+    assert 'tradeType' not in api.params()
+    assert (
+        run(KC_DETAIL.replace('stop', 'oco').replace('--algo-id vs1', '--algo-client-id ref'), '')
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)['data'][0]
+    assert [item['id'] for item in result['orders']] == ['first', 'second']
+    for change in (
+        {'id': 'first'},
+        {'symbol': 'OTHER'},
+        {'status': 'FILLED'},
+        {'side': 'buy'},
+        {'size': '2'},
+    ):
+        api.reply(
+            good(SPOT),
+            good(GROUP | {'orders': [MEMBER | {'id': 'first'}, MEMBER | {'id': 'other'} | change]}),
+        )
+        assert run(CANCEL_GROUP) == 1
+    assert all(c[0] == 'GET' for c in api.calls)

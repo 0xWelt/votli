@@ -6,7 +6,7 @@ Distinguish a new order's attachments, protection on an existing position and an
 
 Use `trade place-algo-order` for an independent cash exit. Specify its actual buy or sell side, base quantity and trigger. A sell TP triggers above the last price, a sell SL below it. Buys reverse these directions. Check `exitOrderTypes` before selecting market execution or supplying `--tp-limit` or `--sl-limit`. Only combine both triggers if `oco` is true. Inspect existing orders and funded balances first. Follow the receipt lookup and verify the resulting order after a trigger.
 
-If the intended side is in `bracketSides`, `--bracket LIMIT STOP` places a resting limit linked to a stop. Review its repricing rules and what happens on a partial fill. Do not combine it with explicit trigger legs.
+If the intended side is in `bracketSides`, `--bracket LIMIT STOP` places a resting limit linked to a stop. If `bracketStopLimit` is true, supply a third price for the stop execution limit. Review the repricing rules and what happens on a partial fill. Do not combine it with explicit trigger legs.
 
 Some cash exits use a separate ID. If `cashAlgoTypes` lists the requested kind, pass it as `--algo-type` for `get-open-algo-orders`, `get-algo-order` and `cancel-algo-order`. Use the strategy ID for cancellation. Reconcile any triggered child separately.
 

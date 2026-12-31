@@ -45,3 +45,5 @@ Match [HF batch](https://www.kucoin.com/docs-new/rest/spot-trading/orders/batch-
 Use only [HF cancellation by symbol](https://www.kucoin.com/docs-new/rest/spot-trading/orders/cancel-all-orders-by-symbol) for ordinary cash limits. Re-read pending orders before claiming completion.
 
 For [cash stops](https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-stop-order), use TRADE and the actual crossing direction. Entry means at or above and loss means at or below. Reconcile by [stop ID](https://www.kucoin.com/docs-new/rest/spot-trading/orders/get-stop-order-by-orderld) or client reference. Check the account type before cancellation.
+
+[OCO](https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-oco-order) links a resting limit and a stop limit. A [cancellation](https://www.kucoin.com/docs-new/rest/spot-trading/orders/cancel-oco-order-by-orderld) addresses the group but confirms both member IDs. Match the exact pair against the [detail](https://www.kucoin.com/docs-new/rest/spot-trading/orders/get-oco-order-detail-by-orderld) before reporting acceptance.

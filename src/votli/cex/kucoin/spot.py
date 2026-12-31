@@ -1,6 +1,7 @@
 """Classic spot trading accounts and high-frequency order API."""
 
 import re
+from decimal import Decimal
 
 from votli import models as m
 from votli.cex.common import Row, number, positive
@@ -16,6 +17,7 @@ from votli.cex.spot.base import Spot, supported
 
 ORDERS = '/api/v1/hf/orders'
 STOPS = '/api/v1/stop-order'
+OCO = '/api/v3/oco/order'
 
 
 def status(item: Row) -> str:
@@ -52,7 +54,9 @@ class KuCoinSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         exits=('market', 'limit'),
-        algo_types=('stop',),
+        bracket_sides=('buy', 'sell'),
+        bracket_stop_limit=True,
+        algo_types=('stop', 'oco'),
         algo_client=True,
         fill_history=True,
         order_history=True,
@@ -249,10 +253,24 @@ class KuCoinSpot(Spot):
             for item in records.scoped(data, req.symbol)[: getattr(req, 'limit', 1)]
         ]
 
-    def algo_kind(self, _req: s.PlaceAlgoOrder) -> str:
-        return 'stop'
+    def algo_kind(self, req: s.PlaceAlgoOrder) -> str:
+        return 'oco' if req.bracket else 'stop'
 
     def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
+        if req.bracket:
+            if len(req.bracket) != 3:
+                raise ValueError('KuCoin needs a priced stop')
+            price, stop, limit = req.bracket
+            return {
+                'symbol': req.symbol,
+                'clientOid': client,
+                'tradeType': 'TRADE',
+                'side': req.side,
+                'size': req.quantity,
+                'price': price,
+                'stopPrice': stop,
+                'limitPrice': limit,
+            }
         (leg,) = req.legs()
         order: Row = {
             'clientOid': client,
@@ -270,14 +288,21 @@ class KuCoinSpot(Spot):
 
     async def place_algo(self, req: s.PlaceAlgoOrder, payload: Row, client: str) -> Ack:
         return await self.api.write(
-            Call(STOPS, method='POST', payload=payload), req.symbol, client=client
+            Call(OCO if req.bracket else STOPS, method='POST', payload=payload),
+            req.symbol,
+            client=client,
         )
 
     async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
+        paired = req.algo_type == 'oco'
         if isinstance(req, s.GetOpenAlgoOrders):
             page = row(
                 await self.api.get(
-                    STOPS, symbol=req.symbol, tradeType='TRADE', currentPage=1, pageSize=req.limit
+                    '/api/v3/oco/orders' if paired else STOPS,
+                    symbol=req.symbol,
+                    currentPage=1,
+                    pageSize=req.limit,
+                    **({} if paired else {'tradeType': 'TRADE'}),
                 )
             )
             items = rows(page.get('items'))
@@ -290,7 +315,9 @@ class KuCoinSpot(Spot):
                 or type(total) is not int
                 or len(items) != min(req.limit, total)
             ):
-                raise ValueError('Incomplete KuCoin stop page')
+                raise ValueError('Incomplete KuCoin strategy page')
+        elif paired:
+            return [await oco_detail(self.api, req)]
         elif req.algo_id:
             items = [row(await self.api.get(STOPS + '/' + req.algo_id))]
         else:
@@ -301,17 +328,23 @@ class KuCoinSpot(Spot):
                     clientOid=req.algo_client_id,
                 )
             )
-        return [stop_record(item, req.symbol) for item in records.scoped(items, req.symbol)]
+        mapper = oco_record if paired else stop_record
+        return [mapper(item, req.symbol) for item in records.scoped(items, req.symbol)]
 
-    async def cancel_algo(self, req: s.CancelAlgoOrder) -> Ack:
-        call = Call(STOPS + '/' + req.algo_id, method='DELETE')
+    async def cancel_algo(self, req: s.CancelAlgoOrder, current: Row) -> Ack:
+        paired = req.algo_type == 'oco'
+        expected = [item['id'] for item in rows(current['orders'])] if paired else [req.algo_id]
+        call = Call((OCO if paired else STOPS) + '/' + req.algo_id, method='DELETE')
         status, raw = await call.send(self.api.origin, self.api.sign)
         reply = row(raw)
         if status != 200 or reply.get('code') != '200000':
             return rejection(status, reply.get('code'))
         data = row(reply.get('data'))
+        canceled = data.get('cancelledOrderIds')
         if (
-            data.get('cancelledOrderIds') != [req.algo_id]
+            not isinstance(canceled, list)
+            or len(canceled) != len(expected)
+            or set(canceled) != set(expected)
             or data.get('symbol', req.symbol) != req.symbol
         ):
             return Ack()
@@ -461,3 +494,50 @@ def stop_record(item: Row, symbol: str) -> Row:
         'quantityUnit': 'base' if base else 'quote',
         **fields(item, 'side size funds price type stopPrice stopTriggerTime orderTime orderId'),
     }
+
+
+def oco_record(item: Row, symbol: str) -> Row:
+    if item.get('symbol') != symbol or item.get('tradeType', 'TRADE') != 'TRADE':
+        raise ValueError('Expected a KuCoin spot OCO')
+    status = text(item.get('status'))
+    return {
+        'instId': symbol,
+        'algoType': 'oco',
+        'algoId': identifier(text(item.get('orderId'))),
+        'algoClOrdId': identifier(text(item.get('clientOid'))) if item.get('clientOid') else None,
+        'state': 'live' if status == 'NEW' else 'unknown',
+        'nativeStatus': status,
+        **fields(item, 'orderTime'),
+    }
+
+
+async def oco_detail(api: Client, req: s.GetAlgoOrder) -> Row:
+    oid = req.algo_id
+    if not oid:
+        lookup = await api.get('/api/v3/oco/client-order/' + text(req.algo_client_id))
+        match = oco_record(row(lookup), req.symbol)
+        if match.get('algoClOrdId') != req.algo_client_id:
+            raise ValueError('Incorrect KuCoin OCO client ID')
+        oid = text(match['algoId'])
+    entry = row(await api.get(OCO + '/details/' + oid))
+    result = oco_record(entry, req.symbol)
+    legs = records.scoped(rows(entry.get('orders')), req.symbol)
+    if (
+        result['algoId'] != oid
+        or len(legs) != 2
+        or len({identifier(text(i.get('id'))) for i in legs} | {oid}) != 3
+    ):
+        raise ValueError('Expected both KuCoin OCO members')
+    if legs[0].get('side') not in ('buy', 'sell') or legs[0].get('side') != legs[1].get('side'):
+        raise ValueError('Contradictory KuCoin OCO sides')
+    for leg in legs:
+        if leg.get('tradeType', 'TRADE') != 'TRADE' or not positive_amount(text(leg.get('size'))):
+            raise ValueError('Invalid KuCoin OCO leg')
+    if Decimal(text(legs[0]['size'])) != Decimal(text(legs[1]['size'])):
+        raise ValueError('Contradictory KuCoin OCO quantities')
+    if any(i.get('status') != 'NEW' for i in legs):
+        result['state'] = 'unknown'
+    result.update(
+        quantityUnit='base', orders=[fields(i, 'id side size price stopPrice status') for i in legs]
+    )
+    return result
