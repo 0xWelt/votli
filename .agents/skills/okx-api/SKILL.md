@@ -53,3 +53,5 @@ For cash order history, filter by `cTime`, `instType=SPOT` and `tdMode=cash`. Fo
 Read [cash bills](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-bills-details-last-7-days) with the SPOT instrument filter and bill currency. Page using bill IDs and preserve signed balance changes.
 
 [Amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order) an active cash limit by exchange ID with new total size and/or price. Keep cxlOnFail disabled. Check fills again after the acknowledgement.
+
+Use [native batches](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) for cash orders. Only one request per batch. Match every row by client or order ID, preserving individual uncertain results.

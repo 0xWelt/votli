@@ -179,7 +179,9 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
             'amend_order': '仅支持降低独立限价单总数量，保留排队优先级'
             if caps.amend_reduction_only
             else '修改普通现货限价单，数量是含成交部分的新总量',
-            'cancel_order': '按订单号撤销一笔普通现货单',
+            'cancel_order': f'按订单号撤销普通现货单，最多 {caps.cancel_limit} 笔',
+            'place_batch_orders': f'批量现货限价单，2 至 {caps.batch_limit} 笔',
+            'amend_batch_orders': f'批量修改现货限价单，2 至 {caps.amend_batch_limit} 笔',
         }.get(action, COMMANDS[action])
     label = COMMANDS[action]
     if model is m.PlaceOrder and not caps.attached_protection:
@@ -326,7 +328,7 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         }.get(name, hint)
     if name == 'order' and model is m.PlaceBatchAlgoOrders:
         hint = f'tp|sl TRIGGER QUANTITY [LIMIT]，2 至 {caps.algo_batch_limit} 笔'
-    elif name == 'order' and model is m.AmendBatchOrders:
+    elif name == 'order' and model in (m.AmendBatchOrders, s.AmendBatchOrders):
         hint = f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。保留原值用 -'
     elif name == 'order' and caps.batch_protection:
         hint = HELP[name] + '，可追加 TP SL'
@@ -342,7 +344,13 @@ def register(
             raw = values.get(key)
             if isinstance(raw, str):
                 values[key] = tuple(raw.split(' '))
-        if model in (m.PlaceBatchOrders, m.PlaceBatchAlgoOrders, m.AmendBatchOrders):
+        if model in (
+            s.PlaceBatchOrders,
+            s.AmendBatchOrders,
+            m.PlaceBatchOrders,
+            m.PlaceBatchAlgoOrders,
+            m.AmendBatchOrders,
+        ):
             orders = values.get('order')
             if not isinstance(orders, list) or not orders:
                 fail()
@@ -387,6 +395,7 @@ def register(
         choices = {
             (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
             (m.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
+            (s.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
             (m.SetLeverage, 'margin_mode'): caps.leverage_write_modes,
             (m.SetLeverage, 'position_side'): leverage_sides(caps),
             (m.CancelAllOrders, 'order_kind'): caps.cancel_all_kinds,

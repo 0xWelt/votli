@@ -371,8 +371,10 @@ def test_invalid_scope(api: Wire) -> None:
         with pytest.raises(SystemExit, match='2'):
             run(cmd, '')
     assert run(fx.place(v).replace('base', 'quote')) == 3
+    over_limit = ' '.join(str(k + 1) for k in range(SPOT_VENUES[v].capabilities.cancel_limit + 1))
     assert (
-        run(fx.prefix(v) + f'trade cancel-order --symbol {fx.SYMBOLS[v]} --order-ids 123 456') == 3
+        run(fx.prefix(v) + f'trade cancel-order --symbol {fx.SYMBOLS[v]} --order-ids {over_limit}')
+        == 3
     )
     assert not api.calls
 

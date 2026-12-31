@@ -53,6 +53,9 @@ def describe(caps: m.Capabilities) -> Row:
             'partial_amend',
             'amend_replaces_order',
             'amend_reduction_only',
+            'batch_limit',
+            'batch_time_in_force',
+            'amend_batch_limit',
             'cancel_limit',
             'recent_limit',
         }

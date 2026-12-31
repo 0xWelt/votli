@@ -161,6 +161,58 @@ class Ack:
     amend_id: str | None = None
 
 
+def report_orders(
+    items: list[Leg],
+    acks: list[Ack],
+    *,
+    venue: str,
+    product: str,
+    action: str,
+    symbol: str,
+    algo: bool = False,
+    client_lookup: bool = True,
+    lookup_suffix: str = '',
+) -> int:
+    if len(acks) != len(items):
+        acks = [Ack()] * len(items)
+    ids = [a.order_id for a in acks if a.order_id]
+    if len(set(ids)) != len(ids):
+        acks = [Ack()] * len(items)
+    states = {ack.status for ack in acks}
+    status = 'unknown' if 'unknown' in states else acks[0].status if len(states) == 1 else 'partial'
+    results = []
+    for leg, ack in zip(items, acks, strict=True):
+        ref = leg.reference(algo=algo)
+        if ack.order_id:
+            ref['algoId' if algo else 'ordId'] = ack.order_id
+        if ack.code is not None:
+            ref['code'] = ack.code
+        if ack.status in ('accepted', 'unknown'):
+            prefix = trade_prefix(venue, product) + ' '
+            which = 'algo-' if algo else ''
+            oid = ack.order_id or (None if leg.client_id else leg.order_id)
+            if oid or (leg.client_id and client_lookup):
+                option = 'id' if algo else 'order-id'
+                flag = option if oid else 'client-id'
+                ref['lookup'] = (
+                    f'{prefix}get-{which}order --symbol {symbol} --{which}{flag} {oid or leg.client_id}{lookup_suffix}'
+                )
+            else:
+                ref['lookup'] = f'{prefix}get-open-{which}orders --symbol {symbol}'
+                if not client_lookup:
+                    ref['fillsLookup'] = f'{prefix}get-fills --symbol {symbol}'
+        results.append(ref | {'status': ack.status})
+    emit(
+        venue=venue,
+        action=action,
+        instId=symbol,
+        status=status,
+        results=results,
+        warning='Check order status, fills, positions and protection before further action. Never automatically retry.',
+    )
+    return receipt_exit(status)
+
+
 class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m.WriteRequest](ABC):
     product: ClassVar[str] = 'usdt_perpetual'
     expires_at: int | None = None
@@ -328,46 +380,17 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
     async def send(self) -> list[Ack]: ...
 
     def report(self, acks: list[Ack]) -> int:
-        if len(acks) != len(self.items):
-            acks = [Ack()] * len(self.items)
-        ids = [a.order_id for a in acks if a.order_id]
-        if len(set(ids)) != len(ids):
-            acks = [Ack()] * len(self.items)
-        states = {ack.status for ack in acks}
-        status = (
-            'unknown' if 'unknown' in states else acks[0].status if len(states) == 1 else 'partial'
-        )
-        results = []
-        for leg, ack in zip(self.items, acks, strict=True):
-            ref = leg.reference(algo=self.algo)
-            if ack.order_id:
-                ref['algoId' if self.algo else 'ordId'] = ack.order_id
-            if ack.code is not None:
-                ref['code'] = ack.code
-            if ack.status in ('accepted', 'unknown'):
-                prefix = trade_prefix(self.venue, self.product) + ' '
-                which = 'algo-' if self.algo else ''
-                oid = ack.order_id or (None if leg.client_id else leg.order_id)
-                if oid or (leg.client_id and self.client_lookup):
-                    option = 'id' if self.algo else 'order-id'
-                    flag = option if oid else 'client-id'
-                    ref['lookup'] = (
-                        f'{prefix}get-{which}order --symbol {self.symbol} --{which}{flag} {oid or leg.client_id}{self.lookup_suffix}'
-                    )
-                else:
-                    ref['lookup'] = f'{prefix}get-open-{which}orders --symbol {self.symbol}'
-                    if not self.client_lookup:
-                        ref['fillsLookup'] = f'{prefix}get-fills --symbol {self.symbol}'
-            results.append(ref | {'status': ack.status})
-        emit(
+        return report_orders(
+            self.items,
+            acks,
             venue=self.venue,
+            product=self.product,
             action=self.req.action,
-            instId=self.symbol,
-            status=status,
-            results=results,
-            warning='Check order status, fills, positions and protection before further action. Never automatically retry.',
+            symbol=self.symbol,
+            algo=self.algo,
+            client_lookup=self.client_lookup,
+            lookup_suffix=self.lookup_suffix,
         )
-        return receipt_exit(status)
 
     async def run(self) -> int:
         if not self.req.submit:
