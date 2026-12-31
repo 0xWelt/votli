@@ -1,0 +1,21 @@
+# Market data
+
+## Resolve the instrument
+
+- `market get-instruments` searches the selected product. Combine an exact `--base` with a case-insensitive symbol substring via `--search`. Supply the underlying if `catalogBaseRequired` is true. Check `excluded` before drawing conclusions from a partial catalog.
+- `market get-instrument` returns the rules for one native `--symbol`. Use it to validate the selected series and its current rules before preparing an order. Keep the symbol on subsequent reads.
+
+## Choose the data source
+
+| Command | How to interpret the result |
+| --- | --- |
+| `market get-ticker` | Compare last, bid and ask. Check their timestamps before using a quote. |
+| `market get-mark-price` or `market get-index-price` | Verify `source`, `price` and `timestamp` for the requested reference. Never substitute a different trigger basis. |
+| `market get-order-book` | Select `--limit` using `bookLimit` and `bookDepths`. Each side is best first. Stop on a crossed or incomplete book. |
+| `market get-recent-trades` | Public trades are newest first. `takerSide` identifies the aggressor. Public prints cannot confirm a private fill. |
+| `market get-candles` | Choose `--interval` and `--limit` using `candleIntervals` and `candleLimit`. Bars ascend by `openTime`. Trust `closed` only when explicit. Never fill gaps. |
+| `market get-open-interest` | Compare `quantityUnit`, `scope` and `interval` before comparing totals. Native scope may leave counting conventions unspecified. |
+| `market get-funding-rate` | Check `kind` and `sourceField` for the current or latest rate. `nextFundingTime` identifies a scheduled event. |
+| `market get-funding-rate-history` | Inspect settled rates oldest first within `fundingHistoryLimit`. Funding rates are signed decimal fractions. |
+
+Read sizes and `volume` in `quantityUnit`. Read `baseVolume` in `baseUnit` and `quoteVolume` in `quoteUnit` when provided. Treat missing values as unknown. Exchange times are epoch milliseconds unless stated otherwise. Local `receivedAt` alone cannot establish freshness.

@@ -1,0 +1,32 @@
+# Protection and triggers
+
+Distinguish a new order's attachments, protection on an existing position and an independent conditional order. Confirm the trigger source, level and child execution separately. Never substitute another price source, execution type or pair of independent orders.
+
+## Protect an entry
+
+- For fixed prices check `attachedProtection` and `attachedTriggerTypes`. Use `--tp` or `--sl` for trigger levels and `--tp-type` or `--sl-type` for their sources. Verify any shared or fixed basis.
+- The child defaults to market execution. Check `attachedLimitProtection` before adding `--tp-limit` or `--sl-limit`. A triggered limit can remain unfilled.
+- For dynamic market attachments check `dynamicProtection`. `--tp-pct` and `--sl-pct` are positive percentages of the actual average fill (1 means 1%). For multiple increasing TP levels check `splitTakeProfit` and supply `--tp-quantities` totaling the order size. Omit tier quantities for a single TP.
+
+Offline preview of a short entry with two take-profit levels and one stop. Never submit this example.
+
+```sh
+vt --venue okx --product usdt_perpetual trade place-order --symbol BTC-USDT-SWAP --side sell --position-side short --margin-mode cross --unit contract --quantity 3 --order-type market --tp-pct 2.25 8 --tp-quantities 1 2 --sl-pct 3 --trigger-type last
+```
+
+## Protect an existing position
+
+- `trade place-algo-order` creates fixed-size TP or SL. Inspect `positionLimitProtection` and `pairedProtection`. Count a verified linked pair once and independent conditions separately against available size. Include other closing orders.
+- `trade place-batch-algo-orders` submits independent closing conditions. Check `algoBatchLimit`. Repeat `--order tp TRIGGER QUANTITY [LIMIT]` or the corresponding `sl` row with a common `--trigger-type`. Siblings can stay live after one triggers.
+- `trade amend-algo-order` changes an eligible strategy by `--algo-id`. Check `amendOco` separately. `trade cancel-algo-order` cancels the selected strategy. Obtain separate approval and verify remaining coverage after either change.
+- `trade place-trailing-stop` tracks a fixed size or a whole position. Check `trailingScope` before choosing quantity and unit or `--full-position`. Select one supported `--callback-pct` (1 means 1%) or `--callback-distance` (price units). Check `trailingActivationRequired` before omitting `--activation-price` and verify the trigger basis.
+
+## Independent price triggers
+
+`trade place-trigger-order` submits a conditional entry or exit. Set `--trigger-type`, `--trigger-direction` and `--trigger-price` separately from the child order. Only a limit child takes `--price`. Confirm closing intent for a reduction. This trigger cannot attach protection.
+
+Check the reference before approval and again before submission. If `triggerDirection` is inferred, a crossing in transit can change the outcome. Verify the triggered child and its fills. Never submit the child yourself.
+
+## Verify protection
+
+Inspect the parent, actual fills, `protectionScope`, `protectionStatus`, active legs, binding, remaining quantities, trigger sources, execution prices and expiry. A partial fill may lack protection. Treat `protectionVerified` set to false or missing evidence as unconfirmed coverage.
