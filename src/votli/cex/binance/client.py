@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from votli.envfile import BinanceAuth
 
 FUTURES = 'https://fapi.binance.com'
+COIN = 'https://dapi.binance.com'
 WALLET = 'https://api.binance.com'
 MARKET = 'market'
 ACCOUNT = 'account'
@@ -79,7 +80,28 @@ CANCEL_ALL = Endpoint(TRADE, 'cancel_all_open_orders', '/fapi/v1/allOpenOrders',
 CANCEL_ALL_ALGOS = Endpoint(
     TRADE, 'cancel_all_algo_open_orders', '/fapi/v1/algoOpenOrders', 'DELETE'
 )
+CM_INFO = Endpoint(MARKET, 'cm_info', '/dapi/v1/exchangeInfo')
+CM_DEPTH = Endpoint(MARKET, 'cm_depth', '/dapi/v1/depth')
+CM_TRADES = Endpoint(MARKET, 'cm_trades', '/dapi/v1/trades')
+CM_BARS = Endpoint(MARKET, 'cm_bars', '/dapi/v1/klines')
+CM_OPEN_INTEREST = Endpoint(MARKET, 'cm_open_interest', '/dapi/v1/openInterest')
+CM_MARK = Endpoint(MARKET, 'cm_mark', '/dapi/v1/premiumIndex')
+CM_PRICE = Endpoint(MARKET, 'cm_price', '/dapi/v1/ticker/price')
+CM_FUNDING = Endpoint(MARKET, 'cm_funding', '/dapi/v1/fundingRate')
+CM_ACCOUNT = Endpoint(ACCOUNT, 'cm_account', '/dapi/v1/account')
+CM_MODE = Endpoint(ACCOUNT, 'cm_mode', '/dapi/v1/positionSide/dual')
+CM_BALANCE = Endpoint(ACCOUNT, 'cm_balance', '/dapi/v1/balance')
+CM_FEES = Endpoint(ACCOUNT, 'cm_fees', '/dapi/v1/commissionRate')
+CM_POSITIONS = Endpoint(TRADE, 'cm_positions', '/dapi/v1/positionRisk')
+CM_FILLS = Endpoint(TRADE, 'cm_fills', '/dapi/v1/userTrades')
+CM_ORDER = Endpoint(TRADE, 'cm_order', '/dapi/v1/order')
+CM_PENDING = Endpoint(TRADE, 'cm_pending', '/dapi/v1/openOrders')
+CM_ALGOS = Endpoint(TRADE, 'cm_algos', '/dapi/v1/openAlgoOrders')
+CM_PLACE = Endpoint(TRADE, 'cm_place', '/dapi/v1/order', 'POST')
+CM_CANCEL = Endpoint(TRADE, 'cm_cancel', '/dapi/v1/order', 'DELETE')
 WRITES = (
+    CM_PLACE,
+    CM_CANCEL,
     SPOT_PLACE,
     SPOT_CANCEL,
     CANCEL_ALL,
@@ -140,6 +162,23 @@ def validate_wire(expected: Row, params: dict[str, list[str]]) -> None:
 
 
 READS = (
+    CM_INFO,
+    CM_DEPTH,
+    CM_TRADES,
+    CM_BARS,
+    CM_OPEN_INTEREST,
+    CM_MARK,
+    CM_PRICE,
+    CM_FUNDING,
+    CM_ACCOUNT,
+    CM_MODE,
+    CM_BALANCE,
+    CM_FEES,
+    CM_POSITIONS,
+    CM_FILLS,
+    CM_ORDER,
+    CM_PENDING,
+    CM_ALGOS,
     OPEN_INTEREST,
     PUBLIC_TRADES,
     SPOT_TRADES,
@@ -173,6 +212,8 @@ READS = (
     KEY,
 )
 REQUIRED = {
+    CM_PLACE: {'symbol', 'side', 'type', 'position_side', 'quantity', 'new_client_order_id'},
+    CM_CANCEL: {'symbol', 'order_id'},
     SPOT_PLACE: {'symbol', 'side', 'type', 'new_client_order_id', 'new_order_resp_type'},
     SPOT_CANCEL: {'symbol', 'order_id'},
     CANCEL_ALL: {'symbol'},
@@ -232,7 +273,13 @@ async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params:
     if endpoint not in (*READS, *WRITES) or (endpoint.api == MARKET) != (auth is None):
         raise NotSentError('Binance 请求与凭据不匹配')
     require_fields(endpoint, params)
-    root = WALLET if endpoint == KEY or endpoint.path.startswith('/api/v3/') else FUTURES
+    root = (
+        COIN
+        if endpoint.path.startswith('/dapi/')
+        else WALLET
+        if endpoint == KEY or endpoint.path.startswith('/api/v3/')
+        else FUTURES
+    )
     headers: dict[str, str] = {}
     query = encode(params)
     if endpoint in WRITES:

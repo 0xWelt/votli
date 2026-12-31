@@ -34,6 +34,8 @@ class Instrument(Model):
     product: str = Field(default='usdt_perpetual', exclude_if=lambda v: v == 'usdt_perpetual')
     symbol: str
     base: str
+    inverse: bool = Field(default=False, exclude_if=lambda v: not v)
+    contract_value_currency: str | None = Field(default=None, exclude_if=lambda v: v is None)
     quote: str = 'USDT'
     settle: str = 'USDT'
     quantity_unit: QuantityUnit
@@ -129,6 +131,7 @@ class GetPermissions(Request):
 
 
 class GetBalance(Request):
+    asset: str | None = Field(default=None, pattern=r'^[A-Z0-9]{1,32}$')
     action: ClassVar = 'balance'
 
 
@@ -313,7 +316,7 @@ class Sized(PositionedWrite):
 
 class Directional(Sized):
     position_side: Literal['long', 'short']
-    margin_mode: Literal['cross', 'isolated']
+    margin_mode: Literal['cross', 'isolated', 'native']
 
 
 class Single(Directional):
@@ -638,6 +641,8 @@ class Capabilities(Model):
 
     native_unit: QuantityUnit
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
+    native_margin_only: bool = False
+    balance_asset_required: bool = False
     entry_leverage_required: bool = False
     max_size_scope: Literal['margin_mode', 'position_side', 'price_leverage'] | None = None
     position_mode_scope: Literal['symbol', 'product', 'account'] | None = None
@@ -698,10 +703,20 @@ class Capabilities(Model):
             feature = to_snake(model.__name__)
             raise UnsupportedError(feature, capability=feature)
 
-    def check(self, request: Request) -> None:
-        self.require(type(request))
+    def _check_scope(self, request: Request) -> None:
+        if isinstance(request, Directional):
+            _need((request.margin_mode == 'native') == self.native_margin_only, 'margin_mode')
+        if isinstance(request, GetBalance):
+            if self.balance_asset_required and request.asset is None:
+                raise ValueError('Select the native settlement asset')
+            if not self.balance_asset_required and request.asset is not None:
+                _need(False, 'balance_asset')
         if isinstance(request, (GetOpenAlgoOrders, GetAlgoOrder, CancelAlgoOrder)):
             self._check_algo_filter(request)
+
+    def check(self, request: Request) -> None:
+        self.require(type(request))
+        self._check_scope(request)
         if isinstance(request, PlaceTriggerOrder):
             _need(self.trigger_direction is not None, 'trigger_direction')
             self._check_order(request.underlying())

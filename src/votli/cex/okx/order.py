@@ -28,6 +28,16 @@ def instrument(symbol: str) -> str:
     return symbol
 
 
+def inverse_symbol(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,24}-USD-SWAP', symbol):
+        raise ValueError('Expected an OKX inverse swap')
+    return symbol
+
+
+def product_name(symbol: str) -> str:
+    return 'coin_perpetual' if symbol.endswith('-USD-SWAP') else 'usdt_perpetual'
+
+
 def product_terms(symbol: str, product: Row, *, action: str = 'open') -> Row:
     rule = product.get('ruleType')
     if (
@@ -42,12 +52,14 @@ def product_terms(symbol: str, product: Row, *, action: str = 'open') -> Row:
         and (product.get('preMktSwTime') != '' or product.get('upcChg') != [])
     ):
         raise ValueError('盘前合约转换或规格变更状态不明确，暂停开仓')
+    base = symbol.partition('-')[0]
+    inverse = product_name(symbol) == 'coin_perpetual'
     required = {
         'instId': symbol,
         'instType': 'SWAP',
-        'ctValCcy': symbol.split('-', maxsplit=1)[0],
-        'ctType': 'linear',
-        'settleCcy': 'USDT',
+        'ctValCcy': 'USD' if inverse else base,
+        'ctType': 'inverse' if inverse else 'linear',
+        'settleCcy': base if inverse else 'USDT',
         'state': 'live',
     }
     for key, value in required.items():

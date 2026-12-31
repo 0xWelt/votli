@@ -45,7 +45,11 @@ async def get(call: Call, client: Client | None = None) -> Row:
     return row(data.get('result'))
 
 
-def records(result: Row) -> list[Row]:
-    if result.get('category', 'linear') != 'linear':
+def category(symbol: str) -> str:
+    return 'inverse' if symbol.endswith('USD') else 'linear'
+
+
+def records(result: Row, expected: str = 'linear') -> list[Row]:
+    if result.get('category', expected) != expected:
         raise ValueError('Unexpected Bybit category')
     return rows(result.get('list'))

@@ -4,7 +4,11 @@ from votli import models as m
 
 
 def native_contract(
-    source: m.Capabilities, *, funding: bool = True, extra: tuple[type[m.Request], ...] = ()
+    source: m.Capabilities,
+    *,
+    funding: bool = True,
+    inverse: bool = False,
+    extra: tuple[type[m.Request], ...] = (),
 ) -> m.Capabilities:
     # Opt in to individual operations. Account settings and mass actions have broader scopes.
     operations: set[type[m.Request]] = {
@@ -33,7 +37,8 @@ def native_contract(
         operations.update((m.GetFundingRate, m.GetFundingRateHistory))
     return m.Capabilities(
         operations=source.operations.intersection(operations),
-        native_unit=source.native_unit,
+        native_unit=m.QuantityUnit.CONTRACT if inverse else source.native_unit,
+        balance_asset_required=inverse,
         entry_leverage_required=source.entry_leverage_required,
         position_modes=source.position_modes,
         limit_order=source.limit_order,

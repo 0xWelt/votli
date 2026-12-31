@@ -102,10 +102,10 @@ async def detail(symbol: str, auth: okx.Auth, **identifier: str) -> Row:
     return row
 
 
-async def balance(auth: okx.Auth) -> Row:
-    details = okx.one(await okx.get(okx.BALANCE, auth, ccy='USDT')).get('details')
+async def balance(auth: okx.Auth, asset: str = 'USDT') -> Row:
+    details = okx.one(await okx.get(okx.BALANCE, auth, ccy=asset)).get('details')
     if isinstance(details, list):
-        return okx.one([d for d in details if isinstance(d, dict) and d.get('ccy') == 'USDT'])
+        return okx.one([d for d in details if isinstance(d, dict) and d.get('ccy') == asset])
     raise ValueError('余额响应格式错误')
 
 

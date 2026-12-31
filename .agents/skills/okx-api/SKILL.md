@@ -37,3 +37,5 @@ Use [move_order_stop](https://www.okx.com/docs-v5/en/#order-book-trading-algo-tr
 [Batch amendments](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-multiple-orders) accept up to 20 order IDs with cancellation on failure disabled.
 
 [Adjust isolated margin](https://www.okx.com/docs-v5/en/#trading-account-rest-api-increase-decrease-margin) by positive amount and add/reduce type. Check the position margin after the write.
+
+For [inverse swaps](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) require `ctType=inverse`, a USD face value and settlement in the base coin. Keep the native family on fees and mark prices.

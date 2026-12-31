@@ -24,7 +24,14 @@ def component(raw: object) -> Row:
 
 async def fees(symbol: str, *, spot: bool) -> Row:
     auth = BinanceAuth(*credential('binance'))
-    item = api.row(await api.get(api.SPOT_FEES if spot else api.FEES, auth, symbol=symbol), symbol)
+    item = api.row(
+        await api.get(
+            api.SPOT_FEES if spot else api.CM_FEES if 'USD_' in symbol else api.FEES,
+            auth,
+            symbol=symbol,
+        ),
+        symbol,
+    )
     if not spot:
         return schedule(
             symbol,

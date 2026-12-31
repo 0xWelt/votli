@@ -2,9 +2,11 @@
 
 import re
 import time
+from decimal import Decimal
 
 from votli import models as m
 from votli.cex.book import snapshot
+from votli.cex.bybit.client import category as contract_category
 from votli.cex.bybit.client import get, records
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
@@ -15,34 +17,37 @@ from votli.cex.rest import Call, fields, one, row, rows
 from votli.cex.runtime import UnsupportedError
 
 
-def normalize(symbol: str, *, settle: str = 'USDT') -> str:
-    suffix = 'PERP' if settle == 'USDC' else 'USDT'
+def normalize(symbol: str, *, quote_currency: str = 'USDT') -> str:
+    suffix = 'PERP' if quote_currency == 'USDC' else quote_currency
     if not re.fullmatch('[A-Z0-9]{1,32}' + suffix, symbol):
         raise ValueError('Expected a native Bybit symbol for this settlement currency')
     return symbol
 
 
 async def product(path: str, name: str) -> Row:
-    result = await get(Call('/v5/market/' + path, {'category': 'linear', 'symbol': name}))
-    record = one(records(result))
-    if result.get('category') != 'linear' or record.get('symbol') != name:
+    category = contract_category(name)
+    result = await get(Call('/v5/market/' + path, {'category': category, 'symbol': name}))
+    record = one(records(result, category))
+    if result.get('category') != category or record.get('symbol') != name:
         raise ValueError('Bybit instrument mismatch')
     return record
 
 
-async def instrument(symbol: str, *, settle: str = 'USDT') -> m.Instrument:
+async def instrument(symbol: str, *, quote_currency: str = 'USDT') -> m.Instrument:
     item = await product('instruments-info', symbol)
-    return parse_instrument(item, settle=settle)
+    return parse_instrument(item, quote_currency=quote_currency)
 
 
-def parse_instrument(item: Row, *, settle: str = 'USDT') -> m.Instrument:
-    symbol = normalize(str(item.get('symbol')), settle=settle)
+def parse_instrument(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument:
+    symbol = normalize(str(item.get('symbol')), quote_currency=quote_currency)
+    inverse = quote_currency == 'USD'
+    base = symbol[:-3] if inverse else symbol[:-4]
     if (
-        item.get('contractType') != 'LinearPerpetual'
+        item.get('contractType') != ('InversePerpetual' if inverse else 'LinearPerpetual')
         or item.get('status') != 'Trading'
-        or item.get('baseCoin') != symbol[:-4]
-        or item.get('quoteCoin') != settle
-        or item.get('settleCoin') != settle
+        or item.get('baseCoin') != base
+        or item.get('quoteCoin') != quote_currency
+        or item.get('settleCoin') != (base if inverse else quote_currency)
         or item.get('isPreListing') is not False
         or item.get('deliveryTime') != '0'
         or item.get('unifiedMarginTrade') is not True
@@ -55,13 +60,15 @@ def parse_instrument(item: Row, *, settle: str = 'USDT') -> m.Instrument:
     step = positive(lot.get('qtyStep'))
     return m.Instrument(
         venue='bybit',
-        quote=settle,
-        settle=settle,
-        product=settle.lower() + '_perpetual',
+        quote=quote_currency,
+        settle=base if inverse else quote_currency,
+        product='coin_perpetual' if inverse else quote_currency.lower() + '_perpetual',
+        inverse=inverse,
+        contract_value_currency='USD' if inverse else None,
         symbol=symbol,
-        base=symbol[:-4],
-        quantity_unit=m.QuantityUnit.BASE,
-        contract_size=None,
+        base=base,
+        quantity_unit=m.QuantityUnit.CONTRACT if inverse else m.QuantityUnit.BASE,
+        contract_size=Decimal(1) if inverse else None,
         price_tick=positive(row(item.get('priceFilter')).get('tickSize')),
         minimum=minimum,
         step=step,
@@ -83,19 +90,19 @@ async def ticker(symbol: str) -> Row:
     ) | {'receivedAt': time.time_ns() // 1_000_000}
 
 
-async def instruments() -> list[Row]:
+async def instruments(*, category: str = 'linear') -> list[Row]:
     from urllib.parse import unquote
 
     from votli.cex.rest import text
 
-    query: Row = {'category': 'linear', 'limit': 1000}
+    query: Row = {'category': category, 'limit': 1000}
     result: list[Row] = []
     seen: set[str] = set()
     for _ in range(100):
         page = await get(Call('/v5/market/instruments-info', query))
-        if page.get('category') != 'linear':
+        if page.get('category') != category:
             raise ValueError('Unexpected Bybit market')
-        result.extend(records(page))
+        result.extend(records(page, category))
         raw = page.get('nextPageCursor')
         if raw == '':
             return result
@@ -133,16 +140,21 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
         Call(
             '/v5/market/kline',
             {
-                'category': 'linear',
+                'category': contract_category(symbol),
                 'symbol': symbol,
                 'interval': INTERVALS[interval],
                 'limit': limit,
             },
         )
     )
-    if result.get('symbol') != symbol or result.get('category') != 'linear':
+    if result.get('symbol') != symbol or result.get('category') != contract_category(symbol):
         raise ValueError('Bybit candle mismatch')
-    return arrays(result.get('list'))
+    data = arrays(result.get('list'))
+    if contract_category(symbol) == 'inverse':
+        for bar in data:
+            bar['baseVolume'] = bar['quoteVolume']
+            bar['quoteVolume'] = bar['volume']
+    return data
 
 
 async def funding(symbol: str, limit: int | None) -> list[Row]:
@@ -152,16 +164,19 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
             entry(i.get('fundingRate'), i.get('nextFundingTime'), 'fundingRate', kind='current')
         ]
     result = await get(
-        Call('/v5/market/funding/history', {'category': 'linear', 'symbol': symbol, 'limit': limit})
+        Call(
+            '/v5/market/funding/history',
+            {'category': contract_category(symbol), 'symbol': symbol, 'limit': limit},
+        )
     )
-    data = records(result)
+    data = records(result, contract_category(symbol))
     if any(i.get('symbol') != symbol for i in data):
         raise ValueError('Bybit funding contract mismatch')
     return [entry(i.get('fundingRate'), i.get('fundingRateTimestamp'), 'fundingRate') for i in data]
 
 
 async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
-    category = 'spot' if spot else 'linear'
+    category = 'spot' if spot else contract_category(req.symbol)
     data = await get(
         Call(
             '/v5/market/orderbook', {'category': category, 'symbol': req.symbol, 'limit': req.limit}
@@ -173,7 +188,7 @@ async def book(req: m.GetOrderBook, *, spot: bool = False) -> Row:
 
 
 async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
-    category = 'spot' if spot else 'linear'
+    category = 'spot' if spot else contract_category(req.symbol)
     result = await get(
         Call(
             '/v5/market/recent-trade',
@@ -201,6 +216,17 @@ async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
 
 async def interest(symbol: str) -> Row:
     item = await product('tickers', symbol)
+    if contract_category(symbol) == 'inverse':
+        return observation(
+            symbol,
+            item.get('symbol'),
+            item.get('openInterest'),
+            None,
+            scope='both_sides',
+            baseAmount=item.get('openInterestValue'),
+            singleSideOpenInterest=item.get('singleOpenInterest'),
+            singleSideBaseAmount=item.get('singleOpenInterestValue'),
+        )
     return observation(
         symbol,
         item.get('symbol'),

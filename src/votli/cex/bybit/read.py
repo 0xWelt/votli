@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
 from votli import models as m
-from votli.cex.bybit.client import Client, records
+from votli.cex.bybit.client import Client, category, records
 from votli.cex.positions import bounds
 from votli.cex.rest import fields, one, recent_limit, row, rows, text
 
@@ -46,14 +46,14 @@ async def permissions(api: Client) -> Row:
 
 
 def scoped(result: Row, symbol: str) -> list[Row]:
-    items = records(result)
+    items = records(result, category(symbol))
     if any(item.get('symbol') != symbol for item in items):
         raise ValueError('Unexpected symbol')
     return items
 
 
 async def positions(api: Client, symbol: str) -> list[Row]:
-    result = await api.get('position/list', category='linear', symbol=symbol)
+    result = await api.get('position/list', category=category(symbol), symbol=symbol)
     if result.get('nextPageCursor'):
         raise ValueError('Incomplete position response')
     return scoped(result, symbol)
@@ -65,7 +65,7 @@ async def detail(
     key = 'orderId' if order_id else 'orderLinkId'
     value = order_id or client_id
     query = {
-        'category': 'linear',
+        'category': category(symbol),
         'symbol': symbol,
         'orderFilter': 'StopOrder' if algo else 'Order',
         key: value,
@@ -153,13 +153,13 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
         page = await api.get(
             'execution/list',
             symbol=req.symbol,
-            category='linear',
+            category=category(req.symbol),
             limit=recent_limit(req.limit, 100),
         )
         keys = FILL
     else:
         params: Row = {
-            'category': 'linear',
+            'category': category(req.symbol),
             'symbol': req.symbol,
             'limit': recent_limit(req.limit, 50),
             'openOnly': 0,

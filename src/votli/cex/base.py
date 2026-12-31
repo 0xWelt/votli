@@ -314,7 +314,7 @@ class Perpetual(CEX):
         if isinstance(request, m.GetCandles):
             return series(
                 request, await self._candles(request.symbol, request.interval, request.limit)
-            ) | {'quoteUnit': spec.quote}
+            ) | {'quoteUnit': spec.quote, **({'baseUnit': spec.base} if spec.inverse else {})}
         price, timestamp = await self._reference(
             request.symbol, index=isinstance(request, m.GetIndexPrice)
         )

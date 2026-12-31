@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from votli import models as m
 from votli.cex.bybit import market, read
-from votli.cex.bybit.client import ORIGIN, Client
+from votli.cex.bybit.client import ORIGIN, Client, category
 from votli.cex.common import Row, number, positive, side
 from votli.cex.orders import Ack, Leg, Orders
 from votli.cex.rest import Call, identifier, one, row, rows, text
@@ -118,7 +118,10 @@ def rejected(code: object) -> Ack:
 
 
 def receipt(leg: Leg, result: Row, code: object, symbol: str) -> Ack:
-    if result.get('category', 'linear') != 'linear' or result.get('symbol', symbol) != symbol:
+    if (
+        result.get('category', category(symbol)) != category(symbol)
+        or result.get('symbol', symbol) != symbol
+    ):
         return Ack()
     if (leg.order_id and result.get('orderId') != leg.order_id) or (
         leg.client_id and result.get('orderLinkId') != leg.client_id
@@ -182,7 +185,9 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
                 }
         else:
             raise UnsupportedError(req.operation)
-        self.call = Call('/v5/' + path, method='POST', payload={'category': 'linear'} | payload)
+        self.call = Call(
+            '/v5/' + path, method='POST', payload={'category': category(self.symbol)} | payload
+        )
 
     def preview(self, terms: Row) -> Row:
         plan = super().preview(terms)

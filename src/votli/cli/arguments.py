@@ -88,7 +88,7 @@ HELP = {
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
-    'asset': '按现货资产筛选，如 BTC',
+    'asset': '选择账户资产，如 BTC',
     'unit': '原生数量单位，详见 vt capabilities',
     'side': 'buy 买入，sell 卖出',
     'order_kind': '必选。按合约全撤普通单、策略单、独立触发单或所有类型，以 cancelAllKinds 为准',
@@ -188,6 +188,8 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
 
 
 def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
+    if model is m.GetBalance and name == 'asset':
+        return caps.balance_asset_required
     if not caps.supports(model):
         return False
     if model is m.PlaceTrailingStop:
@@ -234,6 +236,8 @@ def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) ->
 
 def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
+    if name == 'margin_mode' and caps.native_margin_only:
+        hint = 'native，使用该产品唯一原生保证金账户，不切换模式'
     if model is m.PlaceOrder and name == 'leverage':
         hint = '开仓必填正整数杠杆，平仓省略'
     if model is s.PlaceOrder and name == 'unit':

@@ -7,7 +7,7 @@ from uuid import uuid4
 from votli import models as m
 from votli.cex.common import Row, number, positive
 from votli.cex.gate import market, read
-from votli.cex.gate.client import ORIGIN, PREFIX, Client
+from votli.cex.gate.client import ORIGIN, Client, prefix
 from votli.cex.orders import Ack, Leg, Orders
 from votli.cex.rest import Call, one, row, rows, text
 from votli.cex.runtime import UnsupportedError
@@ -217,7 +217,7 @@ class GateOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
 
     async def prepare(self) -> None:
         req = self.req
-        self.api = Client()
+        self.api = Client(inverse=self.symbol == 'BTC_USD')
         mode = await read.account(self.api)
         if mode.get('position_mode') != ('single' if req.one_way else 'dual') or mode.get(
             'in_dual_mode', not req.one_way
@@ -262,13 +262,15 @@ class GateOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
         ):
             raise ValueError('Unexpected Gate trailing stop')
         self.call = Call(
-            PREFIX + 'autoorder/v1/trail/stop', method='POST', payload={'id': int(req.algo_id)}
+            prefix(self.symbol) + 'autoorder/v1/trail/stop',
+            method='POST',
+            payload={'id': int(req.algo_id)},
         )
 
     def amend_call(self, req: m.AmendOrder | m.AmendBatchOrders, targets: list[Row]) -> Call:
         if isinstance(req, m.AmendOrder):
             return Call(
-                PREFIX + 'orders/' + req.order_id,
+                prefix(self.symbol) + 'orders/' + req.order_id,
                 method='PUT',
                 payload=amend_order(targets[0], self.items[0]),
             )
@@ -276,7 +278,7 @@ class GateOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
             {'order_id': int(text(i.order_id))} | amend_order(target, i)
             for i, target in zip(self.items, targets, strict=True)
         ]
-        return Call(PREFIX + 'batch_amend_orders', method='POST', payload=changes)
+        return Call(prefix(self.symbol) + 'batch_amend_orders', method='POST', payload=changes)
 
     def request(self, targets: list[Row]) -> Call:
         req = self.req
@@ -285,24 +287,30 @@ class GateOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
             batch = isinstance(req, m.PlaceBatchOrders)
             data = [order(req, i) for i in self.items]
             return Call(
-                PREFIX + ('batch_orders' if batch else 'orders'),
+                prefix(self.symbol) + ('batch_orders' if batch else 'orders'),
                 method='POST',
                 payload=data if batch else data[0],
             )
         if isinstance(req, m.PlaceAlgoOrder):
             if isinstance(req, m.AmendAlgoOrder):
                 return Call(
-                    PREFIX + 'price_orders/amend/' + req.algo_id,
+                    prefix(self.symbol) + 'price_orders/amend/' + req.algo_id,
                     method='PUT',
                     payload=amend_plan(req, targets[0], leg),
                 )
-            return Call(PREFIX + 'price_orders', method='POST', payload=plan(req, leg))
+            return Call(prefix(self.symbol) + 'price_orders', method='POST', payload=plan(req, leg))
         if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
             return self.amend_call(req, targets)
         if isinstance(req, m.CancelOrder) and len(self.items) > 1:
-            return Call(PREFIX + 'batch_cancel_orders', method='POST', payload=list(req.order_ids))
+            return Call(
+                prefix(self.symbol) + 'batch_cancel_orders',
+                method='POST',
+                payload=list(req.order_ids),
+            )
         return Call(
-            PREFIX + ('price_orders/' if self.algo else 'orders/') + text(leg.order_id),
+            prefix(self.symbol)
+            + ('price_orders/' if self.algo else 'orders/')
+            + text(leg.order_id),
             method='DELETE',
         )
 

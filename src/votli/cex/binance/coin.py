@@ -1,0 +1,383 @@
+"""COIN-M contracts. Keep dapi symbols, face values, collateral and identifiers intact."""
+
+import re
+import time
+from functools import partial
+from typing import TYPE_CHECKING
+
+from votli import models as m
+from votli.cex.base import Perpetual
+from votli.cex.binance import client as api
+from votli.cex.binance import fields, market, receipt
+from votli.cex.binance.adapter import Binance
+from votli.cex.binance.fees import fees
+from votli.cex.candles import arrays, base_turnover
+from votli.cex.common import Row, number, positive
+from votli.cex.funding import entry
+from votli.cex.interest import observation
+from votli.cex.orders import Ack, Orders
+from votli.cex.products import native_contract
+from votli.cex.rest import credential, decimal_string, one, recent_limit, text
+from votli.cex.runtime import UnsupportedError, emit
+from votli.envfile import BinanceAuth
+
+
+if TYPE_CHECKING:
+    from decimal import Decimal
+
+
+def normalize(symbol: str) -> str:
+    if not re.fullmatch('[A-Z0-9]{1,24}USD_PERP', symbol):
+        raise ValueError('Expected a native Binance COIN-M perpetual')
+    return symbol
+
+
+def parse(item: Row) -> m.Instrument:
+    symbol = normalize(text(item.get('symbol')))
+    pair = symbol.partition('_')[0]
+    base = pair[:-3]
+    if (
+        item.get('pair') != pair
+        or item.get('baseAsset') != base
+        or item.get('marginAsset') != base
+        or item.get('quoteAsset') != 'USD'
+        or item.get('contractType') != 'PERPETUAL'
+        or item.get('contractStatus') != 'TRADING'
+        or not fields.milliseconds(item.get('onboardDate'))
+        <= time.time_ns() // 1_000_000
+        < fields.milliseconds(item.get('deliveryDate'))
+    ):
+        raise ValueError('Wrong or unavailable COIN-M contract')
+    filters = api.rows(item.get('filters'))
+
+    def rules(key: str) -> Row:
+        return one([i for i in filters if i.get('filterType') == key])
+
+    lot = rules('LOT_SIZE')
+    size = rules('MARKET_LOT_SIZE')
+    return m.Instrument(
+        venue='binance',
+        product='coin_perpetual',
+        symbol=symbol,
+        base=base,
+        quote='USD',
+        settle=base,
+        quantity_unit=m.QuantityUnit.CONTRACT,
+        contract_size=positive(decimal_string(item.get('contractSize'))),
+        inverse=True,
+        contract_value_currency='USD',
+        price_tick=positive(rules('PRICE_FILTER').get('tickSize')),
+        minimum=positive(lot.get('minQty')),
+        step=positive(lot.get('stepSize')),
+        limit_max=positive(lot.get('maxQty')),
+        market_step=positive(size.get('stepSize')),
+        market_min=positive(size.get('minQty')),
+        market_max=positive(size.get('maxQty')),
+    )
+
+
+async def instruments() -> list[Row]:
+    return api.rows(api.row(await api.get(api.CM_INFO)).get('symbols'))
+
+
+async def info(symbol: str) -> Row:
+    return one([i for i in await instruments() if i.get('symbol') == symbol])
+
+
+async def instrument(symbol: str) -> m.Instrument:
+    return parse(await info(symbol))
+
+
+async def quote(endpoint: api.Endpoint, symbol: str) -> Row:
+    return one(api.rows(await api.get(endpoint, symbol=symbol), symbol))
+
+
+async def ticker(symbol: str) -> Row:
+    tick = await quote(api.CM_PRICE, symbol)
+    mark = await quote(api.CM_MARK, symbol)
+    return {
+        'lastPrice': text(tick.get('price')),
+        'markPrice': text(mark.get('markPrice')),
+        'indexPrice': text(mark.get('indexPrice')),
+        'timestamp': fields.milliseconds(tick.get('time')),
+        'markTime': fields.milliseconds(mark.get('time')),
+    }
+
+
+async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    item = await quote(api.CM_MARK, symbol)
+    return item.get('indexPrice' if index else 'markPrice'), item.get('time')
+
+
+async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+    return base_turnover(
+        arrays(
+            await api.get(
+                api.CM_BARS, symbol=symbol, interval=market.INTERVALS[interval], limit=limit
+            ),
+            quote_at=7,
+        )
+    )
+
+
+async def interest(symbol: str) -> Row:
+    data = api.row(await api.get(api.CM_OPEN_INTEREST, symbol=symbol), symbol)
+    return observation(symbol, data.get('symbol'), data.get('openInterest'), data.get('time'))
+
+
+async def funding(symbol: str, limit: int | None) -> list[Row]:
+    if limit is None:
+        item = await quote(api.CM_MARK, symbol)
+        return [
+            entry(
+                item.get('lastFundingRate'),
+                item.get('nextFundingTime'),
+                'lastFundingRate',
+                kind='latest',
+            )
+        ]
+    items = api.rows(await api.get(api.CM_FUNDING, symbol=symbol, limit=limit), symbol)
+    return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in items]
+
+
+def credentials() -> BinanceAuth:
+    return BinanceAuth(*credential('binance'))
+
+
+async def positions(auth: BinanceAuth, symbol: str) -> list[Row]:
+    pair = symbol.partition('_')[0]
+    items = api.rows(await api.get(api.CM_POSITIONS, auth, pair=pair))
+    if any(text(i.get('symbol')).partition('_')[0] != pair for i in items):
+        raise ValueError('COIN-M position pair mismatch')
+    selected = [i for i in items if i['symbol'] == symbol]
+    if any(i.get('marginAsset', pair[:-3]) != pair[:-3] for i in selected):
+        raise ValueError('COIN-M settlement mismatch')
+    return selected
+
+
+async def detail(auth: BinanceAuth, symbol: str, oid: str | None, client: str | None = None) -> Row:
+    keys = {'order_id': oid} if oid else {'orig_client_order_id': client}
+    item = api.row(await api.get(api.CM_ORDER, auth, symbol=symbol, **keys), symbol)
+    if (oid and str(item.get('orderId')) != oid) or (
+        client and item.get('clientOrderId') != client
+    ):
+        raise ValueError('COIN-M order reference mismatch')
+    return item
+
+
+async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
+    if isinstance(req, m.GetBalance):
+        data = api.rows(await api.get(api.CM_BALANCE, auth))
+        return {'data': [fields.balance(one([i for i in data if i.get('asset') == req.asset]))]}
+    if isinstance(req, m.GetPositions):
+        data = await positions(auth, req.symbol)
+        return {
+            'data': [
+                fields.position(i, settle=req.symbol.split('USD_')[0])
+                | {'marginType': i.get('marginType')}
+                for i in data
+            ]
+        }
+    if isinstance(req, m.GetOrder):
+        item = await detail(auth, req.symbol, req.order_id, req.client_id)
+        return {'data': [fields.order(item)]}
+    if isinstance(req, m.GetFills):
+        limit = recent_limit(req.limit, 1000)
+        items = api.rows(
+            await api.get(api.CM_FILLS, auth, symbol=req.symbol, limit=limit), req.symbol
+        )
+        return {
+            'data': [fields.execution(i) for i in items],
+            'possiblyTruncated': len(items) >= limit,
+        }
+    if isinstance(req, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
+        limit = recent_limit(req.limit, 100)
+        if isinstance(req, m.GetOpenOrders):
+            items = api.rows(await api.get(api.CM_PENDING, auth, symbol=req.symbol), req.symbol)
+            result: Row = {
+                'data': [fields.order(i) for i in items[:limit]],
+                'possiblyTruncated': len(items) > limit,
+            }
+            if req.ordinary_only:
+                return result
+        else:
+            result = {}
+        algos = api.rows(await api.get(api.CM_ALGOS, auth, symbol=req.symbol), req.symbol)
+        result['algos' if isinstance(req, m.GetOpenOrders) else 'data'] = [
+            fields.order(i, strategy=True) for i in algos[:limit]
+        ]
+        result['possiblyTruncated'] = bool(result.get('possiblyTruncated')) or len(algos) > limit
+        return result
+    raise UnsupportedError(req.operation)
+
+
+class CoinOrders(Orders):
+    venue = 'binance'
+    product = 'coin_perpetual'
+    instrument = staticmethod(instrument)
+    ticker = staticmethod(ticker)
+    auth: BinanceAuth
+    params: Row
+    endpoint: api.Endpoint
+
+    def build(self, req: m.PlaceOrder) -> Row:
+        data: Row = {
+            'symbol': self.symbol,
+            'side': req.side.upper(),
+            'type': req.order_type.upper(),
+            'position_side': 'BOTH' if req.one_way else req.position_side.upper(),
+            'new_client_order_id': self.items[0].client_id,
+            'quantity': req.quantity,
+        }
+        if req.price:
+            data.update(price=req.price, time_in_force='GTX' if req.post_only else req.tif.upper())
+        if req.one_way and req.action == 'close':
+            data['reduce_only'] = 'true'
+        return data
+
+    async def check(self) -> Row:
+        data = await info(self.symbol)
+        spec = type(self).parse_rules(data)
+        tick = await type(self).ticker(self.symbol)
+        terms = self.check_terms(spec, tick)
+        self.checked = spec
+        self.mark = positive(tick['markPrice'])
+        if isinstance(self.req, m.PlaceOrder):
+            self.params = self.build(self.req)
+            self.check_rules(self.req, data)
+        return terms
+
+    async def prepare(self) -> None:
+        self.auth = credentials()
+        req = self.req
+        config = api.row(await api.get(api.CM_ACCOUNT, self.auth))
+        mode = api.row(await api.get(api.CM_MODE, self.auth))
+        if config.get('canTrade') is not True or mode.get('dualSidePosition') is not (
+            not req.one_way
+        ):
+            raise ValueError('Check COIN-M trading access and position mode')
+        if isinstance(req, m.CancelOrder):
+            oid = req.order_ids[0]
+            item = await detail(self.auth, self.symbol, oid)
+            if item.get('status') not in ('NEW', 'PARTIALLY_FILLED') or item.get(
+                'positionSide'
+            ) not in (('BOTH',) if req.one_way else ('LONG', 'SHORT')):
+                raise ValueError('Expected one active COIN-M order in the requested mode')
+            self.endpoint = api.CM_CANCEL
+            self.params = {'symbol': self.symbol, 'order_id': oid}
+            return
+        if not isinstance(req, m.PlaceOrder):
+            raise UnsupportedError(req.operation)
+        self.endpoint = api.CM_PLACE
+        items = await positions(self.auth, self.symbol)
+        active = one([i for i in items if i.get('positionSide') == self.params['position_side']])
+        if active.get('marginType') != req.margin_mode:
+            raise ValueError('COIN-M margin type mismatch')
+        amount = text(active.get('positionAmt'))
+        qty = number(amount.removeprefix('-'))
+        if qty and amount.startswith('-') != (req.position_side == 'short'):
+            raise ValueError('Opposite position')
+        if req.action == 'close' and positive(req.quantity) > qty:
+            raise ValueError('Insufficient position')
+        data = await info(self.symbol)
+        if type(self).parse_rules(data) != self.checked:
+            raise ValueError('COIN-M instrument changed')
+        self.check_rules(req, data)
+
+    checked: m.Instrument
+    mark: Decimal
+
+    def check_rules(self, req: m.PlaceOrder, data: Row) -> None:
+        order_types, tif = data.get('orderTypes'), data.get('timeInForce')
+        if not isinstance(order_types, list) or self.params['type'] not in order_types:
+            raise ValueError('Unsupported COIN-M order type')
+        if req.price:
+            if not isinstance(tif, list) or self.params['time_in_force'] not in tif:
+                raise ValueError('Unsupported COIN-M execution policy')
+            filters = api.rows(data.get('filters'))
+            price = one([i for i in filters if i.get('filterType') == 'PRICE_FILTER'])
+            bands = [i for i in filters if i.get('filterType') == 'PERCENT_PRICE']
+            if bands:
+                band = one(bands)
+                upper, lower = (
+                    positive(band.get('multiplierUp')),
+                    positive(band.get('multiplierDown')),
+                )
+                px = positive(req.price)
+                if (
+                    not lower <= 1 <= upper
+                    or (req.side == 'buy' and px > self.mark * upper)
+                    or (req.side == 'sell' and px < self.mark * lower)
+                ):
+                    raise ValueError('Price outside COIN-M mark price limits')
+            market.grid(
+                req.price, price.get('minPrice'), price.get('maxPrice'), price.get('tickSize')
+            )
+
+    parse_rules = staticmethod(parse)
+
+    async def send(self) -> list[Ack]:
+        res = await api.request(self.endpoint, self.auth, **self.params)
+        raw = api.row(res.data)
+        if receipt.rejected(raw, res.status):
+            return [Ack('rejected', code=str(raw['code']))]
+        if res.status != 200 or raw.get('symbol') != self.symbol:
+            return []
+        oid = fields.identifier(raw.get('orderId'))
+        if self.endpoint == api.CM_CANCEL:
+            if oid != self.items[0].order_id or raw.get('status') != 'CANCELED':
+                return []
+        elif raw.get('clientOrderId') != self.items[0].client_id or any(
+            raw.get(k) != self.params[v]
+            for k, v in [('positionSide', 'position_side'), ('side', 'side'), ('type', 'type')]
+        ):
+            return []
+        return [Ack('accepted', oid)]
+
+
+class BinanceInverse(Perpetual):
+    name = 'binance'
+    validate_client_id = staticmethod(fields.client_id)
+    _fees = staticmethod(fees)
+    product = 'coin_perpetual'
+    capabilities = native_contract(Binance.capabilities, inverse=True)
+    _instrument = staticmethod(instrument)
+    _instruments = staticmethod(instruments)
+    _parse_instrument = staticmethod(parse)
+    _reference = staticmethod(reference)
+    _candles = staticmethod(candles)
+    _funding = staticmethod(funding)
+    _interest = staticmethod(interest)
+    _book = staticmethod(partial(market.book, coin=True))
+    _trades = staticmethod(partial(market.trades, coin=True))
+
+    @classmethod
+    def normalize_symbol(cls, symbol: str) -> str:
+        return normalize(symbol)
+
+    @staticmethod
+    async def _permissions() -> int:
+        auth = credentials()
+        data = api.row(await api.get(api.CM_ACCOUNT, auth))
+        mode = api.row(await api.get(api.CM_MODE, auth))
+        emit(
+            venue='binance',
+            authenticated=True,
+            canTrade=fields.flag(data.get('canTrade')),
+            posMode='long_short_mode' if fields.flag(mode.get('dualSidePosition')) else 'net_mode',
+        )
+        return 0
+
+    @classmethod
+    async def _read(cls, args: m.ReadRequest) -> int:
+        if isinstance(args, m.GetTicker):
+            await cls._instrument(args.symbol)
+            result = {'data': [await ticker(args.symbol)]}
+        else:
+            result = await query(credentials(), args)
+        emit(venue='binance', action=args.operation, instId=getattr(args, 'symbol', None), **result)
+        return 0
+
+    @classmethod
+    async def _write(cls, args: m.WriteRequest) -> int:
+        return await CoinOrders(args).run()

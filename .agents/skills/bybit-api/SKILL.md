@@ -38,3 +38,5 @@ Check category and symbol when reading [fee rates](https://bybit-exchange.github
 [Add or reduce margin](https://bybit-exchange.github.io/docs/v5/position/manual-add-margin) uses a signed delta at most four decimals and an explicit position index. Check positionIM.
 
 For USDC perpetuals use category `linear`, the native `PERP` suffix and a matching `settleCoin`. Verify the current [position-mode table](https://bybit-exchange.github.io/docs/v5/position/position-mode).
+
+Use `category=inverse` consistently from [instrument lookup](https://bybit-exchange.github.io/docs/v5/market/instrument) through receipts. For inverse [klines](https://bybit-exchange.github.io/docs/v5/market/kline) turnover is in the base coin. Do not label that amount as USD.

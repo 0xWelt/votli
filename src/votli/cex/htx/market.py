@@ -80,19 +80,22 @@ async def instrument(symbol: str) -> m.Instrument:
 async def quotes(path: str, symbol: str, *, spot: bool = False, **params: object) -> Row:
     if spot:
         return await public('/market/' + path, spot=True, symbol=symbol.lower(), **params)
-    return await public(MARKET + path, spot=False, contract_code=symbol, **params)
+    prefix = '/swap-ex/market/' if symbol.endswith('-USD') else MARKET
+    return await public(prefix + path, spot=False, contract_code=symbol, **params)
 
 
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
+    coin = symbol.endswith('-USD')
     if index:
-        item = one(
-            rows((await public('/linear-swap-api/v1/swap_index', contract_code=symbol)).get('data'))
-        )
+        route = '/swap-api/v1/swap_index' if coin else '/linear-swap-api/v1/swap_index'
+        item = one(rows((await public(route, contract_code=symbol)).get('data')))
         if item.get('contract_code') != symbol:
             raise ValueError('Index symbol mismatch')
         return decimal_string(item.get('index_price')), item.get('index_ts')
     raw = await public(
-        '/index/market/history/linear_swap_mark_price_kline',
+        '/index/market/history/swap_mark_price_kline'
+        if coin
+        else '/index/market/history/linear_swap_mark_price_kline',
         contract_code=symbol,
         period='1min',
         size=1,
@@ -158,6 +161,14 @@ async def candles(symbol: str, interval: str, limit: int, *, spot: bool = False)
         'amount' if spot else 'vol',
         'vol' if spot else 'trade_turnover',
     )
+    if not spot and symbol.endswith('-USD'):
+        return [
+            candle(
+                [str(i.get('id')) + '000', *[decimal_string(i.get(k)) for k in keys[:5]]],
+                quote_at=None,
+            )
+            for i in rows(raw.get('data'))
+        ]
     return [
         candle([str(i.get('id')) + '000', *[decimal_string(i.get(k)) for k in keys]])
         for i in rows(raw.get('data'))

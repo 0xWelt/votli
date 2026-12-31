@@ -44,6 +44,12 @@ Use the exchange order txid for a single cancellation. Numeric user references c
 
 Use `vt --product usdc_perpetual capabilities` to select a venue. Keep `--venue VENUE --product usdc_perpetual` on every exchange operation. For BTC, the native pairs are Binance `BTCUSDC`, Bitget and Bybit `BTCPERP` (all `--unit base`), MEXC `BTC_USDC` and KuCoin `XBTUSDCM` (both `--unit contract`). Always check instrument metadata before trading. Only use the operations shown for this product. KuCoin entries require leverage. USDT authorization does not extend to USDC. Verify the settlement asset in the result.
 
+### Coin-margined perpetuals
+
+Run `vt --product coin_perpetual capabilities` first. Keep `--product coin_perpetual` on each command. Use `--unit contract` and check `contract_size` and `contract_value_currency` on the exact instrument. For these inverse contracts the face value is in USD and the settlement asset is the base coin. Never multiply the face value by a USD price. Check the reported units of turnover and open interest. Use `account get-balance --asset BTC` or the actual settlement coin, including `XBT` on KuCoin.
+
+BTC symbols are OKX `BTC-USD-SWAP`, Binance `BTCUSD_PERP`, Bybit `BTCUSD`, MEXC and Gate `BTC_USD`, KuCoin `XBTUSDM` and HTX `BTC-USD`. Gate currently covers only this inverse contract. For HTX use hedge mode and `--margin-mode native` with a limit price. This uses the current contract account leverage. Give a limit price for each attached trigger. An HTX public check cannot verify the account's order ceiling. No product selection authorizes a margin adjustment or trade.
+
 ## Confirm perpetual intent
 
 Separate public data, authorized private reads, offline previews and explicitly approved live actions. Confirm venue, symbol, side, position side, margin mode, order type, quantity, unit, prices and protection. Never carry credentials, IDs, quantities or approval between venues.
