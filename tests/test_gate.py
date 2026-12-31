@@ -55,8 +55,10 @@ ORDER: Row = {
     'status': 'open',
     'price': '2010',
     'is_reduce_only': False,
+    'is_close': False,
 }
 PLAN: Row = {
+    'order_type': 'plan-close-short-position',
     'initial': {
         'contract': SYMBOL,
         'amount': '1.2',
@@ -223,3 +225,250 @@ def test_paginated_history(api: Wire, capsys: pytest.CaptureFixture[str]) -> Non
     assert len(json.loads(capsys.readouterr().out)['data']) == 101
     assert api.params(1) == api.params(0) | {'offset': ['100']}
     assert run(PREFIX + 'account get-bills' + SUFFIX, '') == 1
+
+
+DIRECTION = SUFFIX + ' --position-side short --margin-mode cross --unit contract'
+OPEN = PREFIX + 'trade place-order' + DIRECTION + ' --side sell --quantity 1.5 --order-type market'
+BATCH = (
+    PREFIX
+    + 'trade place-batch-orders'
+    + DIRECTION
+    + ' --side sell --order 2010 1.5 --order 2020 1.7'
+)
+STOP = PREFIX + 'trade place-algo-order' + DIRECTION + ' --quantity 1.5 --sl 2100 --sl-type mark'
+AMEND = PREFIX + 'trade amend-order' + SUFFIX + ' --order-id 123 --quantity 1.1 --price 2000'
+CANCEL = PREFIX + 'trade cancel-order' + SUFFIX + ' --order-ids 123'
+SHORT = [POS]
+LONG = [POS | {'mode': 'dual_long', 'size': '4.1'}]
+
+
+@pytest.fixture
+def ready(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
+    from votli.cex.gate.trade import GateOrders
+
+    ids = iter(['t-client.1', 't-client.2'])
+    monkeypatch.setattr(GateOrders, 'new_id', staticmethod(lambda: next(ids)))
+    api.login()
+    api.reply(PRODUCT, [TICKER], ACCOUNT)
+    return api
+
+
+@pytest.mark.parametrize(
+    ('pos', 'side', 'quantity', 'effect'),
+    [
+        ('short', 'sell', '-1.5', 'open'),
+        ('long', 'buy', '1.5', 'open'),
+        ('short', 'buy', '1.5', 'close'),
+        ('long', 'sell', '-1.5', 'close'),
+    ],
+)
+def test_signed_contract_sizing(
+    ready: Wire, capsys: pytest.CaptureFixture[str], pos: str, side: str, quantity: str, effect: str
+) -> None:
+    ready.reply(
+        SHORT if pos == 'short' else LONG,
+        transport.Response(
+            201,
+            json.dumps(
+                ORDER | {'size': quantity, 'price': '0', 'is_reduce_only': effect == 'close'}
+            ).encode(),
+        ),
+    )
+    assert run(OPEN.replace('short', pos).replace('sell', side)) == 0
+    assert json.loads(capsys.readouterr().out)['effect'] == effect
+    assert [c[0] for c in ready.calls] == ['GET'] * 4 + ['POST']
+    verify_signature(ready.calls[-1])
+    assert ready.body() == {
+        'contract': SYMBOL,
+        'size': quantity,
+        'text': 't-client.1',
+        'price': '0',
+        'tif': 'ioc',
+        'reduce_only': effect == 'close',
+    }
+
+
+def test_no_emulated_stops(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    for cmd, cap in (
+        (STOP + ' --tp 1800', 'oco'),
+        (OPEN + ' --sl-pct 8', 'dynamic_protection'),
+        (BATCH + ' --order 2100 1' * 9, 'batch_limit'),
+        (CANCEL + ' ' + ' '.join(str(i) for i in range(1, 21)), 'cancel_limit'),
+    ):
+        assert run(cmd) == 3
+        assert json.loads(capsys.readouterr().out)['error']['capability'] == cap
+    assert not api.calls
+
+
+def test_fixed_attach(ready: Wire) -> None:
+    ready.reply(SHORT, ORDER)
+    assert run(OPEN.replace('market', 'limit --price 2010') + ' --tp 1800 --sl 2200') == 0
+    assert ready.body()['tif'] == 'gtc'
+    assert ready.body()['tpsl_tp_trigger_price'] == '1800'
+    assert ready.body()['tpsl_sl_trigger_price'] == '2200'
+
+
+@pytest.mark.parametrize(
+    ('row', 'status'),
+    [
+        (ORDER | {'succeeded': True, 'text': 't-client.2', 'id': 124}, 0),
+        ({'succeeded': False, 'label': 'INSUFFICIENT_AVAILABLE'}, 5),
+        (ORDER | {'succeeded': True}, 6),
+        (ORDER | {'succeeded': True, 'text': 't-client.2'}, 6),
+        ({'succeeded': 'true'}, 6),
+    ],
+)
+def test_native_batch(ready: Wire, row: Row, status: int) -> None:
+    ready.reply(SHORT, [ORDER | {'succeeded': True}, row])
+    assert run(BATCH + ' 1800 2200') == status
+    assert ready.calls[-1][1].endswith('/batch_orders')
+    assert [c[0] for c in ready.calls].count('POST') == 1
+    payload = json.loads(ready.calls[-1][3])
+    assert payload[1]['size'] == '-1.7'
+    assert payload[1]['tpsl_sl_trigger_price'] == '2200'
+
+
+@pytest.mark.parametrize(
+    ('pos', 'kind', 'price', 'rule'),
+    [
+        ('short', 'sl', '2100', 1),
+        ('long', 'tp', '2100', 1),
+        ('short', 'tp', '1900', 2),
+        ('long', 'sl', '1900', 2),
+    ],
+)
+def test_native_triggers(
+    ready: Wire, capsys: pytest.CaptureFixture[str], pos: str, kind: str, price: str, rule: int
+) -> None:
+    ready.reply(
+        LONG if pos == 'long' else SHORT, transport.Response(201, b'{"id_string":"321","id":321}')
+    )
+    assert run(STOP.replace('short', pos).replace('--sl', '--' + kind).replace('2100', price)) == 0
+    result = json.loads(capsys.readouterr().out)['results'][0]
+    assert (
+        result['lookup'] == f'vt --venue gate trade get-algo-order --symbol {SYMBOL} --algo-id 321'
+    )
+    assert ready.body() == {
+        'initial': {
+            'contract': SYMBOL,
+            'amount': '-1.5' if pos == 'long' else '1.5',
+            'price': '0',
+            'tif': 'ioc',
+            'reduce_only': True,
+        },
+        'trigger': {'price': price, 'price_type': 1, 'rule': rule, 'strategy_type': 0},
+        'order_type': f'plan-close-{pos}-position',
+    }
+
+
+def test_amend_trigger(ready: Wire) -> None:
+    ready.reply(SHORT, PLAN, {'id': 123})
+    assert run(STOP.replace('place-algo', 'amend-algo') + ' --algo-id 123') == 0
+    assert ready.calls[-1][0] == 'PUT'
+    assert ready.calls[-1][1].endswith('/price_orders/amend/123')
+    assert ready.body() == {
+        'order_id': 123,
+        'amount': '1.5',
+        'trigger_price': '2100',
+        'price_type': 1,
+    }
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'order_type': 'plan-close-long-position'},
+        {'trigger': {'rule': 2, 'strategy_type': 0}},
+        {'status': 'finished'},
+    ],
+)
+def test_no_retarget(ready: Wire, change: Row) -> None:
+    ready.reply(SHORT, PLAN | change)
+    assert run(STOP.replace('place-algo', 'amend-algo') + ' --algo-id 123') == 1
+    assert all(c[0] == 'GET' for c in ready.calls)
+
+
+def test_amend_total_size(ready: Wire) -> None:
+    ready.reply(ORDER | {'left': '-1.1'}, ORDER | {'size': '-1.1', 'price': '2000'})
+    assert run(AMEND) == 0
+    assert ready.calls[-1][0] == 'PUT'
+    assert ready.body() == {'price': '2000', 'size': '-1.1'}
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'left': '-0.4'},
+        {'is_close': True},
+        {'size': '-1', 'left': '-1', 'is_reduce_only': True},
+        {'contract': 'BTC_USDT'},
+        {'id': 234},
+    ],
+)
+def test_no_implicit_cancel(ready: Wire, change: Row) -> None:
+    ready.reply(ORDER | change)
+    assert run(AMEND) == 1
+    assert all(c[0] == 'GET' for c in ready.calls)
+
+
+@pytest.mark.parametrize('algo', [True, False])
+def test_targeted_cancel(ready: Wire, *, algo: bool) -> None:
+    detail = PLAN if algo else ORDER
+    ready.reply(detail, detail | {'status': 'finished', 'finish_as': 'cancelled'})
+    assert (
+        run(PREFIX + 'trade cancel-algo-order' + SUFFIX + ' --algo-id 123' if algo else CANCEL) == 0
+    )
+    assert ready.calls[-1][0] == 'DELETE'
+    assert ready.calls[-1][1].endswith('/price_orders/123' if algo else '/orders/123')
+
+
+def test_multiple_cancel(ready: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    ready.reply(
+        ORDER,
+        ORDER | {'id': 234},
+        [{'id': '234', 'succeeded': False}, {'id': '123', 'succeeded': True}],
+    )
+    assert run(CANCEL + ' 234') == 5
+    assert [i['status'] for i in json.loads(capsys.readouterr().out)['results']] == [
+        'accepted',
+        'rejected',
+    ]
+    assert ready.calls[-1][1].endswith('/batch_cancel_orders')
+    assert json.loads(ready.calls[-1][3]) == ['123', '234']
+
+
+@pytest.mark.parametrize(
+    'change',
+    [{'mode': 'dual_long'}, {'size': '-0.5'}, {'size': '1.5'}, {'pos_margin_mode': 'isolated'}],
+)
+def test_no_excess_reduction(ready: Wire, change: Row) -> None:
+    ready.reply([POS | change])
+    assert run(OPEN.replace('sell', 'buy')) == 1
+    assert all(c[0] == 'GET' for c in ready.calls)
+
+
+def test_no_split_mode(api: Wire) -> None:
+    api.login()
+    api.reply(PRODUCT, [TICKER], ACCOUNT | {'position_mode': 'dual_plus'})
+    assert run(OPEN) == 3
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        (OSError(), 6),
+        (transport.Response(400, b'{"label":"INVALID_ARGUMENT"}'), 4),
+        (transport.Response(503, b'{"label":"INVALID_ARGUMENT"}'), 6),
+        ({'id': 123, 'id_string': '456'}, 6),
+    ],
+)
+def test_trigger_receipt(
+    ready: Wire, capsys: pytest.CaptureFixture[str], reply: object, code: int
+) -> None:
+    ready.reply(SHORT, reply)
+    assert run(STOP) == code
+    assert [c[0] for c in ready.calls].count('POST') == 1
+    result = json.loads(capsys.readouterr().out)['results'][0]
+    if code == 6:
+        assert result['lookup'] == f'vt --venue gate trade get-open-algo-orders --symbol {SYMBOL}'

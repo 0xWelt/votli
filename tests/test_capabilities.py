@@ -20,16 +20,7 @@ if TYPE_CHECKING:
 
 
 MISSING = {
-    'gate': {
-        'place_order',
-        'place_batch_orders',
-        'place_ladder',
-        'amend_order',
-        'cancel_order',
-        'place_algo_order',
-        'amend_algo_order',
-        'cancel_algo_order',
-    },
+    'gate': {'place_ladder'},
     'bitget': {'place_ladder'},
     'okx': set(),
     'binance': {'get_position_history', 'amend_algo_order', 'place_ladder'},
