@@ -291,6 +291,7 @@ class Capabilities(Model):
     split_take_profit: bool = False
     oco: bool = False
     algo_client_lookup: bool = False
+    amend_replaces_order: bool = False
     batch_limit: int = Field(default=0, ge=0)
     cancel_limit: int = Field(default=0, ge=0)
 

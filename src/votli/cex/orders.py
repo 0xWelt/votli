@@ -39,6 +39,8 @@ class Leg:
     client_id: str | None = None
 
     def reference(self, *, algo: bool) -> Row:
+        if self.client_id and self.order_id:
+            return {'previousOrdId': self.order_id, 'clOrdId': self.client_id}
         if self.order_id:
             return {'algoId' if algo else 'ordId': self.order_id}
         if self.client_id:
@@ -263,7 +265,7 @@ class Orders(ABC):
             if ack.status in ('accepted', 'unknown'):
                 prefix = f'vt --venue {self.venue} trade '
                 which = 'algo-' if self.algo else ''
-                oid = leg.order_id or ack.order_id
+                oid = ack.order_id or (None if leg.client_id else leg.order_id)
                 if oid or leg.client_id:
                     option = 'id' if self.algo else 'order-id'
                     flag = option if oid else 'client-id'
