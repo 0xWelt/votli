@@ -333,3 +333,91 @@ def test_htx_id_cancel(
     assert len([m for m, *_ in api.calls if m == 'POST']) == 1
     assert urlsplit(api.calls[-1][1]).path == '/v1/order/orders/batchcancel'
     assert api.body() == {'order-ids': ['123', '456']}
+
+
+@pytest.fixture
+def bitget(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    ids = iter(('fresh1', 'fresh2'))
+    monkeypatch.setattr(SPOT_VENUES['bitget'], 'new_id', staticmethod(lambda: next(ids)))
+    monkeypatch.setattr(SPOT_VENUES['bitget'], 'batch_read_delay', 0)
+    api = Wire(monkeypatch, 'bitget', fx.ORIGINS['bitget'])
+    api.login()
+    api.reply(fx.product('bitget'))
+    return api
+
+
+def working(api: Wire) -> None:
+    for oid in ('123', '456'):
+        api.reply(fx.listing('bitget', fx.record('bitget') | {'orderId': oid, 'force': 'gtc'}))
+
+
+@pytest.mark.parametrize('op', ['place', 'cancel'])
+@pytest.mark.parametrize('case', ['ok', 'partial', 'timeout', 'duplicate'])
+def test_bitget_batch_lists(
+    bitget: Wire, op: str, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if op == 'cancel':
+        working(bitget)
+    a = {'orderId': '123', 'clientOid': 'fresh1'}
+    b = {'orderId': '456', 'clientOid': 'fresh2'}
+    data = {
+        'successList': [a] if case == 'partial' else [b if case == 'ok' else a, a],
+        'failureList': [b | {'errorCode': '40017', 'errorMsg': 'sensitive'}]
+        if case == 'partial'
+        else [],
+    }
+    bitget.reply(TimeoutError() if case == 'timeout' else fx.bitget(data))
+    assert run(batch('bitget', op)) == {'ok': 0, 'partial': 5}.get(case, 6)
+    output = capsys.readouterr().out
+    assert 'sensitive' not in output
+    if case == 'ok':
+        assert [i['ordId'] for i in json.loads(output)['results']] == ['123', '456']
+    assert bitget.body()['batchMode'] == 'single'
+    assert bitget.body()['symbol'] == 'BTCUSDT'
+    assert len([m for m, *_ in bitget.calls if m == 'POST']) == 1
+    assert urlsplit(bitget.calls[-1][1]).path.endswith(
+        '/batch-orders' if op == 'place' else '/batch-cancel-order'
+    )
+
+
+def replace_batch() -> str:
+    return batch('bitget', 'amend').replace('99 -', '99 0.2').replace('456 -', '456 98')
+
+
+@pytest.mark.parametrize('case', ['ok', 'wrong', 'old', 'duplicate', 'failed', 'timeout'])
+def test_bitget_new_references(bitget: Wire, case: str, capsys: pytest.CaptureFixture[str]) -> None:
+    working(bitget)
+    a = {'orderId': '777', 'clientOid': 'fresh1', 'success': 'success'}
+    b = {
+        'orderId': '123' if case == 'old' else '888',
+        'clientOid': 'other' if case == 'wrong' else 'fresh2',
+        'success': 'failure' if case == 'failed' else 'success',
+    }
+    bitget.reply(
+        TimeoutError() if case == 'timeout' else fx.bitget([b if case != 'duplicate' else a, a])
+    )
+    assert run(replace_batch()) == (0 if case == 'ok' else 6)
+    result = json.loads(capsys.readouterr().out)
+    assert result['events'][0]['amendReplacesOrder']
+    first, second = result['results']
+    assert first['originalLookup'].endswith('--order-id 123')
+    assert second['originalLookup'].endswith('--order-id 456')
+    if case == 'ok':
+        assert first['lookup'].endswith('--order-id 777')
+    else:
+        assert second['lookup'].endswith('--client-id fresh2')
+    assert len([m for m, *_ in bitget.calls if m == 'POST']) == 1
+    assert urlsplit(bitget.calls[-1][1]).path.endswith('/batch-cancel-replace-order')
+    body = json.loads(bitget.calls[-1][3])
+    assert body['orderList'][0] == {
+        'symbol': 'BTCUSDT',
+        'orderId': '123',
+        'newClientOid': 'fresh1',
+        'price': '99',
+        'size': '0.2',
+    }
+
+
+def test_replacement_needs_full_terms(bitget: Wire) -> None:
+    assert run(batch('bitget', 'amend')) == 3
+    assert not bitget.calls
