@@ -32,6 +32,7 @@ def freeze(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: END * 1_000_000))
     monkeypatch.setattr('votli.cex.okx.spot.sleep', AsyncMock())
     monkeypatch.setattr(records, 'sleep', AsyncMock())
+    monkeypatch.setattr('votli.cex.bybit.spot.sleep', AsyncMock())
 
 
 def command(venue: str) -> str:
@@ -292,3 +293,79 @@ def test_single_millisecond_saturation() -> None:
     data = [records.my_trade(binance_fill(1, archive.start), archive.symbol)]
     with pytest.raises(ValueError, match='millisecond'):
         asyncio.run(archive.partition(AsyncMock(return_value=data), width=DAY, limit=1))
+
+
+def bybit_fill(key: str) -> Row:
+    return {
+        'symbol': 'BTCUSDT',
+        'orderId': 'order-1',
+        'side': 'Buy',
+        'execId': key,
+        'execTime': str(START),
+        'execFee': '0.001',
+        'feeCurrency': 'BTC',
+        'execPrice': '200',
+        'execQty': '0.5',
+        'execType': 'Trade',
+        'debug': 'sensitive',
+    }
+
+
+def bybit_page(*entries: Row, cursor: str = '', category: str = 'spot') -> Row:
+    return fx.bybit({'category': category, 'list': list(entries), 'nextPageCursor': cursor})
+
+
+def test_bybit_cursors(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = private(monkeypatch, 'bybit')
+    api.reply(bybit_page(bybit_fill('a'), cursor='next%3A1%2B2'), bybit_page(bybit_fill('b')))
+    assert run(command('bybit'), '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['fundingModeVerified'] is False
+    assert 'isLeverage' in report['warning']
+    assert report['source'] == '/v5/execution/list'
+    assert report['count'] == 2
+    assert report['windowField'] == 'execTime'
+    assert [f['tradeId'] for f in report['data']] == ['a', 'b']
+    for f in report['data']:
+        assert f['ordId'] == 'order-1'
+        assert f['feeCurrency'] == 'BTC'
+        assert f['execFee'] == '0.001'
+        assert f['quantityUnit'] == 'base'
+        assert 'debug' not in f
+    assert len(api.calls) == 2
+    query = {
+        'category': ['spot'],
+        'symbol': ['BTCUSDT'],
+        'startTime': [str(START)],
+        'endTime': [str(END - 1)],
+        'limit': ['100'],
+    }
+    assert api.params(0) == query
+    assert api.params(1) == query | {'cursor': ['next:1+2']}
+    for method, url, headers, _ in api.calls:
+        assert method == 'GET'
+        assert urlsplit(url).path == report['source']
+        assert 'X-BAPI-SIGN' in headers
+
+
+@pytest.mark.parametrize(
+    'last',
+    [
+        bybit_page(bybit_fill('a')),
+        bybit_page(bybit_fill('b'), category='linear'),
+        bybit_page(bybit_fill('b'), cursor='abc:1'),
+        bybit_page(bybit_fill('b') | {'symbol': 'ETHUSDT'}),
+        bybit_page(bybit_fill('b') | {'feeCurrency': None}),
+        bybit_page(bybit_fill('b') | {'execTime': str(END)}),
+        bybit_page(bybit_fill('b') | {'execId': ''}),
+        bybit_page(*(bybit_fill(str(i)) for i in range(101))),
+        fx.bybit({'category': 'spot', 'list': []}),
+        TimeoutError(),
+    ],
+)
+def test_bybit_bad_page(monkeypatch: pytest.MonkeyPatch, last: object) -> None:
+    api = private(monkeypatch, 'bybit')
+    api.reply(bybit_page(bybit_fill('a'), cursor='abc%3A1'), last)
+    assert run(command('bybit') + ' --export-dir .', '') == 1
+    assert len(api.calls) == 2
+    assert not list(Path.cwd().glob('vt-*.json'))

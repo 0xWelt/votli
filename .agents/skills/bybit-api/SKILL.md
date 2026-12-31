@@ -9,6 +9,8 @@ description: Use for Bybit V5 cash spot and USDT perpetual orders, market rules,
 
 Use `--venue bybit --product spot`. Confirm `category=spot`, `isLeverage=0` and `marketUnit` for market orders. A unified wallet balance can include borrowing. Verify active and historical records before acting on an asynchronous acknowledgement. [Orders](https://bybit-exchange.github.io/docs/v5/order/create-order) · [Wallet](https://bybit-exchange.github.io/docs/v5/account/wallet-balance)
 
+For [executions](https://bybit-exchange.github.io/docs/v5/order/execution), scope every page to the pair and category. Decode the cursor once before encoding the next request. Keep fills with the same timestamp separate. Verify funding mode on the parent order before reporting unleveraged totals.
+
 ## USDT perpetuals
 
 Follow the [Votli skill](../votli/SKILL.md). Select `--venue bybit`. Use linear USDT perpetual symbols such as BTCUSDT. Use a unified account and an HMAC key. Never request or print credentials. Check capabilities first. Distinguish current orders from conditional orders and recent results from history. Match orderId or orderLinkId exactly. A missing result does not prove an order failed.

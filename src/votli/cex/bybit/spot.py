@@ -1,12 +1,15 @@
 """Bybit V5 spot, restricted to unleveraged orders in the unified account."""
 
+from asyncio import sleep
+
 from votli import models as m
 from votli.cex.bybit import market
 from votli.cex.bybit.client import ORIGIN, Client, get
 from votli.cex.bybit.fees import fees
+from votli.cex.bybit.read import next_cursor
 from votli.cex.bybit.trade import rejected
 from votli.cex.candles import arrays
-from votli.cex.common import Row, positive
+from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack, Leg
 from votli.cex.rest import Call, fields, identifier, one, row, rows, text
 from votli.cex.spot import models as s
@@ -29,6 +32,19 @@ def spot(page: Row) -> list[Row]:
     if page.get('category') != 'spot':
         raise ValueError('Unexpected Bybit category')
     return rows(page.get('list'))
+
+
+def fill(item: Row, symbol: str) -> Row:
+    return records.fill(
+        item,
+        symbol,
+        trade='execId',
+        price='execPrice',
+        qty='execQty',
+        side=text(item.get('side')),
+        validate=identifier,
+        extra='execTime execFee feeCurrency execValue execType isLeverage',
+    )
 
 
 def normalize(item: Row, symbol: str) -> Row:
@@ -58,6 +74,7 @@ class BybitSpot(Spot):
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     _fees = staticmethod(fees)
     capabilities = supported(
+        fill_history=True,
         recent_trades_limit=60,
         book_limit=1000,
         intervals=market.INTERVALS,
@@ -144,19 +161,7 @@ class BybitSpot(Spot):
         params: Row = {'category': 'spot', 'symbol': req.symbol}
         if isinstance(req, m.GetFills):
             page = await self.api.get('execution/list', **params, limit=req.limit)
-            return [
-                records.fill(
-                    i,
-                    req.symbol,
-                    trade='execId',
-                    price='execPrice',
-                    qty='execQty',
-                    side=text(i.get('side')),
-                    validate=identifier,
-                    extra='execTime execFee feeCurrency execValue',
-                )
-                for i in records.scoped(spot(page), req.symbol)
-            ]
+            return [fill(i, req.symbol) for i in records.scoped(spot(page), req.symbol)]
         params['orderFilter'] = 'Order'
         if isinstance(req, m.GetOrder):
             params.update(
@@ -169,6 +174,34 @@ class BybitSpot(Spot):
         if isinstance(req, m.GetOrder) and not data:
             data = records.scoped(spot(await self.api.get('order/history', **params)), req.symbol)
         return [normalize(item, req.symbol) for item in data]
+
+    async def fill_history(self, symbol: str) -> Row:
+        path = 'execution/list'
+        archive = records.FillHistory(symbol, '/v5/' + path, 'execTime')
+        params: Row = {
+            'category': 'spot',
+            'symbol': symbol,
+            'startTime': archive.start,
+            'endTime': archive.end - 1,
+            'limit': 100,
+        }
+        seen: set[str] = set()
+        for _ in range(100):
+            page = await self.api.get(path, **params)
+            items = records.scoped(spot(page), symbol)
+            if len(items) > 100:
+                raise ValueError('Oversized Bybit execution page')
+            for item in items:
+                text(item.get('execType'))
+                text(item.get('feeCurrency'))
+                number(text(item.get('execFee')).removeprefix('-'))
+                archive.add(fill(item, symbol))
+            cursor = next_cursor(page, seen)
+            if not cursor:
+                return archive.report()
+            params['cursor'] = cursor
+            await sleep(0.1)
+        raise ValueError('Bybit execution history page limit reached')
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {

@@ -82,6 +82,17 @@ async def detail(
     return item
 
 
+def next_cursor(page: Row, seen: set[str]) -> str:
+    raw = page.get('nextPageCursor')
+    if raw == '':
+        return ''
+    cursor = unquote(text(raw), errors='strict')
+    if cursor in seen:
+        raise ValueError('Repeated Bybit cursor')
+    seen.add(cursor)
+    return cursor
+
+
 async def history(api: Client, req: m.Archive) -> Row:
     query: Row = {'category': 'linear', 'symbol': req.symbol, 'limit': 100}
     if isinstance(req, m.GetBills):
@@ -108,13 +119,9 @@ async def history(api: Client, req: m.Archive) -> Row:
         else:
             items = scoped(page, req.symbol)
         data.extend(fields(i, keys) for i in items)
-        raw = page.get('nextPageCursor')
-        if raw == '':
+        cursor = next_cursor(page, seen)
+        if not cursor:
             return {'data': data, 'source': path, 'windowDays': 7, 'possiblyTruncated': False}
-        cursor = unquote(text(raw))
-        if cursor in seen:
-            raise ValueError('Repeated Bybit cursor')
-        seen.add(cursor)
         query['cursor'] = cursor
     raise ValueError('Bybit history page limit reached')
 
