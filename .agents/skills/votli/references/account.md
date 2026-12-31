@@ -17,7 +17,7 @@ If the CLI moves, run `vt skill install` to refresh the directory link, then rel
 | `account get-positions` | Match symbol, side, mode, margin and available size. Account for pending closes and active protection. |
 | `account get-max-order-size` | Read `maxSizeScope` and supply the requested price, leverage, margin mode or side. A signed estimate reserves no capacity. |
 | `account get-fee-rates` | Interpret decimal rates using `scope` and `positiveMeans`. Verify actual charges in fills or bills. |
-| `account get-bills` | Inspect the paged ledger. Separate trading results from adjustments and fees. |
+| `account get-bills` | Check the ledger scope and settlement status. Keep fees, funding, realized results and adjustments separate. When `symbolCoverageVerified` is false, the matching records cannot establish total PnL. |
 | `account get-position-history` | Compare `positionHistoryKind` with `historyKind`. Updates, closes and realized PnL describe different events. Never reconstruct position cycles from fills. |
 
 For a custom history window provide both `--start-time` (inclusive) and `--end-time` (exclusive) in UTC milliseconds. Preserve the native timestamps and check for truncation. Use `--export-dir` only with permission and a private directory.

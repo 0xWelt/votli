@@ -12,6 +12,8 @@ Follow the [Votli workflow](../votli/SKILL.md). Use synthetic keys and intercept
 - Check the futures [position mode](https://www.kucoin.com/docs-new/rest/futures-trading/positions/get-position-mode), [margin mode](https://www.kucoin.com/docs-new/rest/futures-trading/positions/get-margin-mode) and [opening-size estimate](https://www.kucoin.com/docs-new/rest/futures-trading/positions/get-max-open-size). For [futures orders](https://www.kucoin.com/docs-new/rest/futures-trading/orders/add-order), keep size in contracts. Use the [native attached order](https://www.kucoin.com/docs-new/rest/futures-trading/orders/add-take-profit-and-stop-loss-order) only with a shared trigger source.
 - Reconcile [futures order status](https://www.kucoin.com/docs-new/rest/futures-trading/get-stop-order-by-clientoid) and [open stops](https://www.kucoin.com/docs-new/rest/futures-trading/orders/get-stop-order-list) independently. Preserve uncertainty when a write returns no matching ID.
 
+Page the [futures ledger](https://www.kucoin.com/docs-new/rest/account-info/account-funding/get-account-ledgers-futures) by minimum offset within each day. The native scope is currency. An exact remark match is a subset, and pending settlements can change.
+
 For [Classic futures fills](https://www.kucoin.com/docs-new/rest/futures-trading/orders/get-trade-history) freeze the seven-day window across numbered pages. Verify totals and trade IDs before export. Preserve millisecond `createdAt` and nanosecond `tradeTime` separately. The archive can lag recent executions.
 
 Check `quoteCurrency`, `settleCurrency`, multiplier, expiry and the exact `USDCM` symbol before using USDC contracts. Select the same balance currency.

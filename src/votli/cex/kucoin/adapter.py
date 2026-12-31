@@ -48,6 +48,7 @@ class KuCoin(Derivative):
                 m.GetOrder,
                 m.GetFills,
                 m.GetFillHistory,
+                m.GetBills,
                 m.PlaceOrder,
                 m.CancelOrder,
             }
