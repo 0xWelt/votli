@@ -81,7 +81,8 @@ def test_reject_target_before_cancel(api: Wire, rows: object) -> None:
 def test_cancel_preview_and_family(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(CANCEL, '') == 0
     assert json.loads(capsys.readouterr().out)['scope'] == 'tp_sl'
-    assert run(CANCEL + ' --trailing') == 3
+    with pytest.raises(SystemExit):
+        run(CANCEL + ' --trigger --trailing')
     assert run(LOOKUP.replace('--algo-id', '--algo-client-id'), '') == 3
     assert not api.calls
 

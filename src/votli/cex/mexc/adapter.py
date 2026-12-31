@@ -9,7 +9,7 @@ from votli.cex.mexc import market, read
 from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
-from votli.cex.mexc.trigger import CYCLES, NativeTrigger
+from votli.cex.mexc.trigger import CYCLES, NativeTrailing, NativeTrigger
 from votli.cex.products import native_contract
 from votli.cex.runtime import client_id, emit
 
@@ -23,6 +23,7 @@ class MEXC(Derivative):
     quote_currency = 'USDT'
     settings = NativeSettings
     trigger = NativeTrigger
+    trailing = NativeTrailing
     capabilities = m.Capabilities(
         operations=frozenset(
             {
@@ -46,6 +47,7 @@ class MEXC(Derivative):
                 m.GetOpenAlgoOrders,
                 m.GetAlgoOrder,
                 m.PlaceTriggerOrder,
+                m.PlaceTrailingStop,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
@@ -72,6 +74,10 @@ class MEXC(Derivative):
         attached_protection=True,
         position_limit_protection=True,
         trigger_filter=True,
+        trailing_filter=True,
+        trailing_scope='quantity',
+        trailing_callbacks=('distance',),
+        trailing_trigger_types=('last', 'mark', 'index'),
         trigger_direction='explicit',
         trigger_validity_hours=tuple(CYCLES),
         attached_trigger_types=('last', 'mark'),

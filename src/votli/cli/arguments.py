@@ -85,7 +85,7 @@ HELP = {
     'full_position': '明确按整个仓位跟踪，数量随仓位变化',
     'trigger_price': '条件单触发价，须与委托价格分开指定',
     'trigger_direction': 'up 上穿，down 下穿',
-    'trailing': 'Gate 专用追踪止损接口',
+    'trailing': '使用追踪止损专用接口核对原生策略 ID',
     'trigger': '选择独立触发单，查询和撤销时须匹配原策略类型',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',

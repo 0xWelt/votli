@@ -109,7 +109,9 @@ class MEXCOrders(Orders):
             plan['scope'] = 'tp_sl'
             plan['nativeOrder'] = stops.prices(self.req, self.items[0])
         if isinstance(self.req, m.CancelAlgoOrder):
-            plan['scope'] = 'trigger' if self.req.trigger else 'tp_sl'
+            plan['scope'] = (
+                'trailing' if self.req.trailing else 'trigger' if self.req.trigger else 'tp_sl'
+            )
         if isinstance(self.req, m.PlaceOrder):
             plan['nativeOrder'] = order(self.req, self.items[0])
             if self.req.action == 'open':
@@ -132,14 +134,7 @@ class MEXCOrders(Orders):
             emit(venue=self.venue, action=req.operation, instId=self.symbol, change=self.payload)
             return
         if isinstance(req, m.CancelAlgoOrder):
-            if req.trigger:
-                self.lookup_suffix = ' --trigger'
-                self.payload = await plans.cancel(
-                    api, self.symbol, req.algo_id, 2 if req.one_way else 1
-                )
-            else:
-                await stops.detail(api, self.symbol, req.algo_id, pending=True)
-                self.payload = [{'symbol': self.symbol, 'stopPlanOrderId': int(req.algo_id)}]
+            await self.cancel_strategy(api, req)
             return
         if not isinstance(req, (m.CancelOrder, m.AmendOrder)):
             raise UnsupportedError(req.operation)
@@ -156,6 +151,25 @@ class MEXCOrders(Orders):
                 raise ValueError('Invalid limit order amendment')
             self.payload = {'orderId': int(req.order_id), 'price': req.price, 'vol': req.quantity}
 
+    async def cancel_strategy(self, api: Client, req: m.CancelAlgoOrder) -> None:
+        if req.trailing:
+            self.lookup_suffix = ' --trailing'
+            result = await plans.trailing(api, self.symbol, algo_id=req.algo_id, pending=True)
+            entry = one(rows(result['data']))
+            if type(entry.get('positionMode')) is not int or entry.get('positionMode') != (
+                2 if req.one_way else 1
+            ):
+                raise ValueError('Unexpected trailing position mode')
+            self.payload = {'symbol': self.symbol, 'trackOrderId': int(req.algo_id)}
+        elif req.trigger:
+            self.lookup_suffix = ' --trigger'
+            self.payload = await plans.cancel(
+                api, self.symbol, req.algo_id, 2 if req.one_way else 1
+            )
+        else:
+            await stops.detail(api, self.symbol, req.algo_id, pending=True)
+            self.payload = [{'symbol': self.symbol, 'stopPlanOrderId': int(req.algo_id)}]
+
     async def placing(self, req: m.PlaceOrder) -> Row:
         data = order(req, self.items[0])
         direction = 1 if req.position_side == 'long' else 2
@@ -169,21 +183,25 @@ class MEXCOrders(Orders):
                     ):
                         raise ValueError('Opposing MEXC net position')
         else:
-            items = await read.positions(self.api, self.symbol)
-            pos = one(
-                [
-                    i
-                    for i in items
-                    if i.get('positionType') == direction and i.get('openType') == kind
-                ]
-            )
-            available = positive(decimal_string(pos.get('holdVol'))) - number(
-                decimal_string(pos.get('frozenVol'))
-            )
-            if pos.get('state') != 1 or positive(req.quantity) > available:
-                raise ValueError('Insufficient MEXC position')
+            pos = await self.closing_position(req)
             data['positionId'] = int(order_id(str(pos.get('positionId'))))
         return data
+
+    async def closing_position(self, req: m.PlaceOrder) -> Row:
+        direction = 1 if req.position_side == 'long' else 2
+        kind = 1 if req.margin_mode == 'isolated' else 2
+        items = await read.positions(self.api, self.symbol)
+        pos = one(
+            [i for i in items if i.get('positionType') == direction and i.get('openType') == kind]
+        )
+        if any(type(pos.get(k)) is not int for k in ('state', 'positionType', 'openType')):
+            raise ValueError('Invalid MEXC position state')
+        available = positive(decimal_string(pos.get('holdVol'))) - number(
+            decimal_string(pos.get('frozenVol'))
+        )
+        if pos.get('state') != 1 or positive(req.quantity) > available:
+            raise ValueError('Insufficient MEXC position')
+        return pos
 
     async def send(self) -> list[Ack]:
         req = self.req
@@ -196,7 +214,9 @@ class MEXCOrders(Orders):
             m.AmendAlgoOrder: 'stoporder/change_plan_price',
         }
         path = (
-            'planorder/cancel'
+            'trackorder/cancel'
+            if isinstance(req, m.CancelAlgoOrder) and req.trailing
+            else 'planorder/cancel'
             if isinstance(req, m.CancelAlgoOrder) and req.trigger
             else paths[type(req)]
         )
