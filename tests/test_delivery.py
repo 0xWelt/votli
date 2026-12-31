@@ -456,3 +456,31 @@ def test_okx_futures_private_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run(prefix(OKX) + 'account get-fee-rates --symbol ' + OKX, '') == 0
     assert api.params()['instType'] == ['FUTURES']
     assert api.params()['instFamily'] == ['BTC-USD']
+
+
+@pytest.mark.parametrize('case', ['delivery', 'perpetual', 'wrong_currency', 'missing_taker'])
+def test_gate_delivery_rates(
+    case: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    conn = intercepted(monkeypatch, GATE)
+    conn.login()
+    rates = {'delivery_maker_fee': '-0.0001', 'delivery_taker_fee': '0.0002'}
+    extras = {
+        'delivery': rates,
+        'perpetual': {},
+        'wrong_currency': rates | {'settle': 'btc'},
+        'missing_taker': {'delivery_maker_fee': '0.001'},
+    }
+    conn.reply(
+        DATA[GATE], {'futures_maker_fee': '0.01', 'futures_taker_fee': '0.03'} | extras[case]
+    )
+    assert run(prefix(GATE) + 'account get-fee-rates --symbol ' + GATE, '') == (
+        0 if case == 'delivery' else 1
+    )
+    assert conn.calls[-1][1].endswith('/wallet/fee?settle=usdt')
+    assert conn.calls[-1][2]['KEY'] == 'fake-key'
+    if case == 'delivery':
+        result = json.loads(capsys.readouterr().out)
+        assert result['scope'] == 'settlement'
+        assert result['settlement'] == 'USDT'
+        assert result['data'] == [{'maker': '-0.0001', 'taker': '0.0002'}]

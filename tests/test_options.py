@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -663,3 +664,95 @@ def test_decimal_strike_search(
     )
     assert run(prefix('gate') + 'market get-instruments --base XRP --search 0.25-P', '') == 0
     assert json.loads(capsys.readouterr().out)['data'][0]['symbol'] == symbol
+
+
+@pytest.mark.parametrize('allowed', [False, True])
+def test_binance_option_access(
+    allowed: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    conn = Wire(monkeypatch, 'binance', 'api.binance.com')
+    conn.login()
+    conn.reply(
+        {
+            'enableVanillaOptions': allowed,
+            'enableReading': True,
+            'enableFutures': not allowed,
+            'note': 'PRIVATE',
+        }
+    )
+    assert run(prefix('binance') + 'account get-permissions', '') == 0
+    assert '/sapi/v1/account/apiRestrictions?' in conn.calls[0][1]
+    assert conn.calls[0][0] == 'GET'
+    assert 'signature' in conn.params()
+    out = capsys.readouterr()
+    assert 'PRIVATE' not in out.out + out.err
+    assert 'fake-' not in out.out + out.err
+    data = json.loads(out.out)
+    assert data['product'] == 'option'
+    assert data['scope'] == 'api_key'
+    assert data['canRead']
+    assert data['canTrade'] is allowed
+    assert not data['productEligibilityVerified']
+
+
+def test_gate_account_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    conn = Wire(monkeypatch, 'gate', HOSTS['gate'])
+    conn.login()
+    conn.reply(
+        {
+            'currency': 'USDT',
+            'short_enabled': True,
+            'mmp_enabled': False,
+            'liq_triggered': False,
+            'total': 'PRIVATE',
+            'user': 42,
+        }
+    )
+
+    async def read() -> None:
+        async with create_exchange('gate', product='option') as adapter:
+            result = await adapter.account.get_permissions()
+            assert result.code == 0
+            data = result.final
+            assert data['short_enabled']
+            assert not data['mmp_enabled']
+            assert data['canRead']
+            assert data['canTrade'] is None
+            assert 'user' not in data
+            assert 'total' not in data
+
+    asyncio.run(read())
+    assert conn.calls[0][1].endswith('/options/accounts')
+
+
+@pytest.mark.parametrize(
+    ('venue', 'reply'),
+    [
+        ('gate', {'currency': 'BTC'}),
+        ('gate', {'currency': 'USDT', 'short_enabled': 1}),
+        ('binance', {'enableReading': True, 'enableFutures': True}),
+        ('binance', {'enableReading': True, 'enableVanillaOptions': 'true'}),
+    ],
+)
+def test_no_inferred_permission(
+    venue: str, reply: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn = Wire(monkeypatch, venue, 'api.binance.com' if venue == 'binance' else HOSTS['gate'])
+    conn.login()
+    conn.reply(reply)
+    assert run(prefix(venue) + 'account get-permissions', '') == 1
+
+
+def test_public_option_rates(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    conn = Wire(monkeypatch, 'gate', HOSTS['gate'])
+    spec(conn, {'maker_fee_rate': '-0.0001', 'taker_fee_rate': '0.0002'})
+    assert run(prefix('gate') + 'market get-instrument --symbol ' + GA, '') == 0
+    assert json.loads(capsys.readouterr().out)['public_fee_rates'] == {
+        'maker': '-0.0001',
+        'taker': '0.0002',
+    }
+    assert 'KEY' not in conn.calls[0][2]

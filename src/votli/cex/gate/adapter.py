@@ -8,7 +8,7 @@ from votli.cex.gate import market, read
 from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import Client, client_id
 from votli.cex.gate.close import NativeClose
-from votli.cex.gate.fees import fees
+from votli.cex.gate.fees import delivery_fees, fees
 from votli.cex.gate.settings import NativeSettings
 from votli.cex.gate.trade import GateOrders
 from votli.cex.gate.trailing import NativeTrailing
@@ -184,6 +184,7 @@ class DeliveryOrders(GateOrders):
 class GateFutures(Gate):
     product = 'usdt_futures'
     normalize_symbol = staticmethod(market.delivery_symbol)
+    _fees = staticmethod(delivery_fees)
     capabilities = m.Capabilities(
         native_unit=m.QuantityUnit.CONTRACT,
         operations=frozenset(
@@ -204,6 +205,7 @@ class GateFutures(Gate):
                 m.GetPositions,
                 m.GetBalance,
                 m.GetPermissions,
+                m.GetFeeRates,
                 m.PlaceOrder,
                 m.CancelOrder,
             }

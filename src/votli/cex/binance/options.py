@@ -4,7 +4,7 @@ from votli import models as m
 from votli.cex import options
 from votli.cex.binance import client as api
 from votli.cex.binance import market, receipt
-from votli.cex.binance.fields import client_id, identifier
+from votli.cex.binance.fields import client_id, flag, identifier
 from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
@@ -316,6 +316,7 @@ class BinanceOptions(options.Options):
         explicit_unit=True,
         require_base=False,
         fees=True,
+        permissions=True,
         intervals=tuple(market.INTERVALS),
         candle_limit=500,
         depth=1000,
@@ -331,6 +332,19 @@ class BinanceOptions(options.Options):
     _candles = staticmethod(candles)
     _reference = staticmethod(reference)
     _fees = staticmethod(fees)
+
+    @staticmethod
+    async def _permissions() -> int:
+        item = api.row(await api.get(api.KEY, credentials()))
+        emit(
+            venue='binance',
+            authenticated=True,
+            scope='api_key',
+            canRead=flag(item.get('enableReading')),
+            canTrade=flag(item.get('enableVanillaOptions')),
+            productEligibilityVerified=False,
+        )
+        return 0
 
     @staticmethod
     async def _read(args: m.ReadRequest) -> int:
