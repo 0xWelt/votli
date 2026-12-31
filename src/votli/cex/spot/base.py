@@ -14,7 +14,7 @@ from votli.cex.base import CEX, InvalidRequestError, Module, Operation
 from votli.cex.catalog import discover
 from votli.cex.common import Row, export_history, number, positive
 from votli.cex.orders import Ack
-from votli.cex.rest import identifier, one, text
+from votli.cex.rest import identifier, one, row, text
 from votli.cex.runtime import (
     RejectedError,
     UnsupportedError,
@@ -302,7 +302,7 @@ class Spot(CEX):
             return output
         raise UnsupportedError('Operation unavailable on spot')
 
-    def amendment(self, req: s.AmendOrder) -> Row:
+    def amendment(self, req: s.AmendOrder, current: Row | None, /) -> Row:
         raise NotImplementedError
 
     async def amend(self, req: s.AmendOrder, payload: Row, /) -> Ack:
@@ -383,6 +383,7 @@ class Spot(CEX):
         }
         if req.submit:
             require_terminal()
+        await self.preflight(req, plan)
         if isinstance(req, s.PlaceOrder):
             payload = self.payload(req, text(client))
             plan.update(
@@ -394,10 +395,10 @@ class Spot(CEX):
             )
         elif isinstance(req, s.AmendOrder):
             oid = req.order_id
-            payload = self.amendment(req)
+            payload = self.amendment(req, row(plan['current']) if req.submit else None)
             plan.update(
                 ordId=oid,
-                amendment=payload,
+                amendment=self.preview_order(payload),
                 price=req.price,
                 newTotal=req.quantity,
                 quantityUnit='base',
@@ -405,7 +406,6 @@ class Spot(CEX):
             )
         else:
             plan['ordId'] = oid
-        await self.preflight(req, plan)
         emit(**plan, status='preview')
         if not req.submit:
             return 0

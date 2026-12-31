@@ -156,6 +156,7 @@ class Instrument(m.Model):
     max_notional: Decimal | None = None
     market_min_notional: Decimal | None = None
     market_max_notional: Decimal | None = None
+    amend_allowed: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     market_quote: bool = True
     order_types: tuple[str, ...] = ('LIMIT', 'MARKET', 'LIMIT_MAKER')
     sides: tuple[str, ...] = ('buy', 'sell')
@@ -183,6 +184,10 @@ class Instrument(m.Model):
             within(price * qty, self.min_notional, self.max_notional)
 
     def validate_amend(self, req: AmendOrder) -> None:
+        if self.amend_allowed is False:
+            raise UnsupportedError(
+                'Amendments unavailable for this pair', capability='amend_allowed'
+            )
         if req.price is not None:
             within(positive(req.price), self.price_min, self.price_max, self.price_tick)
         if req.quantity is not None:

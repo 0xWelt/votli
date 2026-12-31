@@ -330,7 +330,7 @@ class BybitSpot(Spot):
             raise ValueError('Expected an ordinary Bybit limit')
         return text(current.get('price')), current.get('timeInForce') == 'PostOnly'
 
-    def amendment(self, req: s.AmendOrder) -> Row:
+    def amendment(self, req: s.AmendOrder, _current: Row | None) -> Row:
         body: Row = {'category': 'spot', 'symbol': req.symbol, 'orderId': req.order_id}
         if req.price is not None:
             body['price'] = req.price

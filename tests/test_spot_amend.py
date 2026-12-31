@@ -145,3 +145,103 @@ def test_no_replace(monkeypatch: pytest.MonkeyPatch) -> None:
     api = Wire(monkeypatch, 'bitget', fx.ORIGINS['bitget'])
     assert run(command('bitget') + ' --price 100') == 3
     assert not api.calls
+
+
+def bn_pair() -> object:
+    return fx.catalog('binance', fx.SPECS['binance'] | {'amendAllowed': True})
+
+
+def bn_order() -> Row:
+    return fx.record('binance') | {
+        'orderListId': -1,
+        'executedQty': '0.15',
+        'status': 'PARTIALLY_FILLED',
+    }
+
+
+BN_CHANGE = command('binance') + ' --quantity 0.3 --unit base'
+
+
+@pytest.mark.parametrize(
+    'case', ['accept', 'timeout', 'wrong_id', 'mixed_qty', 'other_client', 'missing']
+)
+def test_native_reduction(
+    monkeypatch: pytest.MonkeyPatch, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'binance', 'api.binance.com')
+    api.login()
+    updated = bn_order() | {'qty': '0.30', 'origClientOrderId': fx.NATIVE['binance']}
+    delta = {
+        'wrong_id': {'orderId': 124},
+        'mixed_qty': {'qty': '0.35'},
+        'other_client': {'clientOrderId': 'other'},
+    }
+    data = {'amendedOrder': updated | delta.get(case, {}), 'executionId': 1}
+    api.reply(
+        bn_pair(),
+        bn_order(),
+        TimeoutError() if case == 'timeout' else {} if case == 'missing' else data,
+    )
+    assert run(BN_CHANGE) == (0 if case == 'accept' else 6)
+    report = json.loads(capsys.readouterr().out)
+    assert report['lookup'].endswith('--order-id 123')
+    assert report['events'][0]['amendment']['newQty'] == '0.3'
+    assert [m for m, *_ in api.calls] == ['GET', 'GET', 'PUT']
+    assert urlsplit(api.calls[-1][1]).path == '/api/v3/order/amend/keepPriority'
+    assert api.params()['newQty'] == ['0.3']
+    assert api.params()['newClientOrderId'] == [fx.NATIVE['binance']]
+    assert 'price' not in api.params()
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [{'origQty': '0.3'}, {'origQty': '0.28'}, {'orderListId': 42}, {'type': 'STOP_LOSS_LIMIT'}],
+)
+def test_bn_not_single_reduction(monkeypatch: pytest.MonkeyPatch, changes: Row) -> None:
+    api = Wire(monkeypatch, 'binance', 'api.binance.com')
+    api.login()
+    api.reply(bn_pair(), bn_order() | changes)
+    assert run(BN_CHANGE) == 1
+    assert len(api.calls) == 2
+
+
+def test_no_amendment_fallback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'binance', 'api.binance.com')
+    assert run(fx.prefix('binance') + 'capabilities', '') == 0
+    caps = json.loads(capsys.readouterr().out)['venues']['binance']
+    assert caps['amendReductionOnly'] is True
+    assert run(BN_CHANGE + ' --price 80') == 3
+    assert not api.calls
+    api.reply(fx.product('binance'))
+    assert run(BN_CHANGE, '--check') == 3
+    assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [
+        {},
+        {'id': '124'},
+        {'account': 'unified'},
+        {'price': '100'},
+        {'amount': '0.4'},
+        {'status': 'cancelled'},
+    ],
+)
+def test_gate_patch(monkeypatch: pytest.MonkeyPatch, changes: Row) -> None:
+    api = Wire(monkeypatch, 'gate', fx.ORIGINS['gate'])
+    api.login()
+    original = fx.record('gate') | {'filled_amount': '0.1'}
+    api.reply(fx.product('gate'), original, original | {'amount': '0.3', 'price': '99'} | changes)
+    assert run(command('gate') + ' --price 99 --quantity 0.3 --unit base') == (6 if changes else 0)
+    assert [m for m, *_ in api.calls] == ['GET', 'GET', 'PATCH']
+    assert urlsplit(api.calls[-1][1]).path == '/api/v4/spot/orders/123'
+    assert api.body() == {
+        'currency_pair': 'BTC_USDT',
+        'account': 'spot',
+        'price': '99',
+        'amount': '0.3',
+        'action_mode': 'FULL',
+    }
