@@ -147,7 +147,80 @@ async def fill_history(api: Client, req: m.GetFillHistory) -> Row:
     }
 
 
+async def bills(api: Client, req: m.GetBills) -> Row:
+    path = '/api/v1/transaction-history'
+    start, end = bounds(req, time.time_ns() // 1_000_000)
+    day = 86_400_000
+    calls = 0
+    data: list[Row] = []
+    seen: set[int] = set()
+    for hi in range(end, start - 1, -day):
+        lo = max(start, hi - day + 1)
+        params: Row = {
+            'currency': 'USDT',
+            'startAt': lo,
+            'endAt': hi,
+            'forward': 'false',
+            'maxCount': 50,
+        }
+        cursor: int | None = None
+        while True:
+            if calls >= 256:
+                raise ValueError('Excessive KuCoin ledger pagination')
+            if calls:
+                await sleep(0.1)
+            calls += 1
+            page = row(await api.get(path, **params))
+            entries = rows(page.get('dataList'))
+            more = page.get('hasMore')
+            if type(more) is not bool or len(entries) > 50 or (more and not entries):
+                raise ValueError('Incomplete KuCoin ledger page')
+            offsets: list[int] = []
+            for item in entries:
+                offset = item.get('offset')
+                if (
+                    type(offset) is not int
+                    or offset < 0
+                    or offset in seen
+                    or (cursor is not None and offset >= cursor)
+                    or item.get('currency') != 'USDT'
+                    or not lo <= epoch_ms(item.get('time')) <= hi
+                ):
+                    raise ValueError('Inconsistent KuCoin ledger entry')
+                seen.add(offset)
+                offsets.append(offset)
+                # There is no symbol parameter. Never expose other ledger entries or remarks.
+                if item.get('remark') != req.symbol:
+                    continue
+                text(item.get('type'))
+                text(item.get('status'))
+                record = fields(item, 'time type status currency')
+                for key in ('amount', 'fee'):
+                    value = decimal_string(item.get(key))
+                    number(value.removeprefix('-'))
+                    record[key] = value
+                record['offset'] = str(offset)
+                data.append(record)
+            if not more:
+                break
+            cursor = min(offsets)
+            params['offset'] = cursor
+    return {
+        'kind': req.kind,
+        'source': path,
+        'scope': 'exact_symbol_remark',
+        'symbolCoverageVerified': False,
+        'startMs': start,
+        'endMs': end + 1,
+        'count': len(data),
+        'data': sorted(data, key=lambda entry: epoch_ms(entry['time']), reverse=True),
+        'warning': '仅列出 USDT 流水中备注与合约代码完全相同的记录。备注不保证归属，不能据此计算完整盈亏。Pending 尚未结算。',
+    }
+
+
 async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
+    if isinstance(req, m.GetBills):
+        return await bills(api, req)
     if isinstance(req, m.GetFillHistory):
         return await fill_history(api, req)
     if isinstance(req, m.GetBalance):

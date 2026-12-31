@@ -155,3 +155,84 @@ def test_no_implicit_history(api: Wire, product: str, symbol: str) -> None:
         run(f'--venue kucoin --product {product} trade get-fill-history --symbol {symbol}', '') == 3
     )
     assert not api.calls
+
+
+BILLS = f'--venue kucoin account get-bills --symbol {SYM}'
+BILL = {
+    'currency': 'USDT',
+    'time': MS,
+    'type': 'RealisedPNL',
+    'offset': 80,
+    'fee': -0.125,
+    'amount': 1.5,
+    'remark': SYM,
+    'status': 'Completed',
+    'accountEquity': 'private',
+}
+
+
+def ledger(*entries: object, more: object = False) -> dict[str, object]:
+    return good({'hasMore': more, 'dataList': list(entries)})
+
+
+def test_ledger_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(
+        ledger(BILL | {'offset': 77, 'remark': SYM + '-other'}, BILL, more=True),
+        ledger(BILL | {'offset': 76, 'status': 'Pending', 'time': MS - 1}),
+        *(ledger() for _ in range(5)),
+        ledger(BILL | {'offset': 22, 'time': FIRST, 'type': 'Funding', 'amount': '-1.02'}),
+    )
+    assert run(BILLS + ' --export-dir .', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    contents = Path(result['file']).read_text()
+    assert '"remark"' not in contents
+    assert 'accountEquity' not in contents
+    assert '-other' not in contents
+    export = json.loads(contents)
+    assert (export['startMs'], export['endMs']) == (FIRST, MS + 1)
+    assert export['scope'] == 'exact_symbol_remark'
+    assert export['symbolCoverageVerified'] is False
+    assert export['count'] == 3
+    assert export['warning']
+    assert [item['offset'] for item in export['data']] == ['80', '76', '22']
+    assert export['data'][0]['amount'] == '1.5'
+    assert export['data'][0]['fee'] == '-0.125'
+    assert export['data'][1]['status'] == 'Pending'
+    assert export['data'][2]['type'] == 'Funding'
+    assert len(api.calls) == 8
+    for i, (method, url, *_) in enumerate(api.calls):
+        assert method == 'GET'
+        assert '/api/v1/transaction-history?' in url
+        hi = MS - max(i - 1, 0) * 86_400_000
+        expected = {
+            'startAt': [str(hi - 86_400_000 + 1)],
+            'endAt': [str(hi)],
+            'currency': ['USDT'],
+            'forward': ['false'],
+            'maxCount': ['50'],
+        }
+        if i == 1:
+            expected['offset'] = ['77']
+        assert api.params(i) == expected
+
+
+@pytest.mark.parametrize(
+    'second',
+    [
+        ledger(more=True),
+        ledger(more='false'),
+        ledger(BILL),
+        ledger(BILL | {'offset': 88}),
+        ledger(BILL | {'offset': False}),
+        ledger(BILL | {'offset': 5, 'currency': 'XBT'}),
+        ledger(BILL | {'offset': 5, 'time': MS + 1}),
+        ledger(BILL | {'offset': 5, 'fee': None}),
+        ledger(BILL | {'offset': 5, 'amount': 'NaN'}),
+        TimeoutError(),
+    ],
+)
+def test_ledger_partial(api: Wire, second: object) -> None:
+    api.reply(ledger(BILL, more=True), second)
+    assert run(BILLS + ' --export-dir .', '') == 1
+    assert len(api.calls) == 2
+    assert not list(Path.cwd().glob('vt-*.json'))
