@@ -233,6 +233,14 @@ async def check_market_open(args: m.PlaceOrder, config: Row, item: Row, terms: R
         '3',
     ):
         raise ValueError('动态比例仅支持合约模式或跨币种保证金模式，未确认支持时停止')
+    if 'mark' in (args.tp_type, args.sl_type):
+        from votli.cex.rest import one, rows
+
+        leg = one(rows(item['attachAlgoOrds']))
+        await algos.check_prices(
+            leg | {'instId': args.symbol, 'side': 'sell' if args.position_side == 'long' else 'buy'}
+        )
+        return
     ticker = okx.one(await queries.scoped(okx.TICKER, args.symbol))
     if abs(time.time_ns() // 1_000_000 - positive(ticker.get('ts'))) > 10000:
         raise ValueError('行情时间与本机时间相差超过 10 秒')
@@ -416,6 +424,10 @@ class OKX(CEX):
         position_modes=('hedge', 'one-way'),
         market_order=True,
         limit_order=True,
+        position_limit_protection=True,
+        attached_limit_protection=True,
+        attached_trigger_types=('last', 'mark'),
+        paired_protection='oco',
         trigger_direction='inferred',
         post_only=True,
         reduce_only=True,

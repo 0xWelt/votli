@@ -193,6 +193,19 @@ class Orders(ABC):
             ]:
                 if value is not None:
                     entry[name] = value
+            if isinstance(req, m.FixedProtection):
+                entry.update(
+                    {
+                        key: value
+                        for key, value in (
+                            ('tpTriggerPxType', req.tp_type),
+                            ('slTriggerPxType', req.sl_type),
+                            ('tpOrdPx', req.tp_limit),
+                            ('slOrdPx', req.sl_limit),
+                        )
+                        if value is not None
+                    }
+                )
             orders.append(entry)
         result: Row = {
             'venue': self.venue,
@@ -224,20 +237,29 @@ class Orders(ABC):
         last = positive(tick.get('lastPrice'))
         mark = positive(tick.get('markPrice'))
         req = self.req
+        if isinstance(req, (m.PlaceOrder, m.PlaceAlgoOrder)):
+            for limit in (req.tp_limit, req.sl_limit):
+                if limit is not None:
+                    if positive(limit) % spec.price_tick:
+                        raise ValueError('Protection execution price does not match tick size')
+                    if positive(req.quantity) > spec.limit_max:
+                        raise ValueError('Protection exceeds limit order maximum')
         for leg in self.items:
             price = positive(leg.price) if leg.price else last
             leg.check_size(
                 spec,
-                market=not leg.price and not isinstance(req, m.AmendOrder),
+                market=not req.limit_only
+                if isinstance(req, m.PlaceAlgoOrder)
+                else not leg.price and not isinstance(req, m.AmendOrder),
                 close=req.action not in ('open', 'batch'),
                 reference=price,
             )
-            if isinstance(req, m.PlaceAlgoOrder):
+            if isinstance(req, m.PlaceAlgoOrder) or (
+                isinstance(req, m.PlaceOrder) and req.order_type == 'market'
+            ):
                 leg.check_prices(
                     req.position_side, last, mark, tp_type=req.tp_type, sl_type=req.sl_type
                 )
-            elif isinstance(req, m.PlaceOrder) and req.order_type == 'market':
-                leg.check_prices(req.position_side, last, mark)
         return {'instrument': spec.model_dump(mode='json'), 'ticker': tick}
 
     @abstractmethod

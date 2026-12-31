@@ -9,6 +9,21 @@ from votli.cex.okx.order import RatioProtection, check_size, ladder, order, pric
 
 def targets(args: m.WriteRequest, terms: Row) -> list[Row]:
     items = build(args, terms)
+    if isinstance(args, m.PlaceOrder) and (args.tp is not None or args.sl is not None):
+        legs = items[0]['attachAlgoOrds']
+        if not isinstance(legs, list) or len(legs) != 1 or not isinstance(legs[0], dict):
+            raise ValueError('Expected one native fixed protection')
+        if args.has_limits:
+            check_size(args.quantity, terms)
+        for name, source, limit in (
+            ('tp', args.tp_type, args.tp_limit),
+            ('sl', args.sl_type, args.sl_limit),
+        ):
+            if source:
+                legs[0][name + 'TriggerPxType'] = source
+            if limit is not None:
+                price(limit, terms)
+                legs[0][name + 'OrdPx'] = limit
     if isinstance(args, m.LimitPolicy) and (args.post_only or args.tif != 'gtc'):
         for item in items:
             item['ordType'] = 'post_only' if args.post_only else args.tif
@@ -89,6 +104,7 @@ def build(args: m.WriteRequest, terms: Row) -> list[Row]:
             terms,
             opening=True,
             targets=None if tp is None and sl is None else (tp, sl),
+            limit_only=isinstance(args, m.PlaceOrder) and args.limit_only,
         )
         for px, sz, tp, sl in levels
     ]

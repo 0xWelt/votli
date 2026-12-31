@@ -97,6 +97,8 @@ def not_sent(args: m.WriteRequest, items: list[Row]) -> None:
 
 
 async def trade(args: m.WriteRequest) -> int:
+    if isinstance(args, m.PlaceAlgoOrder) and args.has_limits:
+        return await NativeTrigger.protection(args).run('binance')
     items = intent.identified(args)
     if not args.submit:
         terms = (await market.check(args.symbol, args.action, items)) if args.check else {}
@@ -182,6 +184,7 @@ class Binance(CEX):
         market_order=True,
         partial_amend=True,
         limit_order=True,
+        position_limit_protection=True,
         trigger_direction='explicit',
         post_only=True,
         reduce_only=True,

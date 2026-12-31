@@ -65,6 +65,7 @@ class Gate(CEX):
         market_order=True,
         partial_amend=True,
         limit_order=True,
+        position_limit_protection=True,
         trigger_direction='explicit',
         post_only=True,
         reduce_only=True,

@@ -580,3 +580,30 @@ def test_reduce_only_requested(
     )
     assert response['reduceOnlyVia'] == 'flag'
     assert exchange.calls[-1][2]['reduceOnly'] == 'true'
+
+
+@pytest.mark.parametrize('px', ['100100', '100200'])
+def test_native_stop_limit(
+    exchange: Exchange, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], px: str
+) -> None:
+    monkeypatch.setattr('votli.cex.trigger.uuid4', lambda: Mock(hex=CLIENT_ID))
+    info = {'symbols': [product(orderTypes=['LIMIT', 'STOP'])]}
+    mark = quote(markPrice='90000')
+    exchange.respond(
+        info,
+        mark,
+        CONFIG,
+        MARGIN,
+        [POSITION],
+        [],
+        [],
+        [POSITION],
+        info,
+        mark,
+        STOP | {'price': px, 'orderType': 'STOP', 'timeInForce': 'GTC'},
+    )
+    result = submit(exchange, capsys, PROTECT + ' --sl-limit 100100', 0 if px == '100100' else 6)
+    assert result['protectionScope'] == 'position'
+    assert result['protectionVerified'] is False
+    assert exchange.calls[-1][2]['type'] == 'STOP'
+    assert exchange.calls[-1][2]['price'] == '100100'

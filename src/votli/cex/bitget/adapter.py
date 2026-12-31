@@ -65,6 +65,8 @@ class Bitget(CEX):
         position_modes=('hedge', 'one-way'),
         market_order=True,
         limit_order=True,
+        position_limit_protection=True,
+        attached_limit_protection=True,
         trigger_direction='inferred',
         trigger_filter=True,
         post_only=True,

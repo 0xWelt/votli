@@ -107,6 +107,14 @@ Use `--post-only` only on limit orders. It applies to every batch or ladder leg.
 
 For limit orders, `--time-in-force gtc|ioc|fok` applies to every leg. GTC is the default. Choose it or `--post-only`, never both. IOC may fill partially before the remainder expires. FOK must fill in full or expire without a fill. Check fills on every leg even after a successful acknowledgement.
 
+## Fixed protection
+
+`--tp` and `--sl` specify trigger levels. Each leg defaults to market execution. To request a conditional limit child explicitly add `--tp-limit` or `--sl-limit` with its own price. A triggered limit can remain unfilled. Never substitute a market child. Do not use these options to edit existing protection.
+
+Use `attachedTriggerTypes` and `attachedLimitProtection` for a single entry. Where available, choose `--tp-type` and `--sl-type` independently. Where the venue sets the source, do not assume it matches a requested basis. Leave dynamic and batch protection in their native formats. Use `positionLimitProtection` for `place-algo-order` on an existing position. A pair requires `pairedProtection` of `oco` or `partial`. Never send separate orders to emulate a pair.
+
+Check `protectionScope` (attached or position). For these fixed stops, `protectionVerified: false` means the receipt alone does not establish active coverage. Query the parent, active stops, remaining quantities, trigger sources, execution prices, binding and fills.
+
 ## Native price triggers
 
 Use `trade place-trigger-order` for a single conditional entry or exit. Specify `--trigger-type last|mark`, `--trigger-direction up|down`, `--trigger-price` and `--order-type market|limit`. Only a limit child takes `--price`. Provide the same symbol, side, position side, position mode, margin mode, quantity and unit as for an ordinary order. Use `--reduce-only` for a close. A trigger does not attach protective legs.

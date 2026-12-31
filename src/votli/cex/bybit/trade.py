@@ -23,6 +23,18 @@ def direction(req: m.PlaceAlgoOrder) -> int:
     return 1 if (req.position_side == 'long') == (req.tp is not None) else 2
 
 
+def execution(data: Row, req: m.FixedProtection) -> None:
+    for name, source, limit in (
+        ('tp', req.tp_type, req.tp_limit),
+        ('sl', req.sl_type, req.sl_limit),
+    ):
+        if source:
+            data[name + 'TriggerBy'] = basis(source)
+        if limit is not None:
+            data[name + 'LimitPrice'] = limit
+            data[name + 'OrderType'] = 'Limit'
+
+
 def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     data: Row = {
         'symbol': req.symbol,
@@ -41,6 +53,8 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
             data.update(takeProfit=leg.tp, tpTriggerBy='LastPrice', tpOrderType='Market')
         if leg.sl:
             data.update(stopLoss=leg.sl, slTriggerBy='LastPrice', slOrderType='Market')
+        if isinstance(req, m.PlaceOrder):
+            execution(data, req)
     return data
 
 
@@ -58,6 +72,7 @@ def stop(req: m.PlaceAlgoOrder, leg: Leg) -> tuple[str, Row]:
             tpOrderType='Market',
             slOrderType='Market',
         )
+        execution(data, req)
         return 'position/trading-stop', data
     change: Row = {
         'symbol': req.symbol,
@@ -70,7 +85,11 @@ def stop(req: m.PlaceAlgoOrder, leg: Leg) -> tuple[str, Row]:
     return 'order/create', data | change | {
         'orderLinkId': leg.client_id,
         'reduceOnly': True,
-        'orderType': 'Market',
+        **(
+            {'orderType': 'Limit', 'price': req.tp_limit or req.sl_limit, 'timeInForce': 'GTC'}
+            if req.has_limits
+            else {'orderType': 'Market'}
+        ),
         'side': side(req.position_side, opening=False).title(),
         'triggerDirection': direction(req),
     }

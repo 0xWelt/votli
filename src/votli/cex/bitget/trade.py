@@ -30,6 +30,11 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         data['presetStopSurplusPrice'] = leg.tp
     if leg.sl:
         data['presetStopLossPrice'] = leg.sl
+    if isinstance(req, m.PlaceOrder):
+        if req.tp_limit is not None:
+            data['presetStopSurplusExecutePrice'] = req.tp_limit
+        if req.sl_limit is not None:
+            data['presetStopLossExecutePrice'] = req.sl_limit
     return data
 
 
@@ -38,7 +43,7 @@ def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
     result: Row = {
         'triggerPrice': leg.tp or leg.sl,
         'triggerType': 'mark_price' if basis == 'mark' else 'fill_price',
-        'executePrice': '0',
+        'executePrice': req.tp_limit or req.sl_limit or '0',
         'size': leg.quantity,
     }
     if isinstance(req, m.AmendAlgoOrder):

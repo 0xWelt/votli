@@ -300,13 +300,46 @@ class PlaceTriggerOrder(Single):
         )
 
 
-class PlaceOrder(Single, LimitPolicy):
+class FixedProtection(Model):
+    tp: Amount | None = None
+    sl: Amount | None = None
+    tp_type: Literal['last', 'mark'] | None = None
+    sl_type: Literal['last', 'mark'] | None = None
+    tp_limit: Amount | None = None
+    sl_limit: Amount | None = None
+
+    @property
+    def has_limits(self) -> bool:
+        return self.tp_limit is not None or self.sl_limit is not None
+
+    @property
+    def limit_only(self) -> bool:
+        return (
+            self.has_limits
+            and (self.tp is None or self.tp_limit is not None)
+            and (self.sl is None or self.sl_limit is not None)
+        )
+
+    def validate_legs(self) -> None:
+        for trigger, source, limit in (
+            (self.tp, self.tp_type, self.tp_limit),
+            (self.sl, self.sl_type, self.sl_limit),
+        ):
+            if trigger is None and (
+                limit is not None or (source is not None and isinstance(self, PlaceOrder))
+            ):
+                raise ValueError(
+                    'An execution price or trigger source requires the corresponding trigger'
+                )
+            if limit is not None:
+                positive(limit)
+
+
+class PlaceOrder(Single, LimitPolicy, FixedProtection):
     reduce_only: bool = False
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     price: Amount | None = None
-    tp: Amount | None = None
-    sl: Amount | None = None
     tp_pct: tuple[Amount, ...] | None = None
     tp_quantities: tuple[Amount, ...] | None = None
     sl_pct: Amount | None = None
@@ -355,12 +388,8 @@ class CancelOrder(PositionedWrite):
     order_ids: tuple[str, ...]
 
 
-class PlaceAlgoOrder(Single):
+class PlaceAlgoOrder(Single, FixedProtection):
     action: ClassVar[str] = 'protect'
-    tp: Amount | None = None
-    sl: Amount | None = None
-    tp_type: Literal['last', 'mark'] | None = None
-    sl_type: Literal['last', 'mark'] | None = None
 
 
 class AmendAlgoOrder(PlaceAlgoOrder):
@@ -419,6 +448,10 @@ class Capabilities(Model):
     time_in_force: tuple[TimeInForce, ...] = ()
     post_only: bool = False
     attached_protection: bool = False
+    attached_trigger_types: tuple[Literal['last', 'mark'], ...] = ()
+    attached_limit_protection: bool = False
+    position_limit_protection: bool = False
+    paired_protection: Literal['oco', 'partial'] | None = None
     batch_protection: bool = False
     dynamic_protection: bool = False
     split_take_profit: bool = False
@@ -461,12 +494,20 @@ class Capabilities(Model):
         elif isinstance(request, CancelOrder):
             _need(len(request.order_ids) <= self.cancel_limit, 'cancel_limit')
         elif isinstance(request, PlaceAlgoOrder):
-            if request.tp is not None and request.sl is not None:
-                _need(self.oco, 'oco')
-                if isinstance(request, AmendAlgoOrder):
-                    _need(self.amend_oco, 'amend_oco')
+            self._check_protection(request)
         elif isinstance(request, GetAlgoOrder) and request.algo_client_id is not None:
             _need(self.algo_client_lookup, 'algo_client_lookup')
+
+    def _check_protection(self, request: PlaceAlgoOrder) -> None:
+        if request.tp is not None and request.sl is not None:
+            _need(self.oco, 'oco')
+            if isinstance(request, AmendAlgoOrder):
+                _need(self.amend_oco, 'amend_oco')
+        if request.has_limits:
+            _need(
+                self.position_limit_protection and not isinstance(request, AmendAlgoOrder),
+                'position_limit_protection',
+            )
 
     def _check_policy(self, request: LimitPolicy) -> None:
         if request.post_only:
@@ -502,6 +543,11 @@ class Capabilities(Model):
             _need(self.limit_order, 'limit_order')
         if request.tp is not None or request.sl is not None:
             _need(self.attached_protection, 'attached_protection')
+            for src in (request.tp_type, request.sl_type):
+                if src:
+                    _need(src in self.attached_trigger_types, 'attached_trigger_types')
+            if request.has_limits:
+                _need(self.attached_limit_protection, 'attached_limit_protection')
         if any(
             v is not None
             for v in (

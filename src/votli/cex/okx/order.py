@@ -73,7 +73,14 @@ def product_terms(symbol: str, product: Row, *, action: str = 'open') -> Row:
     return terms
 
 
-def check_size(size: object, terms: Row, *, market: bool = False, protected: bool = False) -> None:
+def check_size(
+    size: object,
+    terms: Row,
+    *,
+    market: bool = False,
+    protected: bool = False,
+    limit_only: bool = False,
+) -> None:
     sz = positive(size)
     if not terms:
         return
@@ -81,7 +88,7 @@ def check_size(size: object, terms: Row, *, market: bool = False, protected: boo
         raise ValueError('张数不满足 minSz 或 lotSz')
     limits = ['maxMktSz' if market else 'maxLmtSz']
     if protected:
-        limits.extend(['maxMktSz', 'maxStopSz'])
+        limits.extend(['maxLmtSz' if limit_only else 'maxMktSz', 'maxStopSz'])
     for key in limits:
         if key in terms and sz > positive(terms[key]):
             raise ValueError(f'张数超过 {key}')
@@ -174,10 +181,11 @@ def order(
     *,
     opening: bool,
     targets: tuple[Amount | None, Amount | None] | RatioProtection | None = None,
+    limit_only: bool = False,
 ) -> Row:
     if direction not in ('long', 'short') or margin not in ('isolated', 'cross'):
         raise ValueError('方向或保证金模式不支持')
-    check_size(size, terms, market=px is None, protected=targets is not None)
+    check_size(size, terms, market=px is None, protected=targets is not None, limit_only=limit_only)
     payload: Row = {
         'instId': symbol,
         'tdMode': margin,

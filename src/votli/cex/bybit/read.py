@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 ORDER = (
     'symbol orderId orderLinkId parentOrderLinkId orderStatus orderType side positionIdx '
     'price qty leavesQty cumExecQty avgPrice reduceOnly triggerPrice triggerDirection triggerBy '
-    'stopOrderType takeProfit stopLoss tpTriggerBy slTriggerBy tpslMode createdTime updatedTime'
+    'stopOrderType takeProfit stopLoss tpTriggerBy slTriggerBy tpslMode tpLimitPrice slLimitPrice tpOrderType slOrderType createdTime updatedTime'
 )
 FILL = (
     'symbol execId orderId orderLinkId side execType execQty execPrice execFee feeCurrency execTime'

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 ORDER = (
     'symbol orderId clientOid orderType size price priceAvg baseVolume side tradeSide posSide '
     'state status posMode marginMode marginCoin force reduceOnly presetStopSurplusPrice '
+    'presetStopSurplusExecutePrice presetStopLossExecutePrice '
     'presetStopLossPrice planStatus planType triggerPrice triggerType executePrice executeOrderId cTime uTime'
 )
 POSITION = (

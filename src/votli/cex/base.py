@@ -190,6 +190,8 @@ class CEX(ABC):
 
     def validate(self, request: m.Request) -> None:
         """Reject contradictory intent before transport or credential access."""
+        if isinstance(request, m.FixedProtection):
+            request.validate_legs()
         if isinstance(request, m.PlaceTriggerOrder):
             self.validate(request.underlying())
         if isinstance(request, m.GetPositionHistory):
@@ -315,6 +317,13 @@ class CEX(ABC):
                 event['reduceOnlyVia'] = (
                     'flag' if request.one_way else self.capabilities.hedge_reduce_only_via
                 )
+        if isinstance(request, m.FixedProtection) and (
+            request.tp or request.sl or isinstance(request, m.PlaceAlgoOrder)
+        ):
+            event['protectionScope'] = (
+                'position' if isinstance(request, m.PlaceAlgoOrder) else 'attached'
+            )
+            event['protectionVerified'] = False
         if isinstance(request, m.LimitPolicy):
             if request.post_only:
                 event['postOnly'] = True

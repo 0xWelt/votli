@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl
 
+from votli import models as m
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, intent, market, preflight, receipt
 from votli.cex.common import Row, positive
@@ -10,12 +11,39 @@ from votli.cex.trigger import Trigger
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.envfile import BinanceAuth
 
 
 class NativeTrigger(Trigger):
     auth: BinanceAuth
+
+    @staticmethod
+    def protection(req: m.PlaceAlgoOrder) -> NativeTrigger:
+        # STOP and TAKE_PROFIT on the same native Algo endpoint use a GTC limit child.
+        tp = req.tp is not None
+        trigger = req.tp if tp else req.sl
+        source = req.tp_type if tp else req.sl_type
+        if trigger is None or (req.sl_type if tp else req.tp_type) is not None:
+            raise ValueError('Missing stop trigger')
+        return NativeTrigger(
+            m.PlaceTriggerOrder(
+                symbol=req.symbol,
+                position_side=req.position_side,
+                position_mode=req.position_mode,
+                margin_mode=req.margin_mode,
+                unit=req.unit,
+                quantity=req.quantity,
+                submit=req.submit,
+                check=req.check,
+                order_type='limit',
+                side='sell' if req.position_side == 'long' else 'buy',
+                reduce_only=True,
+                trigger_price=trigger,
+                trigger_direction='up' if tp == (req.position_side == 'long') else 'down',
+                trigger_type=source or 'last',
+                price=req.tp_limit if tp else req.sl_limit,
+            )
+        )
 
     def __init__(self, req: m.PlaceTriggerOrder):
         super().__init__(req)

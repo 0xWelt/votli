@@ -497,3 +497,15 @@ def test_reduce_receipt(ready: Wire, size: str, code: int, *, confirmed: bool) -
     assert ready.body()['reduce_only'] is True
     assert ready.body()['size'] == '1.5'
     assert sum(c[0] == 'POST' for c in ready.calls) == 1
+
+
+def test_limit_stop(ready: Wire) -> None:
+    ready.reply(SHORT, {'id': 233})
+    assert run(STOP + ' --sl-limit 2110') == 0
+    assert ready.body()['initial'] == {
+        'contract': SYMBOL,
+        'amount': '1.5',
+        'tif': 'gtc',
+        'price': '2110',
+        'reduce_only': True,
+    }
