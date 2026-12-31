@@ -48,6 +48,7 @@ class MEXC(Derivative):
                 m.SetPositionMode,
                 m.GetMarginMode,
                 m.GetLeverage,
+                m.AdjustIsolatedMargin,
                 m.GetPositions,
                 m.GetOpenAlgoOrders,
                 m.GetAlgoOrder,
