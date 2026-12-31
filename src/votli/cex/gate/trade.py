@@ -171,7 +171,32 @@ def batch_result(
     return replies
 
 
-class GateOrders(Orders):
+def changed(symbol: str, legs: list[Leg], changes: list[Row], results: list[Row]) -> list[Ack]:
+    indexed = {read.order_id(r): r for r in results}
+    if len(indexed) != len(results) or not indexed.keys() <= {i.order_id for i in legs}:
+        return []
+    replies = []
+    for leg, change in zip(legs, changes, strict=True):
+        item = indexed.get(text(leg.order_id), {})
+        if item.get('succeeded') is False and item.get('contract', symbol) == symbol:
+            replies.append(reject(item.get('label')))
+        elif (
+            item.get('succeeded') is True
+            and not item.get('label')
+            and item.get('contract') == symbol
+            and item.get('status') in ('open', 'finished')
+            and all(
+                k not in change or signed(change[k]) == signed(item.get(k))
+                for k in ('price', 'size')
+            )
+        ):
+            replies.append(Ack('accepted', leg.order_id))
+        else:
+            replies.append(Ack())
+    return replies
+
+
+class GateOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
     venue = 'gate'
     instrument = staticmethod(market.instrument)
     ticker = staticmethod(market.ticker)
@@ -182,7 +207,7 @@ class GateOrders(Orders):
     def new_id() -> str:
         return 't-' + uuid4().hex[:24]
 
-    def __init__(self, req: m.WriteRequest):
+    def __init__(self, req: m.WriteRequest | m.AmendBatchOrders):
         super().__init__(req)
         if isinstance(req, m.CancelAlgoOrder) and req.trailing:
             self.lookup_suffix = ' --trailing'
@@ -217,16 +242,17 @@ class GateOrders(Orders):
                 if isinstance(req, m.CancelAlgoOrder) and req.trigger and detail.get('order_type'):
                     raise ValueError('Not an independent Gate trigger')
                 targets.append(detail)
-        if (
-            isinstance(req, m.AmendOrder)
-            and req.one_way
-            and targets[0].get('is_reduce_only') is not True
-        ):
+        if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)) and req.one_way:
+            await self.check_net_changes(targets)
+        self.call = self.request(targets)
+
+    async def check_net_changes(self, targets: list[Row]) -> None:
+        entries = [item for item in targets if item.get('is_reduce_only') is not True]
+        if entries:
             position = one(await read.positions(self.api, self.symbol, one_way=True))
             size = signed(position.get('size'))
-            if size and size * signed(targets[0].get('size')) <= 0:
+            if size and any(size * signed(target.get('size')) <= 0 for target in entries):
                 raise ValueError('Gate net order direction mismatch')
-        self.call = self.request(targets)
 
     async def prepare_trail(self, req: m.CancelAlgoOrder) -> None:
         raw = await self.api.get('autoorder/v1/trail/detail', id=req.algo_id)
@@ -238,6 +264,19 @@ class GateOrders(Orders):
         self.call = Call(
             PREFIX + 'autoorder/v1/trail/stop', method='POST', payload={'id': int(req.algo_id)}
         )
+
+    def amend_call(self, req: m.AmendOrder | m.AmendBatchOrders, targets: list[Row]) -> Call:
+        if isinstance(req, m.AmendOrder):
+            return Call(
+                PREFIX + 'orders/' + req.order_id,
+                method='PUT',
+                payload=amend_order(targets[0], self.items[0]),
+            )
+        changes = [
+            {'order_id': int(text(i.order_id))} | amend_order(target, i)
+            for i, target in zip(self.items, targets, strict=True)
+        ]
+        return Call(PREFIX + 'batch_amend_orders', method='POST', payload=changes)
 
     def request(self, targets: list[Row]) -> Call:
         req = self.req
@@ -258,12 +297,8 @@ class GateOrders(Orders):
                     payload=amend_plan(req, targets[0], leg),
                 )
             return Call(PREFIX + 'price_orders', method='POST', payload=plan(req, leg))
-        if isinstance(req, m.AmendOrder):
-            return Call(
-                PREFIX + 'orders/' + req.order_id,
-                method='PUT',
-                payload=amend_order(targets[0], leg),
-            )
+        if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
+            return self.amend_call(req, targets)
         if isinstance(req, m.CancelOrder) and len(self.items) > 1:
             return Call(PREFIX + 'batch_cancel_orders', method='POST', payload=list(req.order_ids))
         return Call(
@@ -277,6 +312,8 @@ class GateOrders(Orders):
             ack = reject(row(raw).get('label')) if 400 <= status < 500 else Ack()
             return [ack] * len(self.items)
         req = self.req
+        if isinstance(req, m.AmendBatchOrders):
+            return changed(self.symbol, self.items, rows(self.call.payload), rows(raw))
         if isinstance(req, (m.PlaceBatchOrders, m.CancelOrder)) and len(self.items) > 1:
             return batch_result(req, self.items, raw)
         if isinstance(req, m.CancelAlgoOrder) and req.trailing:

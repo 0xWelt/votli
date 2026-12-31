@@ -44,6 +44,7 @@ FILLS = '/api/v5/trade/fills'
 BATCH = '/api/v5/trade/batch-orders'
 CANCEL = '/api/v5/trade/cancel-order'
 CANCEL_BATCH = '/api/v5/trade/cancel-batch-orders'
+AMEND_BATCH = '/api/v5/trade/amend-batch-orders'
 AMEND = '/api/v5/trade/amend-order'
 LEVERAGE = '/api/v5/account/leverage-info'
 SET_POSITION_MODE = '/api/v5/account/set-position-mode'
@@ -204,11 +205,22 @@ def one(rows: list[Row]) -> Row:
 
 async def post(path: str, auth: Auth, orders: list[Row], *, receipt: Row) -> Row:
     if (
-        path not in {ORDER, BATCH, CANCEL, CANCEL_BATCH, AMEND, ALGO, AMEND_ALGO, CANCEL_ALGO}
+        path
+        not in {
+            ORDER,
+            BATCH,
+            CANCEL,
+            CANCEL_BATCH,
+            AMEND,
+            AMEND_BATCH,
+            ALGO,
+            AMEND_ALGO,
+            CANCEL_ALGO,
+        }
         or not 1 <= len(orders) <= 20
     ):
         raise ValueError('无效的交易请求')
-    batch = path in {BATCH, CANCEL_BATCH}
+    batch = path in {BATCH, CANCEL_BATCH, AMEND_BATCH}
     if batch != (len(orders) > 1):
         raise ValueError('交易请求笔数不符')
     body = json.dumps(

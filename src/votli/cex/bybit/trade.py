@@ -129,13 +129,22 @@ def receipt(leg: Leg, result: Row, code: object, symbol: str) -> Ack:
     return Ack('accepted', identifier(text(result.get('orderId'))), '0')
 
 
-class BybitOrders(Orders):
+def amendment(symbol: str, leg: Leg) -> Row:
+    payload: Row = {'symbol': symbol, 'orderId': leg.order_id}
+    if leg.price:
+        payload['price'] = leg.price
+    if leg.quantity:
+        payload['qty'] = leg.quantity
+    return payload
+
+
+class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
     venue = 'bybit'
     instrument = staticmethod(market.instrument)
     ticker = staticmethod(market.ticker)
     api: Client
 
-    def __init__(self, req: m.WriteRequest):
+    def __init__(self, req: m.WriteRequest | m.AmendBatchOrders):
         super().__init__(req)
         leg = self.items[0]
         path = 'order/create'
@@ -150,11 +159,10 @@ class BybitOrders(Orders):
                 self.items = [replace(leg, client_id=None)]
         elif isinstance(req, m.AmendOrder):
             path = 'order/amend'
-            payload = {'symbol': self.symbol, 'orderId': leg.order_id}
-            if leg.price:
-                payload['price'] = leg.price
-            if leg.quantity:
-                payload['qty'] = leg.quantity
+            payload = amendment(self.symbol, leg)
+        elif isinstance(req, m.AmendBatchOrders):
+            path = 'order/amend-batch'
+            payload = {'request': [amendment(self.symbol, i) for i in self.items]}
         elif isinstance(req, (m.CancelOrder, m.CancelAlgoOrder)):
             path = 'order/cancel'
             payload = {'symbol': self.symbol, 'orderId': leg.order_id}
@@ -234,7 +242,7 @@ class BybitOrders(Orders):
                     )
             elif current.get('orderStatus') not in ('New', 'PartiallyFilled'):
                 raise ValueError('Expected an active order')
-            elif isinstance(req, m.AmendOrder):
+            elif isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
                 if current.get('orderType') != 'Limit' or current.get('reduceOnly') is not False:
                     raise UnsupportedError('Expected a limit entry', capability='amend_order')
                 if req.one_way:

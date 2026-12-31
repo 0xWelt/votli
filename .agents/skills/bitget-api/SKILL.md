@@ -30,3 +30,5 @@ Classic `/api/v2/spot/market/fills` and `/api/v2/mix/market/fills` are public ma
 [Max open](https://www.bitget.com/docs/catalog/classic-contract-account/classic-contract-account) requires the contract side and order type. `openPrice` belongs to a limit estimate.
 
 Use [moving_plan](https://www.bitget.com/docs/catalog/classic-contract-plan/classic-contract-plan) with `rangeRate` and `triggerPrice`, without `executePrice`. Query it as profit_loss.
+
+The [Classic execution endpoints](https://www.bitget.com/docs/catalog/classic-contract-trade/classic-contract-trade) do not expose a native batch replacement for ordinary orders.

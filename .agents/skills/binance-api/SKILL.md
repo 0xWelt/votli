@@ -32,3 +32,5 @@ For spot and [USDⓈ-M trades](https://developers.binance.com/docs/derivatives/u
 Read [futures commission](https://developers.binance.com/docs/derivatives/usds-margined-futures/account/rest-api/User-Commission-Rate) separately from [spot fee components](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints). Preserve the discount flags.
 
 [USD-M trailing stops](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/New-Algo-Order) use `activatePrice` and `callbackRate` on the conditional Algo endpoint.
+
+[Modify multiple orders](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Modify-Multiple-Orders) uses a PUT with at most five orders. Send both effective values after reading current orders.

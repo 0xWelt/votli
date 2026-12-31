@@ -63,6 +63,7 @@ class Bybit(Perpetual):
                 m.PlaceTrailingStop,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
+                m.AmendBatchOrders,
                 m.AmendOrder,
                 m.CancelOrder,
                 m.CancelAllOrders,
@@ -75,6 +76,7 @@ class Bybit(Perpetual):
         position_history_kind='closed_pnl',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=200,
+        amend_batch_limit=20,
         trailing_scope='position',
         trailing_callbacks=('distance',),
         trailing_trigger_types=('last',),
@@ -106,6 +108,7 @@ class Bybit(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    amend_batch = BybitOrders
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
