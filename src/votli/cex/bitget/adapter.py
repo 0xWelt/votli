@@ -4,8 +4,9 @@ from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.bitget import market, read
 from votli.cex.bitget.client import Client
+from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.rest import identifier
-from votli.cex.runtime import UnsupportedError, emit
+from votli.cex.runtime import emit
 
 
 class Bitget(CEX):
@@ -27,8 +28,22 @@ class Bitget(CEX):
                 m.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
+                m.PlaceOrder,
+                m.PlaceBatchOrders,
+                m.AmendOrder,
+                m.CancelOrder,
+                m.PlaceAlgoOrder,
+                m.AmendAlgoOrder,
+                m.CancelAlgoOrder,
             }
         ),
+        market_order=True,
+        limit_order=True,
+        attached_protection=True,
+        batch_protection=True,
+        amend_replaces_order=True,
+        batch_limit=50,
+        cancel_limit=50,
         algo_client_lookup=True,
     )
     normalize_symbol = staticmethod(market.normalize)
@@ -52,4 +67,4 @@ class Bitget(CEX):
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
-        raise UnsupportedError(args.operation)
+        return await BitgetOrders(args).run()

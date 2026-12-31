@@ -1,0 +1,242 @@
+"""Classic futures native writes. Never synthesize OCO or reattach dropped stops."""
+
+from dataclasses import replace
+
+from votli import models as m
+from votli.cex.bitget import market, read
+from votli.cex.bitget.client import ORIGIN, PREFIX, PRODUCT, Client
+from votli.cex.common import Row, number, positive
+from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.rest import Call, one, row, rows, text
+from votli.cex.runtime import UnsupportedError, order_id
+
+
+def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+    # In Classic hedge mode "side" selects the position even when closing it.
+    data: Row = {
+        'size': leg.quantity,
+        'clientOid': leg.client_id,
+        'side': 'buy' if req.position_side == 'long' else 'sell',
+        'tradeSide': 'close' if req.action == 'close' else 'open',
+        'orderType': 'limit' if leg.price else 'market',
+    }
+    if leg.price:
+        data.update(price=leg.price, force='gtc')
+    if leg.tp:
+        data['presetStopSurplusPrice'] = leg.tp
+    if leg.sl:
+        data['presetStopLossPrice'] = leg.sl
+    return data
+
+
+def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
+    basis = req.tp_type if leg.tp else req.sl_type
+    result: Row = {
+        'triggerPrice': leg.tp or leg.sl,
+        'triggerType': 'mark_price' if basis == 'mark' else 'fill_price',
+        'executePrice': '0',
+        'size': leg.quantity,
+    }
+    if isinstance(req, m.AmendAlgoOrder):
+        return result | {'orderId': leg.order_id}
+    return result | {
+        'clientOid': leg.client_id,
+        'planType': 'profit_plan' if leg.tp else 'loss_plan',
+        'holdSide': req.position_side,
+    }
+
+
+def reject(code: object) -> Ack:
+    if code in (
+        '40001',
+        '40002',
+        '40003',
+        '40005',
+        '40006',
+        '40009',
+        '40012',
+        '40014',
+        '40017',
+        '40762',
+        '40774',
+        '43001',
+        '45110',
+    ):
+        return Ack('rejected', code=str(code))
+    return Ack()
+
+
+def correlate(legs: list[Leg], data: Row) -> list[Ack]:
+    ok = rows(data.get('successList'))
+    failed = rows(data.get('failureList'))
+    indexed: dict[str, Ack] = {}
+    for success, items in ((True, ok), (False, failed)):
+        for entry in items:
+            key = text(entry.get('orderId' if legs[0].order_id else 'clientOid'))
+            if key in indexed:
+                return []
+            indexed[key] = (
+                Ack('accepted', order_id(text(entry.get('orderId'))), '00000')
+                if success
+                else reject(entry.get('errorCode'))
+            )
+    keys = [i.order_id or i.client_id or '' for i in legs]
+    if set(keys) != indexed.keys():
+        return []
+    return [indexed[key] for key in keys]
+
+
+class BitgetOrders(Orders):
+    venue = 'bitget'
+    instrument = staticmethod(market.instrument)
+    ticker = staticmethod(market.ticker)
+    api: Client
+
+    def __init__(self, req: m.WriteRequest):
+        super().__init__(req)
+        self.data: Row = {'productType': PRODUCT, 'symbol': self.symbol, 'marginCoin': 'USDT'}
+        leg = self.items[0]
+        if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+            self.data['marginMode'] = 'crossed' if req.margin_mode == 'cross' else 'isolated'
+            if isinstance(req, m.PlaceOrder):
+                self.endpoint = 'place-order'
+                self.data.update(order(req, leg))
+            else:
+                self.endpoint = 'batch-place-order'
+                self.data['orderList'] = [order(req, item) for item in self.items]
+        elif isinstance(req, m.PlaceAlgoOrder):
+            self.endpoint = (
+                'modify-tpsl-order' if isinstance(req, m.AmendAlgoOrder) else 'place-tpsl-order'
+            )
+            self.data.update(plan(req, leg))
+        elif isinstance(req, m.AmendOrder):
+            if not leg.price or not leg.quantity:
+                raise UnsupportedError(
+                    'Bitget needs both price and new total quantity', capability='partial_amend'
+                )
+            self.endpoint = 'modify-order'
+            self.data.pop('marginCoin')
+            self.items = [replace(leg, client_id=self.new_id())]
+            self.data.update(
+                orderId=leg.order_id,
+                newClientOid=self.items[0].client_id,
+                newSize=leg.quantity,
+                newPrice=leg.price,
+            )
+        elif isinstance(req, m.CancelAlgoOrder) or len(self.items) > 1:
+            self.endpoint = 'cancel-plan-order' if self.algo else 'batch-cancel-orders'
+            self.data['orderIdList'] = [{'orderId': i.order_id} for i in self.items]
+        else:
+            self.endpoint = 'cancel-order'
+            self.data['orderId'] = leg.order_id
+
+    def preview(self, terms: Row) -> Row:
+        result = super().preview(terms)
+        if isinstance(self.req, m.AmendOrder):
+            result.update(
+                newClientOid=self.items[0].client_id,
+                warning='Bitget cancels and replaces asynchronously. Protected orders cannot be amended.',
+            )
+        return result
+
+    async def prepare(self) -> None:
+        req = self.req
+        self.api = Client()
+        if (await read.permissions(self.api))['canTrade'] is not True:
+            raise ValueError('Bitget order permission unavailable')
+        account = row(await self.api.get('account/account', symbol=self.symbol, marginCoin='USDT'))
+        if account.get('posMode') != 'hedge_mode' or account.get('marginCoin') != 'USDT':
+            raise UnsupportedError('Expected USDT hedge mode', capability='hedge_mode')
+        if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceAlgoOrder)):
+            expected = 'crossed' if req.margin_mode == 'cross' else 'isolated'
+            if account.get('marginMode') != expected:
+                raise UnsupportedError('Margin mode mismatch', capability='margin_mode')
+            await self.check_position(req, expected)
+        for leg in self.items:
+            if leg.order_id:
+                await self.check_order(leg.order_id)
+
+    async def check_position(
+        self, req: m.PlaceOrder | m.PlaceBatchOrders | m.PlaceAlgoOrder, mode: str
+    ) -> None:
+        if req.action == 'open' or (
+            req.action == 'batch' and not any(i.tp or i.sl for i in self.items)
+        ):
+            return
+        positions = await read.positions(self.api, self.symbol)
+        matches = [i for i in positions if i.get('holdSide') == req.position_side]
+        if req.action in ('open', 'batch'):
+            if any(number(i.get('total')) for i in matches):
+                raise UnsupportedError(
+                    'Cannot guarantee a per-entry preset on an existing position',
+                    capability='attached_protection',
+                )
+            return
+        target = one(matches)
+        if target.get('posMode') != 'hedge_mode' or target.get('marginMode') != mode:
+            raise ValueError('Unexpected position mode')
+        bound = 'available' if req.action == 'close' else 'total'
+        if positive(self.items[0].quantity) > positive(target.get(bound)):
+            raise ValueError('Insufficient position')
+
+    async def check_order(self, oid: str) -> None:
+        current = await read.detail(
+            self.api, self.symbol, algo=self.algo, order_id=oid, active_only=True
+        )
+        if current.get('posMode') != 'hedge_mode':
+            raise ValueError('Unexpected order mode')
+        if self.algo:
+            kind = current.get('planType')
+            if kind not in ('profit_plan', 'loss_plan') or current.get('planStatus') not in (
+                'live',
+                'not_trigger',
+            ):
+                raise UnsupportedError(
+                    'Expected a pending fixed-size stop', capability='fixed_stop'
+                )
+            if isinstance(self.req, m.CancelAlgoOrder):
+                self.data['planType'] = kind
+            elif isinstance(self.req, m.AmendAlgoOrder) and (
+                (kind == 'profit_plan') != (self.req.tp is not None)
+                or current.get('posSide') != self.req.position_side
+                or current.get('executePrice') not in ('', '0', None)
+            ):
+                raise ValueError('Mismatched Bitget trigger')
+        elif isinstance(self.req, m.AmendOrder):
+            if (
+                current.get('state') not in ('live', 'new')
+                or current.get('tradeSide') != 'open'
+                or current.get('orderType') != 'limit'
+                or any(
+                    current.get(k) not in ('', '0', None)
+                    for k in ('presetStopSurplusPrice', 'presetStopLossPrice')
+                )
+            ):
+                raise UnsupportedError(
+                    'Only unprotected, unfilled limit entries can be replaced',
+                    capability='amend_order',
+                )
+        elif current.get('state') not in ('live', 'new', 'partially_filled'):
+            raise ValueError('Order not open')
+
+    async def send(self) -> list[Ack]:
+        status, raw = await Call(
+            PREFIX + 'order/' + self.endpoint, method='POST', payload=self.data
+        ).send(ORIGIN, self.api.sign)
+        data = row(raw)
+        if status >= 500:
+            raise ValueError('Unconfirmed Bitget write')
+        if data.get('code') != '00000':
+            return [reject(data.get('code'))] * len(self.items)
+        if status != 200:
+            return []
+        result = row(data.get('data'))
+        if len(self.items) > 1 or isinstance(self.req, m.CancelAlgoOrder):
+            return correlate(self.items, result)
+        leg = self.items[0]
+        if leg.client_id and result.get('clientOid') != leg.client_id:
+            return []
+        if isinstance(self.req, m.AmendOrder):
+            return [Ack('accepted', code='00000')]
+        oid = order_id(text(result.get('orderId')))
+        return [Ack('accepted', oid, '00000')] if not leg.order_id or oid == leg.order_id else []

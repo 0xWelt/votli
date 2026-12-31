@@ -17,7 +17,8 @@
 <p>
   <a href="https://www.okx.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.okx.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> OKX</kbd></a> &nbsp;
   <a href="https://www.binance.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.binance.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Binance</kbd></a> &nbsp;
-  <a href="https://www.bybit.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.bybit.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Bybit</kbd></a>
+  <a href="https://www.bybit.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.bybit.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Bybit</kbd></a> &nbsp;
+  <a href="https://www.bitget.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.bitget.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Bitget</kbd></a>
 </p>
 
 ## 安装
