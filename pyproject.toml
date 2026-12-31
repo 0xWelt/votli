@@ -44,7 +44,7 @@ exclude = ["**/.env*", "/src/votli/**/*.py/**", "/tests/*/**", "/docs/*/**", "**
 include = [
     "/src/votli/**/*.py", "/tests/*.py", "/.agents/skills/*/SKILL.md",
     "/.agents/skills/votli/references/", "/.agents/skills/votli/scripts/", "/.agents/skills/votli/assets/",
-    "/.github/**/*.yml", "/.github/**/*.md", "/docs/*.md", "/docs/*.svg", "/docs/*.jpg", "/*.md",
+    "/.github/release.py", "/.github/**/*.yml", "/.github/**/*.md", "/docs/*.md", "/docs/*.svg", "/docs/*.jpg", "/*.md",
     "/.gitignore", "/.pre-commit-config.yaml", "/.python-version", "/renovate.json", "/uv.lock",
 ]
 
@@ -169,6 +169,7 @@ extend-safe-fixes = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+".github/release.py" = ["INP001"]  # Standalone workflow helper, outside the package.
 "__init__.py" = [
     "F401",    # unused-import
 ]

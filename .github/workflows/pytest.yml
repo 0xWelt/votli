@@ -3,6 +3,18 @@ name: Pytest
 
 on:
   workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+    outputs:
+      artifact:
+        value: ${{ jobs.test.outputs.artifact }}
+      hashes:
+        value: ${{ jobs.test.outputs.hashes }}
   push:
     branches: [main]
   pull_request:
@@ -13,14 +25,30 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      hashes: ${{ steps.manifest.outputs.hashes }}
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 2
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          enable-cache: true
+          version: latest-known
+          require-checksums: true
+          enable-cache: ${{ inputs.version == '' }}
+      - name: Check the proposed version against the base commit
+        if: github.event_name == 'pull_request'
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+        run: uv run --no-project --python 3.14 python -I .github/release.py validate
       - run: uv lock --check
+      - if: inputs.version != ''
+        run: uv run --extra dev --frozen pre-commit run --all-files
       - run: uv run --exact --extra dev --frozen pytest
       - name: Rehearse release from tracked files without publishing
         run: |
@@ -28,8 +56,8 @@ jobs:
           diff <(grep -E '^uv tool|^vt ' README.md) <(grep -E '^uv tool|^vt ' docs/README.zh-CN.md)
           mkdir "$RUNNER_TEMP/source-tree"
           git archive HEAD | tar xf - -C "$RUNNER_TEMP/source-tree"
-          uv build "$RUNNER_TEMP/source-tree" --out-dir "$PWD/dist"
-          uv build "$RUNNER_TEMP/source-tree" --wheel --out-dir "$RUNNER_TEMP/direct"
+          uv build "$RUNNER_TEMP/source-tree" --no-sources --no-create-gitignore --out-dir "$PWD/dist"
+          uv build "$RUNNER_TEMP/source-tree" --no-sources --no-create-gitignore --wheel --out-dir "$RUNNER_TEMP/direct"
           cmp dist/*.whl "$RUNNER_TEMP"/direct/*.whl
           git ls-files | sort > "$RUNNER_TEMP/source"
           tar tzf dist/*.tar.gz | cut -d/ -f2- | grep -vx PKG-INFO | sort | diff "$RUNNER_TEMP/source" -
@@ -52,6 +80,9 @@ jobs:
           root="$PWD"
           smoke() (
             cd "$RUNNER_TEMP"
+            if [[ -n "$RELEASE_VERSION" ]]; then
+              test "$(vt --version)" = "Votli $RELEASE_VERSION"
+            fi
             vt --version
             "$UV_TOOL_DIR/votli/bin/python" -c 'from votli import VENUES, CEX, OKX, Binance, Bybit, Bitget, Gate; assert all(issubclass(cls, CEX) and VENUES[cls.name] is cls for cls in (OKX, Binance, Bybit, Bitget, Gate))'
             vt capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "gate", "okx"])'
@@ -88,19 +119,26 @@ jobs:
           HOME="$RUNNER_TEMP/isolated-home" vt skill uninstall
           test ! -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"
           test "$(vt --skill-path)" = "$root/.agents/skills/votli"
-      - name: Check stable release tag and package version
-        if: github.event_name == 'release'
+      - name: Check distribution names and record their hashes
+        id: manifest
+        if: inputs.version != ''
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          COMMIT: ${{ inputs.commit }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$GITHUB_REF" = "refs/tags/$TAG"
-          test -f "dist/votli-${TAG#v}.tar.gz"
-          test -f "dist/votli-${TAG#v}-py3-none-any.whl"
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          uv publish --dry-run --trusted-publishing never dist/*
+          cd dist
+          wheel="votli-$RELEASE_VERSION-py3-none-any.whl"
+          sdist="votli-$RELEASE_VERSION.tar.gz"
+          test -f "$wheel"
+          test -f "$sdist"
+          hashes=$(sha256sum "$wheel" "$sdist" | cut -d' ' -f1 | paste -sd, -)
+          echo "hashes=$hashes" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'release'
+        id: upload
+        if: inputs.version != ''
         with:
-          name: distributions
+          name: votli-${{ inputs.version }}-${{ github.run_attempt }}
           path: dist/
           if-no-files-found: error
           retention-days: 1
