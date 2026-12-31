@@ -13,9 +13,12 @@ if TYPE_CHECKING:
 
 async def fees(symbol: str, *, spot: bool) -> Row:
     kind = 'spot' if spot else category(symbol)
-    result = await Client().get('account/fee-rate', category=kind, symbol=symbol)
+    option = kind == 'option'
+    key = 'baseCoin' if option else 'symbol'
+    expected = symbol.partition('-')[0] if option else symbol
+    result = await Client().get('account/fee-rate', category=kind, **{key: expected})
     item = one(rows(result.get('list')))
-    if result.get('category') != kind or item.get('symbol') != symbol:
+    if result.get('category') != kind or item.get(key) != expected:
         raise ValueError('Unexpected Bybit fee schedule')
     return schedule(
         symbol,
@@ -26,4 +29,5 @@ async def fees(symbol: str, *, spot: bool) -> Row:
                 rpiMaker=item.get('rpiMakerFeeRate'),
             )
         ],
+        scope='underlying' if option else 'instrument',
     )

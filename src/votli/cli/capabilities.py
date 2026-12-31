@@ -61,7 +61,7 @@ def describe(caps: m.Capabilities) -> Row:
         }
     return {
         **{to_camel(k): v for k, v in caps.model_dump(mode='json').items()},
-        'unitRequiredForQuantity': caps.native_unit.requires_explicit,
+        'unitRequiredForQuantity': caps.explicit_unit or caps.native_unit.requires_explicit,
         'commands': commands,
     }
 

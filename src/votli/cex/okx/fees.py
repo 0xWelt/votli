@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 async def fees(symbol: str, *, spot: bool) -> Row:
     kind = 'SPOT' if spot else instrument_type(symbol)
     params = {'instId': symbol} if spot else {'instFamily': symbol.rsplit('-', 1)[0]}
+    if kind == 'OPTION':
+        params = {'instFamily': symbol.rsplit('-', 3)[0]}
     item = api.one(await api.get(api.FEES, api.Auth(*credential('okx')), instType=kind, **params))
     if item.get('instType') != kind:
         raise ValueError('Unexpected OKX fee product')

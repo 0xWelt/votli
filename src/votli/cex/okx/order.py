@@ -44,6 +44,8 @@ def delivery_symbol(symbol: str) -> str:
 
 
 def instrument_type(symbol: str) -> str:
+    if symbol.endswith(('-C', '-P')):
+        return 'OPTION'
     return 'SWAP' if symbol.endswith('-SWAP') else 'FUTURES'
 
 

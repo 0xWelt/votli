@@ -39,6 +39,7 @@ def native_contract(
     return m.Capabilities(
         operations=source.operations.intersection(operations),
         native_unit=m.QuantityUnit.CONTRACT if inverse else source.native_unit,
+        explicit_unit=source.explicit_unit,
         balance_asset_required=inverse,
         order_margin_modes=margin_modes or source.order_margin_modes,
         entry_leverage_required=source.entry_leverage_required,

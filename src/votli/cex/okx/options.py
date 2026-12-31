@@ -1,0 +1,221 @@
+"""OKX option premiums use px, never pxUsd or pxVol. Keep each book's tick bands."""
+
+from votli import models as m
+from votli.cex import options
+from votli.cex.common import Row, positive
+from votli.cex.okx import adapter, market, queries
+from votli.cex.okx import client as api
+from votli.cex.okx.fees import fees
+from votli.cex.orders import Ack
+from votli.cex.rest import credential, one, recent_limit, rows, text
+from votli.cex.runtime import UnsupportedError, client_id, emit
+
+
+async def chain(base: str, symbol: str | None = None) -> list[Row]:
+    params = (
+        {'instFamily': symbol.rsplit('-', 3)[0], 'instId': symbol}
+        if symbol
+        else {'uly': base + '-USD'}
+    )
+    items = await api.get(api.INSTRUMENTS, None, instType='OPTION', **params)
+    steps = await api.get(api.OPTION_BANDS, instType='OPTION')
+    table: dict[str, object] = {}
+    for item in steps:
+        key = text(item.get('instFamily'))
+        if item.get('instType') != 'OPTION' or key in table:
+            raise ValueError('Invalid option tick bands')
+        table[key] = item.get('tickBand')
+    result = []
+    for item in items:
+        if item.get('uly') != base + '-USD' or (symbol and item.get('instId') != symbol):
+            raise ValueError('Unexpected OKX option')
+        result.append(item | {'bands': table.get(text(item.get('instFamily')))})
+    return result
+
+
+def parse(item: Row) -> m.OptionInstrument:
+    code = options.series('okx', text(item.get('instId')))
+    inverse = code.premium == code.base
+    if (
+        item.get('instType') != 'OPTION'
+        or item.get('instFamily') != code.family
+        or item.get('uly') != code.base + '-USD'
+        or item.get('ctValCcy') != code.base
+        or item.get('ctType') != ('inverse' if inverse else 'linear')
+        or item.get('settleCcy') != code.premium
+        or item.get('state') != 'live'
+        or item.get('ruleType') != 'normal'
+    ):
+        raise ValueError('Unexpected OKX option terms')
+    when = code.verify(
+        item.get('expTime'),
+        item.get('stk'),
+        {'C': 'call', 'P': 'put'}.get(text(item.get('optType'))),
+    )
+    bands = options.bands(item.get('bands'), lower='minPx', upper='maxPx', tick='tickSz')
+    if positive(item.get('tickSz')) != min(b.tick for b in bands):
+        raise ValueError('Inconsistent OKX option increments')
+    return m.OptionInstrument(
+        venue='okx',
+        symbol=code.symbol,
+        base=code.base,
+        quote=code.premium,
+        settle=code.premium,
+        underlying=code.family,
+        option_type=code.kind,
+        strike_price=code.strike,
+        strike_currency=code.strike_currency,
+        premium_currency=code.premium,
+        expires_at=when,
+        trading_status='live',
+        inverse=inverse,
+        quantity_unit=m.QuantityUnit.CONTRACT,
+        contract_size=positive(item.get('ctVal')) * positive(item.get('ctMult')),
+        contract_value_currency=code.base,
+        minimum=positive(item.get('minSz')),
+        step=positive(item.get('lotSz')),
+        limit_max=positive(item.get('maxLmtSz')),
+        market_min=None,
+        market_step=None,
+        market_max=None,
+        price_tick=positive(item.get('tickSz')),
+        price_bands=bands,
+    )
+
+
+async def instrument(symbol: str) -> m.OptionInstrument:
+    return parse(one(await chain(options.series('okx', symbol).base, symbol)))
+
+
+class OptionOrders(options.OptionOrders):
+    venue = 'okx'
+    instrument = staticmethod(instrument)
+    auth: api.Auth
+    path: str
+    data: Row
+
+    def payload(self, req: m.PlaceOrder) -> Row:
+        return {
+            'instId': self.symbol,
+            'clOrdId': self.items[0].client_id,
+            'side': req.side,
+            'tdMode': req.margin_mode,
+            'ordType': 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif,
+            'px': req.price,
+            'sz': req.quantity,
+        }
+
+    def preview(self, terms: Row) -> Row:
+        result = super().preview(terms)
+        if isinstance(self.req, m.PlaceOrder) and self.req.action == 'close':
+            result.update(
+                nativeReduceOnly=False,
+                warning='Ordinary OKX option order. No native reduce-only guarantee. A position change can reverse exposure.',
+            )
+        return result
+
+    async def prepare(self) -> None:
+        req = self.req
+        self.auth = api.Auth(*credential('okx'))
+        config = api.one(await api.get(api.CONFIG, self.auth))
+        if 'trade' not in adapter.account_permissions(config.get('perm')).split(','):
+            raise ValueError('OKX trading permission unavailable')
+        if isinstance(req, m.CancelOrder):
+            oid = req.order_ids[0]
+            item = await queries.detail(self.symbol, self.auth, ordId=oid)
+            if item.get('state') not in ('live', 'partially_filled'):
+                raise ValueError('Expected an active OKX option order')
+            self.data = {'instId': self.symbol, 'ordId': oid}
+            self.path = api.CANCEL
+            return
+        if not isinstance(req, m.PlaceOrder):
+            raise UnsupportedError(req.operation)
+        if (
+            req.margin_mode == 'cross'
+            and req.position_side == 'long'
+            and req.action == 'open'
+            and config.get('acctLv') != '4'
+        ):
+            raise UnsupportedError(
+                'OKX long option cross margin requires portfolio margin', capability='margin_mode'
+            )
+        positions = await queries.scoped(api.POSITIONS, self.symbol, self.auth, instType='OPTION')
+        if any(
+            i.get('posSide') != 'net' or i.get('mgnMode') not in ('cross', 'isolated')
+            for i in positions
+        ):
+            raise ValueError('Unexpected OKX option position')
+        selected = [i for i in positions if i['mgnMode'] == req.margin_mode]
+        options.exposure(req, options.net(one(selected).get('pos') if selected else '0'))
+        self.path = api.ORDER
+        self.data = self.payload(req)
+
+    async def send(self) -> list[Ack]:
+        reply = await api.post(self.path, self.auth, [self.data], receipt={})
+        result = one(api.results([self.data], reply))
+        if (
+            result.get('status') == 'accepted'
+            and one(rows(reply.get('data'))).get('instId', self.symbol) != self.symbol
+        ):
+            return []
+        return [
+            Ack(
+                text(result.get('status')),
+                str(result['ordId']) if result.get('ordId') else None,
+                str(result.get('sCode', result.get('code'))),
+            )
+        ]
+
+
+class OKXOptions(options.Options):
+    name = 'okx'
+    capabilities = options.capabilities(
+        unit=m.QuantityUnit.CONTRACT,
+        native_margin=False,
+        reduce_only=False,
+        fees=True,
+        permissions=True,
+        balance_asset=True,
+        intervals=tuple(market.INTERVALS),
+        candle_limit=300,
+        depth=400,
+        recent=500,
+    )
+    chain = staticmethod(chain)
+    _parse_instrument = staticmethod(parse)
+    _instrument = staticmethod(instrument)
+    validate_client_id = staticmethod(client_id)
+    _book = staticmethod(market.book)
+    _trades = staticmethod(market.trades)
+    _interest = staticmethod(market.interest)
+    _candles = staticmethod(market.candles)
+    _reference = staticmethod(market.reference)
+    _fees = staticmethod(fees)
+    _permissions = staticmethod(adapter.check_account)
+
+    @staticmethod
+    async def _read(args: m.ReadRequest) -> int:
+        if isinstance(args, m.GetOpenOrders):
+            limit = recent_limit(args.limit, 100)
+            items = await queries.scoped(
+                api.PENDING,
+                args.symbol,
+                api.Auth(*credential('okx')),
+                instType='OPTION',
+                limit=str(limit),
+            )
+            emit(
+                instId=args.symbol,
+                venue='okx',
+                action=args.operation,
+                data=[queries.summary(i, 'pending') for i in items],
+                possiblyTruncated=len(items) >= limit,
+            )
+            return 0
+        if isinstance(args, m.GetTicker):
+            await instrument(args.symbol)
+        return await adapter.query(args)
+
+    @staticmethod
+    async def _write(args: m.WriteRequest) -> int:
+        return await OptionOrders(args).run()

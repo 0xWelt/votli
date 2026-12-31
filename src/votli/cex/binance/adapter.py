@@ -153,6 +153,7 @@ class Binance(Derivative):
         margin_mode_scope='symbol',
         isolated_hedge_leverage='shared',
         native_unit=m.QuantityUnit.BASE,
+        explicit_unit=True,
         operations=frozenset(
             {
                 m.GetInstrument,

@@ -163,6 +163,15 @@ jobs:
               jq -e '.ok and .status == "preview" and .product == "usdt_futures" and .venue == "gate"'
             vt --venue htx --product usdt_futures trade place-order --symbol BTC-USDT-991225 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
               jq -e '.ok and .status == "preview" and .product == "usdt_futures" and .venue == "htx"'
+            vt --product option capabilities | jq -e '.ok and (.venues | keys == ["binance", "bybit", "gate", "okx"])'
+            vt --venue okx --product option trade place-order --symbol BTC-USD-991225-50000-C --position-mode one-way --position-side long --side buy --margin-mode isolated --order-type limit --price 0.1 --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "option" and .venue == "okx"'
+            vt --venue bybit --product option trade place-order --symbol BTC-25DEC99-50000-C-USDT --position-mode one-way --position-side long --side buy --margin-mode native --order-type limit --price 5000 --quantity 0.01 --unit base | \
+              jq -e '.ok and .status == "preview" and .product == "option" and .venue == "bybit"'
+            vt --venue binance --product option trade place-order --symbol BTC-991225-50000-C --position-mode one-way --position-side long --side buy --margin-mode native --order-type limit --price 5000 --quantity 0.01 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "option" and .venue == "binance"'
+            vt --venue gate --product option trade place-order --symbol BTC_USDT-20991225-50000-C --position-mode one-way --position-side long --side buy --margin-mode native --order-type limit --price 5000 --quantity 1 --unit contract | \
+              jq -e '.ok and .status == "preview" and .product == "option" and .venue == "gate"'
             mkdir -p "$RUNNER_TEMP/isolated-home"
             HOME="$RUNNER_TEMP/isolated-home" vt skill install
             test -L "$RUNNER_TEMP/isolated-home/.agents/skills/votli"

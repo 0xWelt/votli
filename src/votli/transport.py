@@ -60,7 +60,7 @@ async def send(method: str, url: str, headers: dict[str, str], body: bytes = b''
     target = URL(url, encoded=True)
     hosts = {
         'okx': {'openapi.okx.com'},
-        'binance': {'api.binance.com', 'fapi.binance.com', 'dapi.binance.com'},
+        'binance': {'api.binance.com', 'fapi.binance.com', 'dapi.binance.com', 'eapi.binance.com'},
         'bybit': {'api.bybit.com'},
         'gate': {'api.gateio.ws'},
         'bitget': {'api.bitget.com'},

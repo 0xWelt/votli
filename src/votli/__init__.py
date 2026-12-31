@@ -5,13 +5,16 @@ from typing import TYPE_CHECKING, Literal, overload
 from votli.cex.base import CEX, Derivative
 from votli.cex.binance.adapter import Binance, BinanceFutures, BinanceUSDC
 from votli.cex.binance.coin import BinanceCoinFutures, BinanceInverse
+from votli.cex.binance.options import BinanceOptions
 from votli.cex.binance.spot import BinanceSpot
 from votli.cex.bitget.adapter import Bitget, BitgetUSDC
 from votli.cex.bitget.spot import BitgetSpot
 from votli.cex.bybit.adapter import Bybit, BybitCoinFutures, BybitFutures, BybitInverse, BybitUSDC
+from votli.cex.bybit.options import BybitOptions
 from votli.cex.bybit.spot import BybitSpot
 from votli.cex.coinbase.spot import CoinbaseSpot
 from votli.cex.gate.adapter import Gate, GateFutures, GateInverse
+from votli.cex.gate.options import GateOptions
 from votli.cex.gate.spot import GateSpot
 from votli.cex.htx.adapter import HTX, HTXFutures
 from votli.cex.htx.coin import HTXCoinFutures, HTXInverse
@@ -22,6 +25,7 @@ from votli.cex.kucoin.spot import KuCoinSpot
 from votli.cex.mexc.adapter import MEXC, MEXCUSDC, MEXCInverse
 from votli.cex.mexc.spot import MEXCSpot
 from votli.cex.okx.adapter import OKX, OKXFutures, OKXInverse
+from votli.cex.okx.options import OKXOptions
 from votli.cex.okx.spot import OKXSpot
 from votli.cex.runtime import UnsupportedError
 
@@ -90,6 +94,7 @@ PRODUCTS: Mapping[str, Mapping[str, type[CEX]]] = {
         for v in (OKXFutures, BybitCoinFutures, KuCoinFutures, BinanceCoinFutures, HTXCoinFutures)
     },
     'usdt_futures': {v.name: v for v in (BybitFutures, BinanceFutures, HTXFutures, GateFutures)},
+    'option': {v.name: v for v in (OKXOptions, BybitOptions, BinanceOptions, GateOptions)},
 }
 ALL_VENUES = tuple(dict.fromkeys(name for group in PRODUCTS.values() for name in group))
 
@@ -103,7 +108,12 @@ def create_exchange(
     name: str,
     *,
     product: Literal[
-        'usdt_perpetual', 'usdc_perpetual', 'coin_perpetual', 'coin_futures', 'usdt_futures'
+        'usdt_perpetual',
+        'usdc_perpetual',
+        'coin_perpetual',
+        'coin_futures',
+        'usdt_futures',
+        'option',
     ] = 'usdt_perpetual',
 ) -> Derivative: ...
 

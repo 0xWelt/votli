@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
     name = symbol.rsplit('-', 1)[0] if index else symbol
     if index:
+        if instrument_type(symbol) == 'OPTION':
+            name = symbol.partition('-')[0] + '-USD'
         item = api.one(await api.get(api.INDEX, instId=name))
     else:
         item = api.one(await api.get(api.MARK, instType=instrument_type(symbol), instId=name))

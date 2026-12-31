@@ -104,12 +104,14 @@ async def ticker(symbol: str) -> Row:
     ) | {'receivedAt': time.time_ns() // 1_000_000}
 
 
-async def instruments(*, category: str = 'linear') -> list[Row]:
+async def instruments(*, category: str = 'linear', base: str | None = None) -> list[Row]:
     from urllib.parse import unquote
 
     from votli.cex.rest import text
 
     query: Row = {'category': category, 'limit': 1000}
+    if base:
+        query['baseCoin'] = base
     result: list[Row] = []
     seen: set[str] = set()
     for _ in range(100):

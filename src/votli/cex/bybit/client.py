@@ -47,6 +47,8 @@ async def get(call: Call, client: Client | None = None) -> Row:
 
 
 def category(symbol: str) -> str:
+    if symbol.endswith(('-C-USDT', '-P-USDT')):
+        return 'option'
     return 'inverse' if re.search('USD(?:[HMUZ][0-9]{2})?$', symbol) else 'linear'
 
 

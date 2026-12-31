@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from votli.cex.common import Row
 
 
+OPTION_BANDS = '/api/v5/public/instrument-tick-bands'
 INSTRUMENTS = '/api/v5/public/instruments'
 PRODUCT = f'{INSTRUMENTS}?instType=SWAP&instId={INSTRUMENT}'
 BOOK = '/api/v5/market/books'
@@ -176,6 +177,7 @@ async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
         if auth
         else {
             INSTRUMENTS,
+            OPTION_BANDS,
             BOOK,
             OPEN_INTEREST,
             PUBLIC_TRADES,
