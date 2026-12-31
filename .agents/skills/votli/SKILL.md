@@ -42,6 +42,10 @@ vt --venue bybit trade place-order --symbol BTCUSDT --side sell --position-side 
 vt --venue binance trade place-order --symbol BTCUSDT --side buy --position-side short --margin-mode cross --unit base --quantity 0.001 --order-type market
 ```
 
+## Find instruments
+
+Use `market get-instruments` for the current venue. Filter by exact `--base BTC` or a case-insensitive `--search BTC` substring of the native symbol. Both filters can be combined. `excluded` counts entries outside the supported product or with unusable rules. Verify `get-instrument` again before trading. A catalog entry does not imply account eligibility.
+
 ## Inspect and reconcile
 
 | Module | Operations | Check |

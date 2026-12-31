@@ -73,6 +73,11 @@ class Symbol(Request):
     symbol: str
 
 
+class GetInstruments(Request):
+    base: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9\u3400-\u9fff]{1,32}$')
+    search: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9_\u3400-\u9fff-]{1,64}$')
+
+
 class GetInstrument(Symbol):
     pass
 

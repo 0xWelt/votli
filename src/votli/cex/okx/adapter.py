@@ -349,6 +349,7 @@ class OKX(CEX):
         operations=frozenset(
             {
                 m.GetInstrument,
+                m.GetInstruments,
                 m.GetTicker,
                 m.GetPermissions,
                 m.GetBalance,
@@ -392,7 +393,19 @@ class OKX(CEX):
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
-        t = await product(symbol, 'close')
+        return cls._spec(symbol, await product(symbol, 'close'))
+
+    @staticmethod
+    async def _instruments() -> list[Row]:
+        return await okx.get(okx.INSTRUMENTS, instType='SWAP')
+
+    @classmethod
+    def _parse_instrument(cls, data: Row) -> m.Instrument:
+        symbol = instrument(str(data.get('instId')))
+        return cls._spec(symbol, product_terms(symbol, data))
+
+    @classmethod
+    def _spec(cls, symbol: str, t: Row) -> m.Instrument:
         return m.Instrument(
             venue=cls.name,
             symbol=symbol,

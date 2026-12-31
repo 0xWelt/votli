@@ -24,6 +24,7 @@ COMMANDS = {
     'logout': '选择并移除该所本地配置，--venue 跳过选择',
     'capabilities': '离线列出适配器能力、命令与限制，--venue 仅查指定交易所',
     'status': '查看所有交易所本地配置状态，--venue 仅查指定交易所，不联网',
+    'get_instruments': '列出当前可识别的产品，可按 --base 精确筛选或用 --search 搜索代码',
     'get_instrument': '合约规格、原生单位与精度',
     'get_ticker': '公开行情',
     'get_permissions': '核验认证及交易所提供的权限信息',

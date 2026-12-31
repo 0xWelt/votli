@@ -17,6 +17,13 @@ def normalize(symbol: str) -> str:
 
 async def instrument(symbol: str) -> m.Instrument:
     data = row(await get(Call(PREFIX + 'contracts/' + symbol)))
+    if data.get('name') != symbol:
+        raise ValueError('Gate instrument mismatch')
+    return parse_instrument(data)
+
+
+def parse_instrument(data: Row) -> m.Instrument:
+    symbol = normalize(str(data.get('name')))
     if (
         data.get('name') != symbol
         or data.get('type') != 'direct'
@@ -56,3 +63,7 @@ async def ticker(symbol: str) -> Row:
         'lastPrice': data['last'],
         'markPrice': data['mark_price'],
     }
+
+
+async def instruments() -> list[Row]:
+    return rows(await get(Call(PREFIX + 'contracts')))
