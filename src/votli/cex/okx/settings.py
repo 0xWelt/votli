@@ -8,7 +8,7 @@ from votli.cex.okx import client as api
 from votli.cex.okx import queries
 from votli.cex.orders import Ack
 from votli.cex.rest import credential, one, rows
-from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, state
+from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, order_margin, state
 
 
 if TYPE_CHECKING:
@@ -109,8 +109,7 @@ class NativeSettings(Settings):
         from votli.cex.okx.queries import scoped
 
         existing = await scoped(api.POSITIONS, symbol, self.auth)
-        active = {margin(i.get('mgnMode')) for i in existing}
-        return {'marginMode': None, 'activePositionModes': sorted(active), 'selectedPerOrder': True}
+        return order_margin({margin(i.get('mgnMode')) for i in existing})
 
     async def position_info(self, _symbol: str) -> Row:
         return {'positionMode': await self.position_mode()}

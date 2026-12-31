@@ -44,6 +44,7 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
 SUPPORTED = {
     'htx': NATIVE_SWAPS
     | {
+        'get_margin_mode',
         'cancel_all_orders',
         'close_position',
         'place_batch_orders',
@@ -79,6 +80,7 @@ SUPPORTED = {
     },
     'mexc': NATIVE_SWAPS
     | {
+        'get_margin_mode',
         'cancel_all_orders',
         'place_batch_orders',
         'get_algo_order',

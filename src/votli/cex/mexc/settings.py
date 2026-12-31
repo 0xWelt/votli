@@ -2,9 +2,11 @@
 
 from typing import TYPE_CHECKING
 
+from votli.cex.common import number
+from votli.cex.mexc import read
 from votli.cex.mexc.client import Client
-from votli.cex.rest import one, rows
-from votli.cex.settings import Settings, state
+from votli.cex.rest import decimal_string, one, rows
+from votli.cex.settings import Settings, order_margin, state
 
 
 if TYPE_CHECKING:
@@ -41,6 +43,22 @@ class NativeSettings(Settings):
 
     async def position_info(self, _symbol: str) -> Row:
         return {'positionMode': await active_mode(self.api)}
+
+    async def margin_info(self, symbol: str) -> Row:
+        active = set()
+        for item in await read.positions(self.api, symbol):
+            kind = item.get('openType')
+            state = item.get('state')
+            if (
+                type(kind) is not int
+                or kind not in (1, 2)
+                or type(state) is not int
+                or state not in (1, 2)
+            ):
+                raise ValueError('Unexpected MEXC margin or position state')
+            if number(decimal_string(item.get('holdVol'))):
+                active.add('isolated' if kind == 1 else 'cross')
+        return order_margin(active)
 
     async def leverage(self, symbol: str, margin_mode: str) -> Row:
         mode = await active_mode(self.api)

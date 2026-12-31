@@ -3,11 +3,12 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex.common import number
 from votli.cex.htx.client import Client
 from votli.cex.htx.market import DELIVERY_TYPES
-from votli.cex.rest import fields, one, recent_limit, row, rows, text
+from votli.cex.rest import decimal_string, fields, one, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError, order_id
-from votli.cex.settings import Settings, mode, state
+from votli.cex.settings import Settings, margin, mode, order_margin, state
 
 
 if TYPE_CHECKING:
@@ -50,6 +51,12 @@ class NativeSettings(Settings):
 
     async def position_info(self, _symbol: str) -> Row:
         return {'positionMode': await active_mode(Client())}
+
+    async def margin_info(self, symbol: str) -> Row:
+        items = await scoped(Client(), 'trade/position/opens', symbol)
+        return order_margin(
+            {margin(i.get('margin_mode')) for i in items if number(decimal_string(i.get('volume')))}
+        )
 
     async def leverage(self, symbol: str, margin_mode: str) -> Row:
         api = Client()
