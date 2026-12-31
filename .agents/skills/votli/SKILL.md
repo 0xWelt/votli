@@ -36,6 +36,7 @@ vt --venue binance capabilities
 vt --venue okx trade place-order --help
 vt --venue okx trade place-order --symbol BTC-USDT-SWAP --side sell --position-side short --margin-mode cross --unit contract --quantity 0.01 --order-type limit --price 95000 --tp 90000 --sl 99000
 vt --venue okx trade place-order --symbol BTC-USDT-SWAP --side sell --position-side short --margin-mode cross --unit contract --quantity 3 --order-type market --tp-pct 2.25 8 --tp-quantities 1 2 --sl-pct 3 --trigger-type last
+vt --venue bybit trade place-order --symbol BTCUSDT --side sell --position-side short --margin-mode cross --unit base --quantity 0.002 --order-type limit --price 95000 --tp 90000 --sl 100000
 vt --venue binance trade place-order --symbol BTCUSDT --side buy --position-side short --margin-mode cross --unit base --quantity 0.001 --order-type market
 ```
 
@@ -61,6 +62,7 @@ Binance history covers symbol-specific fills and income within 89 days. Distingu
 - `trade place-batch-orders` and `trade place-ladder` open positions only. Repeat `--order PRICE QUANTITY` per batch row. OKX also accepts `PRICE QUANTITY TP SL`. Supply `--lot` for offline ladder sizing.
 - Use `trade place-algo-order` for an existing position. Confirm each trigger basis separately. Never interchange mark and last prices. Count each OCO pair once and independent conditions separately. Check all closing orders and protection against the position.
 - For ordinary changes use `trade amend-order` with the new total quantity or price and `trade cancel-order` with exact `--order-ids`. Strategy changes use `trade amend-algo-order` or `trade cancel-algo-order` with `--algo-id`. Require separate authority for changes.
+- Bybit fixed attachments use Partial mode and the actual filled size. A paired position stop uses one native partial trading-stop request without a group ID. Inspect both legs, their sizes and binding in open conditional orders. Never retry on missing IDs. Only amend individual closing stops. Order acknowledgements are asynchronous. Verify the final state before acting again.
 - Binance has no equivalent attached protection, ladder, OCO or in-place strategy edit here. Stop on unsupported requests. Never synthesize orders, cancel and replace, or switch venues.
 
 ## Machine-readable results

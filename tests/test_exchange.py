@@ -161,7 +161,11 @@ def test_strict_request(fields: dict[str, object]) -> None:
 
 @pytest.mark.parametrize(
     ('venue', 'symbol', 'unit'),
-    [('okx', 'BTC-USDT-SWAP', 'contract'), ('binance', 'BTCUSDT', 'base')],
+    [
+        ('okx', 'BTC-USDT-SWAP', 'contract'),
+        ('binance', 'BTCUSDT', 'base'),
+        ('bybit', 'BTCUSDT', 'base'),
+    ],
 )
 @pytest.mark.parametrize(
     ('side', 'position', 'effect'),
@@ -281,7 +285,11 @@ def test_unsafe_copy_is_revalidated(wire: Mock) -> None:
 
 @pytest.mark.parametrize(
     ('venue', 'symbol', 'unit'),
-    [('okx', 'BTC-USDT-SWAP', 'contract'), ('binance', 'BTCUSDT', 'base')],
+    [
+        ('okx', 'BTC-USDT-SWAP', 'contract'),
+        ('binance', 'BTCUSDT', 'base'),
+        ('bybit', 'BTCUSDT', 'base'),
+    ],
 )
 @pytest.mark.parametrize(
     'tail',

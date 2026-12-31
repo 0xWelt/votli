@@ -22,16 +22,7 @@ if TYPE_CHECKING:
 MISSING = {
     'okx': set(),
     'binance': {'get_position_history', 'amend_algo_order', 'place_ladder'},
-    'bybit': {
-        'place_order',
-        'place_batch_orders',
-        'place_ladder',
-        'amend_order',
-        'cancel_order',
-        'place_algo_order',
-        'amend_algo_order',
-        'cancel_algo_order',
-    },
+    'bybit': {'place_ladder'},
 }
 
 

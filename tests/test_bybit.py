@@ -174,3 +174,216 @@ def test_missing_key_and_bad_responses(api: Wire) -> None:
     ):
         api.reply(reply_data)
         assert run(PREFIX + 'trade get-order --symbol BTCUSDT --order-id abc-123', '') != 0
+
+
+DIRECTION = ' --symbol BTCUSDT --position-side short --margin-mode cross --unit base'
+OPEN = (
+    PREFIX + 'trade place-order' + DIRECTION + ' --side sell --quantity 0.002 --order-type market'
+)
+CLOSE = OPEN.replace('sell', 'buy')
+STOP = PREFIX + 'trade place-algo-order' + DIRECTION + ' --quantity 0.002 --tp 90000'
+BATCH = (
+    PREFIX
+    + 'trade place-batch-orders'
+    + DIRECTION
+    + ' --side sell --order 101000 0.002 --order 102000 0.002'
+)
+POSITION: Row = {
+    'symbol': SYMBOL,
+    'positionIdx': 2,
+    'side': 'Sell',
+    'size': '0.005',
+    'positionStatus': 'Normal',
+    'isReduceOnly': False,
+}
+EXISTING = ORDER | {'orderType': 'Limit', 'positionIdx': 2, 'reduceOnly': False, 'cumExecQty': '0'}
+TRIGGER = EXISTING | {
+    'orderStatus': 'Untriggered',
+    'stopOrderType': 'Stop',
+    'orderType': 'Market',
+    'side': 'Buy',
+    'triggerDirection': 2,
+    'reduceOnly': True,
+}
+
+
+@pytest.fixture
+def ready(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
+    from votli.cex.orders import Orders
+
+    ids = iter(['order1', 'order2'])
+    monkeypatch.setattr(Orders, 'new_id', staticmethod(lambda: next(ids)))
+    api.login()
+    api.reply(page(PRODUCT), page(TICKER), reply(KEY))
+    return api
+
+
+def account(api: Wire) -> None:
+    api.reply(reply({'marginMode': 'REGULAR_MARGIN'}), page(POSITION))
+
+
+def accepted() -> Row:
+    return reply({'orderId': 'exchange-1', 'orderLinkId': 'order1'})
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'route', 'expected'),
+    [
+        (
+            OPEN,
+            'create',
+            {
+                'positionIdx': 2,
+                'side': 'Sell',
+                'orderType': 'Market',
+                'qty': '0.002',
+                'reduceOnly': False,
+            },
+        ),
+        (
+            CLOSE,
+            'create',
+            {'positionIdx': 2, 'side': 'Buy', 'orderType': 'Market', 'reduceOnly': True},
+        ),
+        (
+            OPEN + ' --tp 90000 --sl 110000',
+            'create',
+            {
+                'takeProfit': '90000',
+                'stopLoss': '110000',
+                'tpslMode': 'Partial',
+                'slTriggerBy': 'LastPrice',
+            },
+        ),
+        (
+            STOP + ' --tp-type mark',
+            'create',
+            {
+                'triggerPrice': '90000',
+                'triggerBy': 'MarkPrice',
+                'reduceOnly': True,
+                'side': 'Buy',
+                'triggerDirection': 2,
+            },
+        ),
+        (
+            STOP + ' --sl 110000',
+            'trading-stop',
+            {
+                'tpslMode': 'Partial',
+                'tpSize': '0.002',
+                'slSize': '0.002',
+                'takeProfit': '90000',
+                'stopLoss': '110000',
+            },
+        ),
+    ],
+)
+def test_bybit_submission(
+    ready: Wire, cmd: str, route: str, expected: Row, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account(ready)
+    ready.reply(reply({}) if route == 'trading-stop' else accepted())
+    assert run(cmd) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out['status'] == 'accepted'
+    assert out['events'][0]['status'] == 'preview'
+    assert ready.body().items() >= expected.items()
+    method, url, headers, payload = ready.calls[-1]
+    assert method == 'POST'
+    assert url.endswith('/' + route)
+    assert len([i for i in ready.calls if i[0] == 'POST']) == 1
+    msg = (headers['X-BAPI-TIMESTAMP'] + 'fake-key5000').encode() + payload
+    assert headers['X-BAPI-SIGN'] == hmac.digest(b'fake-secret', msg, 'sha256').hex()
+    if route == 'trading-stop':
+        assert (
+            out['results'][0]['lookup']
+            == 'vt --venue bybit trade get-open-algo-orders --symbol BTCUSDT'
+        )
+        assert 'orderLinkId' not in ready.body()
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'record', 'route'),
+    [
+        ('cancel-order --symbol BTCUSDT --order-ids abc-123', EXISTING, 'cancel'),
+        ('amend-order --symbol BTCUSDT --order-id abc-123 --price 101000', EXISTING, 'amend'),
+        ('cancel-algo-order --symbol BTCUSDT --algo-id abc-123', TRIGGER, 'cancel'),
+        (
+            'amend-algo-order' + DIRECTION + ' --quantity 0.001 --tp 92000 --algo-id abc-123',
+            TRIGGER,
+            'amend',
+        ),
+    ],
+)
+def test_modify(ready: Wire, cmd: str, record: Row, route: str) -> None:
+    if cmd.startswith('amend-algo'):
+        account(ready)
+    ready.reply(page(record), reply({'orderId': 'abc-123'}))
+    assert run(PREFIX + 'trade ' + cmd) == 0
+    assert ready.calls[-1][1].endswith('/' + route)
+    assert ready.body()['orderId'] == 'abc-123'
+
+
+@pytest.mark.parametrize(
+    ('response', 'code'),
+    [
+        (OSError('mock timeout'), 6),
+        ({'retCode': 10000}, 6),
+        ({'retCode': 10014}, 6),
+        ({'retCode': 110007}, 4),
+        (reply({'orderId': 'abc', 'orderLinkId': 'mismatch'}), 6),
+        (reply({}), 6),
+        (transport.Response(503, b'{}'), 6),
+        (transport.Response(200, b'{"retCode":0,"retCode":1}'), 6),
+    ],
+)
+def test_uncertain_write(
+    ready: Wire, response: object, code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account(ready)
+    ready.reply(response)
+    assert run(OPEN) == code
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == ('unknown' if code == 6 else 'rejected')
+    assert len([c for c in ready.calls if c[0] == 'POST']) == 1
+    if code == 6:
+        assert result['results'][0]['lookup'].endswith('--client-id order1')
+
+
+def test_partial_batch(ready: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    account(ready)
+    ready.reply(
+        reply({'list': [{'orderId': 'a', 'orderLinkId': 'order1'}, {'orderLinkId': 'order2'}]})
+        | {'retExtInfo': {'list': [{'code': 0}, {'code': 110007}]}}
+    )
+    assert run(BATCH) == 5
+    assert [v['status'] for v in json.loads(capsys.readouterr().out)['results']] == [
+        'accepted',
+        'rejected',
+    ]
+    assert ready.calls[-1][1].endswith('/create-batch')
+    items = ready.body()['request']
+    assert isinstance(items, list)
+    assert len(items) == 2
+
+
+@pytest.mark.parametrize(
+    'bad', [{'positionIdx': 0}, {'size': '0.001'}, {'positionStatus': 'Liq'}, {'side': 'Buy'}]
+)
+def test_no_excess_close(ready: Wire, bad: Row) -> None:
+    ready.reply(reply({'marginMode': 'REGULAR_MARGIN'}), page(POSITION | bad))
+    assert run(CLOSE) != 0
+    assert all(c[0] == 'GET' for c in ready.calls)
+
+
+def test_unsupported_before_io(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(OPEN + ' --tp-pct 10') == 3
+    assert json.loads(capsys.readouterr().out)['error']['capability'] == 'dynamic_protection'
+    assert not api.calls
+
+
+def test_public_check(api: Wire) -> None:
+    api.reply(page(PRODUCT), page(TICKER))
+    assert run(OPEN.replace('0.002', '0.0021'), '--check') != 0
+    assert all('X-BAPI-API-KEY' not in c[2] for c in api.calls)
