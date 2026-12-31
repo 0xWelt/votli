@@ -1,0 +1,12 @@
+---
+name: htx-api
+description: Check HTX spot, USDT-M V5 futures, market data and Signature V2 fields when developing Votli.
+---
+
+# HTX REST
+
+Use the [Votli workflow](../votli/SKILL.md). Intercept private traffic and test with synthetic values. For the HMAC variant of [Signature V2](https://www.htx.com/en-us/opend/newApiPages/?id=5582), sort the query keys, use the actual hostname and UTC timestamp, and keep POST business fields in the body. Never expose a signed URL.
+
+- Read [spot order and account parameters](https://huobiapi.github.io/docs/spot/v1/en/#trading). Resolve a single working spot account. Use lower-case native symbols on the wire.
+- Use [contract specifications](https://www.htx.com/en-us/opend/newApiPages/?id=8cb802c2-77b5-11ed-9966-0242ac110003) and [mark candles](https://www.htx.com/en-us/opend/newApiPages/?id=8cb80ba5-77b5-11ed-9966-0242ac110003) on the public feed. Keep contracts and base amounts separate. Use V5 for [open interest](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b97fb53f2) and [funding](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b97d0c0bf).
+- Use V5 for [mode](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-1959442c16b), [positions](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19594266bd8), [orders](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19588768fe7) and [cancellation](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-1958947efe6). Keep client IDs as positive signed 64-bit decimal strings. Verify [order identity](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-196a8401f83) and [conditional orders](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b9754d736) independently.

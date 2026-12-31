@@ -73,6 +73,7 @@ FIELDS = {
     'bitget': ('api_key', 'secret_key', 'passphrase'),
     'mexc': ('api_key', 'secret_key'),
     'kucoin': ('api_key', 'secret_key', 'passphrase', 'key_version'),
+    'htx': ('api_key', 'secret_key'),
 }
 type Sections = dict[str, dict[str, str]]
 

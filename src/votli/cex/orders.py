@@ -81,7 +81,16 @@ class Leg:
         minimum = spec.market_min if market else spec.minimum
         maximum = spec.market_max if market else spec.limit_max
         step = spec.market_step if market else spec.step
-        if not minimum or not maximum or not step or not minimum <= qty <= maximum or qty % step:
+        # Some venues disclose neither order ceiling in their public instrument data.
+        if maximum is None and (spec.limit_max is not None or spec.market_max is not None):
+            raise ValueError('Order type has no verified size rules')
+        if (
+            not minimum
+            or not step
+            or qty < minimum
+            or (maximum is not None and qty > maximum)
+            or qty % step
+        ):
             raise ValueError('Quantity outside native bounds or step')
         notional = qty * (spec.contract_size or 1) * reference
         if not close and spec.min_notional and notional < spec.min_notional:
@@ -257,7 +266,7 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
                 if limit is not None:
                     if positive(limit) % spec.price_tick:
                         raise ValueError('Protection execution price does not match tick size')
-                    if positive(req.quantity) > spec.limit_max:
+                    if spec.limit_max is not None and positive(req.quantity) > spec.limit_max:
                         raise ValueError('Protection exceeds limit order maximum')
         for leg in self.items:
             price = positive(leg.price) if leg.price else last

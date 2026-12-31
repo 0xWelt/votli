@@ -51,6 +51,7 @@ def test_reject_cross_venue_hosts(venue: str, monkeypatch: pytest.MonkeyPatch) -
         'gate': 'api.gateio.ws',
         'mexc': 'api.mexc.com',
         'kucoin': 'api-futures.kucoin.com',
+        'htx': 'api.hbdm.com',
     }
     assert hosts.keys() == VENUES.keys()
     connect = AsyncMock(side_effect=aiohttp.ServerDisconnectedError())

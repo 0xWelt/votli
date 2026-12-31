@@ -79,7 +79,9 @@ def choose_venue(action: str) -> str:
     sys.stderr.write(f'选择交易所 ({action})\n')
     choices = {}
     for index, name in enumerate(VENUES, 1):
-        label = {'okx': 'OKX', 'kucoin': 'KuCoin', 'mexc': 'MEXC'}.get(name, name.title())
+        label = {'okx': 'OKX', 'kucoin': 'KuCoin', 'mexc': 'MEXC', 'htx': 'HTX'}.get(
+            name, name.title()
+        )
         sys.stderr.write(f'  {index}. {label}\n')
         choices[str(index)] = name
         choices[name] = name
