@@ -189,6 +189,10 @@ class GetFillHistory(Archive):
     kind = 'fills'
 
 
+class GetAlgoOrderHistory(Archive):
+    kind = 'algo_orders'
+
+
 class GetOrderHistory(Archive):
     kind = 'orders'
 

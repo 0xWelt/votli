@@ -34,6 +34,8 @@ STREAMS = {
 async def fetch(
     symbol: str, kind: str, auth: okx.Auth, *, window: tuple[int, int] | None = None
 ) -> Row:
+    if kind == 'algo_orders':
+        return await order_history.strategies(symbol, auth)
     if kind == 'orders':
         return await order_history.orders(symbol, auth)
     path, key, fields = STREAMS[kind]

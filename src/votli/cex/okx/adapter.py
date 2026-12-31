@@ -436,6 +436,7 @@ class OKX(Derivative):
                 m.PlaceLadder,
                 m.GetOrder,
                 m.GetOrderHistory,
+                m.GetAlgoOrderHistory,
                 m.GetOpenOrders,
                 m.AmendBatchOrders,
                 m.AmendOrder,

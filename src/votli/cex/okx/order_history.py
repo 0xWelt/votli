@@ -5,8 +5,10 @@ from typing import TYPE_CHECKING
 
 from votli.cex import order_history
 from votli.cex.common import number, positive
+from votli.cex.okx import algos, queries
 from votli.cex.okx import client as api
-from votli.cex.okx import queries
+from votli.cex.prices import epoch_ms
+from votli.cex.rest import text
 from votli.cex.runtime import order_id
 
 
@@ -71,3 +73,84 @@ async def orders(symbol: str, auth: api.Auth) -> Row:
         scope='completed',
         warning='仅近七天创建的已结束委托。未完全成交的撤单仅保留两小时，另查当前挂单。',
     )
+
+
+STATES = ('effective', 'canceled', 'order_failed')
+
+
+def child_ids(raw: Row, key: str) -> list[str]:
+    values = raw.get(key, [])
+    if type(values) is not list:
+        raise ValueError('Expected a list of generated OKX IDs')
+    ids = [order_id(text(x)) for x in values]
+    if len(set(ids)) != len(ids):
+        raise ValueError('Repeated generated OKX ID')
+    return ids
+
+
+def strategy(raw: Row, symbol: str) -> Row:
+    result = algos.summary(raw)
+    children = child_ids(raw, 'ordIdList')
+    if raw.get('ordId') not in ('', None):
+        latest = order_id(text(raw['ordId']))
+        if children and latest not in children:
+            raise ValueError('Unexpected latest OKX child order')
+        if not children:
+            children.append(latest)
+    if raw.get('triggerTime') not in ('', None):
+        result['triggerTime'] = str(epoch_ms(raw['triggerTime']))
+    result.update(
+        ordIdList=children,
+        subAlgoIdList=child_ids(raw, 'subAlgoIdList'),
+        orderLookups=order_history.lookups('okx', symbol, children),
+    )
+    return result
+
+
+async def strategies(symbol: str, auth: api.Auth) -> Row:
+    window = order_history.recent()
+    seen: set[str] = set()
+    data: list[Row] = []
+    requests = 0
+    # OKX has no time bounds here. Page every family/state by ID and filter locally.
+    for group in algos.GROUPS:
+        for state in STATES:
+            allowed = (state, 'partially_failed') if state == 'order_failed' else (state,)
+            params = {'instType': 'SWAP', 'ordType': group, 'state': state, 'limit': str(PAGE)}
+            while True:
+                if requests >= MAX_PAGES:
+                    raise ValueError('OKX strategy pagination limit exceeded')
+                if requests:
+                    await sleep(0.11)
+                requests += 1
+                page = await queries.scoped(api.ALGO_HISTORY, symbol, auth, **params)
+                if len(page) > PAGE:
+                    raise ValueError('Oversized OKX strategy page')
+                for raw in page:
+                    oid = order_id(text(raw.get('algoId')))
+                    if (
+                        raw.get('instType') != 'SWAP'
+                        or raw.get('ordType') not in group.split(',')
+                        or raw.get('state') not in allowed
+                        or oid in seen
+                        or ('after' in params and int(oid) >= int(params['after']))
+                    ):
+                        raise ValueError('Mismatched OKX strategy page')
+                    seen.add(oid)
+                    params['after'] = oid
+                    if window[0] <= epoch_ms(raw.get('cTime')) < window[1]:
+                        data.append(strategy(raw, symbol))
+                if len(page) < PAGE:
+                    break
+    return order_history.report(
+        symbol,
+        data,
+        window,
+        source=api.ALGO_HISTORY,
+        scope='completed',
+        kind='algo_orders',
+        warning='仅返回近七天创建的已结束策略。触发不代表成交，须另查子单和成交记录。',
+    ) | {
+        'orderTypes': [kind for group in algos.GROUPS for kind in group.split(',')],
+        'stateFilters': list(STATES),
+    }

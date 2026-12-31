@@ -158,6 +158,7 @@ class Trade(Module):
     place_ladder = Operation(m.PlaceLadder)
     get_order = Operation(m.GetOrder)
     get_order_history = Operation(m.GetOrderHistory)
+    get_algo_order_history = Operation(m.GetAlgoOrderHistory)
     get_open_orders = Operation(m.GetOpenOrders)
     amend_batch_orders = Operation(m.AmendBatchOrders)
     amend_order = Operation(m.AmendOrder)
