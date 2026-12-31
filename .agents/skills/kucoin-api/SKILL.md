@@ -35,3 +35,5 @@ For dated contracts check the [native multiplier and maturity](https://www.kucoi
 Use `lastId` from [Classic cash executions](https://www.kucoin.com/docs-new/rest/spot-trading/orders/get-trade-history) as the next cursor. Keep it distinct from the trade ID. Closed orders use a rolling seven-day retention window.
 
 [Closed HF orders](https://www.kucoin.com/docs-new/rest/spot-trading/orders/get-closed-orders) use the response’s numeric lastId independently of the order ID. Check the last update time and the two-day cancellation and seven-day fill retention limits.
+
+Query the [HF ledger](https://www.kucoin.com/docs-new/rest/account-info/account-funding/get-account-ledgers-tradehf) with the last entry ID. Preserve amount and direction. Do not infer a complete account or pair result from HF entries.

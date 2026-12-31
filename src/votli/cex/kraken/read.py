@@ -8,7 +8,7 @@ from votli import models as m
 from votli.cex.common import Row, number
 from votli.cex.fees import rate, rates, schedule
 from votli.cex.kraken import market
-from votli.cex.kraken.client import Client
+from votli.cex.kraken.client import Client, public
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import decimal_string, one, row, text
 from votli.cex.spot import records
@@ -217,3 +217,34 @@ async def order_history(api: Client, symbol: str, key: str) -> Row:
         'excluded': excluded,
         'warning': 'Filtered by closing time and cash pair. Check open orders separately.',
     }
+
+
+async def bills(api: Client, asset: str) -> Row:
+    if asset == 'ALL':
+        raise ValueError('Specify one Kraken currency')
+    currencies = await public('Assets', asset=asset)
+    if len(currencies) != 1:
+        raise ValueError('Unknown Kraken currency')
+    native, raw = next(iter(currencies.items()))
+    info = row(raw)
+    names = (native, text(info.get('altname')))
+    if info.get('aclass') != 'currency' or asset not in names:
+        raise ValueError('Unexpected Kraken currency metadata')
+    archive = records.Ledger(asset, '/0/private/Ledgers', 'eventMs')
+    async for item, stamp in history_rows(
+        api, archive, 'Ledgers', 'ledger', 50, 'time', asset=native
+    ):
+        if item.get('asset') not in names or item.get('aclass') != 'currency':
+            raise ValueError('Unexpected Kraken ledger currency')
+        archive.entry(
+            item | {'asset': asset, 'nativeAsset': item['asset'], 'eventMs': stamp},
+            asset='asset',
+            key='id',
+            value='amount',
+            kind='type',
+            extra='nativeAsset subtype fee balance refid',
+        )
+    return archive.summary(
+        'default wallet',
+        'Includes non-trade and margin changes in the default wallet. Review each entry type and fee.',
+    )

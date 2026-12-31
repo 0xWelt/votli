@@ -13,3 +13,5 @@ Use the [Votli workflow](../votli/SKILL.md). Develop with synthetic keys and int
 - For [TradesHistory](https://docs.kraken.com/api-reference/account-data/get-trades-history), filter cash trades by pair and zero margin. Follow the next cursor with taker consolidation disabled. Trim the exclusive start and inclusive end in seconds to the requested milliseconds.
 
 For [closed orders](https://docs.kraken.com/api-reference/account-data/get-closed-orders), select closing time. Filter each account-wide page by pair and leverage before returning cash records. An old order can close in the current window.
+
+Resolve one currency via [Assets](https://docs.kraken.com/api-reference/market-data/get-asset-info) before reading [Ledgers](https://docs.kraken.com/api-reference/account-data/get-ledgers-info). The default wallet can contain margin or non-trade events.

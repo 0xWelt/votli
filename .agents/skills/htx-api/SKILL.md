@@ -38,3 +38,5 @@ Use [V5](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966
 Page [cash matches](https://huobiapi.github.io/docs/spot/v1/en/#get-the-trade-history) over at most 48 hours with the internal record ID. Exclude non-spot sources after pagination.
 
 [Search historical orders](https://huobiapi.github.io/docs/spot/v1/en/#search-historical-orders) in windows up to 48 hours. Match the working cash account before reporting a terminal order. Canceled API orders have only two hours of retention.
+
+[Account history](https://huobiapi.github.io/docs/spot/v1/en/#get-account-history) covers one hour per request. Pass next-id as from-id within that hour and pace each page. Keep account identifiers private.
