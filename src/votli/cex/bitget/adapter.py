@@ -14,6 +14,7 @@ class Bitget(CEX):
     name = 'bitget'
     settings = NativeSettings
     capabilities = m.Capabilities(
+        margin_mode_scope='symbol',
         isolated_hedge_leverage='both-or-side',
         native_unit=m.QuantityUnit.BASE,
         operations=frozenset(
@@ -21,6 +22,8 @@ class Bitget(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetMarginMode,
+                m.SetMarginMode,
                 m.GetLeverage,
                 m.SetLeverage,
                 m.GetFundingRate,

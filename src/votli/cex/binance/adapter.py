@@ -133,6 +133,7 @@ class Binance(CEX):
     name = 'binance'
     settings = NativeSettings
     capabilities = m.Capabilities(
+        margin_mode_scope='symbol',
         isolated_hedge_leverage='shared',
         native_unit=m.QuantityUnit.BASE,
         operations=frozenset(
@@ -140,6 +141,8 @@ class Binance(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetMarginMode,
+                m.SetMarginMode,
                 m.GetLeverage,
                 m.SetLeverage,
                 m.GetFundingRate,

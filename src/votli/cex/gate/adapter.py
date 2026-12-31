@@ -13,6 +13,7 @@ class Gate(CEX):
     name = 'gate'
     settings = NativeSettings
     capabilities = m.Capabilities(
+        margin_mode_scope='symbol',
         isolated_hedge_leverage='shared',
         native_unit=m.QuantityUnit.CONTRACT,
         operations=frozenset(
@@ -20,6 +21,8 @@ class Gate(CEX):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
+                m.GetMarginMode,
+                m.SetMarginMode,
                 m.GetLeverage,
                 m.SetLeverage,
                 m.GetFundingRate,

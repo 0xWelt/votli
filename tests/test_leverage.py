@@ -109,7 +109,8 @@ def test_single_verified_write(
     assert index < len(api.calls) - 1
     assert api.calls[index][0] == 'POST'
     if venue == 'gate':
-        assert api.params(index) == {'leverage': ['0'], 'cross_leverage_limit': ['4']}
+        assert api.params(index) == {'leverage': ['4'], 'margin_mode': ['cross']}
+        assert '/set_leverage?' in api.calls[index][1]
     elif venue == 'binance':
         assert api.params(index)['leverage'] == ['4']
     elif venue == 'okx':

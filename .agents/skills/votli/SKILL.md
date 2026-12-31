@@ -83,6 +83,10 @@ Use `account get-leverage --symbol SYMBOL --margin-mode cross|isolated` to inspe
 
 Account settings require separate explicit approval of the scope and target. Preview is offline. `--check` only verifies the public product. A live setting request reads current values first, skips unchanged settings and checks the result once after acceptance. Inspect `verified`. Uncertain responses require read-only verification, never a retry.
 
+## Margin modes
+
+Read `marginModeScope`. Use `account get-margin-mode --symbol SYMBOL` for a symbol or omit the symbol for account scope. OKX selects margin per order and reports active position modes only. A position list is not a persistent default. For Binance, Bitget and Gate preview `account set-margin-mode --symbol SYMBOL --margin-mode cross|isolated`. Bybit requires `--scope account` without a symbol. It affects the entire unified account. Portfolio margin and Gate split positions are outside the supported scope. Never change leverage or remove orders to make a mode switch succeed. Get separate authorization and verify the result.
+
 ## Preview native orders
 
 - `trade place-order` takes `--order-type market` without a price or `--order-type limit` with `--price`. Omitting protection creates an unprotected entry. Inspect `attachedProtection` per order, highlight missing stops and never discard requested protection. Closing orders cannot attach new protection.

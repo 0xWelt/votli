@@ -175,15 +175,27 @@ class GetAlgoOrder(Symbol):
     algo_client_id: str | None = None
 
 
-class Write(Symbol):
+class Write(Request):
+    submit: bool = False
+    check: bool = False
+
+
+class PositionedWrite(Write, Symbol):
     position_mode: Literal['hedge', 'one-way'] = 'hedge'
 
     @property
     def one_way(self) -> bool:
         return self.position_mode == 'one-way'
 
-    submit: bool = False
-    check: bool = False
+
+class GetMarginMode(Request):
+    symbol: str | None = None
+
+
+class SetMarginMode(Write):
+    symbol: str | None = None
+    scope: Literal['symbol', 'account'] = 'symbol'
+    margin_mode: Literal['cross', 'isolated']
 
 
 def decimal_text(value: object) -> object:
@@ -202,13 +214,13 @@ class GetLeverage(Symbol):
     margin_mode: Literal['cross', 'isolated']
 
 
-class SetLeverage(Write):
+class SetLeverage(PositionedWrite):
     margin_mode: Literal['cross', 'isolated']
     leverage: Amount
     position_side: Literal['long', 'short', 'both'] = 'both'
 
 
-class Sized(Write):
+class Sized(PositionedWrite):
     unit: Literal['contract', 'base'] | None = None
 
     def validate_unit(self, native: QuantityUnit) -> None:
@@ -291,7 +303,7 @@ class AmendOrder(Sized):
         return () if self.quantity is None else (self.quantity,)
 
 
-class CancelOrder(Write):
+class CancelOrder(PositionedWrite):
     action: ClassVar = 'cancel'
     order_ids: tuple[str, ...]
 
@@ -309,7 +321,7 @@ class AmendAlgoOrder(PlaceAlgoOrder):
     algo_id: str
 
 
-class CancelAlgoOrder(Write):
+class CancelAlgoOrder(PositionedWrite):
     action: ClassVar = 'cancel-algo'
     algo_id: str
 
@@ -339,6 +351,7 @@ class Capabilities(Model):
 
     native_unit: QuantityUnit
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
+    margin_mode_scope: Literal['symbol', 'account', 'order'] | None = None
     position_history_kind: (
         Literal['updates', 'closed_pnl', 'position_history', 'position_close'] | None
     ) = None

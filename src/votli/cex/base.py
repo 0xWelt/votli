@@ -80,6 +80,8 @@ class Market(Module):
 
 
 class Account(Module):
+    get_margin_mode = Operation(m.GetMarginMode)
+    set_margin_mode = Operation(m.SetMarginMode)
     get_leverage = Operation(m.GetLeverage)
     set_leverage = Operation(m.SetLeverage)
     get_permissions = Operation(m.GetPermissions)
@@ -232,6 +234,10 @@ class CEX(ABC):
                 self.validate_client_id(client)
 
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+        if isinstance(request, (m.GetMarginMode, m.SetMarginMode)):
+            from votli.cex.settings import margin_setting
+
+            return await margin_setting(self, request)
         if isinstance(request, (m.GetLeverage, m.SetLeverage)):
             from votli.cex.settings import operate
 
@@ -291,7 +297,7 @@ class CEX(ABC):
             raise InvalidRequestError(str(exc)) from None
         self.capabilities.check(request)
         if (
-            isinstance(request, m.Write)
+            isinstance(request, m.PositionedWrite)
             and request.position_mode not in self.capabilities.position_modes
         ):
             raise UnsupportedError('Unsupported position mode', capability='position_mode')
@@ -307,11 +313,14 @@ class CEX(ABC):
         events: list[Row] = []
 
         def record(event: Row) -> None:
-            if not isinstance(request, (m.GetPermissions, m.SetLeverage, m.GetLeverage)):
+            if not isinstance(
+                request,
+                (m.GetPermissions, m.SetLeverage, m.GetLeverage, m.GetMarginMode, m.SetMarginMode),
+            ):
                 event['quantityUnit'] = self.capabilities.native_unit.value
             if 'action' in event:
                 event['action'] = request.operation
-            if isinstance(request, m.Write) and request.one_way:
+            if isinstance(request, m.PositionedWrite) and request.one_way:
                 event['positionMode'] = request.position_mode
                 if isinstance(preview := event.get('cancelPreview'), str):
                     event['cancelPreview'] = preview + ' --position-mode one-way'

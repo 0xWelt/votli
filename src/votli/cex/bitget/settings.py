@@ -53,3 +53,31 @@ class NativeSettings(Settings):
         if status < 500 and result.get('code') in ('40009', '40014', '40017', '40774'):
             return Ack('rejected', code=str(result['code']))
         return Ack()
+
+    async def margin_info(self, symbol: str) -> Row:
+        config = await self.config(symbol)
+        return {'marginMode': margin(config.get('marginMode'), 'crossed')}
+
+    async def set_margin(self, symbol: str, desired: Row) -> Ack:
+        native = 'isolated' if desired['marginMode'] == 'isolated' else 'crossed'
+        params = {
+            'symbol': symbol,
+            'productType': PRODUCT,
+            'marginCoin': 'USDT',
+            'marginMode': native,
+        }
+        status, raw = await Call(
+            PREFIX + 'account/set-margin-mode', method='POST', payload=params
+        ).send(ORIGIN, self.api.sign)
+        result = row(raw)
+        if status == 200 and result.get('code') == '00000':
+            data = row(result.get('data'))
+            if (
+                str(data.get('symbol')).upper() == symbol
+                and data.get('marginCoin') == 'USDT'
+                and data.get('marginMode') == native
+            ):
+                return Ack('accepted', code='00000')
+        if status < 500 and result.get('code') in ('40009', '40014', '40017', '40774'):
+            return Ack('rejected', code=str(result['code']))
+        return Ack()

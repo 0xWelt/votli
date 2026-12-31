@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 
 COMMANDS = {
+    'get_margin_mode': '查询保证金模式与实际作用范围',
+    'set_margin_mode': '设置原生保证金模式，账户范围须显式指定',
     'get_leverage': '查询合约的原生杠杆设置',
     'set_leverage': '设置杠杆，默认仅预览，核对保证金模式和影响方向',
     'get_funding_rate': '最新原生资金费率和下一结算时间',
