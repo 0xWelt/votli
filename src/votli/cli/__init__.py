@@ -39,9 +39,9 @@ def select(argv: list[str], response: Response) -> tuple[CEX, list[str]]:
     if name not in VENUES or any(v.partition('=')[0] == '--venue' for v in argv):
         fail('请在命令前只指定一次 --venue okx 或 --venue binance')
     response.venue = name
-    if argv and argv[0] in ('capabilities', 'status', 'configure', 'login', 'logout', 'skill'):
+    if argv and argv[0] in ('capabilities', 'status', 'login', 'logout', 'skill'):
         response.action = argv[0]
-        if argv[0] == 'skill' or (not explicit and argv[0] != 'configure'):
+        if argv[0] == 'skill' or not explicit:
             response.venue = None
     if len(argv) >= 2 and argv[0] in OPERATIONS:
         verb = argv[1].replace('-', '_')
@@ -102,7 +102,7 @@ def authentication(response: Response, action: str) -> int:
         else:
             sys.stderr.write('将在 ~/.votli/config.toml 明文保存并更新所选交易所凭据（0600）。\n')
             keys = envfile.KEYS if venue == 'okx' else envfile.BINANCE_KEYS
-            envfile.save(venue, lambda: hidden_input(venue, keys), replace=True)
+            envfile.save(venue, lambda: hidden_input(venue, keys))
             status = 'saved'
     emit(action=action, venue=venue, status=status, verified=False)
     return 0
@@ -113,7 +113,7 @@ async def invoke(venue: CEX, request: m.Request) -> int:
         return (await venue.execute(request)).code
 
 
-def local(venue: CEX, args: SimpleNamespace, response: Response) -> int:
+def local(args: SimpleNamespace, response: Response) -> int:
     if args.action in ('login', 'logout', 'status'):
         return authentication(response, args.action)
     if args.action == 'capabilities':
@@ -129,8 +129,6 @@ def local(venue: CEX, args: SimpleNamespace, response: Response) -> int:
             status=status if changed else 'unchanged',
             path=str(destination),
         )
-    elif args.action == 'configure':
-        return venue.configure()
     else:
         fail()
     return 0
@@ -150,7 +148,7 @@ def main() -> int:
             if args.action == 'skill_path':
                 response.venue = None
             with capture.set(response.record):
-                code = local(venue, args, response)
+                code = local(args, response)
             if args.action == 'skill_path':
                 return code
     except InvalidRequestError as exc:

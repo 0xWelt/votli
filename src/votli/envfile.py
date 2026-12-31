@@ -177,14 +177,12 @@ def publish(root: int, sections: Sections, previous: bytes | None) -> None:
             os.unlink(temp, dir_fd=root)
 
 
-def save(venue: str, prompt: Callable[[], tuple[str, ...]], *, replace: bool = False) -> None:
+def save(venue: str, prompt: Callable[[], tuple[str, ...]]) -> None:
     with directory(create=True) as root:
         if root is None:
             raise ValueError('无法创建配置目录')
         before = read_bytes(root, CONFIG)
         sections = decode(before)
-        if venue in sections and not replace:
-            raise ValueError('所选交易所已配置，未覆盖')
     values = prompt()
     with directory(create=True) as root:
         if root is None or read_bytes(root, CONFIG) != before:
@@ -204,19 +202,3 @@ def logout(venue: str) -> bool:
         del sections[venue]
         publish(root, sections, before)
         return True
-
-
-def create(prompt: Callable[[], Auth]) -> None:
-    def values() -> tuple[str, ...]:
-        auth = prompt()
-        return auth.key, auth.secret, auth.passphrase
-
-    save('okx', values)
-
-
-def create_binance(prompt: Callable[[], BinanceAuth]) -> None:
-    def values() -> tuple[str, ...]:
-        auth = prompt()
-        return auth.key, auth.secret
-
-    save('binance', values)

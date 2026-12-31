@@ -159,35 +159,6 @@ def test_strict_request(fields: dict[str, object]) -> None:
         m.PlaceOrder.model_validate(ORDER | fields)
 
 
-def test_conflicting_protection_rejected_before_io(wire: Mock) -> None:
-    async def check() -> None:
-        async with OKX() as ex:
-            with pytest.raises(ValueError, match='Conflicting'):
-                await ex.trade.place_order(
-                    symbol='BTC-USDT-SWAP',
-                    side='buy',
-                    position_side='long',
-                    margin_mode='cross',
-                    order_type='market',
-                    quantity='1',
-                    no_protection=True,
-                    sl='90',
-                )
-            with pytest.raises(ValueError, match='Conflicting'):
-                await ex.trade.place_batch_orders(
-                    symbol='BTC-USDT-SWAP',
-                    side='buy',
-                    position_side='long',
-                    margin_mode='cross',
-                    no_protection=True,
-                    order=(('100', '1', '110', '90'), ('100', '1')),
-                )
-
-    asyncio.run(check())
-    wire.connect.assert_not_called()
-    wire.credentials.assert_not_called()
-
-
 @pytest.mark.parametrize(
     ('venue', 'symbol', 'unit'),
     [('okx', 'BTC-USDT-SWAP', 'contract'), ('binance', 'BTCUSDT', 'base')],

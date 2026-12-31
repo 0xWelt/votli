@@ -2,7 +2,6 @@
 
 import asyncio
 import re
-import sys
 from typing import TYPE_CHECKING
 
 from votli import envfile
@@ -36,16 +35,6 @@ def prompt(label: str) -> BinanceAuth:
 def credentials(label: str) -> BinanceAuth:
     require_terminal()
     return envfile.load_binance() or prompt(label)
-
-
-def configure() -> int:
-    require_terminal()
-    sys.stderr.write(
-        '仅新建 ~/.votli/config.toml 中的明文 Binance 配置（0600），不覆盖已有文件。\n'
-    )
-    envfile.create_binance(lambda: prompt('配置'))
-    emit(venue='binance', action='configure', status='created', verified=False)
-    return 0
 
 
 def permissions(result: Row) -> str:
@@ -155,7 +144,6 @@ class Binance(CEX):
     )
     normalize_symbol = staticmethod(instrument)
     validate_client_id = staticmethod(client_id)
-    configure = staticmethod(configure)
     _permissions = staticmethod(check_account)
     _read = staticmethod(query)
     _write = staticmethod(trade)

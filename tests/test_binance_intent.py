@@ -19,17 +19,13 @@ if TYPE_CHECKING:
 BIN = '--venue binance '
 SHORT = 'BTCUSDT --position-side short --margin-mode cross '
 SIZED = SHORT + '--unit base --quantity 0.002 '
-LIMIT = (
-    'trade place-order --side sell --order-type limit --symbol '
-    + SIZED
-    + '--price 95000 --no-protection'
-)
-MARKET = 'trade place-order --side sell --symbol ' + SIZED + '--order-type market --no-protection'
+LIMIT = 'trade place-order --side sell --order-type limit --symbol ' + SIZED + '--price 95000'
+MARKET = 'trade place-order --side sell --symbol ' + SIZED + '--order-type market'
 PROTECT = 'trade place-algo-order --symbol ' + SIZED
 BATCH = (
     'trade place-batch-orders --side sell --symbol '
     + SHORT
-    + '--unit base --no-protection --order 92500 0.002 --order 94000 0.003'
+    + '--unit base --order 92500 0.002 --order 94000 0.003'
 )
 LADDER = (
     'trade place-ladder --side sell --symbol '
@@ -96,7 +92,6 @@ def test_native_only(cmd: str, mode: str, capsys: pytest.CaptureFixture[str]) ->
                 'timeInForce': 'GTC',
             },
         ),
-        (LIMIT.replace('--no-protection', ''), {'posSide': 'short'}),
         (
             MARKET.replace('short', 'long').replace('sell', 'buy'),
             {'ordType': 'market', 'side': 'buy', 'posSide': 'long'},
@@ -316,7 +311,7 @@ def test_price_bands(side: str, price: str, *, ok: bool, exchange: Exchange) -> 
 
 
 @pytest.mark.parametrize('command', [MARKET, LIMIT, BATCH, LIMIT.replace('BTCUSDT', 'OPENAIUSDT')])
-def test_optional_ack(command: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(BIN + command.replace('--no-protection', ''), '') == 0
+def test_unprotected_preview(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(BIN + command, '') == 0
     data = json.loads(capsys.readouterr().out)
     assert data['attachedProtection'] == ['none'] * data['count']

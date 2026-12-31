@@ -80,43 +80,6 @@ def test_global_install(global_skill: Path, wire: Mock, capsys: pytest.CaptureFi
     wire.connect.assert_not_called()
 
 
-def test_upgrade_file_link(global_skill: Path, tmp_path: Path) -> None:
-    global_skill.parent.mkdir(parents=True)
-    global_skill.symlink_to(tmp_path / 'missing' / 'SKILL.md')
-    assert run('skill install', '') == 0
-    assert global_skill.parent.readlink() == cli.skill_path()
-    assert global_skill.samefile(cli.skill_path() / 'SKILL.md')
-    assert not global_skill.is_symlink()
-    assert run('skill uninstall', '') == 0
-    assert not global_skill.parent.is_symlink()
-    assert not global_skill.parent.exists()
-    assert run('skill uninstall', '') == 0
-
-
-def test_install_rolls_back_old_link(global_skill: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    global_skill.parent.mkdir(parents=True)
-    source = cli.skill_path() / 'SKILL.md'
-    global_skill.symlink_to(source)
-
-    def deny(*_args: object, **_kwargs: object) -> None:
-        raise PermissionError
-
-    monkeypatch.setattr('os.symlink', deny)
-    assert run('skill install', '') == 1
-    assert global_skill.readlink() == source
-    assert list(global_skill.parent.parent.iterdir()) == [global_skill.parent]
-
-
-def test_legacy_uninstall_and_empty_upgrade(global_skill: Path) -> None:
-    global_skill.parent.mkdir(parents=True)
-    global_skill.symlink_to(cli.skill_path() / 'SKILL.md')
-    assert run('skill uninstall', '') == 0
-    assert not global_skill.is_symlink()
-    assert (cli.skill_path() / 'SKILL.md').is_file()
-    assert run('skill install', '') == 0
-    assert global_skill.parent.is_symlink()
-
-
 def test_mixed_directory_is_not_deleted(global_skill: Path) -> None:
     global_skill.parent.mkdir(parents=True)
     global_skill.symlink_to(cli.skill_path() / 'SKILL.md')
@@ -125,7 +88,7 @@ def test_mixed_directory_is_not_deleted(global_skill: Path) -> None:
     assert run('skill install', '') == 1
     assert global_skill.is_symlink()
     assert run('skill uninstall', '') == 0
-    assert not global_skill.is_symlink()
+    assert global_skill.is_symlink()
     assert other.read_text() == 'keep'
 
 

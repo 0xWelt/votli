@@ -22,12 +22,8 @@ if TYPE_CHECKING:
 
 BIN = '--venue binance '
 SHORT = 'BTCUSDT --position-side short --margin-mode cross --unit base --quantity 0.005 '
-LIMIT = (
-    'trade place-order --side sell --symbol '
-    + SHORT
-    + '--order-type limit --price 95000 --no-protection'
-)
-BATCH = 'trade place-batch-orders --side sell --symbol BTCUSDT --position-side short --margin-mode cross --unit base --no-protection --order 95000 0.005 --order 96000 0.002'
+LIMIT = 'trade place-order --side sell --symbol ' + SHORT + '--order-type limit --price 95000'
+BATCH = 'trade place-batch-orders --side sell --symbol BTCUSDT --position-side short --margin-mode cross --unit base --order 95000 0.005 --order 96000 0.002'
 CLOSE = 'trade place-order --side buy --symbol ' + SHORT + '--order-type market'
 PROTECT = 'trade place-algo-order --symbol ' + SHORT + '--sl 100000 --sl-type mark'
 TAKE = 'trade place-algo-order --symbol ' + SHORT + '--tp 85000 --tp-type last'

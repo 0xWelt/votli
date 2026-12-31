@@ -194,7 +194,6 @@ class PlaceOrder(Single):
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     price: Amount | None = None
-    no_protection: bool = False
     tp: Amount | None = None
     sl: Amount | None = None
     tp_pct: tuple[Amount, ...] | None = None
@@ -225,7 +224,6 @@ class PlaceBatchOrders(Directional):
     action: ClassVar = 'batch'
     side: Literal['buy', 'sell']
     order: tuple[tuple[Amount, ...], ...]
-    no_protection: bool = False
 
     def values(self) -> tuple[Amount, ...]:
         return tuple(row[1] for row in self.order if len(row) >= 2)

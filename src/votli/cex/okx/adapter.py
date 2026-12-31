@@ -1,5 +1,4 @@
 import asyncio
-import sys
 import time
 from uuid import uuid4
 
@@ -35,17 +34,6 @@ def prompt(label: str) -> okx.Auth:
 def credentials(label: str) -> okx.Auth:
     require_terminal()
     return envfile.load() or prompt(label)
-
-
-def configure() -> int:
-    require_terminal()
-    sys.stderr.write(
-        '将在用户目录以明文保存 ~/.votli/config.toml（0600），不覆盖已有文件。按 Ctrl+C 取消。\n'
-    )
-    sys.stderr.flush()
-    envfile.create(lambda: prompt('配置'))
-    emit(venue='okx', action='configure', status='created', verified=False)
-    return 0
 
 
 def account_permissions(value: object) -> str:
@@ -370,7 +358,6 @@ class OKX(CEX):
     )
     normalize_symbol = staticmethod(instrument)
     validate_client_id = staticmethod(client_id)
-    configure = staticmethod(configure)
     _permissions = staticmethod(check_account)
     _read = staticmethod(query)
     _write = staticmethod(trade)
@@ -397,8 +384,6 @@ class OKX(CEX):
     def validate(self, request: m.Request) -> None:
         super().validate(request)
         if isinstance(request, m.PlaceBatchOrders):
-            if request.no_protection and any(len(row) != 2 for row in request.order):
-                raise ValueError('Conflicting batch protection')
             if any(len(row) not in (2, 4) for row in request.order):
                 raise ValueError('Invalid OKX batch')
         elif isinstance(request, m.PlaceOrder):
