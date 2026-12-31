@@ -209,3 +209,198 @@ def test_limit_exit_on_market_parent(
     assert order['executeStopLossPrice'] == '106'
     assert 'price' not in order
     assert 'presetTakeProfitPrice' not in order
+
+
+OK_EXIT = (
+    fx.prefix('okx') + 'trade place-algo-order --unit base --quantity 1 --symbol BTC-USDT --side '
+)
+OK_OPEN = fx.prefix('okx') + 'trade get-open-algo-orders --symbol BTC-USDT --algo-type oco'
+OK_CANCEL = (
+    fx.prefix('okx') + 'trade cancel-algo-order --symbol BTC-USDT --algo-type oco --algo-id 77'
+)
+OK_ALGO: dict[str, object] = {
+    'instId': 'BTC-USDT',
+    'instType': 'SPOT',
+    'tdMode': 'cash',
+    'side': 'sell',
+    'sz': '1',
+    'ordType': 'oco',
+    'algoId': '77',
+    'algoClOrdId': fx.CLIENT,
+    'state': 'live',
+    'sensitive': 'redacted',
+    'tpTriggerPx': '110',
+    'tpOrdPx': '-1',
+    'slTriggerPx': '90',
+    'slOrdPx': '-1',
+}
+
+
+@pytest.mark.parametrize(
+    ('args', 'kind'),
+    [
+        ('sell --tp 110 --sl 90 --sl-limit 89', 'oco'),
+        ('buy --sl 110 --sl-limit 111 --tp 90 --tp-limit 89', 'oco'),
+        ('buy --sl 110', 'conditional'),
+        ('sell --tp 110', 'conditional'),
+    ],
+)
+@pytest.mark.parametrize('case', ['accepted', 'other', 'timeout'])
+def test_okx_cash_strategy(
+    monkeypatch: pytest.MonkeyPatch,
+    args: str,
+    kind: str,
+    case: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    api = exchange('okx', monkeypatch)
+    api.login()
+    api.reply(
+        fx.product('okx'),
+        fx.tick('okx'),
+        TimeoutError()
+        if case == 'timeout'
+        else fx.okx(
+            {
+                'sCode': '0',
+                'algoId': '77',
+                'algoClOrdId': fx.CLIENT if case == 'accepted' else 'other',
+            }
+        ),
+    )
+    assert run(OK_EXIT + args) == (0 if case == 'accepted' else 6)
+    result = json.loads(capsys.readouterr().out)
+    assert result['algoType'] == kind
+    assert result['protectionVerified'] is False
+    assert api.calls[-1][1].endswith('/trade/order-algo')
+    assert [c[0] for c in api.calls] == ['GET', 'GET', 'POST']
+    payload = api.body()
+    assert payload['tdMode'] == 'cash'
+    assert payload['ordType'] == kind
+    assert payload['sz'] == '1'
+    assert payload['algoClOrdId'] == fx.CLIENT
+    if args == 'buy --sl 110':
+        assert payload['tgtCcy'] == 'base_ccy'
+    else:
+        assert 'tgtCcy' not in payload
+    assert ('tpTriggerPx' in payload) == ('--tp ' in args)
+    assert ('slTriggerPx' in payload) == ('--sl ' in args)
+    row = OK_ALGO | payload
+    api.reply(fx.okx(row))
+    assert run(result['lookup'].removeprefix('vt '), '') == 0
+    out = capsys.readouterr().out
+    assert 'redacted' not in out
+    item = json.loads(out)['data'][0]
+    assert item['algoId'] == '77'
+    assert item['quantityUnit'] == 'base'
+    assert api.params() == (
+        {'algoId': ['77']} if case == 'accepted' else {'algoClOrdId': [fx.CLIENT]}
+    )
+
+
+def test_okx_oco_scope(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = exchange('okx', monkeypatch)
+    assert run(OK_EXIT + 'buy --tp 90 --sl 110') == 3
+    assert run(OK_EXIT + 'buy --tp 90 --tp-limit 90 --sl 110') == 3
+    assert not api.calls
+    capsys.readouterr()
+    api.login()
+    api.reply(fx.okx(OK_ALGO))
+    assert run(OK_OPEN, '') == 0
+    assert api.params()['ordType'] == ['oco']
+    assert api.params()['instType'] == ['SPOT']
+    for changes in (
+        {'instType': 'SWAP'},
+        {'tdMode': 'cross'},
+        {'ordType': 'conditional'},
+        {'state': 'effective'},
+        {'algoId': '78'},
+    ):
+        api.reply(fx.product('okx'), fx.okx(OK_ALGO | changes))
+        assert run(OK_CANCEL) == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+@pytest.mark.parametrize(('oid', 'code'), [('77', 0), ('12', 6)])
+def test_okx_oco_cancel(monkeypatch: pytest.MonkeyPatch, oid: str, code: int) -> None:
+    api = exchange('okx', monkeypatch)
+    api.login()
+    api.reply(fx.product('okx'), fx.okx(OK_ALGO), fx.okx({'sCode': '0', 'algoId': oid}))
+    assert run(OK_CANCEL) == code
+    assert json.loads(api.calls[-1][3]) == [{'instId': 'BTC-USDT', 'algoId': '77'}]
+    assert len(api.calls) == 3
+
+
+BY_EXIT = (
+    fx.prefix('bybit') + 'trade place-algo-order --symbol BTCUSDT --unit base --quantity 1 --side '
+)
+BY_OPEN = fx.prefix('bybit') + 'trade get-open-algo-orders --symbol BTCUSDT --algo-type tpslOrder'
+BY_CANCEL = (
+    fx.prefix('bybit')
+    + 'trade cancel-algo-order --symbol BTCUSDT --algo-type tpslOrder --algo-id 123'
+)
+BY_STOP = fx.record('bybit') | {
+    'triggerPrice': '90',
+    'orderStatus': 'Untriggered',
+    'stopOrderType': 'tpslOrder',
+}
+
+
+@pytest.mark.parametrize('timeout', [False, True])
+@pytest.mark.parametrize('args', ['sell --sl 90 --sl-limit 89', 'buy --tp 90'])
+def test_bybit_separate_cash_trigger(
+    monkeypatch: pytest.MonkeyPatch, args: str, timeout: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = exchange('bybit', monkeypatch)
+    api.login()
+    api.reply(fx.product('bybit'), fx.tick('bybit'), TimeoutError() if timeout else fx.ack('bybit'))
+    assert run(BY_EXIT + args) == (6 if timeout else 0)
+    result = json.loads(capsys.readouterr().out)
+    assert result['algoType'] == 'tpslOrder'
+    order = api.body()
+    assert order['triggerPrice'] == '90'
+    assert 'triggerDirection' not in order
+    assert order['isLeverage'] == 0
+    assert order['orderFilter'] == 'tpslOrder'
+    if args.startswith('buy'):
+        assert order['marketUnit'] == 'baseCoin'
+        assert order['orderType'] == 'Market'
+    else:
+        assert order['price'] == '89'
+        assert order['orderType'] == 'Limit'
+    assert len(api.calls) == 3
+    api.reply(fx.bypage(), fx.bypage(BY_STOP | order | {'isLeverage': '0'}))
+    assert run(result['lookup'].removeprefix('vt '), '') == 0
+    assert api.calls[-1][1].split('?')[0].endswith('/order/history')
+    assert api.params()['orderFilter'] == ['tpslOrder']
+    assert api.params()['orderLinkId' if timeout else 'orderId'] == (
+        [fx.CLIENT] if timeout else ['123']
+    )
+    item = json.loads(capsys.readouterr().out)['data'][0]
+    assert item['state'] == 'live'
+    assert item['quantityUnit'] == 'base'
+
+
+def test_bybit_trigger_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = exchange('bybit', monkeypatch)
+    api.login()
+    api.reply(fx.bypage(BY_STOP))
+    assert run(BY_OPEN, '') == 0
+    assert api.params()['orderFilter'] == ['tpslOrder']
+    for changes in (
+        {'isLeverage': '1'},
+        {'stopOrderType': 'StopOrder'},
+        {'orderStatus': 'New'},
+        {'orderId': '999'},
+    ):
+        api.reply(fx.product('bybit'), fx.bypage(BY_STOP | changes))
+        assert run(BY_CANCEL) == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+    api.reply(fx.product('bybit'), fx.bypage(BY_STOP), fx.ack('bybit', cancel=True))
+    assert run(BY_CANCEL) == 0
+    assert api.body() == {
+        'category': 'spot',
+        'symbol': 'BTCUSDT',
+        'orderFilter': 'tpslOrder',
+        'orderId': '123',
+    }

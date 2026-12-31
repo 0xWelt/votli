@@ -214,6 +214,7 @@ class Capabilities(m.Capabilities):
     attached_time_in_force: tuple[m.TimeInForce, ...] = ()
     attached_limit_required: bool = False
     buy_bracket: bool = False
+    oco_buy_limit_required: bool = False
     bracket_stop_limit: bool = False
     bracket_sides: tuple[Literal['buy', 'sell'], ...] = ()
     cash_algo_types: tuple[str, ...] = ()
@@ -278,6 +279,16 @@ class Capabilities(m.Capabilities):
             return
         if len(order.legs()) == 2 and not self.oco:
             raise UnsupportedError('No native paired cash triggers', capability='oco')
+        if (
+            len(order.legs()) == 2
+            and self.oco_buy_limit_required
+            and order.side == 'buy'
+            and not order.limit_only
+        ):
+            raise UnsupportedError(
+                'A base-sized cash OCO buy requires both execution limits',
+                capability='oco_buy_limit_required',
+            )
         if order.tp_type == 'mark' or order.sl_type == 'mark':
             raise UnsupportedError('Cash exits use the last trade', capability='exit_trigger_types')
         for leg in order.legs():

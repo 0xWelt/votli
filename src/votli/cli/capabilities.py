@@ -53,6 +53,7 @@ def describe(caps: m.Capabilities) -> Row:
             'exit_order_types',
             'exit_trigger_types',
             'oco',
+            'oco_buy_limit_required',
             'attached_protection',
             'attached_trigger_types',
             'attached_limit_protection',

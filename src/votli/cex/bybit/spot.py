@@ -75,6 +75,9 @@ class BybitSpot(Spot):
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     _fees = staticmethod(fees)
     capabilities = supported(
+        exits=('market', 'limit'),
+        algo_types=('tpslOrder',),
+        algo_client=True,
         attached='market-or-limit',
         fill_history=True,
         order_history=True,
@@ -284,6 +287,55 @@ class BybitSpot(Spot):
             await sleep(0.1)
         raise ValueError('Bybit execution history page limit reached')
 
+    def algo_kind(self, _req: s.PlaceAlgoOrder) -> str:
+        return 'tpslOrder'
+
+    def algo_payload(self, req: s.PlaceAlgoOrder, client: str) -> Row:
+        (leg,) = req.legs()
+        payload: Row = {
+            'category': 'spot',
+            'orderFilter': 'tpslOrder',
+            'isLeverage': 0,
+            'side': req.side.title(),
+            'symbol': req.symbol,
+            'qty': req.quantity,
+            'triggerPrice': leg.trigger,
+            'orderLinkId': client,
+        }
+        if leg.limit is not None:
+            payload.update(orderType='Limit', price=leg.limit, timeInForce='GTC')
+        else:
+            payload.update(orderType='Market', marketUnit='baseCoin')
+        return payload
+
+    async def place_algo(self, _req: s.PlaceAlgoOrder, payload: Row, client: str) -> Ack:
+        return await self.submit('create', payload, Leg(client_id=client))
+
+    async def cancel_algo(self, req: s.CancelAlgoOrder, _current: Row) -> Ack:
+        return await self.submit(
+            'cancel',
+            {
+                'category': 'spot',
+                'orderFilter': req.algo_type,
+                'symbol': req.symbol,
+                'orderId': req.algo_id,
+            },
+            Leg(order_id=req.algo_id),
+        )
+
+    async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
+        params: Row = {'category': 'spot', 'symbol': req.symbol, 'orderFilter': req.algo_type}
+        if isinstance(req, s.GetOpenAlgoOrders):
+            params.update(openOnly=0, limit=req.limit)
+        else:
+            params.update(
+                {'orderId': req.algo_id} if req.algo_id else {'orderLinkId': req.algo_client_id}
+            )
+        items = spot(await self.api.get('order/realtime', **params))
+        if not items and isinstance(req, s.GetAlgoOrder):
+            items = spot(await self.api.get('order/history', **params))
+        return [cash_stop(item, req.symbol) for item in records.scoped(items, req.symbol)]
+
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {
             'category': 'spot',
@@ -394,3 +446,19 @@ class BybitSpot(Spot):
             {'category': 'spot', 'symbol': symbol, 'orderId': oid, 'orderFilter': 'Order'},
             Leg(order_id=oid),
         )
+
+
+def cash_stop(item: Row, symbol: str) -> Row:
+    if item.get('stopOrderType') != 'tpslOrder':
+        raise ValueError('Expected a Bybit spot TP/SL order')
+    data = normalize(item, symbol)
+    positive(item.get('triggerPrice'))
+    # NEW refers to an active child. Never send a conditional cancellation against it.
+    states = {'Untriggered': 'live', 'Triggered': 'triggered', 'New': 'triggered'}
+    data['algoId'] = data.pop('ordId')
+    data['algoClOrdId'] = data.pop('clOrdId', None)
+    return data | {
+        'algoType': 'tpslOrder',
+        'state': states.get(text(item.get('orderStatus')), data['state']),
+        **fields(item, 'triggerDirection triggerPrice stopOrderType'),
+    }
