@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from votli import models as m
 from votli.cex.common import Row, number, positive
-from votli.cex.mexc import market, read, stops
+from votli.cex.mexc import market, plans, read, stops
 from votli.cex.mexc.client import Client
 from votli.cex.mexc.settings import active_mode, current, levels
 from votli.cex.orders import Ack, Leg, Orders
@@ -109,7 +109,7 @@ class MEXCOrders(Orders):
             plan['scope'] = 'tp_sl'
             plan['nativeOrder'] = stops.prices(self.req, self.items[0])
         if isinstance(self.req, m.CancelAlgoOrder):
-            plan['scope'] = 'tp_sl'
+            plan['scope'] = 'trigger' if self.req.trigger else 'tp_sl'
         if isinstance(self.req, m.PlaceOrder):
             plan['nativeOrder'] = order(self.req, self.items[0])
             if self.req.action == 'open':
@@ -123,6 +123,7 @@ class MEXCOrders(Orders):
             raise ValueError('MEXC position mode mismatch')
         if isinstance(req, m.PlaceOrder):
             self.payload = await self.placing(req)
+            emit(venue=self.venue, action=req.operation, change=self.payload, instId=self.symbol)
             return
         if isinstance(req, m.PlaceAlgoOrder):
             self.payload = await stops.prepare(
@@ -131,8 +132,14 @@ class MEXCOrders(Orders):
             emit(venue=self.venue, action=req.operation, instId=self.symbol, change=self.payload)
             return
         if isinstance(req, m.CancelAlgoOrder):
-            await stops.detail(api, self.symbol, req.algo_id, pending=True)
-            self.payload = [{'symbol': self.symbol, 'stopPlanOrderId': int(req.algo_id)}]
+            if req.trigger:
+                self.lookup_suffix = ' --trigger'
+                self.payload = await plans.cancel(
+                    api, self.symbol, req.algo_id, 2 if req.one_way else 1
+                )
+            else:
+                await stops.detail(api, self.symbol, req.algo_id, pending=True)
+                self.payload = [{'symbol': self.symbol, 'stopPlanOrderId': int(req.algo_id)}]
             return
         if not isinstance(req, (m.CancelOrder, m.AmendOrder)):
             raise UnsupportedError(req.operation)
@@ -176,7 +183,6 @@ class MEXCOrders(Orders):
             if pos.get('state') != 1 or positive(req.quantity) > available:
                 raise ValueError('Insufficient MEXC position')
             data['positionId'] = int(order_id(str(pos.get('positionId'))))
-        emit(venue=self.venue, action=req.operation, change=data, instId=self.symbol)
         return data
 
     async def send(self) -> list[Ack]:
@@ -189,7 +195,12 @@ class MEXCOrders(Orders):
             m.PlaceAlgoOrder: 'stoporder/place',
             m.AmendAlgoOrder: 'stoporder/change_plan_price',
         }
-        status, raw = await self.api.contract(paths[type(req)], self.payload)
+        path = (
+            'planorder/cancel'
+            if isinstance(req, m.CancelAlgoOrder) and req.trigger
+            else paths[type(req)]
+        )
+        status, raw = await self.api.contract(path, self.payload)
         data = row(raw)
         if (
             status != 200

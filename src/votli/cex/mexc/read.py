@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.common import number
 from votli.cex.fees import rates, schedule
-from votli.cex.mexc import stops
+from votli.cex.mexc import plans, stops
 from votli.cex.mexc.client import PRIVATE, Client
 from votli.cex.positions import bounds
 from votli.cex.prices import epoch_ms
@@ -92,11 +92,21 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
         return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
     if isinstance(req, m.GetOrder):
         return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
+    if isinstance(req, (m.GetOpenAlgoOrders, m.GetAlgoOrder)):
+        return await strategies(api, req)
+    return await activity(api, req)
+
+
+async def strategies(api: Client, req: m.GetOpenAlgoOrders | m.GetAlgoOrder) -> Row:
+    if req.trigger:
+        if isinstance(req, m.GetOpenAlgoOrders):
+            return await plans.query(
+                api, req.symbol, limit=recent_limit(req.limit, 100), pending=True
+            )
+        return await plans.query(api, req.symbol, algo_id=text(req.algo_id))
     if isinstance(req, m.GetOpenAlgoOrders):
         return await stops.pending_orders(api, req.symbol, recent_limit(req.limit, 100))
-    if isinstance(req, m.GetAlgoOrder):
-        return {'scope': 'tp_sl', 'data': [await stops.detail(api, req.symbol, text(req.algo_id))]}
-    return await activity(api, req)
+    return {'scope': 'tp_sl', 'data': [await stops.detail(api, req.symbol, text(req.algo_id))]}
 
 
 HISTORY_PAGE = 1000
