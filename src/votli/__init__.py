@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from votli.cex.spot.base import Spot
 
 
-__version__ = '0.1.0'
+__version__ = '0.1.1'
 __all__ = [
     'CEX',
     'OKX',
