@@ -503,3 +503,86 @@ def test_spot_uncertain(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(SPOT_ORDER) == 6
     assert '--product spot trade get-order' in json.loads(capsys.readouterr().out)['lookup']
     assert [i[0] for i in api.calls] == ['GET', 'POST']
+
+
+POSITIONS = F + 'account get-position-history --symbol ' + SYM
+PAST = {
+    'positionId': 1,
+    'symbol': SYM,
+    'state': 3,
+    'positionType': 2,
+    'openType': 1,
+    'holdVol': 0,
+    'closeVol': 5,
+    'createTime': MS - 10_000,
+    'updateTime': MS - 1,
+    'holdFee': -0.125,
+    'fee': -0.1,
+    'totalFee': 0.1,
+    'closeProfitLoss': 1,
+    'realised': 0.775,
+    'debug': 'hidden',
+}
+
+
+@pytest.mark.parametrize('wrapped', [True, False])
+def test_positions_archive(
+    archive: Wire,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    wrapped: bool,
+) -> None:
+    monkeypatch.setattr(read, 'POSITION_PAGE', 2)
+    records = [PAST, PAST | {'positionId': 2}, PAST | {'positionId': 3, 'updateTime': MS - 50}]
+    archive.reply(
+        good(page(1, *records[:2]) if wrapped else records[:2]),
+        good(page(2, records[2]) if wrapped else records[2:]),
+    )
+    assert run(POSITIONS + f' --start-time {MS - 50} --end-time {MS} --export-dir .', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    report = Path(result['file']).read_text()
+    assert 'hidden' not in report
+    data = json.loads(report)
+    assert data['historyKind'] == 'position_history'
+    assert data['windowField'] == 'updateTime'
+    assert (data['startTime'], data['endTime']) == (MS - 50, MS)
+    assert data['count'] == 3
+    assert data['quantityUnit'] == 'contract'
+    entry = data['data'][0]
+    assert entry['holdFee'] == '-0.125'
+    assert entry['fee'] == '-0.1'
+    assert entry['realised'] == '0.775'
+    assert entry['closeProfitLoss'] == '1'
+    assert len(archive.calls) == 2
+    for i, (method, url, *_) in enumerate(archive.calls):
+        assert method == 'GET'
+        assert 'position/list/history_positions?' in url
+        assert archive.params(i) == {
+            'symbol': [SYM],
+            'page_num': [str(i + 1)],
+            'page_size': ['2'],
+            'start_time': [str(MS - 50)],
+            'end_time': [str(MS - 1)],
+        }
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {'positionId': 0},
+        {'state': True},
+        {'openType': 4},
+        {'positionType': None},
+        {'holdVol': -1},
+        {'updateTime': MS + 1},
+        {'createTime': MS},
+        {'fee': 'x'},
+        {'symbol': 'ETH_USDT'},
+    ],
+)
+def test_invalid_position_archive(archive: Wire, bad: dict[str, object]) -> None:
+    archive.reply(good([PAST | bad]))
+    assert run(POSITIONS + ' --export-dir .', '') == 1
+    assert archive.params(0)['page_size'] == ['100']
+    assert not list(Path.cwd().glob('vt-*.json'))
