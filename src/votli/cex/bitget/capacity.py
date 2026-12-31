@@ -1,0 +1,35 @@
+"""Bitget returns estimated opening size for a specific side and order type."""
+
+from typing import TYPE_CHECKING
+
+from votli.cex.bitget.client import Client
+from votli.cex.common import Row, number
+from votli.cex.rest import row, text
+
+
+if TYPE_CHECKING:
+    from votli import models as m
+
+
+async def max_size(req: m.GetMaxOrderSize) -> Row:
+    order_type = 'limit' if req.price is not None else 'market'
+    params = {
+        'symbol': req.symbol,
+        'marginCoin': 'USDT',
+        'posSide': text(req.position_side),
+        'orderType': order_type,
+    }
+    if req.price is not None:
+        params['openPrice'] = str(req.price)
+    item = row(await Client().get('account/max-open', **params))
+    if (
+        item.get('symbol', req.symbol) != req.symbol
+        or item.get('posSide', req.position_side) != req.position_side
+    ):
+        raise ValueError('Unexpected maximum open size')
+    return {
+        'maxOpen': format(number(item.get('maxOpen')), 'f'),
+        'orderType': order_type,
+        'positionSide': req.position_side,
+        'price': req.price,
+    }

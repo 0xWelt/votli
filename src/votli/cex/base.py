@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, ClassVar, Self, overload
 
 from votli import models as m
 from votli import transport
-from votli.cex.common import Row, export_history, side
+from votli.cex.common import Row, export_history, positive, side
 from votli.cex.runtime import UnsupportedError, capture, order_id, require_terminal
 
 
@@ -137,6 +137,7 @@ class Account(Module):
     set_margin_mode = Operation(m.SetMarginMode)
     get_leverage = Operation(m.GetLeverage)
     set_leverage = Operation(m.SetLeverage)
+    get_max_order_size = Operation(m.GetMaxOrderSize)
     get_fee_rates = Operation(m.GetFeeRates)
     get_permissions = Operation(m.GetPermissions)
     get_balance = Operation(m.GetBalance)
@@ -199,6 +200,10 @@ class Perpetual(CEX):
         raise NotImplementedError
 
     @staticmethod
+    async def _max_size(req: m.GetMaxOrderSize) -> Row:
+        raise NotImplementedError
+
+    @staticmethod
     async def _interest(symbol: str) -> Row:
         raise NotImplementedError
 
@@ -232,6 +237,8 @@ class Perpetual(CEX):
             request.validate_legs()
         if isinstance(request, m.PlaceTriggerOrder):
             self.validate(request.underlying())
+        if isinstance(request, m.GetMaxOrderSize):
+            request.validate_terms()
         if isinstance(request, m.GetPositionHistory):
             request.window()
         if isinstance(request, m.Write) and request.submit and request.check:
@@ -239,25 +246,7 @@ class Perpetual(CEX):
         if isinstance(request, m.LimitPolicy) and request.post_only and request.time_in_force:
             raise ValueError('Choose post-only or time in force')
         if isinstance(request, m.PlaceOrder):
-            if request.reduce_only and request.action != 'close':
-                raise ValueError('Reduce-only requires a closing side')
-            if (request.post_only or request.time_in_force) and request.order_type != 'limit':
-                raise ValueError('Execution policy requires a limit order')
-            if (request.order_type == 'limit') != (request.price is not None):
-                raise ValueError('Only limit orders require a price')
-            protected = any(
-                v is not None
-                for v in (
-                    request.tp,
-                    request.sl,
-                    request.tp_pct,
-                    request.tp_quantities,
-                    request.sl_pct,
-                    request.trigger_type,
-                )
-            )
-            if request.action == 'close' and protected:
-                raise ValueError('Cannot attach protection to a close')
+            request.validate_order()
         if isinstance(request, (m.PlaceBatchOrders, m.PlaceLadder)) and request.side != side(
             request.position_side, opening=True
         ):
@@ -316,6 +305,15 @@ class Perpetual(CEX):
         )
         return reference_price(request, price, timestamp)
 
+    async def _account_read(self, request: m.GetFeeRates | m.GetMaxOrderSize) -> Row:
+        require_terminal()
+        spec = await self._instrument(request.symbol)
+        if isinstance(request, m.GetFeeRates):
+            return await self._fees(request.symbol, spot=False)
+        if request.price is not None and positive(request.price) % spec.price_tick:
+            raise ValueError('Price does not match tick')
+        return {'instId': spec.symbol, 'estimate': True, 'data': [await self._max_size(request)]}
+
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
         if isinstance(request, m.ClosePosition):
             return await self.closing(request).run(self)
@@ -337,10 +335,8 @@ class Perpetual(CEX):
         elif isinstance(request, m.MarketRead):
             record(await self._market_read(request))
             code = 0
-        elif isinstance(request, m.GetFeeRates):
-            require_terminal()
-            await self._instrument(request.symbol)
-            record(await self._fees(request.symbol, spot=False))
+        elif isinstance(request, (m.GetFeeRates, m.GetMaxOrderSize)):
+            record(await self._account_read(request))
             code = 0
         elif isinstance(request, m.GetPermissions):
             code = await self._permissions()
@@ -386,9 +382,11 @@ class Perpetual(CEX):
                 request = request.model_copy(
                     update={'symbol': self.normalize_symbol(request.symbol)}
                 )
+            self.capabilities.check(request)
+        except UnsupportedError:
+            raise
         except ValueError as exc:
             raise InvalidRequestError(str(exc)) from None
-        self.capabilities.check(request)
         if (
             isinstance(request, m.PositionedWrite)
             and request.position_mode not in self.capabilities.position_modes

@@ -4,6 +4,7 @@ from votli import models as m
 from votli.cex.base import Perpetual
 from votli.cex.bitget import market, read
 from votli.cex.bitget.cancel import NativeCancel
+from votli.cex.bitget.capacity import max_size
 from votli.cex.bitget.client import Client
 from votli.cex.bitget.close import NativeClose
 from votli.cex.bitget.fees import fees
@@ -46,6 +47,7 @@ class Bitget(Perpetual):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
+                m.GetMaxOrderSize,
                 m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
@@ -72,6 +74,7 @@ class Bitget(Perpetual):
         position_history_kind='position_history',
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
+        max_size_scope='position_side',
         recent_trades_limit=100,
         book_limit=100,
         book_depths=(1, 5, 15, 50, 100),
@@ -98,6 +101,7 @@ class Bitget(Perpetual):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
+    _max_size = staticmethod(max_size)
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
