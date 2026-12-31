@@ -190,6 +190,11 @@ class PositionedWrite(Write, Symbol):
         return self.position_mode == 'one-way'
 
 
+class ClosePosition(PositionedWrite):
+    position_side: Literal['long', 'short']
+    margin_mode: Literal['cross', 'isolated']
+
+
 class GetPositionMode(Request):
     symbol: str | None = None
 
@@ -473,6 +478,9 @@ class Capabilities(Model):
     algo_client_lookup: bool = False
     amend_replaces_order: bool = False
     batch_limit: int = Field(default=0, ge=0)
+    close_position_method: (
+        Literal['close-position', 'zero-quantity', 'auto-size', 'flash-close'] | None
+    ) = None
     cancel_all_limit: int | None = Field(default=None, gt=0)
     cancel_all_kinds: tuple[CancelKind, ...] = ()
     cancel_limit: int = Field(default=0, ge=0)

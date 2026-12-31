@@ -8,6 +8,7 @@ from votli.cex.base import CEX
 from votli.cex.common import Row, identify, positive, references
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
+from votli.cex.okx.close import NativeClose
 from votli.cex.okx.order import instrument, product_terms, protection
 from votli.cex.okx.settings import NativeSettings
 from votli.cex.okx.trigger import NativeTrigger
@@ -373,6 +374,7 @@ async def trade(args: m.WriteRequest) -> int:
 class OKX(CEX):
     name = 'okx'
     settings = NativeSettings
+    closing = NativeClose
     trigger = NativeTrigger
     capabilities = m.Capabilities(
         position_mode_scope='account',
@@ -401,6 +403,7 @@ class OKX(CEX):
                 m.GetPositionHistory,
                 m.GetBills,
                 m.PlaceOrder,
+                m.ClosePosition,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.PlaceLadder,
@@ -424,6 +427,7 @@ class OKX(CEX):
         position_modes=('hedge', 'one-way'),
         market_order=True,
         limit_order=True,
+        close_position_method='close-position',
         position_limit_protection=True,
         attached_limit_protection=True,
         attached_trigger_types=('last', 'mark'),

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from contextvars import Token
 
     from votli.cex.cancel import CancelAll
+    from votli.cex.close import Close
     from votli.cex.settings import Settings
     from votli.cex.trigger import Trigger
 
@@ -96,6 +97,7 @@ class Account(Module):
 
 
 class Trade(Module):
+    close_position = Operation(m.ClosePosition)
     cancel_all_orders = Operation(m.CancelAllOrders)
     place_trigger_order = Operation(m.PlaceTriggerOrder)
     place_order = Operation(m.PlaceOrder)
@@ -121,6 +123,7 @@ class CEX(ABC):
     capabilities: ClassVar[m.Capabilities]
     settings: ClassVar[type[Settings]]
     cancellation: ClassVar[type[CancelAll]]
+    closing: ClassVar[type[Close]]
     trigger: ClassVar[type[Trigger]]
     validate_order_id = staticmethod(order_id)
 
@@ -252,6 +255,8 @@ class CEX(ABC):
                 self.validate_client_id(client)
 
     async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+        if isinstance(request, m.ClosePosition):
+            return await self.closing(request).run(self)
         if isinstance(request, m.CancelAllOrders):
             from votli.cex.cancel import cancel_all
 

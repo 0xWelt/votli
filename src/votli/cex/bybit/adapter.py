@@ -5,6 +5,7 @@ from votli.cex.base import CEX
 from votli.cex.bybit import market, read
 from votli.cex.bybit.cancel import NativeCancel
 from votli.cex.bybit.client import Client
+from votli.cex.bybit.close import NativeClose
 from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import BybitOrders
 from votli.cex.bybit.trigger import NativeTrigger
@@ -15,6 +16,7 @@ from votli.cex.runtime import emit
 class Bybit(CEX):
     name = 'bybit'
     settings = NativeSettings
+    closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = m.Capabilities(
@@ -51,6 +53,7 @@ class Bybit(CEX):
                 m.GetFills,
                 m.GetFillHistory,
                 m.PlaceOrder,
+                m.ClosePosition,
                 m.PlaceTriggerOrder,
                 m.PlaceBatchOrders,
                 m.AmendOrder,
@@ -70,6 +73,7 @@ class Bybit(CEX):
         market_order=True,
         partial_amend=True,
         limit_order=True,
+        close_position_method='zero-quantity',
         cancel_all_limit=500,
         cancel_all_kinds=('ordinary', 'algo', 'all'),
         position_limit_protection=True,

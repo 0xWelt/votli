@@ -133,6 +133,14 @@ Get explicit approval for one symbol and the exact order class. Preview `trade c
 
 Check the scope immediately before approval. A native cancellation can include orders arriving during the request. The snapshot lists observed IDs and may be truncated. `unchanged` means no request was needed. `scopeEmpty` describes the observed list, not the fate of individual orders. Verify fills, exposure and remaining protection separately. Stop on partial or uncertain outcomes.
 
+## Close one whole position
+
+Use `trade close-position --symbol SYMBOL --position-side long|short --margin-mode cross|isolated` only for an approved market exit of the entire specified position. Verify the current `--position-mode`. The command has no quantity, unit or protection options. Never turn a partial exit into a full close. A position can change size before processing, and a one-way position can reverse.
+
+Read `closePositionMethod`. OKX disables automatic cancellation. Bitget uses a symbol-scoped flash close with a hedge side where applicable. Gate uses its native zero-size close. Bybit uses zero quantity with reduce-only and close-on-trigger, subject to the market order maximum and possible venue-side cancellation of other orders. Binance's conditional close-all does not implement this immediate operation. Never compute a substitute order.
+
+`positionFlat` reports a fresh position observation. It does not attribute the change to this order. Verify the ID, fills, open orders and protection after the request. Stop on a nonzero or unknown remainder.
+
 ## Machine-readable results
 
 Parse stdout once as JSON, even on errors. Successful help, `--version` and `--skill-path` use plain text. Keep stderr separate for prompts and immediate live previews. The final object retains earlier previews and changes in `events`. Check `schemaVersion` (1), `venue`, `action`, `ok`, `status`, `exitCode` and `error`. An unresolved venue or operation can be null. Route failures by `error.code`, never by localized messages or the exchange's own `code`.
