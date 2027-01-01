@@ -85,10 +85,12 @@ class KuCoinSpot(Spot):
 
     @classmethod
     def parse(cls, entry: Row) -> s.Instrument:
-        if entry.get('enableTrading') is not True:
+        if entry.get('enableTrading') is not True or 'minFunds' not in entry:
             raise ValueError('Unavailable KuCoin pair')
         maximum = positive(entry.get('baseMaxSize'))
-        minimum = positive(entry.get('minFunds'))
+        funds = entry['minFunds']
+        minimum = positive(funds) if funds is not None else None
+        quote_min = positive(entry.get('quoteMinSize'))
         return s.Instrument(
             **cls.pair(entry, 'symbol', 'baseCurrency', 'quoteCurrency'),
             price_tick=positive(entry.get('priceIncrement')),
@@ -98,7 +100,8 @@ class KuCoinSpot(Spot):
             limit_max=maximum,
             quote_step=positive(entry.get('quoteIncrement')),
             min_notional=minimum,
-            market_min_notional=max(minimum, positive(entry.get('quoteMinSize'))),
+            order_rule_gap='minFunds' if minimum is None else None,
+            market_min_notional=quote_min if minimum is None else max(minimum, quote_min),
             market_max_notional=positive(entry.get('quoteMaxSize')),
         )
 
