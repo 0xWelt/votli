@@ -70,7 +70,8 @@ class OrderFeatures(Features):
     order_client_lookup: bool = True
     order_client_input: bool = False
     recent_trades_limit: int = Field(default=0, ge=0)
-    book_limit: int = Field(default=0, ge=0)
+    # A full snapshot has no server-side depth parameter. The caller selects the top levels.
+    book_limit: int | None = Field(default=0, ge=0)
     book_depths: tuple[int, ...] = ()
     candle_intervals: tuple[str, ...] = ()
     candle_limit: int = Field(default=0, ge=0)
@@ -160,7 +161,9 @@ class OrderFeatures(Features):
         elif isinstance(request, m.GetRecentTrades):
             require_feature(request.limit <= self.recent_trades_limit, 'recent_trades_limit')
         elif isinstance(request, m.GetOrderBook):
-            require_feature(request.limit <= self.book_limit, 'book_limit')
+            require_feature(
+                self.book_limit is None or request.limit <= self.book_limit, 'book_limit'
+            )
             require_feature(
                 not self.book_depths or request.limit in self.book_depths, 'book_depths'
             )

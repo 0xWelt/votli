@@ -1,11 +1,13 @@
 ---
 name: kraken-api
-description: Verify Kraken Spot REST payloads, API signing, trading pairs, order identifiers, cash quantities, fees and reconciliation for Votli.
+description: Verify Kraken linear futures, Spot REST payloads, API signing, trading pairs, order identifiers, cash quantities, fees and reconciliation for Votli.
 ---
 
 # Kraken REST
 
 Use the [Votli workflow](../votli/SKILL.md). Develop with synthetic keys and intercepted requests only.
+
+Use [derivatives instruments](https://docs.kraken.com/api-reference/instrument-details/get-instruments) on `futures.kraken.com`. [PF and FF](https://support.kraken.com/articles/360022835891-ticker-symbols-derivatives?mode=consumerapp) separate perpetuals and fixed maturities. Keep XBT in the symbol even when the base is BTC. A negative precision means lots larger than one. USD is the default profit currency. [Eligibility](https://support.kraken.com/articles/360023786632-kraken-derivatives-eligibility) and collateral choices depend on the account. For [recent trades](https://docs.kraken.com/api-reference/market-data/get-trade-history) use the per-market `sequence_id` as the trade ID. The legacy `trade_id` counts within a page.
 
 - For [TWAP](https://docs.kraken.com/api-reference/algo-trading/add-strategy), use the standard spot pair and a relative expiry in seconds. The signed validation must return an empty strategy ID. Creation requires a distinct nonempty strategy ID.
 - To recover an ID, check [active strategies](https://docs.kraken.com/api-reference/algo-trading/get-open-strategies) once, then [closed strategies](https://docs.kraken.com/api-reference/algo-trading/get-closed-strategies) by cursor. Repeat the original filters.

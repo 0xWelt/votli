@@ -14,6 +14,7 @@ Before sizing, check the native `--symbol`, base, quote, settlement and trading 
 | `prediction` | Match the [event, contract and outcome](prediction.md) before interpreting quantities or prices. |
 | `swap` | Use [on-chain swaps](swaps.md). Verify the chain, addresses, raw token amounts and routing before acting. |
 | `usdt_perpetual`, `usdc_perpetual` | Check quote and settlement currencies separately. Check the native unit and multiplier. A public listing alone does not establish trading support. |
+| `usd_perpetual` | Check the native symbol and lot precision. For multi-collateral contracts verify the account’s collateral and profit currency separately. |
 | `coin_perpetual` | Verify the settlement coin and the contract face value. |
 | `usdt_futures`, `coin_futures`, `usd_futures` | Check the exact series, `rule_type` when present and `expires_at` in UTC milliseconds. A perpetual-style contract with an expiry is still dated. Recheck pre-market terms after conversion. |
 | `option` | Match `underlying`, `expires_at`, `strike_price`, `strike_currency` and `option_type`. Quote `--price` in `premium_currency` and check `price_bands` at that premium. Buying a put to open is a long position. |
