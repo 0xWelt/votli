@@ -6,7 +6,17 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.polymarket import approval, client, data, market, order, prices, read, trade
+from votli.exchanges.polymarket import (
+    approval,
+    client,
+    data,
+    history,
+    market,
+    order,
+    prices,
+    read,
+    trade,
+)
 from votli.products import prediction
 
 
@@ -75,6 +85,7 @@ class Trade(Module):
     get_order = Operation(read.GetOrder)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
+    get_fill_history = Operation(history.GetFillHistory)
 
 
 class Polymarket(prediction.Prediction):
@@ -115,5 +126,7 @@ class Polymarket(prediction.Prediction):
         if isinstance(req, data.Page):
             return await data.read(req)
         if isinstance(req, read.Auth):
-            return await read.read(req)
+            return await (
+                history.fills(req) if isinstance(req, history.GetFillHistory) else read.read(req)
+            )
         return await market.read(req)

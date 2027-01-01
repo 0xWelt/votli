@@ -165,7 +165,13 @@ def fill(item: Row, info: market.Instrument, maker: str) -> Row:
     }
 
 
-async def page(session: Session, req: GetOpenOrders | GetFills, info: market.Instrument) -> Row:
+async def page(
+    session: Session,
+    req: GetOpenOrders | GetFills,
+    info: market.Instrument,
+    *,
+    window: tuple[int, int] | None = None,
+) -> Row:
     query: Row = {'market': info.condition_id}
     if req.cursor:
         if req.cursor == 'LTE=':
@@ -173,6 +179,9 @@ async def page(session: Session, req: GetOpenOrders | GetFills, info: market.Ins
         query['next_cursor'] = req.cursor
     if isinstance(req, GetFills):
         query['maker_address'] = req.maker
+        if window:
+            start, end = window
+            query.update(after=start // 1000 - 1, before=(end + 999) // 1000)
         path = '/data/trades'
     else:
         if req.outcome is not None:
