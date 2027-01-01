@@ -7,20 +7,17 @@ import secrets
 import stat
 import tomllib
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from votli import transport
-from votli.cex.okx.client import Auth
+from votli.auth.terminal import hidden_input, require_terminal
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
 
-KEYS = ('OKX_API_KEY', 'OKX_SECRET_KEY', 'OKX_PASSPHRASE')
-BINANCE_KEYS = ('BINANCE_API_KEY', 'BINANCE_SECRET_KEY')
 LIMIT = 16 * 1024
 
 
@@ -33,16 +30,6 @@ def validate_file(info: os.stat_result) -> None:
         or info.st_size > LIMIT
     ):
         raise ValueError('凭据文件必须是本人所有、权限 0600 的独立普通文件，最大 16 KiB')
-
-
-@dataclass(frozen=True, repr=False)
-class BinanceAuth:
-    key: str
-    secret: str
-
-    def __post_init__(self) -> None:
-        if not all(re.fullmatch(r'[!-~]+', part) for part in (self.key, self.secret)):
-            raise ValueError('凭据为空或含不支持的字符')
 
 
 def read_bytes(root: int, name: str) -> bytes | None:
@@ -162,14 +149,20 @@ def selected(venue: str) -> tuple[str, ...] | None:
     return tuple(values[k] for k in FIELDS[venue]) if values else None
 
 
-def load() -> Auth | None:
-    values = selected('okx')
-    return Auth(*values) if values else None
+def prompt(venue: str, label: str) -> tuple[str, ...]:
+    keys = tuple(f'{venue}_{key}'.upper() for key in FIELDS[venue])
+    return hidden_input(label, keys)
 
 
-def load_binance() -> BinanceAuth | None:
-    values = selected('binance')
-    return BinanceAuth(*values) if values else None
+def credential(venue: str, *, label: str | None = None) -> tuple[str, ...]:
+    """Only explicit interactive flows can request an unsaved credential."""
+    require_terminal()
+    values = selected(venue)
+    if values is not None:
+        return values
+    if label is None:
+        raise ValueError(f'Run vt --venue {venue} login first')
+    return prompt(venue, label)
 
 
 def publish(root: int, sections: Sections, previous: bytes | None) -> None:

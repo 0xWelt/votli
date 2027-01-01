@@ -4,9 +4,10 @@ import asyncio
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+from votli.auth.terminal import require_terminal
 from votli.cex.expiry import active
 from votli.cex.products import trade_prefix
-from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
+from votli.cex.runtime import RejectedError, emit, receipt_exit
 
 
 if TYPE_CHECKING:

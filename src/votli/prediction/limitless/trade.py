@@ -5,10 +5,10 @@ import time
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from votli.auth.eip712 import signature
 from votli.cex.common import positive
 from votli.cex.rest import Call, row, text
 from votli.cex.runtime import UnsupportedError
-from votli.eip712 import signature
 from votli.prediction.limitless import approval, market, order, read
 from votli.prediction.limitless.auth import Session
 from votli.prediction.limitless.client import address, slug, uint

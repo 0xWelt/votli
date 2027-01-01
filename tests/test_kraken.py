@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import envfile
+from votli.auth import profiles
 from votli.cex.kraken.spot import KrakenSpot
 from votli.cex.spot import records
 
@@ -74,7 +74,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
 
 
 def login() -> None:
-    envfile.save('kraken', lambda: ('offline-key', base64.b64encode(b'local-only').decode()))
+    profiles.save('kraken', lambda: ('offline-key', base64.b64encode(b'local-only').decode()))
 
 
 def verify(api: Wire) -> None:

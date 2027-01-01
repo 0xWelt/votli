@@ -8,8 +8,9 @@ from unittest.mock import Mock
 import pytest
 from pydantic.alias_generators import to_camel
 
-from votli import OKX, PRODUCTS, VENUES, UnsupportedError, envfile, transport
+from votli import OKX, PRODUCTS, VENUES, UnsupportedError, transport
 from votli import models as m
+from votli.auth import profiles
 from votli.cex.base import OPERATIONS
 
 from tests.helpers import run, success
@@ -149,8 +150,8 @@ MISSING = {
 @pytest.fixture(autouse=True)
 def no_access(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> Iterator[None]:
     forbidden = Mock(side_effect=AssertionError('Unexpected I/O'))
-    for name in ('directory', 'load', 'load_binance', 'configured'):
-        monkeypatch.setattr(envfile, name, forbidden)
+    for name in ('directory', 'selected', 'configured'):
+        monkeypatch.setattr(profiles, name, forbidden)
     monkeypatch.setattr(transport, 'Pool', forbidden)
     yield
     forbidden.assert_not_called()

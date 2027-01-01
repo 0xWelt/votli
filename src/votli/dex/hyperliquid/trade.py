@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from votli import models as m
+from votli.auth.terminal import hidden_input
 from votli.cex.common import Row, positive
 from votli.cex.rest import Call, row, text, unique
-from votli.cex.runtime import UnsupportedError, hidden_input
+from votli.cex.runtime import UnsupportedError
 from votli.dex.hyperliquid import market, read
 from votli.dex.hyperliquid.client import ORIGIN, info
 

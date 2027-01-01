@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from votli import models as m
+from votli.auth.eip712 import signature
 from votli.cex.common import positive
 from votli.cex.rest import row
-from votli.eip712 import signature
 from votli.prediction.polymarket import read
 from votli.prediction.polymarket.client import asset_id, gamma_id
 

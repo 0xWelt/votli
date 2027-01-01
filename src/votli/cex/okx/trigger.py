@@ -60,10 +60,8 @@ class NativeTrigger(Trigger):
         return self.check_direction(tick.get('markPx' if self.mark else 'last'))
 
     async def prepare(self) -> None:
-        from votli.cex.okx.adapter import credentials, verify_mode
-
-        self.auth = credentials('OKX')
-        await verify_mode(self.child, self.auth)
+        self.auth = api.credentials('OKX')
+        await queries.verify_mode(self.child, self.auth)
         if self.req.action == 'close':
             await algos.check_capacity(self.req, self.auth, self.payload, None)
 

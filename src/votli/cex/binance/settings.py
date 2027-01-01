@@ -5,9 +5,8 @@ from typing import TYPE_CHECKING
 from votli.cex.binance import client as api
 from votli.cex.common import net_size, positive
 from votli.cex.orders import Ack
-from votli.cex.rest import credential, one
+from votli.cex.rest import one
 from votli.cex.settings import Settings, isolated_state, leverage, margin, state
-from votli.envfile import BinanceAuth
 
 
 if TYPE_CHECKING:
@@ -20,7 +19,7 @@ class NativeSettings(Settings):
     whole = True
 
     def __init__(self) -> None:
-        self.auth = BinanceAuth(*credential('binance'))
+        self.auth = api.credentials()
 
     margin_field = 'isolatedWallet'
 

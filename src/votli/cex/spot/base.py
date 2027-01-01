@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 from uuid import uuid4
 
 from votli import models as m
+from votli.auth.terminal import require_terminal
 from votli.cex import candles
 from votli.cex.base import CEX
 from votli.cex.cancel import cancel_all
@@ -17,15 +18,7 @@ from votli.cex.catalog import discover
 from votli.cex.common import Row, export_history, number, positive
 from votli.cex.orders import Ack, Leg
 from votli.cex.rest import identifier, one, row, text
-from votli.cex.runtime import (
-    RejectedError,
-    UnsupportedError,
-    capture,
-    emit,
-    order_id,
-    receipt_exit,
-    require_terminal,
-)
+from votli.cex.runtime import RejectedError, UnsupportedError, capture, emit, order_id, receipt_exit
 from votli.cex.spot import algos, batch
 from votli.cex.spot import models as s
 from votli.cex.spot.cancel import CashCancel

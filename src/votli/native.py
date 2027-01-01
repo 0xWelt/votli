@@ -6,8 +6,9 @@ from copy import deepcopy
 from decimal import localcontext
 
 from votli import models as m
+from votli.auth.terminal import require_terminal
 from votli.cex.common import Row
-from votli.cex.runtime import Exit, RejectedError, UnsupportedError, receipt_exit, require_terminal
+from votli.cex.runtime import Exit, RejectedError, UnsupportedError, receipt_exit
 from votli.exchange import Exchange, InvalidRequestError
 
 

@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 from pydantic import Field
 
 from votli import models as m
+from votli.auth.eip712 import Address
 from votli.cex.common import number, positive
 from votli.cex.rest import Call, fields, row, rows, text
-from votli.eip712 import Address
 from votli.prediction.polymarket import market
 from votli.prediction.polymarket.auth import Session
 from votli.prediction.polymarket.client import asset_id, condition

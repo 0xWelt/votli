@@ -12,7 +12,7 @@ from votli.cex.trigger import Trigger
 
 
 if TYPE_CHECKING:
-    from votli.envfile import BinanceAuth
+    from votli.cex.binance.client import BinanceAuth
 
 
 class NativeTrigger(Trigger):
@@ -85,9 +85,7 @@ class NativeTrigger(Trigger):
         return self.check_direction(tick['markPrice' if self.mark else 'price'])
 
     async def prepare(self) -> None:
-        from votli.cex.binance.adapter import credentials
-
-        self.auth = credentials('Binance')
+        self.auth = api.credentials('Binance')
         await preflight.verify_mode(
             self.auth, self.symbol, self.req.margin_mode, one_way=self.req.one_way
         )

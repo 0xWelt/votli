@@ -7,8 +7,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from votli import envfile, transport
-from votli.cex.runtime import require_terminal
+from votli import transport
 
 
 if TYPE_CHECKING:
@@ -56,14 +55,6 @@ def unique(pairs: list[tuple[str, object]]) -> Row:
 
 def invalid(_value: str) -> None:
     raise ValueError('Non-finite response value')
-
-
-def credential(venue: str) -> tuple[str, ...]:
-    require_terminal()
-    keys = envfile.selected(venue)
-    if keys is None:
-        raise ValueError(f'Run vt --venue {venue} login first')
-    return keys
 
 
 def json_body(value: object) -> str:

@@ -5,8 +5,9 @@ import hmac
 import time
 from urllib.parse import unquote_plus
 
+from votli.auth.profiles import credential
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, credential, identifier, row, rows, text
+from votli.cex.rest import Call, identifier, row, rows, text
 from votli.cex.runtime import RejectedError, order_id
 
 

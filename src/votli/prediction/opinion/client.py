@@ -4,7 +4,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import Call, credential, decimal_string, row, text
+from votli.auth.profiles import credential
+from votli.cex.rest import Call, decimal_string, row, text
 
 
 if TYPE_CHECKING:

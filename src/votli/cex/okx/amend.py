@@ -21,9 +21,7 @@ class NativeAmend(Orders[m.AmendBatchOrders]):
     changes: list[Row]
 
     async def check(self) -> Row:
-        from votli.cex.okx.adapter import product
-
-        self.terms = await product(self.symbol, 'amend')
+        self.terms = await queries.product(self.symbol, 'amend')
         if self.product == 'coin_futures':
             self.expires_at = active(self.terms.get('expTime'))
         self.changes = [plans.amendment(change, self.terms) for change in self.req.changes()]
@@ -38,17 +36,17 @@ class NativeAmend(Orders[m.AmendBatchOrders]):
         ]
 
     async def prepare(self) -> None:
-        from votli.cex.okx.adapter import credentials, product, verify_mode
-
-        self.auth = credentials('OKX')
-        await verify_mode(self.req.changes()[0], self.auth)
+        self.auth = api.credentials('OKX')
+        await queries.verify_mode(self.req.changes()[0], self.auth)
         current = await self.snapshot()
         emit(
             current=current,
             change=self.changes,
             warning='New totals include fills. Existing protection is preserved.',
         )
-        if current != await self.snapshot() or self.terms != await product(self.symbol, 'amend'):
+        if current != await self.snapshot() or self.terms != await queries.product(
+            self.symbol, 'amend'
+        ):
             raise ValueError('Order or instrument changed during preflight')
 
     async def send(self) -> list[Ack]:

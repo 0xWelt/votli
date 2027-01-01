@@ -12,8 +12,8 @@ from votli.cex.runtime import UnsupportedError
 
 
 if TYPE_CHECKING:
+    from votli.cex.binance.client import BinanceAuth
     from votli.cex.common import Row
-    from votli.envfile import BinanceAuth
 
 DAY = 86_400_000
 PAGE = 1000

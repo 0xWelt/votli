@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from votli import transport as http
+from votli.auth.profiles import credential
 from votli.cex.okx.order import INSTRUMENT
 from votli.cex.runtime import RejectedError
 
@@ -81,6 +82,10 @@ class Auth:
             'OK-ACCESS-TIMESTAMP': timestamp,
             'OK-ACCESS-PASSPHRASE': self.passphrase,
         }
+
+
+def credentials(label: str | None = None) -> Auth:
+    return Auth(*credential('okx', label=label))
 
 
 def code(value: object) -> str:

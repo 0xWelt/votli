@@ -9,8 +9,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 
+from votli.auth.terminal import hidden_input
 from votli.cex.rest import Call, row, text
-from votli.cex.runtime import hidden_input
 from votli.dex.dydx import node, trade
 from votli.dex.dydx.indexer import uint
 

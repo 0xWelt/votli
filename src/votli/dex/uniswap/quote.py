@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING, Annotated, Literal, Self
 from pydantic import Field, model_validator
 
 from votli import models as m
+from votli.auth.eip712 import Address
 from votli.cex.rest import fields, row, rows, text
 from votli.cex.runtime import UnsupportedError
 from votli.dex.uniswap.client import encode, request
-from votli.eip712 import Address
 
 
 if TYPE_CHECKING:

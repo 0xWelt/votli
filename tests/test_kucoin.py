@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import envfile
+from votli.auth import profiles
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -97,7 +97,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
 
 def test_no_plaintext_passphrase_version(api: Wire) -> None:
     with pytest.raises(ValueError, match='凭据'):
-        envfile.save('kucoin', lambda: ('fake-key', 'fake-secret', 'fake-pass', '1'))
+        profiles.save('kucoin', lambda: ('fake-key', 'fake-secret', 'fake-pass', '1'))
     assert not api.calls
 
 

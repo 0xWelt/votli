@@ -5,10 +5,11 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from votli.auth.terminal import require_terminal
 from votli.cex.expiry import active
 from votli.cex.orders import Ack
 from votli.cex.products import venue_prefix
-from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit, require_terminal
+from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit
 
 
 if TYPE_CHECKING:

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli.cex.common import Row, number
 from votli.cex.okx import client as api
-from votli.cex.rest import credential, text
+from votli.cex.rest import text
 
 
 if TYPE_CHECKING:
@@ -17,7 +17,7 @@ async def max_size(req: m.GetMaxOrderSize) -> Row:
         params['px'] = str(req.price)
     if req.leverage is not None:
         params['leverage'] = str(req.leverage)
-    item = api.one(await api.get(api.MAX_SIZE, api.Auth(*credential('okx')), **params))
+    item = api.one(await api.get(api.MAX_SIZE, api.credentials(), **params))
     if item.get('instId') != req.symbol:
         raise ValueError('Unexpected max-size symbol')
     return {

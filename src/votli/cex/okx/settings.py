@@ -7,7 +7,7 @@ from votli.cex.common import net_size, positive
 from votli.cex.okx import client as api
 from votli.cex.okx import queries
 from votli.cex.orders import Ack
-from votli.cex.rest import credential, one, rows
+from votli.cex.rest import one, rows
 from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, order_margin, state
 
 
@@ -20,7 +20,7 @@ class NativeSettings(Settings):
     scope = 'instrument_or_underlying'
 
     def __init__(self) -> None:
-        self.auth = api.Auth(*credential('okx'))
+        self.auth = api.credentials()
 
     async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
         if await self.position_mode() != req.position_mode:

@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import envfile, transport
+from votli import transport
+from votli.auth import profiles
 
 from tests.helpers import run
 from tests.test_polymarket import (
@@ -85,7 +86,7 @@ def page(*items: Row) -> Row:
 
 
 def login(api: Wire) -> None:
-    envfile.save(api.venue, lambda: ('fake-key', SECRET, 'fake-pass'))
+    profiles.save(api.venue, lambda: ('fake-key', SECRET, 'fake-pass'))
 
 
 @pytest.fixture

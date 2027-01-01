@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from votli import transport
-from votli.cex.rest import credential, decode, row, text
+from votli.auth.profiles import credential
+from votli.cex.rest import decode, row, text
 
 
 if TYPE_CHECKING:

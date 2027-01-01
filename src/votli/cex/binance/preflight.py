@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from decimal import Decimal
 
     from votli import models as m
-    from votli.envfile import BinanceAuth
+    from votli.cex.binance.client import BinanceAuth
 
 
 async def verify_mode(

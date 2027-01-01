@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import VENUES, envfile
+from votli import VENUES
+from votli.auth import profiles
 
 from tests.binance_fixtures import product, quote
 from tests.helpers import FAKES, LONG, run, success
@@ -63,11 +64,11 @@ def test_config_sections_independent(
 ) -> None:
     wire.credentials.side_effect = (*FAKES, 'bin-key', 'bin-secret')
     assert run('--venue okx login', '') == 0
-    old = envfile.load()
+    old = profiles.selected('okx')
     assert run(BIN + 'login', '') == 0
-    assert envfile.load_binance() == envfile.BinanceAuth('bin-key', 'bin-secret')
+    assert profiles.selected('binance') == ('bin-key', 'bin-secret')
     assert stat.S_IMODE((checkout.parent / '.votli/config.toml').stat().st_mode) == 0o600
-    assert envfile.load() == old
+    assert profiles.selected('okx') == old
     assert wire.credentials.call_count == 5
     wire.connect.assert_not_called()
     output = capsys.readouterr()

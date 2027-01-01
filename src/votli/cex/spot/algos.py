@@ -3,9 +3,10 @@
 import asyncio
 from typing import TYPE_CHECKING
 
+from votli.auth.terminal import require_terminal
 from votli.cex.orders import Ack
 from votli.cex.rest import one, rows, text
-from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
+from votli.cex.runtime import RejectedError, emit, receipt_exit
 from votli.cex.spot import models as s
 
 
