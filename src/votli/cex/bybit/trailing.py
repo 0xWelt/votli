@@ -35,7 +35,7 @@ class NativeTrailing(Trailing):
             self.payload['activePrice'] = amount(req.activation_price)
 
     async def check(self) -> str:
-        spec = await market.instrument(self.symbol)
+        spec = await self.exchange._instrument(self.symbol)
         tick = await market.ticker(self.symbol)
         return self.validate_prices(spec.price_tick, tick['lastPrice'])
 
@@ -83,7 +83,7 @@ class NativeTrailing(Trailing):
             'status': ack.status,
             'positionIdx': self.index,
             'protectionVerified': False,
-            'lookup': f'{venue_prefix(venue, self.product)} account get-positions --symbol {self.symbol}',
+            'lookup': f'{venue_prefix(venue, self.exchange.product)} account get-positions --symbol {self.symbol}',
             'warning': 'Verify trailingStop on the intended position before any further action. Never replay the request.',
         }
         if ack.code:
