@@ -119,3 +119,91 @@ def test_scope(api: Wire) -> None:
     with pytest.raises(SystemExit):
         run(CMD.replace(str(END), str(START)), '')
     assert not api.calls
+
+
+UPDATES = 'account get-non-funding-ledger-updates' + WINDOW
+OTHER = '0x' + '2' * 40
+TRANSFER = {
+    'type': 'spotTransfer',
+    'user': OTHER,
+    'destination': USER,
+    'token': 'ETH',
+    'amount': '0.2',
+    'usdcValue': '460',
+    'fee': '0',
+    'feeToken': 'USDC',
+    'nativeTokenFee': '0.01',
+    'nonce': None,
+}
+
+
+@pytest.mark.parametrize('product', [PERP, CASH])
+def test_ledger_page(api: Wire, capsys: pytest.CaptureFixture[str], product: str) -> None:
+    events = [
+        TRANSFER,
+        {'type': 'deposit', 'usdc': '51.09'},
+        {'type': 'withdraw', 'usdc': '10', 'fee': '1', 'nonce': 3},
+        {'type': 'accountClassTransfer', 'usdc': '9', 'toPerp': False},
+        {
+            'type': 'send',
+            'user': USER,
+            'destination': OTHER,
+            'amount': '7',
+            'token': 'ETH',
+            'sourceDex': '',
+            'destinationDex': 'spot',
+        },
+        {
+            'type': 'liquidation',
+            'liquidatedNtlPos': '80',
+            'accountValue': '1',
+            'leverageType': 'Isolated',
+            'liquidatedPositions': [{'coin': 'BTC', 'szi': '-1'}],
+        },
+        {
+            'type': 'borrowLend',
+            'operation': 'supply',
+            'amount': '5',
+            'interestAmount': '0.4',
+            'token': 'BTC',
+        },
+    ]
+    api.reply([ITEM | {'delta': delta} for delta in events])
+    assert run(product + UPDATES, '') == 0
+    assert len(api.calls) == 1
+    assert api.body() == {
+        'type': 'userNonFundingLedgerUpdates',
+        'user': USER,
+        'startTime': START,
+        'endTime': END - 1,
+    }
+    result = json.loads(capsys.readouterr().out)
+    assert result['scope'] == 'address'
+    assert result['sharedAcrossProducts']
+    assert 'instId' not in result
+    assert [v['delta'] for v in result['data']] == [d | {'partialDetails': False} for d in events]
+
+
+def test_unmapped_details(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply([ITEM | {'delta': {'type': 'newEvent', 'amount': '1', 'custom': 'hidden'}}])
+    assert run(PERP + UPDATES, '') == 0
+    row = json.loads(capsys.readouterr().out)['data'][0]
+    assert row['delta'] == {'type': 'newEvent', 'amount': '1', 'partialDetails': True}
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'type': 'funding'},
+        {'nonce': -1},
+        {'destination': OTHER},
+        {'vault': 'bad'},
+        {'fee': True},
+        {'token': 1},
+        {'isDeposit': 1},
+        {'liquidatedPositions': [{}]},
+    ],
+)
+def test_bad_ledger_entry(api: Wire, change: Row) -> None:
+    api.reply([ITEM | {'delta': TRANSFER | change}])
+    assert run(PERP + UPDATES, '') == 1
