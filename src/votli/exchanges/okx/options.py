@@ -228,6 +228,7 @@ class OKXOptions(options.Options):
         tier_margin_mode=True,
         extra=(
             options.GetOptionSummary,
+            options.GetGreeks,
             dm.GetPositionTiers,
             m.GetPermissions,
             m.GetFeeRates,
@@ -262,6 +263,7 @@ class OKXOptions(options.Options):
     _interest = staticmethod(market.interest)
     _tiers = staticmethod(market.tiers)
     _summary = staticmethod(greeks.summary)
+    _greeks = staticmethod(greeks.account)
     _candles = staticmethod(market.candles)
     _reference = staticmethod(market.reference)
     _fees = staticmethod(fees)

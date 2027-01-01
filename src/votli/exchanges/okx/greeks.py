@@ -1,4 +1,4 @@
-"""Select one option from the OKX volatility surface."""
+"""Separate OKX asset-level exposure from a single option's volatility surface."""
 
 from typing import TYPE_CHECKING
 
@@ -13,6 +13,17 @@ if TYPE_CHECKING:
 
 
 GREEKS = ('delta', 'gamma', 'vega', 'theta')
+
+
+async def account(asset: str | None) -> Row:
+    query = {'ccy': asset} if asset else {}
+    items = await api.get(api.GREEKS, api.credentials(), **query)
+    fields = tuple(name + basis for name in GREEKS for basis in ('BS', 'PA'))
+    return {
+        'source': api.GREEKS,
+        'basis': {'BS': 'USD', 'PA': 'asset'},
+        'data': options.account_greeks(items, asset, currency='ccy', fields=fields, stamp='ts'),
+    }
 
 
 async def summary(spec: dm.OptionInstrument) -> Row:
