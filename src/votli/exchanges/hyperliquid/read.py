@@ -148,6 +148,8 @@ def order_record(item: Row) -> Row:
     else:
         number(item.get('sz'))
     number(item.get('limitPx'))
+    if 'children' in item:
+        data['hasChildren'] = bool(rows(item['children']))
     if item.get('cloid') is not None:
         client = text(item['cloid']).lower()
         if not re.fullmatch('0x[0-9a-f]{32}', client):
