@@ -131,7 +131,6 @@ MISSING = {
         'get_max_order_size',
         'place_ladder',
         'get_leverage_brackets',
-        'get_long_short_ratio',
     },
     'bitget': {
         'get_algo_order_history',
