@@ -50,3 +50,5 @@ A [spot stop-limit](https://huobiapi.github.io/docs/spot/v1/en/#place-a-new-orde
 [Classic coin swaps](https://huobiapi.github.io/docs/coin_margined_swap/v1/en/) use the V3 exact endpoints. Keep the minimum query ID separate from the unique fill ID. A match ID can repeat. The seven-day window is subject to two-hour retention for canceled API limit orders.
 
 For Classic inverse strategies use the default TP/SL family, `--trigger` or `--trailing`. Detail checks pending orders then up to 90 days of terminal records. History covers terminal strategies created in seven days. Use the family and native strategy ID together. Reconcile linked ordinary orders separately.
+
+Coin swap batches carry up to ten plain limit orders, with individual client references and one-based receipt indexes. Cancel up to ten ordinary IDs or select one contract-wide scope (ordinary, trigger or TP/SL). Recheck active orders after a cancellation.
