@@ -2,7 +2,7 @@
 
 from votli import models as m
 from votli.cex import options
-from votli.cex.common import Row, positive
+from votli.cex.common import Row, positive, remaining
 from votli.cex.okx import adapter, market, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.fees import fees
@@ -119,12 +119,46 @@ class OptionOrders(options.OptionOrders):
             )
         return result
 
+    async def snapshots(self) -> list[Row]:
+        snapshots = []
+        for leg in self.items:
+            row = await queries.detail(self.symbol, self.auth, ordId=text(leg.order_id))
+            remaining(row)
+            if (
+                row.get('pxType') != 'px'
+                or row.get('ordType') not in ('limit', 'post_only')
+                or row.get('posSide') != 'net'
+                or row.get('tdMode') not in ('cross', 'isolated')
+                or row.get('side') not in ('buy', 'sell')
+                or row.get('attachAlgoOrds') not in (None, [])
+            ):
+                raise ValueError('Expected an ordinary net option order priced with px')
+            options.amended(
+                self.spec, leg, quantity=row['sz'], filled=row['accFillSz'], price=row.get('px')
+            )
+            snapshots.append(queries.pick(row, queries.ORDER_FIELDS))
+        return snapshots
+
     async def prepare(self) -> None:
         req = self.req
         self.auth = api.Auth(*credential('okx'))
         config = api.one(await api.get(api.CONFIG, self.auth))
         if 'trade' not in adapter.account_permissions(config.get('perm')).split(','):
             raise ValueError('OKX trading permission unavailable')
+        if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
+            self.entries = []
+            for leg in self.items:
+                entry: Row = {'instId': self.symbol, 'ordId': leg.order_id}
+                if leg.quantity:
+                    entry['newSz'] = leg.quantity
+                if leg.price:
+                    entry['newPx'] = leg.price
+                self.entries.append(entry)
+            self.path = api.AMEND if len(self.entries) == 1 else api.AMEND_BATCH
+            current = await self.snapshots()
+            if self.spec != await instrument(self.symbol) or current != await self.snapshots():
+                raise ValueError('OKX option terms or order changed')
+            return
         if isinstance(req, m.CancelOrder):
             self.entries = []
             for oid in req.order_ids:
@@ -182,8 +216,12 @@ class OKXOptions(options.Options):
             m.GetOrderHistory,
             m.GetBills,
             m.PlaceBatchOrders,
+            m.AmendOrder,
+            m.AmendBatchOrders,
         ),
         batch_limit=20,
+        partial_amend=True,
+        amend_batch_limit=20,
         cancel_limit=20,
         position_history_kind='updates',
         native_margin=False,
@@ -194,6 +232,7 @@ class OKXOptions(options.Options):
         depth=400,
         recent=500,
     )
+    amend_batch = OptionOrders
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)
     _instrument = staticmethod(instrument)
