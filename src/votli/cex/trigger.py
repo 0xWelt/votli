@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from votli import models as m
 from votli.cex.common import Row, positive
+from votli.cex.expiry import active
 from votli.cex.orders import Ack, Orders, amount
 from votli.cex.products import trade_prefix
 from votli.cex.rest import row
@@ -22,6 +23,7 @@ class Conditional[T: m.PositionedWrite](ABC):
     client_id: str | None
     lookup_suffix: str = ''
     exchange: type[Derivative]
+    expires_at: int | None = None
 
     def __init__(self, req: T):
         self.req = req
@@ -64,8 +66,13 @@ class Conditional[T: m.PositionedWrite](ABC):
         emit(**info)
         return receipt_exit(ack.status)
 
-    async def terms(self, orders: Orders[Any]) -> Row:
+    async def instrument(self) -> m.Instrument:
         spec = await self.exchange._instrument(self.symbol)
+        self.expires_at = spec.expires_at
+        return spec
+
+    async def terms(self, orders: Orders[Any]) -> Row:
+        spec = await self.instrument()
         tick = await type(orders).ticker(self.symbol)
         return orders.check_terms(spec, tick)
 
@@ -86,6 +93,8 @@ class Conditional[T: m.PositionedWrite](ABC):
             # Recheck price and specifications immediately before the single write.
             await self.check()
             require_terminal()
+            if self.expires_at is not None:
+                active(self.expires_at)
         except (
             ValueError,
             RejectedError,

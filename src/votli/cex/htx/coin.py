@@ -499,7 +499,7 @@ class CoinTrail(Trailing):
         }
 
     async def check(self) -> str:
-        spec = await self.exchange._instrument(self.symbol)
+        spec = await self.instrument()
         tick = await market.ticker(self.symbol)
         # Classic optimal-N orders use the contract lot size.
         Leg(quantity=str(self.req.quantity)).check_size(

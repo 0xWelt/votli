@@ -275,7 +275,11 @@ class FuturesOrders(BybitOrders):
 class BybitFutures(Bybit):
     product = 'usdt_futures'
     dated = True
-    capabilities = native_contract(Bybit.capabilities, funding=False)
+    amend_batch = FuturesOrders
+    algo_batch = FuturesOrders
+    capabilities = native_contract(
+        Bybit.capabilities, funding=False, multi_cancel=True, extra=CONTRACT_MANAGEMENT
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
