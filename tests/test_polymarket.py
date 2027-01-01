@@ -48,6 +48,8 @@ ASK = {'price': '0.61', 'size': '9'}
 BOOK: Row = {
     'market': CONDITION,
     'asset_id': ASSET,
+    'version': 'v2',
+    'neg_risk': False,
     'timestamp': '1798776800000',
     'bids': [{'price': '0.1', 'size': '1'}, BID],
     'asks': [{'price': '0.9', 'size': '5'}, ASK],
@@ -64,6 +66,7 @@ def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
         'gamma-api.polymarket.com',
         'clob.polymarket.com',
         'data-api.polymarket.com',
+        'polymarket.com',
     )
 
 

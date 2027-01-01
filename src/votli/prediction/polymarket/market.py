@@ -171,13 +171,25 @@ def side(raw: object, limit: int, *, bid: bool) -> list[list[str]]:
     return pairs[:limit]
 
 
-async def book(req: GetOrderBook | GetTicker) -> Row:
+async def book(req: GetOrderBook | GetTicker, *, trading: bool = False) -> Row:
     key = asset_id(req.outcome)
     market = await resolve(req.symbol)
     selected = market.select(key)
     result = await get(CLOB, '/book', token_id=key)
     if condition(result.get('market')) != market.condition_id or result.get('asset_id') != key:
         raise ValueError('Book belongs to a different market or outcome')
+    if result.get('version', 'v1') != market.version:
+        raise ValueError('Book protocol differs from Gamma')
+    if trading and (
+        market.closed
+        or not market.active
+        or market.accepting_orders is not True
+        or market.enable_order_book is not True
+        or market.resolution == 'resolved'
+        or type(result.get('neg_risk')) is not bool
+        or (market.version == 'v1' and market.neg_risk is not result.get('neg_risk'))
+    ):
+        raise ValueError('Inactive or inconsistent market')
     depth = m.GetOrderBook(
         symbol=req.symbol, limit=req.limit if isinstance(req, GetOrderBook) else 1
     )
@@ -190,6 +202,7 @@ async def book(req: GetOrderBook | GetTicker) -> Row:
             'label': selected.label,
             'conditionId': market.condition_id,
             'version': market.version,
+            'negativeRisk': result.get('neg_risk') is True,
             'tick': decimal_text(result.get('tick_size')),
             'minimum': decimal_text(result.get('min_order_size')),
             'quantityUnit': 'share',
