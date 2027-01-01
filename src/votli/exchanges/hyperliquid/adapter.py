@@ -31,6 +31,7 @@ class Features(BaseFeatures):
     book_limit: int = 20
     candle_intervals: tuple[str, ...] = tuple(bars.INTERVALS)
     candle_limit: int = bars.CANDLE_LIMIT
+    funding_history_limit: int = 0
     signature: str = 'external_l1'
     unit_required_for_quantity: bool = True
     time_in_force: tuple[str, ...] = ('gtc', 'ioc', 'alo')
@@ -59,6 +60,7 @@ class Market(Module['Hyperliquid']):
     get_candles = Operation(m.GetCandles)
     get_mark_price = Operation(m.GetMarkPrice)
     get_funding_rate = Operation(market.GetFundingRate)
+    get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_open_interest = Operation(m.GetOpenInterest)
 
 
@@ -98,7 +100,12 @@ SHARED = frozenset(
 
 
 WRITES = frozenset({trade.PlaceOrder, trade.CancelOrder})
-PERP = SHARED | {market.GetFundingRate, m.GetOpenInterest, read.GetPositions}
+PERP = SHARED | {
+    market.GetFundingRate,
+    m.GetFundingRateHistory,
+    m.GetOpenInterest,
+    read.GetPositions,
+}
 
 
 class Hyperliquid(Native):
@@ -106,7 +113,12 @@ class Hyperliquid(Native):
     network_scope = NETWORK
     product = 'usdc_perpetual'
     operations = OPERATIONS
-    capabilities = Features(operations=PERP | WRITES, public_reads=PERP, reduce_only=True)
+    capabilities = Features(
+        operations=PERP | WRITES,
+        public_reads=PERP,
+        reduce_only=True,
+        funding_history_limit=bars.FUNDING_PAGE,
+    )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
@@ -119,6 +131,10 @@ class Hyperliquid(Native):
         return self.product == 'spot'
 
     def _validate_request(self, request: m.Request) -> m.Request:
+        if isinstance(request, m.GetFundingRateHistory):
+            require_feature(
+                request.limit <= self.capabilities.funding_history_limit, 'funding_history_limit'
+            )
         if isinstance(request, m.GetCandles):
             require_feature(
                 request.interval in self.capabilities.candle_intervals, 'candle_interval'
@@ -162,8 +178,12 @@ class Hyperliquid(Native):
             return catalog_snapshot(items, len(markets) - delisted, unavailable=delisted)
         if isinstance(req, m.GetInstrument):
             return (await self.market.get_instrument(req.symbol)).model_dump(mode='json')
-        if isinstance(req, m.GetCandles):
-            return await bars.snapshot(req, cash=self.cash)
+        if isinstance(req, (m.GetFundingRateHistory, m.GetCandles)):
+            return (
+                await bars.rates(req)
+                if isinstance(req, m.GetFundingRateHistory)
+                else await bars.snapshot(req, cash=self.cash)
+            )
         if isinstance(req, m.GetOrderBook):
             return await market.book(req, cash=self.cash)
         if isinstance(req, (m.GetTicker, m.GetMarkPrice, market.GetFundingRate, m.GetOpenInterest)):

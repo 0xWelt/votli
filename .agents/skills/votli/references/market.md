@@ -18,6 +18,6 @@ Preserve the native symbol’s case and punctuation. Quote symbols containing pa
 | `market get-candles` | Choose `--interval` and `--limit` using `candleIntervals` and `candleLimit`. Bars ascend by `openTime`. Check `includesOpenCandle` and `missingIntervals` when present. `intervalElapsed` compares the scheduled close with request time. Trust `closed` only when explicit. Never fill gaps. |
 | `market get-open-interest` | Compare `quantityUnit`, `scope` and `interval` before comparing totals. Native scope may leave counting conventions unspecified. |
 | `market get-funding-rate` | Check `kind` and `sourceField` for the current or latest rate. `nextFundingTime` identifies a scheduled event. |
-| `market get-funding-rate-history` | Inspect settled rates oldest first within `fundingHistoryLimit`. Funding rates are signed decimal fractions. |
+| `market get-funding-rate-history` | Inspect settled rates oldest first within `fundingHistoryLimit`. Funding rates are signed decimal fractions. Check for gaps before aggregating them. An account payment requires separate evidence. |
 
 Read sizes and `volume` in `quantityUnit`. Read `baseVolume` in `baseUnit` and `quoteVolume` in `quoteUnit` when provided. Treat missing values as unknown. Exchange times are epoch milliseconds unless stated otherwise. Local `receivedAt` alone cannot establish freshness.

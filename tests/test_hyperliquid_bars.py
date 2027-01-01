@@ -139,3 +139,78 @@ def test_no_cross_product_guess(api: Wire, coin: str) -> None:
 def test_malformed(api: Wire, data: object) -> None:
     api.reply(META, data)
     assert run(PERP + CMD + 'BTC', '') == 1
+
+
+RATES = 'market get-funding-rate-history --symbol BTC'
+RATE = {'coin': 'BTC', 'fundingRate': '-0.000000010', 'premium': '0.00004000', 'time': OPEN + 45}
+
+
+def test_hourly_rate_paging(
+    api: Wire, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bars, 'FUNDING_PAGE', 2)
+    early = OPEN - 2 * HOUR
+    api.reply(META, [RATE | {'time': early + 38}, RATE | {'time': OPEN - HOUR + 63}], [RATE])
+    assert run(PERP + RATES + ' --limit 2', '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 2
+    assert report['missingIntervals'] == 0
+    first, last = report['data']
+    assert first['fundingTime'] == OPEN - HOUR + 63
+    assert last == {
+        'fundingTime': OPEN + 45,
+        'kind': 'settled',
+        'sourceField': 'fundingRate',
+        'rate': RATE['fundingRate'],
+        'premium': RATE['premium'],
+    }
+    query = {'type': 'fundingHistory', 'coin': 'BTC', 'startTime': early, 'endTime': NOW}
+    assert api.body(1) == query
+    assert api.body(2) == query | {'startTime': OPEN - HOUR + 64}
+
+
+@pytest.mark.parametrize('entries', [[], [RATE | {'time': OPEN - HOUR + 3}]])
+def test_missing_rate(
+    api: Wire, entries: list[dict[str, object]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.reply(META, entries)
+    assert run(PERP + RATES + ' --limit 2', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['missingIntervals'] == 2 - len(entries)
+    assert len(result['data']) == len(entries)
+
+
+def test_rate_preflight(api: Wire) -> None:
+    assert run(PERP + RATES + ' --limit 501', '') == 3
+    assert run(CASH + RATES, '') == 3
+    assert not api.calls
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        [RATE, RATE],
+        [RATE, RATE | {'time': OPEN + 53}],
+        *[
+            [RATE | patch]
+            for patch in (
+                {'coin': 'ETH'},
+                {'premium': None},
+                {'fundingRate': 'NaN'},
+                {'time': NOW + 1},
+                {'time': OPEN - 2 * HOUR - 1},
+            )
+        ],
+    ],
+)
+def test_unverified_rate(api: Wire, bad: object) -> None:
+    api.reply(META, bad)
+    assert run(PERP + RATES + ' --limit 2', '') == 1
+
+
+def test_missing_intermediate_rate(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(META, [RATE | {'time': OPEN - 2 * HOUR}, RATE])
+    assert run(PERP + RATES + ' --limit 2', '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 2
+    assert report['missingIntervals'] == 1
