@@ -58,3 +58,5 @@ For [spot limit orders](https://www.gate.com/announcements/article/51168), use [
 [Spot price orders](https://www.gate.com/docs/developers/apiv4/en/spot/#create-a-price-triggered-order) use normal for cash and require an execution price. The source field is not a client ID. Reconcile the strategy ID separately from the fired order. Without a receipt, an open list alone cannot rule out a trigger.
 
 The [spot batch API](https://www.gate.com/announcements/article/51168) accepts stop objects per limit order. Verify all execution prices before sending the array.
+
+Use distinct [perpetual history](https://www.gate.com/docs/developers/apiv4/en/futures/) scopes. Read ordinary orders by time range, finished price orders by offset, and finished trailing orders by page number. Keep microsecond precision in raw data and interpret trade_id as a child order reference only on a triggered price order.

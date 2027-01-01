@@ -150,11 +150,8 @@ def test_window_page_ceiling(okx: Wire, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_reject_unknown_scope(okx: Wire) -> None:
-    for cmd in (
-        '--venue gate trade get-order-history --symbol BTC_USDT',
-        '--venue okx --product usdc_perpetual trade get-order-history --symbol BTC-USDC-SWAP',
-    ):
-        assert run(cmd, '') == 3
+    cmd = '--venue okx --product usdc_perpetual trade get-order-history --symbol BTC-USDC-SWAP'
+    assert run(cmd, '') == 3
     with pytest.raises(SystemExit) as exc:
         run(COMMAND, '--submit')
     assert exc.value.code == 2

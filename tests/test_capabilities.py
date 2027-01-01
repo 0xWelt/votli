@@ -121,8 +121,6 @@ CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 MISSING = {
     'gate': {
-        'get_order_history',
-        'get_algo_order_history',
         'place_batch_algo_orders',
         'get_max_order_size',
         'place_ladder',

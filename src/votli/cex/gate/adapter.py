@@ -68,6 +68,8 @@ class Gate(Derivative):
                 m.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
+                m.GetOrderHistory,
+                m.GetAlgoOrderHistory,
                 m.PlaceOrder,
                 m.ClosePosition,
                 m.PlaceTrailingStop,
@@ -149,7 +151,10 @@ class Gate(Derivative):
             result = await read.query(
                 Client(inverse=cls.inverse, delivery=cls.product == 'usdt_futures'), args
             )
-        emit(venue='gate', action=args.action, instId=getattr(args, 'symbol', None), **result)
+        emit(
+            venue='gate',
+            **({'action': args.action, 'instId': getattr(args, 'symbol', None)} | result),
+        )
         return 0
 
     @staticmethod
@@ -165,7 +170,17 @@ class GateInverse(Gate):
     product = 'coin_perpetual'
     inverse = True
     normalize_symbol = staticmethod(market.inverse_symbol)
-    capabilities = native_contract(Gate.capabilities, inverse=True)
+    capabilities = native_contract(
+        Gate.capabilities,
+        inverse=True,
+        extra=(
+            m.GetFillHistory,
+            m.GetPositionHistory,
+            m.GetBills,
+            m.GetOrderHistory,
+            m.GetAlgoOrderHistory,
+        ),
+    )
 
     def validate(self, request: m.Request) -> None:
         super().validate(request)
