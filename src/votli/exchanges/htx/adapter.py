@@ -12,7 +12,7 @@ from votli.exchanges.htx.settings import NativeSettings
 from votli.exchanges.htx.trade import HTXOrders
 from votli.exchanges.htx.trigger import NativeTrailing, NativeTrigger
 from votli.products.derivatives import models as dm
-from votli.products.derivatives.base import Derivative
+from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.candles import Grid
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-class HTX(Derivative):
+class HTX(Contract):
     candle_grid = Grid(utc_offset_hours=8, page_days=730)
     name = 'htx'
     network_scope = CONTRACT_NETWORK

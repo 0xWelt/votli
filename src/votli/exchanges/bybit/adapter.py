@@ -16,7 +16,7 @@ from votli.exchanges.bybit.trade import BybitOrders
 from votli.exchanges.bybit.trailing import NativeTrailing
 from votli.exchanges.bybit.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
-from votli.products.derivatives.base import Derivative
+from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-class Bybit(Derivative):
+class Bybit(Contract):
     name = 'bybit'
     network_scope = NETWORK
     quote_currency = 'USDT'

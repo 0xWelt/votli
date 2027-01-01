@@ -2,7 +2,7 @@
 
 from abc import abstractmethod
 from decimal import localcontext
-from typing import TYPE_CHECKING, ClassVar, Protocol, cast
+from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from votli.auth.terminal import require_terminal
 from votli.core import models as m
@@ -96,7 +96,7 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
     product = 'usdt_perpetual'
     operations = OPERATIONS
     market_type: ClassVar[type[Market]] = Market
-    account_type: ClassVar[type[accounts.Account]] = Account
+    _account_type: type[AccountT]
     trade_type: ClassVar[type[Trade]] = Trade
     capabilities: DerivativeCapabilities
     algo_batch: ClassVar[Callable[[dm.PlaceBatchAlgoOrders], NativeBatch]]
@@ -111,7 +111,7 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
         self.market = self.market_type(self)
-        self._account = cast('AccountT', self.account_type(self))
+        self._account = self._account_type(self)
         self.trade = self.trade_type(self)
 
     @property
@@ -414,3 +414,9 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
                 event = position_history(request, event, self.capabilities.position_history_kind)
             event = export_history(event, request.export_dir)
         return event
+
+
+class Contract(Derivative[Account]):
+    """Perpetual and delivery contracts share instrument-scoped bills."""
+
+    _account_type = Account

@@ -12,7 +12,7 @@ from votli.exchanges.kucoin.client import CONTRACT_NETWORK, Client
 from votli.exchanges.kucoin.settings import NativeSettings
 from votli.exchanges.kucoin.trade import KuCoinOrders, NativeBatchStops, NativeTrigger
 from votli.products.derivatives import models as dm
-from votli.products.derivatives.base import Derivative
+from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.candles import Grid
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-class KuCoin(Derivative):
+class KuCoin(Contract):
     candle_grid = Grid()
     name = 'kucoin'
     network_scope = CONTRACT_NETWORK

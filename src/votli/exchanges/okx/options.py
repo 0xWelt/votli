@@ -216,6 +216,7 @@ class OptionOrders(options.OptionOrders):
 
 
 class OKXOptions(options.Options):
+    _account_type = options.Account
     name = 'okx'
     network_scope = api.NETWORK
     capabilities = options.capabilities(

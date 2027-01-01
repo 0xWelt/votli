@@ -350,3 +350,33 @@ def test_shared_lifecycle_and_independent_operations() -> None:
 
     assert inspect.isabstract(Exchange)
     asyncio.run(verify())
+
+
+def test_native_account_signatures() -> None:
+    clients = [
+        (OKX().account.get_bills, m.GetBills),
+        (Binance().account.get_bills, m.GetBills),
+        (create_exchange('okx', product='option').account.get_bills, m.GetBills),
+        (create_exchange('bybit', product='option').account.get_bills, m.GetBills),
+        (create_exchange('binance', product='option').account.get_bills, m.GetBills),
+    ]
+    for method, model in clients:
+        assert inspect.signature(method).parameters.keys() == model.model_fields.keys()
+    gate = create_exchange('gate', product='option')
+    assert inspect.signature(gate.account.get_bills).parameters.keys() == {
+        'export_dir',
+        'from_ts',
+        'to_ts',
+        'bill_type',
+        'limit',
+        'offset',
+    }
+    for group in PRODUCTS.values():
+        for adapter in group.values():
+            if issubclass(adapter, Derivative):
+                venue = adapter()
+                model = venue.operations['account']['get_bills']
+                assert (
+                    inspect.signature(venue.account.get_bills).parameters.keys()
+                    == model.model_fields.keys()
+                )

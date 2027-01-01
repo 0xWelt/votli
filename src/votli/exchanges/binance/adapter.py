@@ -21,7 +21,7 @@ from votli.exchanges.binance.settings import LinearSettings, NativeSettings
 from votli.exchanges.binance.trailing import NativeTrailing
 from votli.exchanges.binance.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
-from votli.products.derivatives.base import Derivative
+from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
@@ -139,7 +139,7 @@ async def trade(args: dm.WriteRequest, *, product: str = 'usdt_perpetual') -> in
     return exit_code
 
 
-class Binance(Derivative):
+class Binance(Contract):
     name = 'binance'
     network_scope = api.CONTRACT_NETWORK
     settings = NativeSettings
