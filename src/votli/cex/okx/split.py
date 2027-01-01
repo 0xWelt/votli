@@ -5,6 +5,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from votli.cex.common import Row, number, positive
 from votli.cex.okx import algos, queries
 from votli.cex.okx import client as okx
+from votli.cex.okx.order import product_name
+from votli.cex.products import trade_prefix
 from votli.cex.runtime import RejectedError
 
 
@@ -97,10 +99,11 @@ def verify_leg(item: Row, leg: Row, actual: Row, average: Decimal, terms: Row) -
 async def reconcile(auth: okx.Auth, item: Row, receipt: Row, terms: Row) -> None:
     """Preserve the accepted receipt even if the read-only snapshot is unavailable."""
     symbol = str(item['instId'])
+    prefix = trade_prefix('okx', product_name(symbol))
     receipt.update(
         protectionStatus='unverified',
-        lookup=f'vt --venue okx trade get-order --symbol {symbol} --order-id {receipt["ordId"]}',
-        protectionLookup=f'vt --venue okx trade get-open-orders --symbol {symbol} --limit 100',
+        lookup=f'{prefix} get-order --symbol {symbol} --order-id {receipt["ordId"]}',
+        protectionLookup=f'{prefix} get-open-orders --symbol {symbol} --limit 100',
     )
     try:
         row = await queries.detail(symbol, auth, ordId=str(receipt['ordId']))

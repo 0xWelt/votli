@@ -7,6 +7,7 @@ from votli.cex import order_history
 from votli.cex.common import number, positive
 from votli.cex.okx import algos, queries
 from votli.cex.okx import client as api
+from votli.cex.okx.order import product_name
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import text
 from votli.cex.runtime import order_id
@@ -102,7 +103,7 @@ def strategy(raw: Row, symbol: str) -> Row:
     result.update(
         ordIdList=children,
         subAlgoIdList=child_ids(raw, 'subAlgoIdList'),
-        orderLookups=order_history.lookups('okx', symbol, children),
+        orderLookups=order_history.lookups('okx', symbol, children, product=product_name(symbol)),
     )
     return result
 

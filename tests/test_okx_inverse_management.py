@@ -1,0 +1,196 @@
+"""Validate inverse OKX history, receipts and native protection scopes."""
+
+import json
+import time
+from unittest.mock import AsyncMock
+from urllib.parse import urlsplit
+
+import pytest
+
+from tests import test_algos as algo
+from tests import test_amend_batch as amend
+from tests import test_close_position as close
+from tests import test_inverse as inv
+from tests import test_okx_algo_history as history
+from tests import test_order_history as ordinary
+from tests import test_ratio as ratio
+from tests import test_trailing as trailing
+from tests import test_triggers as trigger
+from tests.helpers import ID, run
+from tests.rest_helpers import Wire
+
+
+SYMBOL = 'BTC-USD-SWAP'
+P = '--venue okx --product coin_perpetual '
+MODE = {'posMode': 'long_short_mode', 'acctLv': '2'}
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    wire = Wire(monkeypatch, 'okx', inv.HOSTS['okx'])
+    wire.login()
+    monkeypatch.setattr('votli.cex.okx.order_history.sleep', AsyncMock())
+    return wire
+
+
+def swap(items: list[object]) -> list[object]:
+    return json.loads(
+        json.dumps(items)
+        .replace(ID, SYMBOL)
+        .replace('ANTHROPIC', 'USD')
+        .replace('USDT', 'BTC')
+        .replace('"linear"', '"inverse"')
+    )
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'record'),
+    [
+        ('trade get-fill-history', {'billId': '11', 'feeCcy': 'OKB'}),
+        ('account get-bills', {'billId': '12', 'ccy': 'BTC'}),
+        ('account get-position-history', {'uTime': '1800000000000'}),
+        ('trade get-order-history', ordinary.ORDER),
+        ('trade get-algo-order-history', history.OCO),
+    ],
+)
+def test_archives(
+    api: Wire,
+    cmd: str,
+    record: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    end = history.END if 'algo' in cmd else ordinary.END
+    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (end - 604800000, end))
+    api.reply(history.page(record | {'instType': 'SWAP', 'instId': SYMBOL, 'settleCcy': 'BTC'}))
+    if 'algo' in cmd:
+        api.reply(*(history.page() for _ in range(8)))
+    assert run(P + cmd + ' --symbol ' + SYMBOL, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 1
+    assert result['quantityUnit'] == 'contract'
+    assert result['settle'] == 'BTC'
+    assert not api.queue
+    for index in range(len(api.calls)):
+        assert api.params(index)['instType'] == ['SWAP']
+        assert api.params(index)['instId'] == [SYMBOL]
+    if 'algo' in cmd:
+        assert result['data'][0]['orderLookups'] == [
+            f'vt --venue okx --product coin_perpetual trade get-order --symbol {SYMBOL} --order-id {key}'
+            for key in (34, 35)
+        ]
+
+
+def test_wrong_settlement(api: Wire) -> None:
+    api.reply(history.page({'instId': SYMBOL, 'settleCcy': 'USDT', 'billId': '11'}))
+    assert run(P + 'account get-bills --symbol ' + SYMBOL, '') == 1
+
+
+def test_split_ratio_readback(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    tick = {'instId': SYMBOL, 'last': '101', 'ts': str(time.time_ns() // 1_000_000)}
+    api.reply(
+        history.page(inv.OK),
+        history.page(MODE),
+        history.page(tick),
+        history.page(ratio.ACCEPT),
+        *swap(
+            [
+                history.page(ratio.FILLED),
+                history.page(ratio.STOP, ratio.SECOND, ratio.FIRST),
+                history.page(),
+                history.page(),
+            ]
+        ),
+    )
+    assert run(P + ratio.SPLIT.replace('ANTUSDT', SYMBOL)) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['protectionStatus'] == 'live'
+    for key in ('lookup', 'protectionLookup'):
+        assert result[key].startswith('vt ' + P + 'trade ')
+    assert [m for m, _, _, _ in api.calls if m != 'GET'] == ['POST']
+    attachments = api.body(3)['attachAlgoOrds']
+    assert isinstance(attachments, list)
+    assert len(attachments) == 3
+
+
+@pytest.mark.parametrize('action', ['amend', 'trigger', 'trailing', 'close'])
+def test_modify_unknown(api: Wire, capsys: pytest.CaptureFixture[str], action: str) -> None:
+    if action == 'amend':
+        cmd = amend.cmd('okx')
+        steps = amend.preflight('okx')
+        route = 'amend-batch-orders'
+    elif action == 'close':
+        cmd = close.command('okx')
+        steps = [
+            history.page(inv.OK),
+            *close.config('okx', net=False),
+            close.position('okx', net=False),
+        ]
+        route = 'close-position'
+    else:
+        prices = trigger.quotes('okx') if action == 'trigger' else trailing.quotes('okx')
+        prep = (
+            trigger.prepare('okx', close=False) if action == 'trigger' else trailing.prepare('okx')
+        )
+        cmd = trigger.command('okx') if action == 'trigger' else trailing.command('okx')
+        steps = prices + prep + prices
+        route = 'order-algo'
+    api.reply(*swap(steps), TimeoutError())
+    assert run(inv.P + cmd.replace(ID, SYMBOL).replace('ANTUSDT', SYMBOL)) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert 'vt ' + P in str(result)
+    assert result['status'] == 'unknown'
+    assert [urlsplit(u).path for m, u, _, _ in api.calls if m != 'GET'] == [
+        '/api/v5/trade/' + route
+    ]
+    assert not api.queue
+
+
+@pytest.mark.parametrize(
+    'cmd',
+    [
+        algo.OCO,
+        algo.EDIT,
+        algo.CANCEL,
+        'trade place-batch-orders --symbol ANTUSDT --position-side short --side sell --margin-mode cross --order 101 1 --order 102 2',
+        'trade amend-order --symbol ANTUSDT --order-id 123 --price 100',
+        'trade cancel-order --symbol ANTUSDT --order-ids 1 2',
+    ],
+)
+def test_management_preview(api: Wire, cmd: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(P + cmd.replace('ANTUSDT', SYMBOL), '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert SYMBOL in str(result)
+    assert result['product'] == 'coin_perpetual'
+    assert not api.calls
+
+
+def test_oco_and_detail(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    page = history.page
+    tick = {
+        'instId': SYMBOL,
+        'last': '100',
+        'markPx': '101',
+        'ts': str(time.time_ns() // 1_000_000),
+    }
+    api.reply(
+        page(inv.OK),
+        page(MODE),
+        page(),
+        page(),
+        page(),
+        page(algo.POS | {'instId': SYMBOL}),
+        page(),
+        page(tick),
+        page(tick),
+        page(algo.ACK),
+    )
+    assert run(P + algo.OCO.replace('ANTUSDT', SYMBOL)) == 0
+    assert api.body()['ordType'] == 'oco'
+    assert api.body()['instId'] == SYMBOL
+    assert api.body()['sz'] == '2'
+    capsys.readouterr()
+    api.reply(page(algo.CURRENT | {'instId': SYMBOL}))
+    assert run(P + 'trade get-algo-order --algo-id 456 --symbol ' + SYMBOL, '') == 0
+    assert json.loads(capsys.readouterr().out)['product'] == 'coin_perpetual'
+    assert [m for m, _, _, _ in api.calls if m != 'GET'] == ['POST']

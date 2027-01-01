@@ -44,6 +44,7 @@ def native_contract(
     funding: bool = True,
     inverse: bool = False,
     multi_cancel: bool = False,
+    ratios: bool = False,
     extra: tuple[type[m.Request], ...] = (),
     margin_modes: tuple[str, ...] | None = None,
 ) -> m.Capabilities:
@@ -86,6 +87,8 @@ def native_contract(
         limit_order=source.limit_order,
         market_order=source.market_order,
         attached_protection=source.attached_protection,
+        dynamic_protection=ratios and source.dynamic_protection,
+        split_take_profit=ratios and source.split_take_profit,
         attached_limit_protection=source.attached_limit_protection,
         attached_trigger_types=source.attached_trigger_types,
         post_only=source.post_only,
