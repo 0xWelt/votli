@@ -16,6 +16,13 @@ def point(timestamp: object, ratio: object) -> Row:
     return {'timestamp': epoch_ms(timestamp), 'longShortRatio': value}
 
 
+def shares(long: object, short: object) -> Row:
+    values = decimal_string(long), decimal_string(short)
+    if any(number(v) > 1 for v in values):
+        raise ValueError('Invalid long or short share')
+    return {'longShare': values[0], 'shortShare': values[1]}
+
+
 def report(
     spec: dm.Instrument,
     sample: str,
@@ -38,6 +45,7 @@ def report(
         'sample': sample,
         'period': period,
         'cohort': cohort,
+        **({'shareDenominator': 'cohort_' + unit} if data and 'longShare' in data[0] else {}),
         'ratioNumerator': 'long_' + unit,
         'ratioDenominator': 'short_' + unit,
         'data': data,

@@ -25,6 +25,7 @@ from votli.exchanges.binance.adapter import Binance
 from votli.exchanges.binance.brackets import brackets
 from votli.exchanges.binance.cancel import CoinCancel
 from votli.exchanges.binance.fees import fees
+from votli.exchanges.binance.ratios import CoinInstrument, long_short
 from votli.exchanges.binance.trailing import NativeTrailing
 from votli.exchanges.binance.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
@@ -81,7 +82,8 @@ def parse(item: Row, *, dated: bool = False) -> dm.Instrument:
 
     lot = rules('LOT_SIZE')
     size = rules('MARKET_LOT_SIZE')
-    return dm.Instrument(
+    return CoinInstrument(
+        contract_type=text(item.get('contractType')),
         venue='binance',
         product='coin_futures' if dated else 'coin_perpetual',
         expires_at=deadline,
@@ -620,6 +622,7 @@ class CoinTrail(NativeTrailing):
 
 
 INVERSE_MANAGEMENT = (
+    dm.GetLongShortRatio,
     dm.GetLeverageBrackets,
     dm.AmendBatchOrders,
     dm.PlaceBatchOrders,
@@ -649,6 +652,7 @@ class BinanceInverse(Derivative):
     validate_client_id = staticmethod(fields.client_id)
     _fees = staticmethod(fees)
     _brackets = staticmethod(brackets)
+    _long_short = staticmethod(long_short)
     product = 'coin_perpetual'
     capabilities = native_contract(
         Binance.capabilities,

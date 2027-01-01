@@ -16,6 +16,7 @@ from votli.exchanges.binance.brackets import brackets
 from votli.exchanges.binance.cancel import NativeCancel
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import client_id
+from votli.exchanges.binance.ratios import PERIODS, long_short
 from votli.exchanges.binance.settings import NativeSettings
 from votli.exchanges.binance.trailing import NativeTrailing
 from votli.exchanges.binance.trigger import NativeTrigger
@@ -145,6 +146,9 @@ class Binance(Derivative):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        long_short_samples=tuple(api.RATIOS),
+        long_short_periods=PERIODS,
+        long_short_limit=500,
         fill_history_window_days=7,
         fill_history_retention_months=3,
         order_history_window_days=7,
@@ -179,6 +183,7 @@ class Binance(Derivative):
                 m.GetPermissions,
                 m.GetFeeRates,
                 dm.GetLeverageBrackets,
+                dm.GetLongShortRatio,
                 m.GetBalance,
                 m.GetPositions,
                 m.GetBills,
@@ -236,6 +241,7 @@ class Binance(Derivative):
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _brackets = staticmethod(brackets)
+    _long_short = staticmethod(long_short)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
@@ -303,6 +309,7 @@ class Binance(Derivative):
 
 
 LINEAR_MANAGEMENT = (
+    dm.GetLongShortRatio,
     dm.GetLeverageBrackets,
     m.GetBills,
     m.GetFillHistory,
