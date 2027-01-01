@@ -82,6 +82,7 @@ SPOT_HISTORY = Endpoint(TRADE, 'spot_history', '/api/v3/allOrders')
 SPOT_LIST_HISTORY = Endpoint(TRADE, 'spot_list_history', '/api/v3/allOrderList')
 SPOT_FILLS = Endpoint(TRADE, 'spot_fills', '/api/v3/myTrades')
 SPOT_PLACE = Endpoint(TRADE, 'spot_place', '/api/v3/order', 'POST')
+SPOT_TEST = Endpoint(TRADE, 'spot_test', '/api/v3/order/test', 'POST')
 SPOT_OCO = Endpoint(TRADE, 'spot_oco', '/api/v3/orderList/oco', 'POST')
 SPOT_OPO = Endpoint(TRADE, 'spot_opo', '/api/v3/orderList/opo', 'POST')
 SPOT_OPOCO = Endpoint(TRADE, 'spot_opoco', '/api/v3/orderList/opoco', 'POST')
@@ -116,6 +117,7 @@ ALGO_HISTORY = Endpoint(TRADE, 'all_algo_orders', '/fapi/v1/allAlgoOrders')
 ALGO = Endpoint(TRADE, 'query_algo_order', '/fapi/v1/algoOrder')
 FILLS = Endpoint(TRADE, 'account_trade_list', '/fapi/v1/userTrades')
 PLACE = Endpoint(TRADE, 'new_order', '/fapi/v1/order', 'POST')
+FUTURES_TEST = Endpoint(TRADE, 'test_order', '/fapi/v1/order/test', 'POST')
 BATCH = Endpoint(TRADE, 'place_multiple_orders', '/fapi/v1/batchOrders', 'POST')
 PROTECT = Endpoint(TRADE, 'new_algo_order', '/fapi/v1/algoOrder', 'POST')
 AMEND_BATCH = Endpoint(TRADE, 'modify_multiple_orders', '/fapi/v1/batchOrders', 'PUT')
@@ -183,7 +185,10 @@ OPT_CANCEL = Endpoint(TRADE, 'opt_cancel', '/eapi/v1/order', 'DELETE')
 OPT_BATCH = Endpoint(TRADE, 'opt_batch', '/eapi/v1/batchOrders', 'POST')
 OPT_CANCEL_BATCH = Endpoint(TRADE, 'opt_cancel_batch', '/eapi/v1/batchOrders', 'DELETE')
 OPT_CANCEL_ALL = Endpoint(TRADE, 'opt_cancel_all', '/eapi/v1/allOpenOrders', 'DELETE')
+# Both tests use the same signed field checks as their placement counterparts.
+ORDER_TESTS = {SPOT_TEST: SPOT_PLACE, FUTURES_TEST: PLACE}
 WRITES = (
+    *ORDER_TESTS,
     OPT_CANCEL_ALL,
     OPT_BATCH,
     OPT_CANCEL_BATCH,
@@ -439,14 +444,16 @@ def encode(params: Row) -> str:
 
 def require_fields(endpoint: Endpoint, params: Row) -> None:
     if endpoint in WRITES:
-        required = REQUIRED[endpoint]
+        required = REQUIRED[ORDER_TESTS.get(endpoint, endpoint)]
         if endpoint in (PROTECT, CM_PROTECT) and params.get('type') == 'TRAILING_STOP_MARKET':
             required = (required - {'trigger_price'}) | {'callback_rate'}
             if 'trigger_price' in params:
                 raise NotSentError('Unexpected fixed trigger for trailing order')
         if not required.issubset(params):
             raise NotSentError('Binance 请求缺少字段')
-    if endpoint == SPOT_PLACE and (('quantity' in params) == ('quote_order_qty' in params)):
+    if endpoint in (SPOT_PLACE, SPOT_TEST) and (
+        ('quantity' in params) == ('quote_order_qty' in params)
+    ):
         raise NotSentError('Specify one native spot size')
 
 

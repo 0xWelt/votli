@@ -9,7 +9,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, number, positive
 from votli.exchanges.binance import client as api
-from votli.exchanges.binance import market, spot_lists
+from votli.exchanges.binance import market, precheck, spot_lists
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import STATES, client_id
 from votli.products.market.candles import arrays
@@ -44,6 +44,7 @@ class BinanceSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         permissions='spot_and_margin',
+        order_precheck='test_order',
         order_client_input=True,
         exits=('market', 'limit'),
         oco=True,
@@ -199,6 +200,10 @@ class BinanceSpot(Spot):
 
     def validate(self, req: m.Request) -> None:
         super().validate(req)
+        if isinstance(req, s.PlaceOrder) and req.precheck and req.attached:
+            raise UnsupportedError(
+                'Binance order tests exclude spot order lists', capability='order_precheck'
+            )
         if isinstance(req, s.GetAlgoOrderHistory):
             spot_lists.filters(req)
 
@@ -323,6 +328,11 @@ class BinanceSpot(Spot):
         ):
             return Ack()
         return Ack('accepted', order_id(str(data.get('orderId'))))
+
+    async def _precheck(self, request: s.PlaceOrder) -> Row:
+        self.authorize()
+        payload = self.payload(request, request.client_id or self.new_id())
+        return await precheck.verify(self.auth, payload, cash=True)
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         if req.attached:

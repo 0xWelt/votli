@@ -9,6 +9,7 @@ When `orderPrecheck` is present, `trade place-order --precheck` uses the local t
 | `margin_change` | Current requirements and signed deltas in USD |
 | `margin_rates` | Pre/post initial and maintenance rates as fractions. Use `precheckMarginModes` for estimates and `orderMarginModes` for placement |
 | `order_preview` | Requested size, estimated total, commissions and warnings |
+| `test_order` | Signed request validation only. No matching, margin guarantee or receipt lookup |
 | `edit_preview` | Use `trade amend-order --precheck` only with `amendPrecheck`. Check the existing order, fills and new total |
 
 An estimate cannot confirm acceptance, fills or protection. For options, verify the premium currency, expiry, strike, right and any closing warning. A position-wide exit includes earlier fills. Never switch to submission on failure.
