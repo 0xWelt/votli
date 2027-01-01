@@ -10,7 +10,7 @@ import pytest
 from votli import OKX
 from votli.core.errors import InvalidRequestError
 
-from tests.fixtures import delivery, inverse
+from tests.fixtures import delivery, inverse, spot
 from tests.fixtures.okx import page
 from tests.helpers import ID, LONG, PRODUCT, run
 from tests.rest_helpers import Wire
@@ -207,3 +207,89 @@ def test_net_close_never_drops_reduce_only(api: Wire, level: str) -> None:
     else:
         assert len(api.calls) == 2
     assert not api.queue
+
+
+@pytest.mark.parametrize(
+    ('side', 'unit', 'trigger'), [('buy', 'quote', '--sl 95'), ('sell', 'base', '--tp 95')]
+)
+def test_cash_market_target(
+    api: Wire, capsys: pytest.CaptureFixture[str], side: str, unit: str, trigger: str
+) -> None:
+    cmd = (
+        spot.prefix('okx')
+        + f'trade place-order --symbol BTC-USDT --side {side} --order-type market --unit {unit} --quantity 5 {trigger}'
+    )
+    api.reply(spot.product('okx'), spot.tick('okx'), page({'acctLv': '4'}), page(METRICS))
+    assert run(cmd, '--precheck') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['scope'] == 'cash'
+    assert result['product'] == 'spot'
+    assert result['quantityUnit'] == unit
+    assert result['referenceLastPrice'] == '100'
+    assert result['status'] == 'prechecked'
+    assert result['submitted'] is False
+    assert result['protectionVerified'] is False
+    assert result['notEvaluated'] == ['banAmend']
+    assert api.calls[-1][1].endswith('/trade/order-precheck')
+    assert 'OK-ACCESS-SIGN' in api.calls[-1][2]
+    payload = api.body()
+    assert payload == result['order']
+    assert payload['tgtCcy'] == unit + '_ccy'
+    assert payload['tdMode'] == 'cash'
+    assert payload['sz'] == '5'
+    assert payload['side'] == side
+    assert 'banAmend' not in payload
+    assert 'clOrdId' not in payload
+    assert payload['attachAlgoOrds'] == [
+        {
+            trigger[2:4] + 'TriggerPx': '95',
+            trigger[2:4] + 'TriggerPxType': 'last',
+            trigger[2:4] + 'OrdPx': '-1',
+        }
+    ]
+    assert run(cmd, '') == 0
+    assert json.loads(capsys.readouterr().out)['order']['banAmend'] is True
+
+
+def test_cash_limit(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+
+    async def invoke() -> None:
+        from votli import create_exchange
+
+        async with create_exchange('okx', product='spot') as ex:
+            result = await ex.trade.place_order(
+                symbol='BTC-USDT',
+                side='buy',
+                order_type='limit',
+                price='100',
+                quantity='0.5',
+                unit='base',
+                post_only=True,
+                precheck=True,
+            )
+            assert result.final['notEvaluated'] == []
+            assert result.final['base'] == 'BTC'
+
+    assert run(spot.place('okx') + ' --client-id custom', '--precheck') == 3
+    assert not api.calls
+    api.reply(spot.product('okx'), page({'acctLv': '3'}), page(METRICS))
+    asyncio.run(invoke())
+    assert api.body() == {
+        'instId': 'BTC-USDT',
+        'tdMode': 'cash',
+        'side': 'buy',
+        'ordType': 'post_only',
+        'px': '100',
+        'sz': '0.5',
+    }
+
+
+def test_cash_precheck_stops_before_private_access(api: Wire) -> None:
+    assert run(spot.place('gate'), '--precheck') == 3
+    assert not api.calls
+    api.reply(spot.product('okx'))
+    assert run(spot.place('okx').replace('100', '100.005'), '--precheck') == 1
+    assert len(api.calls) == 1
+    assert 'OK-ACCESS-KEY' not in api.calls[0][2]

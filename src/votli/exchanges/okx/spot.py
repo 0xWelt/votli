@@ -3,9 +3,10 @@
 from asyncio import sleep
 
 from votli.core import models as m
+from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, number, positive
-from votli.exchanges.okx import algos, market, queries
+from votli.exchanges.okx import algos, market, precheck, queries
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
 from votli.products.market.catalog import CatalogExclusionError
@@ -45,6 +46,7 @@ class OKXSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         permissions='key_wide',
+        order_precheck='margin_change',
         order_client_input=True,
         batch_protection=True,
         exits=('market', 'limit'),
@@ -306,11 +308,27 @@ class OKXSpot(Spot):
             cash_strategy(item, req.symbol) for item in records.scoped(items, req.symbol, 'instId')
         ]
 
+    def validate(self, req: m.Request) -> None:
+        super().validate(req)
+        if isinstance(req, s.PlaceOrder) and req.precheck and req.client_id is not None:
+            raise UnsupportedError('OKX precheck excludes client IDs', capability='order_precheck')
+
+    async def _precheck(self, request: s.PlaceOrder) -> Row:
+        self.authorize()
+        account = precheck.level(api.one(await api.get(api.CONFIG, self.auth)))
+        order = self.cash_order(request)
+        # The market precheck accepts tgtCcy but cannot test the live resizing policy.
+        omitted = ['banAmend'] if order.pop('banAmend', False) else []
+        return await precheck.margin(self.auth, account, order) | {'notEvaluated': omitted}
+
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        return self.cash_order(req) | {'clOrdId': client}
+
+    @staticmethod
+    def cash_order(req: s.PlaceOrder) -> Row:
         order: Row = {
             'instId': req.symbol,
             'tdMode': 'cash',
-            'clOrdId': client,
             'side': req.side,
             'sz': req.quantity,
         }
