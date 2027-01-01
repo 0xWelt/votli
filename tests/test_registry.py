@@ -311,7 +311,12 @@ def test_shared_cash_scope(capsys: pytest.CaptureFixture[str]) -> None:
     okx = venues['okx']
     hyperliquid = venues['hyperliquid']
     assert okx['commands']['trade']['amend-order']['supported']
-    assert not hyperliquid['commands']['trade']['amend-order']['supported']
+    assert hyperliquid['commands']['trade']['amend-order']['supported']
+    assert hyperliquid['commands']['trade']['amend-batch-orders']['supported']
+    assert hyperliquid['amendQuantity'] == 'remaining'
+    assert hyperliquid['amendTimeInForce'] == ['alo']
+    assert hyperliquid['amendRequiresNewClientId']
+    assert not hyperliquid['commands']['trade']['cancel-all-orders']['supported']
     assert 'create-swap' not in hyperliquid['commands']['trade']
     assert 'get-quote' not in hyperliquid['commands']['market']
     assert 'defaultPositionMode' not in describe(PRODUCTS['option']['okx'])

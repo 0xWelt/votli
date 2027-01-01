@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.capabilities import require_feature
 from votli.core.exchange import Module, Operation, Registry
-from votli.exchanges.hyperliquid import bars, batch, history, ledger, market, read, trade
+from votli.exchanges.hyperliquid import amend, bars, batch, history, ledger, market, read, trade
 from votli.exchanges.hyperliquid.client import NETWORK
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -42,6 +42,11 @@ class Features(BaseFeatures):
     order_client_lookup: bool = True
     cancel_limit: int | None = None
     batch_limit: int | None = None
+    amend_batch_limit: int | None = None
+    amend_replaces_order: bool = True
+    amend_quantity: str = 'remaining'
+    amend_time_in_force: tuple[str, ...] = ('alo',)
+    amend_requires_new_client_id: bool = True
 
     def visible(self, model: type[m.Request], field: str) -> bool:
         if field == 'reduce_only':
@@ -86,6 +91,8 @@ class Trade(Module):
     place_order = Operation(trade.PlaceOrder)
     place_batch_orders = Operation(batch.PlaceBatchOrders)
     cancel_order = Operation(batch.CancelOrder)
+    amend_order = Operation(amend.AmendOrder)
+    amend_batch_orders = Operation(amend.AmendBatchOrders)
 
 
 SHARED = frozenset(
@@ -108,7 +115,15 @@ SHARED = frozenset(
 )
 
 
-WRITES = frozenset({trade.PlaceOrder, batch.PlaceBatchOrders, batch.CancelOrder})
+WRITES = frozenset(
+    {
+        trade.PlaceOrder,
+        batch.PlaceBatchOrders,
+        batch.CancelOrder,
+        amend.AmendOrder,
+        amend.AmendBatchOrders,
+    }
+)
 PERP = SHARED | {
     market.GetFundingRate,
     m.GetFundingRateHistory,
@@ -154,6 +169,8 @@ class Hyperliquid(Native):
         return request
 
     async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, amend.Request):
+            return await amend.prepare(req, cash=self.cash)
         if isinstance(req, batch.PlaceBatchOrders):
             return await batch.placement(req, cash=self.cash)
         if isinstance(req, batch.CancelOrder) and req.many:
@@ -163,6 +180,8 @@ class Hyperliquid(Native):
         return await super()._prepare(req)
 
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, amend.Request):
+            return await amend.authorize(req, plan)
         if isinstance(req, batch.PlaceBatchOrders):
             return await batch.place(req, plan)
         if isinstance(req, batch.CancelOrder) and req.many:

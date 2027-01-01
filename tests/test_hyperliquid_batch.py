@@ -274,3 +274,213 @@ def test_ioc_no_rest(api: Wire, wire: Mock) -> None:
     api.reply(META, [], ROLE, answer('order', [FIRST, LAST]))
     assert run(cmd) == 6
     assert len(api.calls) == 4
+
+
+FRESH = '0x' + 'c' * 32
+OTHER = '0x' + 'd' * 32
+MISS = {'status': 'unknownOid'}
+DEFAULT = {'status': 'ok', 'response': {'type': 'default'}}
+EDIT = f' --side sell --unit base --order-id 1 --quantity 0.8 --price 12 --new-client-id {FRESH}'
+
+
+def state(cash: bool, oid: int = 1, status: str = 'open', **values: object) -> Row:
+    item = (
+        ORDER
+        | {
+            'coin': '@107' if cash else 'BTC',
+            'oid': oid,
+            'cloid': {1: CLIENT, 2: SECOND, 3: FRESH, 4: OTHER}[oid],
+            'sz': '1' if oid < 3 else '0.8',
+            'origSz': '2.0' if oid < 3 else '0.8',
+            'limitPx': '10' if oid < 3 else '12',
+            'children': [],
+            'isTrigger': False,
+            'isPositionTpsl': False,
+            'orderType': 'Limit',
+            'tif': 'Alo',
+        }
+        | values
+    )
+    return {'status': 'order', 'order': {'order': item, 'status': status, 'statusTimestamp': NOW}}
+
+
+@pytest.mark.parametrize('cash', [True, False])
+@pytest.mark.parametrize('client', [True, False])
+def test_amend(
+    api: Wire, wire: Mock, capsys: pytest.CaptureFixture[str], *, cash: bool, client: bool
+) -> None:
+    cmd = base(cash, 'amend-order') + EDIT
+    if client:
+        cmd = cmd.replace('--order-id 1', '--client-id ' + CLIENT)
+    intent: Row = {
+        'type': 'modify',
+        'oid': CLIENT if client else 1,
+        'order': {
+            'a': 10107 if cash else 0,
+            'b': False,
+            'p': '12',
+            's': '0.8',
+            'r': False,
+            't': {'limit': {'tif': 'Alo'}},
+            'c': FRESH,
+        },
+    }
+    assert run(cmd, '') == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan['payload']['action'] == intent
+    assert plan['quantityMeaning'] == 'remaining'
+    assert not api.calls
+    signed(wire, intent)
+    api.reply(
+        SPOT if cash else META,
+        state(cash),
+        MISS,
+        ROLE,
+        DEFAULT,
+        state(cash, 1, 'canceled'),
+        state(cash, 3),
+    )
+    assert run(cmd) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['previousOrderId'] == '1'
+    assert result['orderId'] == '3'
+    assert result['originalStatus'] == 'canceled'
+    assert result['remaining'] == '0.8'
+    assert [api.body(i)['oid'] for i in (1, 2, 5, 6)] == [intent['oid'], FRESH] * 2
+    assert api.body(4)['action'] == intent
+    assert len(api.calls) == 7
+
+
+@pytest.mark.parametrize('cash', [True, False])
+def test_batch_amend(
+    api: Wire, wire: Mock, capsys: pytest.CaptureFixture[str], *, cash: bool
+) -> None:
+    cmd = (
+        base(cash, 'amend-batch-orders')
+        + f' --side sell --unit base --order 1 12 0.8 {FRESH} --order 2 13 2 {OTHER}'
+    )
+    assert run(cmd.replace(OTHER, FRESH), '') == 1
+    assert run(cmd.replace('2 13', '1 13'), '') == 1
+    capsys.readouterr()
+    assert run(cmd, '') == 0
+    intent = json.loads(capsys.readouterr().out)['payload']['action']
+    assert set(intent) == {'type', 'modifies'}
+    assert intent['type'] == 'batchModify'
+    assert [i['oid'] for i in intent['modifies']] == [1, 2]
+    assert [i['order']['c'] for i in intent['modifies']] == [FRESH, OTHER]
+    signed(wire, intent)
+    api.reply(
+        SPOT if cash else META,
+        state(cash),
+        MISS,
+        state(cash, 2),
+        MISS,
+        ROLE,
+        answer('order', [{'resting': {'oid': 3, 'cloid': FRESH}}, {'error': 'private'}]),
+        state(cash, 1, 'canceled'),
+        state(cash, 3),
+        state(cash, 2),
+        MISS,
+    )
+    assert run(cmd) == 5
+    result = json.loads(capsys.readouterr().out)
+    assert [r['status'] for r in result['results']] == ['accepted', 'rejected']
+    assert len(result['lookups']) == 2
+    assert 'private' not in str(result)
+    assert sum(c[1].endswith('/exchange') for c in api.calls) == 1
+    assert not api.queue
+
+
+@pytest.mark.parametrize(
+    ('reply', 'old', 'new', 'code'),
+    [
+        (DEFAULT, state(False), state(False, 3), 6),
+        (DEFAULT, state(False, 1, 'canceled'), MISS, 6),
+        (DEFAULT, state(False, 1, 'canceled'), state(False, 3, limitPx='13'), 6),
+        (DEFAULT, state(False, 1, 'canceled'), state(False, 3, cloid=OTHER), 6),
+        (DEFAULT, state(False, 1, 'canceled'), state(False, 3, sz='0.5'), 5),
+        (DEFAULT, state(False, 1, 'canceled', sz='0.8'), state(False, 3), 5),
+        (DEFAULT, state(False, 1, 'canceled'), state(False, 3, 'filled', sz='0'), 0),
+        (answer('order', [None]), state(False, 1, 'canceled'), state(False, 3), 6),
+        (
+            answer('order', [{'resting': {'oid': 4}}]),
+            state(False, 1, 'canceled'),
+            state(False, 3),
+            6,
+        ),
+        (answer('order', [{'error': 'unavailable'}]), state(False, 1, 'canceled'), MISS, 4),
+    ],
+)
+def test_amend_reconcile(
+    api: Wire,
+    wire: Mock,
+    capsys: pytest.CaptureFixture[str],
+    reply: Row,
+    old: Row,
+    new: Row,
+    code: int,
+) -> None:
+    cmd = base(False, 'amend-order') + EDIT
+    assert run(cmd, '') == 0
+    signed(wire, json.loads(capsys.readouterr().out)['payload']['action'])
+    api.reply(META, state(False), MISS, ROLE, reply, old, new)
+    assert run(cmd) == code
+    assert sum(c[1].endswith('/exchange') for c in api.calls) == 1
+    assert 'lookups' in json.loads(capsys.readouterr().out)
+
+
+def test_amend_scope(api: Wire, wire: Mock) -> None:
+    cmd = base(False, 'amend-order') + EDIT
+    for invalid in (
+        state(False, isTrigger=True),
+        state(False, children=[{}]),
+        state(False, reduceOnly=True),
+        state(False, side='B'),
+        state(False, 1, 'filled'),
+    ):
+        api.reply(META, invalid)
+        assert run(cmd) == 1
+        assert not api.queue
+    api.reply(META, state(False), state(False, 3))
+    assert run(cmd) == 1
+    assert run(base(True, 'amend-order') + EDIT + ' --reduce-only') == 3
+    assert not api.queue
+    wire.credentials.assert_not_called()
+
+
+def test_python_amend(api: Wire) -> None:
+    async def invoke() -> None:
+        async with create_exchange('hyperliquid', product='spot') as ex:
+            result = await ex.trade.amend_order(
+                address=USER,
+                symbol='@107',
+                asset_id=10107,
+                order_id='1',
+                quantity='0.8',
+                price='12',
+                side='sell',
+                unit='base',
+                new_client_id=FRESH,
+                check=True,
+            )
+            assert result.final['instrumentChecked'] is True
+            assert result.final['alwaysPlace'] is False
+
+    api.reply(SPOT)
+    asyncio.run(invoke())
+    assert len(api.calls) == 1
+
+
+def test_replacement_reserves_other_limits(api: Wire, wire: Mock) -> None:
+    cmd = base(False, 'amend-order') + EDIT + ' --reduce-only'
+    position = {'coin': 'BTC', 'szi': '1.1', 'leverage': {'type': 'cross', 'value': 3}}
+    api.reply(
+        META,
+        state(False, reduceOnly=True),
+        MISS,
+        [ORDER | {'coin': 'BTC', 'sz': '0.4'}],
+        {'assetPositions': [{'position': position}]},
+    )
+    assert run(cmd) == 1
+    assert not api.queue
+    wire.credentials.assert_not_called()
