@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.dydx import indexer, market
+from votli.dex.dydx import indexer, market, read
 from votli.exchange import Module, Operation, Registry
 from votli.native import Native
 from votli.transport import Network
@@ -21,6 +21,8 @@ OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 class Features(m.Features):
     network: str = 'dydx-mainnet-1'
     native_unit: str = 'base'
+    account_scope: str = 'address_and_subaccount'
+    order_client_lookup: bool = True
     book_limit: int = 100
     candle_intervals: tuple[str, ...] = tuple(market.INTERVALS)
     candle_limit: int = 1000
@@ -48,10 +50,15 @@ class Market(Module['Dydx']):
 
 class Account(Module):
     _registry = OPERATIONS
+    get_balance = Operation(read.GetBalance)
+    get_positions = Operation(read.GetPositions)
 
 
 class Trade(Module):
     _registry = OPERATIONS
+    get_order = Operation(read.GetOrder)
+    get_open_orders = Operation(read.GetOpenOrders)
+    get_fills = Operation(read.GetFills)
 
 
 MARKET = frozenset(
@@ -69,12 +76,21 @@ MARKET = frozenset(
 )
 
 
+READS = MARKET | {
+    read.GetBalance,
+    read.GetPositions,
+    read.GetOrder,
+    read.GetOpenOrders,
+    read.GetFills,
+}
+
+
 class Dydx(Native):
     kind = 'dex'
     name = 'dydx'
     product = 'usdc_perpetual'
     operations = OPERATIONS
-    capabilities = Features(operations=MARKET)
+    capabilities = Features(operations=READS, public_reads=READS)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
@@ -87,6 +103,14 @@ class Dydx(Native):
         return Network(frozenset({indexer.HOST}))
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, (read.GetBalance, read.GetPositions)):
+            return (await read.account(req)) | req.scope
+        if isinstance(req, (read.GetOrder, read.GetOpenOrders, read.GetFills)):
+            return (
+                (await read.orders(req))
+                | req.scope
+                | {'instId': req.symbol, 'quantityUnit': 'base'}
+            )
         if isinstance(req, m.GetInstruments):
             return await market.catalog(req)
         if isinstance(req, m.Symbol):
