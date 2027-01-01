@@ -1,6 +1,6 @@
 ---
 name: votli
-description: Use the vt CLI to inspect markets and authorized accounts, preview or manage native spot and derivatives orders, and reconcile execution.
+description: Use the vt CLI to inspect spot, derivatives and prediction markets, check authorized accounts, preview or manage native orders, and reconcile execution.
 ---
 
 # Votli
@@ -17,6 +17,7 @@ Run `vt --version` and stop unless it identifies Votli. Resolve the links below 
 
 | Task | Guide |
 | --- | --- |
+| Find events, select an outcome and check resolution | [Prediction markets](references/prediction.md) |
 | Check a token pair, get a route or prepare an on-chain swap | [On-chain swaps](references/swaps.md) |
 | Choose a product, quantity unit, position mode or direction | [Products and sizing](references/products.md) |
 | Find symbols and check prices, depth, trades, candles, funding or open interest | [Market data](references/market.md) |
