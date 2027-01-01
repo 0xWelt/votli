@@ -3,7 +3,7 @@
 from votli import models as m
 from votli.cex import options
 from votli.cex.binance import client as api
-from votli.cex.binance import market, receipt
+from votli.cex.binance import market, option_history, receipt
 from votli.cex.binance.fields import client_id, flag, identifier
 from votli.cex.book import snapshot
 from votli.cex.candles import arrays
@@ -205,6 +205,8 @@ async def detail(auth: BinanceAuth, symbol: str, oid: str | None, cid: str | Non
 
 
 async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
+    if isinstance(req, (m.GetFillHistory, m.GetOrderHistory, m.GetBills)):
+        return await option_history.fetch(auth, req)
     if isinstance(req, m.GetBalance):
         data = api.row(await api.get(api.OPT_BALANCE, auth))
         item = one([i for i in api.rows(data.get('asset')) if i.get('asset') == 'USDT'])
@@ -315,7 +317,7 @@ class BinanceOptions(options.Options):
         unit=m.QuantityUnit.CONTRACT,
         explicit_unit=True,
         require_base=False,
-        extra=(m.GetPermissions, m.GetFeeRates),
+        extra=(m.GetPermissions, m.GetFeeRates, m.GetFillHistory, m.GetOrderHistory, m.GetBills),
         intervals=tuple(market.INTERVALS),
         candle_limit=500,
         depth=1000,
