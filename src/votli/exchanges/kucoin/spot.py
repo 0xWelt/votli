@@ -50,6 +50,8 @@ def fill(item: Row, symbol: str) -> Row:
 
 class KuCoinSpot(Spot):
     name = 'kucoin'
+    order_retention_days = 7
+    fill_retention_days = 7
     network_scope = SPOT_NETWORK
     separator = '-'
     validate_id = staticmethod(identifier)
@@ -181,9 +183,9 @@ class KuCoinSpot(Spot):
             'HF account only. Read amount with direction. The oldest events may be clipped to seven days.',
         )
 
-    async def order_history(self, symbol: str) -> Row:
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         path = ORDERS + '/done'
-        archive = records.OrderHistory(symbol, path, 'lastUpdatedAt')
+        archive = records.OrderHistory(symbol, path, 'lastUpdatedAt', window)
 
         async def page(cursor: str | None) -> tuple[list[Row], str | None]:
             params: Row = {
@@ -216,9 +218,9 @@ class KuCoinSpot(Spot):
             'warning': 'Closed orders by update time. Cancellations are retained for two days and fills for seven. Check active orders separately.',
         }
 
-    async def fill_history(self, symbol: str) -> Row:
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         path = '/api/v1/hf/fills'
-        archive = records.FillHistory(symbol, path, 'createdAt')
+        archive = records.FillHistory(symbol, path, 'createdAt', window)
 
         async def page(cursor: str | None) -> tuple[list[Row], str | None]:
             params: Row = {

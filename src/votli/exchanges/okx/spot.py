@@ -39,6 +39,7 @@ def fill(item: Row, symbol: str) -> Row:
 
 class OKXSpot(Spot):
     name = 'okx'
+    order_retention_days = 7
     network_scope = api.NETWORK
     separator = '-'
     _fees = staticmethod(fees)
@@ -172,8 +173,8 @@ class OKXSpot(Spot):
             'Only instrument-scoped spot changes in the requested currency. Check balance changes separately from order amounts.',
         )
 
-    async def order_history(self, symbol: str) -> Row:
-        archive = records.OrderHistory(symbol, api.ORDER_HISTORY, 'cTime')
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.OrderHistory(symbol, api.ORDER_HISTORY, 'cTime', window)
         query = {
             'instType': 'SPOT',
             'instId': symbol,
@@ -204,8 +205,8 @@ class OKXSpot(Spot):
             await sleep(0.1)
         raise ValueError('Incomplete OKX spot order history')
 
-    async def fill_history(self, symbol: str) -> Row:
-        archive = records.FillHistory(symbol, api.FILL_HISTORY, 'ts')
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.FillHistory(symbol, api.FILL_HISTORY, 'ts', window)
         query = {
             'instType': 'SPOT',
             'instId': symbol,

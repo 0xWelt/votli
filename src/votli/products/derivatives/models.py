@@ -60,17 +60,8 @@ class GetAlgoOrderHistory(m.Archive):
     kind = 'algo_orders'
 
 
-class GetPositionHistory(m.Archive):
+class GetPositionHistory(m.WindowedArchive):
     kind = 'positions'
-    start_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
-    end_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
-
-    def window(self) -> tuple[int, int] | None:
-        if self.start_time is None and self.end_time is None:
-            return None
-        if self.start_time is None or self.end_time is None or self.start_time >= self.end_time:
-            raise ValueError('Provide increasing start-time and end-time in milliseconds')
-        return self.start_time, self.end_time
 
 
 AlgoType = Literal['tp', 'sl', 'tpsl']

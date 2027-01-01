@@ -114,11 +114,11 @@ class CoinbaseSpot(Spot):
     async def balance(self, asset: str | None) -> list[Row]:
         return await read.balance(self.api, asset)
 
-    async def order_history(self, symbol: str) -> Row:
-        return await read.order_history(self.api, symbol)
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        return await read.order_history(self.api, symbol, window)
 
-    async def fill_history(self, symbol: str) -> Row:
-        return await read.fill_history(self.api, symbol)
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        return await read.fill_history(self.api, symbol, window)
 
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         return await read.orders(self.api, req)

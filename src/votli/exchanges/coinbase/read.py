@@ -181,9 +181,9 @@ def timestamp(ms: int) -> str:
     return instant.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
-async def fill_history(api: Client, symbol: str) -> Row:
+async def fill_history(api: Client, symbol: str, window: tuple[int, int] | None) -> Row:
     path = HISTORY + 'fills'
-    archive = records.FillHistory(symbol, PATH + path, 'tradeTimeMs')
+    archive = records.FillHistory(symbol, PATH + path, 'tradeTimeMs', window)
     params: Row = {
         'product_ids': symbol,
         'start_sequence_timestamp': timestamp(archive.start - 1),
@@ -221,9 +221,9 @@ async def fill_history(api: Client, symbol: str) -> Row:
     return archive.report() | {'excluded': excluded}
 
 
-async def order_history(api: Client, symbol: str) -> Row:
+async def order_history(api: Client, symbol: str, window: tuple[int, int] | None) -> Row:
     path = HISTORY + 'batch'
-    archive = records.OrderHistory(symbol, PATH + path, 'createdMs')
+    archive = records.OrderHistory(symbol, PATH + path, 'createdMs', window)
     async for items in pages(
         api,
         path,

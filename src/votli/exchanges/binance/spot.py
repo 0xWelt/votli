@@ -209,8 +209,8 @@ class BinanceSpot(Spot):
             raise ValueError('Inactive Binance list in open orders')
         return items[: req.limit]
 
-    async def order_history(self, symbol: str) -> Row:
-        archive = records.OrderHistory(symbol, api.SPOT_HISTORY.path, 'time')
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.OrderHistory(symbol, api.SPOT_HISTORY.path, 'time', window)
 
         async def page(start: int, stop: int) -> list[Row]:
             data = await api.get(
@@ -226,8 +226,8 @@ class BinanceSpot(Spot):
         report = await archive.partition(page, width=86_400_000, limit=1000)
         return report | {'scope': 'all'}
 
-    async def fill_history(self, symbol: str) -> Row:
-        archive = records.FillHistory(symbol, api.SPOT_FILLS.path, 'time')
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.FillHistory(symbol, api.SPOT_FILLS.path, 'time', window)
 
         async def page(start: int, stop: int) -> list[Row]:
             data = await api.get(

@@ -21,7 +21,7 @@ from votli.products.market import candles
 from votli.products.market.base import BookReads
 from votli.products.market.catalog import CatalogExclusionError, discover
 from votli.products.receipts import Ack, OrderRef, order_id
-from votli.products.spot import algos, batch
+from votli.products.spot import algos, batch, records
 from votli.products.spot import models as s
 from votli.products.spot.cancel import CashCancel
 
@@ -81,8 +81,8 @@ class Trade(Module['Spot']):
     get_order = Operation(m.GetOrder)
     get_open_orders = Operation(s.GetOpenOrders)
     get_fills = Operation(m.GetFills)
-    get_fill_history = Operation(m.GetFillHistory)
-    get_order_history = Operation(m.GetOrderHistory)
+    get_fill_history = Operation(s.GetFillHistory)
+    get_order_history = Operation(s.GetOrderHistory)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -166,8 +166,8 @@ def supported(
                 m.GetOrder,
                 s.GetOpenOrders,
                 m.GetFills,
-                *([m.GetFillHistory] if features.get('fill_history') else []),
-                *([m.GetOrderHistory] if features.get('order_history') else []),
+                *([s.GetFillHistory] if features.get('fill_history') else []),
+                *([s.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
         cash_algo_types=features.get('algo_types', ()),
@@ -214,6 +214,8 @@ class Spot(Exchange, BookReads):
     operations = OPERATIONS
     separator: ClassVar[str] = ''
     fill_warning: ClassVar[str] = ''
+    order_retention_days: ClassVar[int | None] = None
+    fill_retention_days: ClassVar[int | None] = None
     batch_read_delay: ClassVar[float] = 0.0
     base_asset = staticmethod(s.asset)
     validate_id = staticmethod(order_id)
@@ -273,10 +275,10 @@ class Spot(Exchange, BookReads):
     async def bills(self, asset: str) -> Row:
         raise NotImplementedError
 
-    async def order_history(self, symbol: str) -> Row:
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         raise NotImplementedError
 
-    async def fill_history(self, symbol: str) -> Row:
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         raise NotImplementedError
 
     @staticmethod
@@ -297,6 +299,11 @@ class Spot(Exchange, BookReads):
     async def cancel(self, symbol: str, oid: str) -> Ack: ...
 
     def validate(self, req: m.Request) -> None:
+        if isinstance(req, (s.GetOrderHistory, s.GetFillHistory)):
+            records.validate_window(
+                req.window(),
+                self.order_retention_days if req.kind == 'orders' else self.fill_retention_days,
+            )
         if isinstance(req, s.GetBalance) and req.asset is not None:
             self.base_asset(req.asset)
         if isinstance(req, m.Symbol):
@@ -358,10 +365,10 @@ class Spot(Exchange, BookReads):
         self.authorize()
         if isinstance(req, s.GetBills):
             return await self.bills(req.asset.upper())
-        if isinstance(req, m.GetOrderHistory):
-            return await self.order_history(req.symbol)
-        if isinstance(req, m.GetFillHistory):
-            archive = await self.fill_history(req.symbol)
+        if isinstance(req, s.GetOrderHistory):
+            return await self.order_history(req.symbol, req.window())
+        if isinstance(req, s.GetFillHistory):
+            archive = await self.fill_history(req.symbol, req.window())
             if self.fill_warning:
                 archive.update(fundingModeVerified=False, warning=self.fill_warning)
             return archive

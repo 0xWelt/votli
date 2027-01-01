@@ -202,8 +202,8 @@ class GateSpot(Spot):
             'Includes non-trade changes. Positive changes increase the asset balance.',
         )
 
-    async def order_history(self, symbol: str) -> Row:
-        archive = records.OrderHistory(symbol, PREFIX + 'orders', 'endedMs')
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.OrderHistory(symbol, PREFIX + 'orders', 'endedMs', window)
         start = archive.start // 1000
         end = (archive.end + 999) // 1000
         query: Row = {
@@ -248,8 +248,8 @@ class GateSpot(Spot):
             'warning': 'Finished orders only. Window uses the last update of the terminal order.',
         }
 
-    async def fill_history(self, symbol: str) -> Row:
-        archive = records.FillHistory(symbol, PREFIX + 'my_trades', 'createdMs')
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.FillHistory(symbol, PREFIX + 'my_trades', 'createdMs', window)
         params: Row = {
             'currency_pair': symbol,
             'limit': 1000,

@@ -136,8 +136,8 @@ class MEXCSpot(Spot):
             if not asset or i.get('asset') == asset.upper()
         ]
 
-    async def order_history(self, symbol: str) -> Row:
-        archive = records.OrderHistory(symbol, SPOT + 'allOrders', 'time')
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.OrderHistory(symbol, SPOT + 'allOrders', 'time', window)
 
         async def page(start: int, stop: int) -> list[Row]:
             data = await self.api.get(
@@ -148,8 +148,8 @@ class MEXCSpot(Spot):
         report = await archive.partition(page, width=7 * 86_400_000, limit=1000)
         return report | {'scope': 'all'}
 
-    async def fill_history(self, symbol: str) -> Row:
-        archive = records.FillHistory(symbol, SPOT + 'myTrades', 'time')
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.FillHistory(symbol, SPOT + 'myTrades', 'time', window)
 
         async def page(start: int, stop: int) -> list[Row]:
             data = await self.api.get(

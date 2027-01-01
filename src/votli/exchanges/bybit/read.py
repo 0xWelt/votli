@@ -105,12 +105,20 @@ ORDER_WARNING = 'Cancelled, Rejected and Deactivated are limited to the latest 1
 
 
 async def order_rows(
-    api: Client, symbol: str, series: str, family: str, window: tuple[int, int]
+    api: Client,
+    symbol: str,
+    series: str,
+    family: str,
+    window: tuple[int, int],
+    *,
+    as_of: int | None = None,
 ) -> AsyncIterator[Row]:
     start, end = window
     # A filtered request for canceled orders drops partly filled orders. Read both scopes.
     for short in (False, True):
-        lo = max(start, end - 86_400_000) if short else start
+        lo = max(start, (as_of or end) - 86_400_000) if short else start
+        if lo >= end:
+            continue
         params: Row = {
             'category': series,
             'symbol': symbol,

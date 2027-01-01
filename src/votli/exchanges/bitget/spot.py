@@ -65,6 +65,8 @@ def fill(item: Row, symbol: str) -> Row:
 
 class BitgetSpot(Spot):
     name = 'bitget'
+    order_retention_days = 90
+    fill_retention_days = 90
     network_scope = NETWORK
     batch_read_delay = 0.11
     _fees = staticmethod(fees)
@@ -199,17 +201,17 @@ class BitgetSpot(Spot):
             'Account bills include non-trade changes. Inspect businessType before interpreting size and fees.',
         )
 
-    async def order_history(self, symbol: str) -> Row:
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         path = PREFIX + 'trade/history-orders'
-        archive = records.OrderHistory(symbol, path, 'createdMs')
+        archive = records.OrderHistory(symbol, path, 'createdMs', window)
         await self._collect(archive)
         return archive.report() | {
             'scope': 'normal',
             'warning': 'Normal orders only. Confirm market sell sizes via order detail. Check open and conditional orders separately.',
         }
 
-    async def fill_history(self, symbol: str) -> Row:
-        archive = records.FillHistory(symbol, PREFIX + 'trade/fills', 'createdMs')
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.FillHistory(symbol, PREFIX + 'trade/fills', 'createdMs', window)
         await self._collect(archive)
         return archive.report()
 

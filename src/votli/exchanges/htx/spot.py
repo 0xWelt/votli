@@ -67,14 +67,14 @@ def fill(item: Row, symbol: str) -> Row:
 
 
 async def history_page(
-    api: Client, symbol: str, start: int, end: int, *, orders: bool = False
+    api: Client, symbol: str, start: int, end: int, *, states: str = ''
 ) -> list[Row]:
     # The cursor is a non-sequential record ID, not the public trade ID.
-    path = '/v1/order/orders' if orders else '/v1/order/matchresults'
-    limit = 100 if orders else 500
+    path = '/v1/order/orders' if states else '/v1/order/matchresults'
+    limit = 100 if states else 500
     params: Row = {'symbol': symbol, 'size': limit, 'start-time': start, 'end-time': end - 1}
-    if orders:
-        params['states'] = 'filled,partial-canceled,canceled'
+    if states:
+        params['states'] = states
     found: dict[str, Row] = {}
 
     async def page(cursor: str | None) -> tuple[list[Row], str | None]:
@@ -102,6 +102,7 @@ async def history_page(
 
 class HTXSpot(Spot):
     name = 'htx'
+    order_retention_days = 180
     network_scope = SPOT_NETWORK
 
     @staticmethod
@@ -266,20 +267,28 @@ class HTXSpot(Spot):
             'spot/account', 'Working spot account only. Rebates can cover multiple trades.'
         )
 
-    async def order_history(self, symbol: str) -> Row:
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         account = await self.account_id()
-        archive = records.OrderHistory(symbol, '/v1/order/orders', 'created-at')
+        archive = records.OrderHistory(symbol, '/v1/order/orders', 'created-at', window)
         excluded = 0
         width = 48 * 3600 * 1000
-        for start in range(archive.start, archive.end, width):
-            entries = await history_page(
-                self.api, symbol.lower(), start, min(start + width, archive.end), orders=True
-            )
+        # Requests containing 'canceled' have a separate rolling two-hour window.
+        cutoff = archive.now - 2 * 3_600_000
+        start = archive.start
+        while start < archive.end:
+            states = 'filled,partial-canceled'
+            stop = min(start + width, archive.end)
+            if start < cutoff:
+                stop = min(stop, cutoff)
+            else:
+                states += ',canceled'
+            entries = await history_page(self.api, symbol.lower(), start, stop, states=states)
+            start = stop
             for item in entries:
                 if order_id(decimal_string(item.get('account-id'))) != account:
                     excluded += 1
                     continue
-                if item.get('state') not in ('filled', 'canceled', 'partial-canceled'):
+                if item.get('state') not in states.split(','):
                     raise ValueError('Expected a terminal HTX order')
                 archive.add(normalize(item, symbol))
         return archive.report() | {
@@ -288,8 +297,8 @@ class HTXSpot(Spot):
             'warning': 'Only the selected cash account. Canceled API orders disappear after two hours. Check open orders separately.',
         }
 
-    async def fill_history(self, symbol: str) -> Row:
-        archive = records.FillHistory(symbol, '/v1/order/matchresults', 'created-at')
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.FillHistory(symbol, '/v1/order/matchresults', 'created-at', window)
         excluded = 0
         width = 48 * 3600 * 1000
         for start in range(archive.start, archive.end, width):
