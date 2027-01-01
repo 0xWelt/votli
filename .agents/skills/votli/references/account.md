@@ -4,7 +4,7 @@
 
 Check `vt status` or `vt --venue VENUE status` offline. A configured key still needs verification. The owner runs `vt login` or `vt logout` in a trusted terminal without `--product`. Omit `--venue` for the interactive selector. Enter cancels.
 
-Credentials are plaintext in `~/.votli/config.toml`. Never inspect the file or handle secrets. Logout removes only the selected local entry. The exchange key remains active.
+Credentials are plaintext in `~/.votli/config.toml`. Never inspect the file or handle secrets. For a PEM API signing key, the owner enters one line in the hidden local prompt with literal `\n` separators. Logout removes only the selected local entry. The exchange key remains active.
 
 If the CLI moves, run `vt skill install` to refresh the directory link, then reload the agent. `vt skill uninstall` removes the managed link.
 

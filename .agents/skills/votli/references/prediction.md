@@ -10,3 +10,5 @@ Select `prediction` explicitly. Check capabilities and command help for the venu
 Use the authorized funding address for position and order checks. Distinguish the API signer, funding wallet and native signature type. Account for raw balance units and allowance spender separately. A match may leave an unfilled remainder. Inspect your own maker legs, the taker side and settlement status before reporting fills.
 
 Before trading, verify the direction, unit, price bound, expiry and native time in force. A market buy can spend quote currency while a limit buy counts shares. Review typed data on the external signer. Verify unsigned fields such as expiry and post-only against the preview too. Never sign for the user, grant asset approvals or paste signatures into chat. Use the submitted order reference for reconciliation, even on timeout.
+
+Use `account get-settlements` to check actual payouts and fees for the requested subaccount. Preserve price, currency, quantity and exchange partition. Use the correct source for older records.
