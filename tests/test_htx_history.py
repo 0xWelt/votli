@@ -101,7 +101,7 @@ def test_changed_page(api: Wire, last: object) -> None:
     assert not list(Path.cwd().glob('vt-*.json'))
 
 
-def test_empty_and_restricted(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_empty_private_history(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
     async def check() -> None:
         async with HTX() as venue:
             result = await venue.trade.get_fill_history(symbol=SYM)
@@ -113,12 +113,6 @@ def test_empty_and_restricted(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Non
         monkeypatch.setattr(stream, 'isatty', lambda: True)
     api.reply(v5([]))
     asyncio.run(check())
-    assert (
-        run(
-            '--venue htx --product usdt_futures trade get-fill-history --symbol BTC-USDT-991225', ''
-        )
-        == 3
-    )
     assert len(api.calls) == 1
 
 
@@ -183,3 +177,121 @@ def test_bill_mismatch(api: Wire, change: dict[str, object]) -> None:
     api.reply(v5([BILL | change]))
     assert run(BILLS + ' --export-dir .', '') == 1
     assert not list(Path.cwd().glob('vt-*.json'))
+
+
+DELIVERY = 'BTC-USDT-991225'
+LINEAR = '--venue htx --product usdt_futures '
+ORDER = {
+    'contract_code': DELIVERY,
+    'contract_type': 'quarter',
+    'order_id': '23',
+    'id': '201',
+    'side': 'buy',
+    'type': 'limit',
+    'margin_mode': 'cross',
+    'created_time': MS - 1,
+    'updated_time': MS,
+    'volume': '4',
+    'trade_volume': '4',
+    'state': 'filled',
+}
+STRATEGY = {
+    'contract_code': DELIVERY,
+    'algo_id': '12',
+    'id': '103',
+    'side': 'sell',
+    'margin_mode': 'cross',
+    'created_time': MS - 1,
+    'updated_time': MS,
+    'state': 'effective',
+    'type': 'trigger',
+    'relation_order_id': '33',
+}
+ORDERS = LINEAR + 'trade get-order-history --symbol ' + DELIVERY
+HISTORY = LINEAR + 'trade get-algo-order-history --symbol ' + DELIVERY
+
+
+@pytest.mark.parametrize(
+    ('command', 'endpoint', 'item'),
+    [
+        (
+            LINEAR + 'trade get-fill-history --symbol ' + DELIVERY,
+            'trade/order/details',
+            fill(3, MID) | {'contract_code': DELIVERY, 'contract_type': 'quarter'},
+        ),
+        (
+            LINEAR + 'account get-bills --symbol ' + DELIVERY,
+            'account/bills',
+            BILL | {'contract_code': DELIVERY},
+        ),
+        (ORDERS, 'trade/order/history', ORDER),
+    ],
+)
+def test_delivery_archive(
+    api: Wire,
+    command: str,
+    endpoint: str,
+    item: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    api.reply(v5([item | {'private': 'omit'}]))
+    assert run(command, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['instId'] == DELIVERY
+    assert result['product'] == 'usdt_futures'
+    assert result['source'] == '/v5/' + endpoint
+    assert result['count'] == 1
+    assert 'omit' not in str(result)
+    assert api.params()['contract_code'] == [DELIVERY]
+    if command == ORDERS:
+        assert api.params()['margin_mode'] == ['cross']
+        assert result['data'][0]['ordId'] == '23'
+
+
+def test_swap_modes(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    order = ORDER | {'contract_code': SYM, 'contract_type': 'swap'}
+    api.reply(v5([order]), v5([order | {'margin_mode': 'isolated', 'id': '202', 'order_id': '24'}]))
+    assert run('--venue htx trade get-order-history --symbol ' + SYM, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert {r['ordId'] for r in result['data']} == {'23', '24'}
+    assert [api.params(i)['margin_mode'] for i in range(2)] == [['cross'], ['isolated']]
+
+
+def test_all_families(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(v5([]), v5([]), v5([]), v5([STRATEGY]), v5([]))
+    assert run(HISTORY, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    (item,) = result['data']
+    assert item['algoId'] == '12'
+    assert item['relation_order_id'] == '33'
+    assert item['orderLookups'] == [
+        'vt ' + LINEAR + 'trade get-order --symbol ' + DELIVERY + ' --order-id 33'
+    ]
+    for index, kind in enumerate(['tp', 'sl', 'tpsl', 'trigger', 'trailing_stop']):
+        assert api.params(index)['type'] == [kind]
+        assert api.params(index)['start_time'] == [str(START)]
+        assert api.params(index)['contract_code'] == [DELIVERY]
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {'contract_code': SYM},
+        {'contract_type': 'swap'},
+        {'state': 'new'},
+        {'margin_mode': 'isolated'},
+        {'updated_time': START},
+        {'trade_volume': '1'},
+    ],
+)
+def test_bad_series(api: Wire, bad: dict[str, object]) -> None:
+    api.reply(v5([ORDER | bad]))
+    assert run(ORDERS + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))
+
+
+def test_cross_family_and_duplicate(api: Wire) -> None:
+    api.reply(v5([STRATEGY]))
+    assert run(HISTORY, '') == 1
+    api.reply(v5([ORDER, ORDER | {'id': '202'}]))
+    assert run(ORDERS, '') == 1
