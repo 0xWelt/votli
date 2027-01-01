@@ -22,7 +22,11 @@ class Action:
     write: bool
 
 
-def _index(adapter: type[Exchange], actions: dict[str, Action]) -> None:
+def validate_adapter(adapter: type[Exchange], actions: dict[str, Action] | None = None) -> None:
+    if not isinstance(adapter, type) or not issubclass(adapter, Exchange) or isabstract(adapter):
+        raise TypeError('Only concrete exchanges can be registered')
+    if actions is None:
+        actions = {}
     bound = set()
     for module, operations in adapter.operations.items():
         if module not in ('market', 'account', 'trade'):
@@ -47,13 +51,11 @@ class ExchangeRegistry:
         actions: dict[str, Action] = {}
         catalogs: dict[str, set[str]] = {}
         for adapter in adapters:
-            if not issubclass(adapter, Exchange) or isabstract(adapter):
-                raise TypeError('Only concrete exchanges can be registered')
+            validate_adapter(adapter, actions)
             by_name = products.setdefault(adapter.product, {})
             if adapter.name in by_name:
                 raise ValueError(f'Duplicate exchange route: {adapter.name}/{adapter.product}')
             by_name[adapter.name] = adapter
-            _index(adapter, actions)
             catalog = catalogs.setdefault(adapter.product, set())
             for group in adapter.operations.values():
                 catalog.update(
