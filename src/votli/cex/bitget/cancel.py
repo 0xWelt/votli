@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bitget import read
-from votli.cex.bitget.client import ORIGIN, PREFIX, PRODUCT, Client
+from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
 from votli.cex.bitget.trade import reject
 from votli.cex.cancel import CancelAll
 from votli.cex.rest import Call, row, rows, text
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 class NativeCancel(CancelAll):
     def __init__(self, req: m.CancelAllOrders):
         super().__init__(req)
-        self.api = Client()
+        self.api = Client(currency(self.symbol))
         self.trigger = self.kind == 'trigger'
 
     async def pending(self) -> tuple[list[str], bool]:
@@ -28,7 +28,11 @@ class NativeCancel(CancelAll):
     async def send(self) -> str:
         # cancel-all-orders has product scope. These endpoints bind a symbol.
         path = 'cancel-plan-order' if self.trigger else 'batch-cancel-orders'
-        payload: Row = {'symbol': self.symbol, 'productType': PRODUCT, 'marginCoin': 'USDT'}
+        payload: Row = {
+            'symbol': self.symbol,
+            'productType': product_type(self.symbol),
+            'marginCoin': currency(self.symbol),
+        }
         if self.trigger:
             payload['planType'] = 'normal_plan'
         status, raw = await Call(PREFIX + 'order/' + path, method='POST', payload=payload).send(

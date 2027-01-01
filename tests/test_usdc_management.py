@@ -7,6 +7,7 @@ import pytest
 
 from tests import test_amend_batch as amend
 from tests import test_binance_submit as bn
+from tests import test_bitget as bg
 from tests import test_bybit as by
 from tests import test_cancel_all as cancel
 from tests import test_close_position as close
@@ -149,6 +150,13 @@ def test_binance_scoped_management(
     assert len(api.calls) == 1
 
 
+def perp(steps: list[object]) -> list[object]:
+    # Update values only. Bitget names its minimum notional minTradeUSDT on both books.
+    return json.loads(
+        json.dumps(steps).replace('"BTCUSDT"', '"BTCPERP"').replace('"USDT"', '"USDC"')
+    )
+
+
 def bybit_cases() -> dict[str, tuple[str, list[object]]]:
     info = by.page(by.PRODUCT)
     prices = [info, by.page(by.TICKER)]
@@ -225,7 +233,7 @@ def test_bybit_ambiguous_write(
     capsys.readouterr()
     api.login()
     api.reply(
-        *json.loads(json.dumps(steps).replace('BTCUSDT', 'BTCPERP').replace('USDT', 'USDC')),
+        *perp(steps),
         TimeoutError(),
     )
     assert run(cmd) == 6
@@ -251,3 +259,123 @@ def test_bybit_scoped_stop(
     assert json.loads(capsys.readouterr().out)['product'] == 'usdc_perpetual'
     assert api.params()['orderFilter'] == ['StopOrder']
     assert api.params()['symbol'] == ['BTCPERP']
+
+
+def bitget_cases() -> dict[str, tuple[str, list[object]]]:
+    info = bg.reply([bg.PRODUCT])
+    prices = [info, bg.reply([bg.TICKER])]
+    preflight = [*prices, bg.reply(bg.KEY), bg.reply(bg.ACCOUNT)]
+    positions = bg.reply([bg.POS])
+    plan = bg.reply({'entrustedList': [bg.PLAN]})
+    trade = '--venue bitget trade '
+    trigger_prices = trigger.quotes('bitget')
+    trailing_prices = trail.quotes('bitget')
+    return {
+        'batch': (bg.BATCH, preflight),
+        'amend': (bg.AMEND, [*preflight, bg.reply(bg.ORDER)]),
+        'cancel-many': (
+            trade + 'cancel-order --symbol BTCUSDT --order-ids 123 456',
+            [*preflight, bg.reply(bg.ORDER), bg.reply(bg.ORDER | {'orderId': '456'})],
+        ),
+        'protect': (bg.STOP, [*preflight, positions]),
+        'amend-stop': (
+            bg.STOP.replace('place-algo', 'amend-algo') + ' --algo-id 123',
+            [*preflight, positions, plan],
+        ),
+        'cancel-stop': (
+            trade + 'cancel-algo-order --symbol BTCUSDT --algo-id 123',
+            [*preflight, plan],
+        ),
+        'trigger': (
+            trigger.command('bitget'),
+            trigger_prices + trigger.prepare('bitget', close=False) + trigger_prices,
+        ),
+        'trailing': (
+            trail.command('bitget'),
+            trailing_prices + trail.prepare('bitget') + trailing_prices,
+        ),
+        'close': (
+            close.command('bitget'),
+            [info, bg.reply(bg.KEY), bg.reply(bg.ACCOUNT), positions],
+        ),
+        'cancel-all': (
+            cancel.command('bitget', 'ordinary'),
+            [info, cancel.snapshot('bitget', 'ordinary')],
+        ),
+        'cancel-trigger': (
+            cancel.command('bitget', 'trigger'),
+            [info, cancel.snapshot('bitget', 'trigger')],
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ('action', 'route'),
+    [
+        ('batch', 'batch-place-order'),
+        ('amend', 'modify-order'),
+        ('cancel-many', 'batch-cancel-orders'),
+        ('protect', 'place-tpsl-order'),
+        ('amend-stop', 'modify-tpsl-order'),
+        ('cancel-stop', 'cancel-plan-order'),
+        ('trigger', 'place-plan-order'),
+        ('trailing', 'place-tpsl-order'),
+        ('close', 'close-positions'),
+        ('cancel-all', 'batch-cancel-orders'),
+        ('cancel-trigger', 'cancel-plan-order'),
+    ],
+)
+def test_bitget_ambiguous_write(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], action: str, route: str
+) -> None:
+    api = Wire(monkeypatch, 'bitget', HOSTS['bitget'])
+    raw, steps = bitget_cases()[action]
+    cmd = P + raw.replace('BTCUSDT', 'BTCPERP')
+    assert run(cmd, '') == 0
+    assert not api.calls
+    capsys.readouterr()
+    api.login()
+    api.reply(
+        *perp(steps),
+        TimeoutError(),
+    )
+    assert run(cmd) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'unknown'
+    assert result['product'] == 'usdc_perpetual'
+    assert 'vt --venue bitget --product usdc_perpetual ' in str(result)
+    assert 'vt --venue bitget trade' not in str(result)
+    assert 'USDT' not in str(api.calls)
+    assert [urlsplit(u).path for m, u, _, _ in api.calls if m != 'GET'] == [
+        '/api/v2/mix/order/' + route
+    ]
+    assert not api.queue
+    assert api.body()['productType'] == 'USDC-FUTURES'
+    assert api.body()['symbol'] == 'BTCPERP'
+    if action in ('close', 'amend'):
+        assert 'marginCoin' not in api.body()
+    else:
+        assert api.body()['marginCoin'] == 'USDC'
+    if action == 'amend':
+        assert '--client-id ' + str(api.body()['newClientOid']) in str(result)
+
+
+@pytest.mark.parametrize(
+    'info',
+    [
+        bg.ACCOUNT,
+        bg.ACCOUNT | {'marginCoin': 'USDC', 'productType': 'USDT-FUTURES'},
+        bg.ACCOUNT | {'marginCoin': 'USDC', 'symbol': 'ETHPERP'},
+    ],
+)
+def test_bitget_wrong_account(monkeypatch: pytest.MonkeyPatch, info: object) -> None:
+    api = Wire(monkeypatch, 'bitget', HOSTS['bitget'])
+    api.login()
+    cmd, steps = bitget_cases()['close']
+    api.reply(
+        *perp(steps[:2]),
+        bg.reply(info),
+    )
+    assert run(P + cmd.replace('BTCUSDT', 'BTCPERP')) == 1
+    assert all(m == 'GET' for m, _, _, _ in api.calls)
+    assert api.params()['marginCoin'] == ['USDC']

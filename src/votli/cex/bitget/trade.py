@@ -166,10 +166,8 @@ class BitgetOrders(Orders):
         self.api = Client(currency(self.symbol))
         if (await read.permissions(self.api))['canTrade'] is not True:
             raise ValueError('Bitget order permission unavailable')
-        account = row(
-            await self.api.get('account/account', symbol=self.symbol, marginCoin=self.api.settle)
-        )
-        if account.get('posMode') != self.mode or account.get('marginCoin') != self.api.settle:
+        account = await read.config(self.api, self.symbol)
+        if account.get('posMode') != self.mode:
             raise UnsupportedError('Bitget position mode mismatch', capability='position_mode')
         if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceAlgoOrder)):
             expected = 'crossed' if req.margin_mode == 'cross' else 'isolated'
