@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.uniswap import client, quote, swap
+from votli.exchanges.uniswap import client, orders, quote, swap
 from votli.products.native import Native
 
 
@@ -48,6 +48,7 @@ class Trade(Module):
     _registry = OPERATIONS
     create_swap = Operation(swap.CreateSwap)
     get_swap = Operation(swap.GetSwap)
+    get_order = Operation(orders.GetOrder)
 
 
 class Uniswap(Native):
@@ -64,6 +65,7 @@ class Uniswap(Native):
                 swap.CheckApproval,
                 swap.CreateSwap,
                 swap.GetSwap,
+                orders.GetOrder,
             }
         ),
         public_reads=frozenset(),
@@ -76,16 +78,12 @@ class Uniswap(Native):
         self.trade = Trade(self)
 
     async def _read(self, req: m.Request) -> Row:
-        if isinstance(req, quote.GetSupportedChains):
-            return await quote.chains()
-        if isinstance(req, quote.GetTokens):
-            return await quote.tokens(req)
         if isinstance(req, swap.CheckApproval):
             return await swap.approval(req)
+        if isinstance(req, orders.GetOrder):
+            return await orders.get_order(req)
         if isinstance(req, swap.GetSwap):
             return await swap.status(req)
         if isinstance(req, swap.CreateSwap):
             return await swap.build(req)
-        if isinstance(req, quote.GetQuote):
-            return await quote.get_quote(req)
-        raise ValueError('Unexpected Uniswap operation')
+        return await quote.read(req)

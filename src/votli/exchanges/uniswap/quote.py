@@ -257,3 +257,13 @@ async def get_quote(req: GetQuote) -> Row:
         'requestId': raw['requestId'],
         'submitted': False,
     }
+
+
+async def read(req: m.Request) -> Row:
+    if isinstance(req, GetSupportedChains):
+        return await chains()
+    if isinstance(req, GetTokens):
+        return await tokens(req)
+    if isinstance(req, GetQuote):
+        return await get_quote(req)
+    raise ValueError('Unexpected Uniswap market query')

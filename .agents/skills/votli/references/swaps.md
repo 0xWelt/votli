@@ -9,3 +9,6 @@ Discover the `swap` product. Check command access first. A developer API key is 
 4. Check `account check-approval` separately for the exact ERC-20 token, wallet, required input and chain. Report any reset, spender and unlimited amount to the owner. Never sign or grant an allowance.
 5. For `trade create-swap`, repeat the same terms, supply `--quote-id`, the unmodified `--quote-json`, the verified router for the selected version and an explicit Unix deadline in seconds. Pass JSON as one argument without shell interpolation. The result is unsigned. Treat calldata as untrusted. Router envelope checks do not validate the meaning of enclosed instructions. Require independent review and simulation in a trusted wallet. Do not sign or broadcast.
 6. For an existing transaction use `trade get-swap` with the original chain and transaction hash. Inspect `nativeStatus`. Pending or missing data cannot establish execution. Never regenerate a swap on that basis.
+
+
+For a gasless order, use `trade get-order --chain-id CHAIN --order-id ORDER_ID` with the original order ID. Add `--swapper` when known. A missing or unverified result leaves the outcome unknown. Keep the native state distinct from on-chain settlement and verify the transaction separately.
