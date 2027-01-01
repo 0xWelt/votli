@@ -32,7 +32,7 @@ INTERVALS = {
 
 
 def normalize(symbol: str) -> str:
-    if not re.fullmatch(r'[A-Z0-9]{1,32}-USDT', symbol):
+    if not re.fullmatch(r'[A-Z0-9\u3400-\u4dbf\u4e00-\u9fff]{1,32}-USDT', symbol):
         raise ValueError('Expected an HTX USDT perpetual')
     return symbol
 

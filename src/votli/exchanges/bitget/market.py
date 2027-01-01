@@ -17,7 +17,8 @@ from votli.products.market.prints import report, trade
 
 def normalize(symbol: str, *, settle: str = 'USDT') -> str:
     suffix = 'PERP' if settle == 'USDC' else 'USDT'
-    if not re.fullmatch('[A-Z0-9]{1,32}' + suffix, symbol):
+    base = r'[A-Z0-9\u3400-\u4dbf\u4e00-\u9fff]' if settle == 'USDT' else '[A-Z0-9]'
+    if not re.fullmatch(base + '{1,32}' + suffix, symbol):
         raise ValueError('Expected a native Bitget symbol for this settlement currency')
     return symbol
 

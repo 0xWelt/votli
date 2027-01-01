@@ -3,6 +3,7 @@
 import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from votli.core import models as m
 from votli.core.rest import decimal_string, fields, recent_limit, row, rows, text
@@ -66,7 +67,7 @@ def order_id(data: Row) -> str:
 
 async def positions(api: Client, symbol: str, *, one_way: bool = False) -> list[Row]:
     if one_way:
-        data = scoped(row(await api.get('positions/' + symbol)), symbol)
+        data = scoped(row(await api.get('positions/' + quote(symbol, safe=''))), symbol)
         if data.get('mode') != 'single':
             raise ValueError('Gate position mode mismatch')
         if api.prefix == DELIVERY:
@@ -75,7 +76,10 @@ async def positions(api: Client, symbol: str, *, one_way: bool = False) -> list[
                 raise ValueError('Gate delivery margin setting is ambiguous')
             data = data | {'pos_margin_mode': margin}
         return [data]
-    return [scoped(item, symbol) for item in rows(await api.get('dual_comp/positions/' + symbol))]
+    return [
+        scoped(item, symbol)
+        for item in rows(await api.get('dual_comp/positions/' + quote(symbol, safe='')))
+    ]
 
 
 async def detail(

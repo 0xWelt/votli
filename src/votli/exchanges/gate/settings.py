@@ -1,6 +1,7 @@
 """Native gate account configuration, independent of order submission."""
 
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from votli.core.rest import Call, one, row, rows
 from votli.core.values import positive
@@ -48,7 +49,9 @@ class NativeSettings(Settings):
         if not req.one_way:
             params['dual_side'] = expected
         status, raw = await Call(
-            PREFIX + prefix + 'positions/' + req.symbol + '/margin', params, method='POST'
+            PREFIX + prefix + 'positions/' + quote(req.symbol, safe='') + '/margin',
+            params,
+            method='POST',
         ).send(ORIGIN, self.api.sign)
         if status == 200:
             items = rows(raw) if isinstance(raw, list) else [row(raw)]
@@ -85,7 +88,7 @@ class NativeSettings(Settings):
 
     async def set_leverage(self, req: dm.SetLeverage, _target: Row) -> Ack:
         # Use the mode-specific endpoint. The older leverage=0 API may switch modes.
-        path = PREFIX + 'positions/' + req.symbol + '/set_leverage'
+        path = PREFIX + 'positions/' + quote(req.symbol, safe='') + '/set_leverage'
         params: Row = {'leverage': leverage(req.leverage), 'margin_mode': req.margin_mode}
         status, raw = await Call(path, params, method='POST').send(ORIGIN, self.api.sign)
         if status == 200:
