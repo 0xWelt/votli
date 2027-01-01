@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
-from votli.exchanges.bybit import market, read
+from votli.exchanges.bybit import market, precheck, read
 from votli.exchanges.bybit.client import ORIGIN, Client, category
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
@@ -217,32 +217,44 @@ class BybitOrders(Orders[dm.WriteRequest | dm.AmendBatchOrders | dm.PlaceBatchAl
             expected = 'ISOLATED_MARGIN' if req.margin_mode == 'isolated' else 'REGULAR_MARGIN'
             if config.get('marginMode') != expected:
                 raise UnsupportedError('Margin mode mismatch', capability='margin_mode')
-            positions = await read.positions(self.api, self.symbol)
-            match = one(
-                [
-                    i
-                    for i in positions
-                    if type(i.get('positionIdx')) is int and i.get('positionIdx') == index(req)
-                ]
-            )
-            if match.get('positionStatus') != 'Normal':
-                raise ValueError('Position status unavailable')
-            if req.action in ('open', 'batch'):
-                if (
-                    req.one_way
-                    and number(match.get('size'))
-                    and match.get('side') != ('Buy' if req.position_side == 'long' else 'Sell')
-                ):
-                    raise ValueError('Opposite Bybit net position')
-                if match.get('isReduceOnly') is not False:
-                    raise ValueError('No new exposure permitted')
-            elif match.get('side') != ('Buy' if req.position_side == 'long' else 'Sell') or sum(
-                positive(item.quantity) for item in self.items
-            ) > positive(match.get('size')):
-                raise ValueError('Position side or quantity mismatch')
+            await self.check_position(req)
         await self.check_existing()
         if isinstance(req, dm.PlaceBatchAlgoOrders):
             await self.check()
+
+    async def check_position(self, req: dm.Directional) -> None:
+        positions = await read.positions(self.api, self.symbol)
+        match = one(
+            [
+                i
+                for i in positions
+                if type(i.get('positionIdx')) is int and i.get('positionIdx') == index(req)
+            ]
+        )
+        if match.get('positionStatus') != 'Normal':
+            raise ValueError('Position status unavailable')
+        if isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders, dm.PlaceLadder)) and req.action in (
+            'open',
+            'batch',
+        ):
+            if (
+                req.one_way
+                and number(match.get('size'))
+                and match.get('side') != ('Buy' if req.position_side == 'long' else 'Sell')
+            ):
+                raise ValueError('Opposite Bybit net position')
+            if match.get('isReduceOnly') is not False:
+                raise ValueError('No new exposure permitted')
+        elif match.get('side') != ('Buy' if req.position_side == 'long' else 'Sell') or sum(
+            positive(item.quantity) for item in self.items
+        ) > positive(match.get('size')):
+            raise ValueError('Position side or quantity mismatch')
+
+    async def estimate(self, req: dm.PlaceOrder) -> Row:
+        await self.check()
+        self.api, mode = await precheck.account(category(self.symbol), req.margin_mode)
+        await self.check_position(req)
+        return await precheck.rates(self.api, mode, row(self.call.payload))
 
     async def check_existing(self) -> None:
         req = self.req

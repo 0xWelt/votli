@@ -193,7 +193,7 @@ class Sized(PositionedWrite):
 
 class Directional(Sized):
     position_side: Literal['long', 'short']
-    margin_mode: Literal['cross', 'isolated', 'native']
+    margin_mode: Literal['cross', 'isolated', 'native', 'portfolio']
 
 
 class Single(Directional):

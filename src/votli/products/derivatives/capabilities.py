@@ -25,6 +25,7 @@ class DerivativeCapabilities(OrderFeatures):
     order_history_retention_days: int | None = Field(default=None, gt=0)
     explicit_unit: bool = Field(default=False, exclude=True)
     order_margin_modes: tuple[str, ...] = ('cross', 'isolated')
+    precheck_margin_modes: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     balance_asset_required: bool = False
     catalog_base_required: bool = False
     entry_leverage_required: bool = False
@@ -178,6 +179,8 @@ class DerivativeCapabilities(OrderFeatures):
         if name == 'margin_mode' and issubclass(
             model, (dm.Directional, dm.ClosePosition, dm.PlaceTrailingStop)
         ):
+            if model is dm.PlaceOrder and self.precheck_margin_modes:
+                return tuple(dict.fromkeys((*self.order_margin_modes, *self.precheck_margin_modes)))
             return self.order_margin_modes
         return {
             (dm.GetLongShortRatio, 'period'): self.long_short_periods,
@@ -218,6 +221,11 @@ class DerivativeCapabilities(OrderFeatures):
             )
         )
 
+    def _margin_modes(self, request: m.Request) -> tuple[str, ...]:
+        if isinstance(request, dm.PlaceOrder) and request.precheck and self.precheck_margin_modes:
+            return self.precheck_margin_modes
+        return self.order_margin_modes
+
     def _check_scope(self, request: m.Request) -> None:
         if isinstance(request, dm.GetLongShortRatio):
             require_feature(request.limit <= self.long_short_limit, 'long_short_limit')
@@ -251,7 +259,7 @@ class DerivativeCapabilities(OrderFeatures):
                 self.order_history_retention_days,
             )
         if isinstance(request, (dm.Directional, dm.PlaceTrailingStop, dm.ClosePosition)):
-            require_feature(request.margin_mode in self.order_margin_modes, 'margin_mode')
+            require_feature(request.margin_mode in self._margin_modes(request), 'margin_mode')
         if (
             isinstance(request, m.GetInstruments)
             and self.catalog_base_required

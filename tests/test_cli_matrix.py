@@ -102,7 +102,11 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
             if issubclass(model, dm.PositionedWrite):
                 assert params['position_mode'].metavar == choices(*metadata['positionModes'])
             if issubclass(model, (dm.Directional, dm.ClosePosition, dm.PlaceTrailingStop)):
-                assert params['margin_mode'].metavar == choices(*metadata['orderMarginModes'])
+                modes = list(metadata['orderMarginModes'])
+                modes.extend(
+                    metadata.get('precheckMarginModes', []) if model is dm.PlaceOrder else []
+                )
+                assert params['margin_mode'].metavar == choices(*dict.fromkeys(modes))
             if 'time_in_force' in flags:
                 policy = 'batchTimeInForce' if name == 'place_batch_orders' else 'timeInForce'
                 assert params['time_in_force'].metavar == choices(*metadata[policy])
