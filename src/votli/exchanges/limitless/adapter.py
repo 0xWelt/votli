@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.limitless import approval, client, market, order, read, trade
+from votli.exchanges.limitless import approval, client, history, market, order, read, trade
 from votli.products import prediction
 
 
@@ -64,6 +64,7 @@ class Market(Module['Limitless']):
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
+    get_price_history = Operation(history.GetPriceHistory)
     get_resolution = Operation(prediction.GetResolution)
 
 
@@ -111,6 +112,8 @@ class Limitless(prediction.Prediction):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, history.GetPriceHistory):
+            return await history.prices(req)
         if isinstance(req, (approval.GetBalance, approval.CheckApproval)):
             return await approval.inspect(req)
         if isinstance(
