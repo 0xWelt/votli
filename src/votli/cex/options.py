@@ -155,6 +155,7 @@ class NativeLimits(TypedDict, total=False):
     amend_batch_limit: int
     batch_limit: int
     cancel_limit: int
+    cancel_all_kinds: tuple[m.CancelKind, ...]
 
 
 def capabilities(
