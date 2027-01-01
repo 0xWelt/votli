@@ -175,3 +175,90 @@ def test_filters(api: Wire) -> None:
     assert run(MARKET + 'get-instruments', '') != 0
     assert run(MARKET + 'get-instruments', '') != 0
     assert len(api.calls) == 2
+
+
+HISTORY = MARKET + 'get-price-history' + KEY
+PRICES = {
+    'marketStatus': 'FUNDED',
+    'title': DATA['title'],
+    'prices': [{'timestamp': str(EXPIRY - 1000), 'price': 0.61}],
+}
+
+
+def test_lookback_and_terminal(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    points = [{'timestamp': str(EXPIRY - i * 1000), 'price': 0.625} for i in range(97)]
+    api.reply(DATA, PRICES | {'prices': points})
+    assert run(HISTORY, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['lookbackSeconds'] == 86400
+    assert result['timestampUnit'] == 'ms'
+    assert result['outcome'] == YES
+    assert result['history'][0] == {'p': '0.625', 't': EXPIRY}
+    assert result['count'] == 97
+    assert api.params() == {'interval': ['1d']}
+    assert '/markets/' + SYMBOL + '/historical-price?' in api.calls[1][1]
+
+
+def test_month_lookback(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(DATA, PRICES | {'prices': []})
+    assert run(HISTORY + ' --interval 1m', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['lookbackSeconds'] == 30 * 86400
+    assert not result['history']
+    assert api.params() == {'interval': ['1m']}
+
+
+def test_native_amm_history(api: Wire) -> None:
+    api.reply(AMM, PRICES)
+
+    async def read() -> None:
+        async with create_exchange('limitless', product='prediction') as venue:
+            result = await venue.market.get_price_history(symbol=SYMBOL, interval='all')
+            assert result.final['outcome'] == 'yes'
+            assert result.final['priceUnit'] == 'probability'
+            assert result.final['lookbackSeconds'] is None
+            assert '0.5' in str(result.final['warning'])
+
+    asyncio.run(read())
+
+
+def test_payout_point(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(
+        DATA | {'status': 'RESOLVED'},
+        PRICES
+        | {'marketStatus': 'RESOLVED', 'prices': [{'timestamp': str(EXPIRY + 1000), 'price': 0}]},
+    )
+    assert run(HISTORY, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert 'payout' in result['warning']
+    assert result['history'][0]['p'] == '0'
+
+
+@pytest.mark.parametrize(
+    'data',
+    [
+        [PRICES],
+        PRICES | {'title': 'other'},
+        PRICES | {'marketStatus': 'LOCKED'},
+        PRICES | {'prices': PRICES['prices'] * 2},
+        *[
+            PRICES | {'prices': [{'timestamp': str(EXPIRY), 'price': 0.5} | change]}
+            for change in (
+                {'price': 1.1},
+                {'price': False},
+                {'price': '0.61'},
+                {'timestamp': EXPIRY},
+                {'timestamp': '12'},
+            )
+        ],
+    ],
+)
+def test_wrong_price_series(api: Wire, data: object) -> None:
+    api.reply(DATA, data)
+    assert run(HISTORY, '') == 1
+
+
+def test_series_alias_does_not_select_another_history(api: Wire) -> None:
+    api.reply(DATA | {'slug': SERIES})
+    assert run(HISTORY, '') == 1
+    assert len(api.calls) == 1
