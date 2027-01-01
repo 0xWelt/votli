@@ -3,11 +3,11 @@
 import time
 from typing import TYPE_CHECKING
 
-from votli.core.rest import rows
-from votli.core.values import Row, epoch_ms
+from votli.core.rest import rows, text
+from votli.core.values import Row, epoch_ms, number
 from votli.exchanges.hyperliquid import market
 from votli.exchanges.hyperliquid.client import info
-from votli.products.market import candles
+from votli.products.market import candles, funding
 
 
 if TYPE_CHECKING:
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 CANDLE_LIMIT = 5000
+FUNDING_PAGE = 500
 HOUR = 3_600_000
 DAY = 24 * HOUR
 # The exchange's 1M bucket spans 30 days and is distinct from 1m.
@@ -78,4 +79,45 @@ async def snapshot(req: m.GetCandles, *, cash: bool) -> Row:
         'includesOpenCandle': any(not i['intervalElapsed'] for i in data),
         'missingIntervals': (now // width - start // width + 1) - len(data),
         'retentionLimit': CANDLE_LIMIT,
+    }
+
+
+async def rates(req: m.GetFundingRateHistory) -> Row:
+    spec = await instrument(req.symbol, cash=False)
+    now = time.time_ns() // 1_000_000
+    # Include one earlier hour in case this hour has not settled yet.
+    start = (now // HOUR - req.limit) * HOUR
+    cursor = start
+    data: list[Row] = []
+    previous = start // HOUR - 1
+    while cursor <= now:
+        page = rows(await info('fundingHistory', coin=spec.symbol, startTime=cursor, endTime=now))
+        if len(page) > FUNDING_PAGE:
+            raise ValueError('Unexpected Hyperliquid funding page size')
+        for item in page:
+            stamp = epoch_ms(item.get('time'))
+            if (
+                item.get('coin') != req.symbol
+                or not cursor <= stamp <= now
+                or stamp // HOUR <= previous
+            ):
+                raise ValueError('Unexpected or repeated hourly settlement')
+            premium = text(item.get('premium'))
+            number(premium.removeprefix('-'))
+            data.append(
+                funding.entry(item.get('fundingRate'), stamp, 'fundingRate') | {'premium': premium}
+            )
+            previous = stamp // HOUR
+            cursor = stamp + 1
+        if len(page) < FUNDING_PAGE:
+            break
+    selected = data[-req.limit :]
+    span = previous - epoch_ms(selected[0]['fundingTime']) // HOUR + 1 if selected else 0
+    return funding.report(req, selected) | {
+        'source': 'fundingHistory',
+        'assetId': spec.asset_id,
+        'intervalMs': HOUR,
+        'startMs': start,
+        'endMs': now + 1,
+        'missingIntervals': max(span, req.limit) - len(selected),
     }

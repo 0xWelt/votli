@@ -7,6 +7,8 @@ Use mainnet [info](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developer
 
 For [candleSnapshot](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint), resolve the native coin and pair first. Both endpoints can include their time buckets. Only the latest 5,000 candles are available. Preserve `t` and `T` in milliseconds. The observed `1M` bucket spans 30 days. Elapsed wall time alone cannot confirm finality.
 
+Keep public [fundingHistory](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from wallet funding. Settlements are [hourly](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/funding), with inclusive query bounds and timestamps that may fall just after the hour. A full page can omit the latest settlement.
+
 Read [asset IDs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids) before using the numeric order asset. Check [tick and lot rules](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/tick-and-lot-size) independently. Never derive a constant tick from the current quote.
 
 Use the trading address as `user`. Keep [margin summaries](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from spot balances, especially in unified or portfolio accounts. An order lookup can return `unknownOid`. Never retry a submission on this basis. The user fill window spans products.
