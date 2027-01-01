@@ -19,7 +19,7 @@ Set `--product prediction`. Check capabilities and help before each operation. V
 - Match `market get-order-book`, `market get-ticker` and `market get-price-history` to the same outcome. Verify scale, time units, subscription and freshness. Never infer a live price from a halt, delayed feed, previous close or last trade. When `priceBasis` is YES, both sides quote YES. Never synthesize the opposite book.
 - If supported, check `account get-trading-rules` for account eligibility, contract, tick, minimum and time in force. An unavailable public check grants no permission for a private read. Only the owner supplies a session credential at login. Use the selected account. Brokerage cash covers the whole account.
 - Confirm size units, price bounds and self-trade behavior. A market buy can spend quote currency without a price cap. Verify existing exposure on both sides. An opposite purchase may automatically offset or reverse a position.
-- Verify the signer, funding wallet, signature type, spender and operator. A `publicRpc` check exposes an address to the node and requires permission. For a Safe, match its owner and funding address. Confirm existing approvals. Never grant them, switch wallet mode or sign for the user. Check unsigned terms such as expiry and post-only too.
+- Verify the signer, funding wallet, signature type, spender and operator. Obtain permission before `account check-approval` sends an address to a public API or RPC node. Check the chain and block or cached timestamp. An operator flag and an allowance are separate. For a Safe, match its owner and funding address. Confirm existing approvals. Never grant them, switch wallet mode or sign for the user. Check unsigned terms such as expiry and post-only too.
 
 ## Reconcile
 

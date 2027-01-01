@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.polymarket import client, data, market, order, prices, read, trade
+from votli.exchanges.polymarket import approval, client, data, market, order, prices, read, trade
 from votli.products import prediction
 
 
@@ -65,6 +65,7 @@ class Account(Module):
     get_positions = Operation(data.GetPositions)
     get_permissions = Operation(read.GetPermissions)
     get_balance = Operation(read.GetBalance)
+    check_approval = Operation(approval.CheckApproval)
 
 
 class Trade(Module):
@@ -84,7 +85,8 @@ class Polymarket(prediction.Prediction):
     operations = OPERATIONS
     capabilities = Features(
         operations=frozenset(v for group in OPERATIONS.values() for v in group.values()),
-        public_reads=frozenset(OPERATIONS['market'].values()) | {data.GetPositions},
+        public_reads=frozenset(OPERATIONS['market'].values())
+        | {data.GetPositions, approval.CheckApproval},
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -104,6 +106,8 @@ class Polymarket(prediction.Prediction):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, approval.CheckApproval):
+            return await approval.inspect(req)
         if isinstance(req, m.GetOpenInterest):
             return await data.interest(req)
         if isinstance(req, prices.GetPriceHistory):
