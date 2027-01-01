@@ -144,7 +144,7 @@ async def prepare(req: PlaceOrder | CancelOrder, *, cash: bool) -> Row:
         raise ValueError('Select the exact USDT symbol')
     data = params(req, cash=cash) if isinstance(req, PlaceOrder) else req.params()
     if req.check or req.submit:
-        spec = await market.instrument(symbol, cash=cash)
+        spec = await market.trading_instrument(symbol, cash=cash)
         if isinstance(req, PlaceOrder):
             validate(spec, req, data)
     client = data.get('newClientOrderId') or data.get('origClientOrderId')

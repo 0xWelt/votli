@@ -80,7 +80,7 @@ class GetFillHistory(Page):
 
 
 async def fetch(req: Page, endpoint: str, *, cash: bool) -> list[Row]:
-    await market.instrument(req.symbol, cash=cash)
+    await market.trading_instrument(req.symbol, cash=cash)
     data = rows(await private(req, endpoint, cash=cash, **req.params()))
     if len(data) > req.limit:
         raise ValueError('Oversized Aster history page')

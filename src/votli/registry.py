@@ -75,6 +75,7 @@ _ENTRIES = (
     ('usdc_perpetual', 'hyperliquid.adapter.Hyperliquid'),
     ('spot', 'hyperliquid.adapter.HyperliquidSpot'),
     ('usdt_perpetual', 'aster.adapter.Aster'),
+    ('usdc_perpetual', 'aster.adapter.AsterUSDC'),
     ('spot', 'aster.adapter.AsterSpot'),
     ('usdc_perpetual', 'dydx.adapter.Dydx'),
     ('swap', 'uniswap.adapter.Uniswap'),
@@ -175,7 +176,9 @@ def create_exchange(name: Literal['dydx'], *, product: Literal['usdc_perpetual']
 
 @overload
 def create_exchange(
-    name: Literal['aster'], *, product: Literal['spot', 'usdt_perpetual'] = 'usdt_perpetual'
+    name: Literal['aster'],
+    *,
+    product: Literal['spot', 'usdt_perpetual', 'usdc_perpetual'] = 'usdt_perpetual',
 ) -> Aster: ...
 
 

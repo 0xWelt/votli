@@ -232,7 +232,7 @@ async def read(req: Auth, *, cash: bool) -> Row:
         return {'positionMode': 'hedge' if dual else 'one-way', 'scope': 'account'}
     if not isinstance(req, (GetOrder, GetPositions, GetOpenOrders, GetFills, GetFeeRates)):
         raise TypeError('Unexpected private query')
-    spec = await market.instrument(req.symbol, cash=cash)
+    spec = await market.trading_instrument(req.symbol, cash=cash)
     if isinstance(req, GetFeeRates):
         fee = market.match(
             await private(req, 'commissionRate', cash=cash, symbol=req.symbol), req.symbol

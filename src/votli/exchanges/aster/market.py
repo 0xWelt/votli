@@ -66,23 +66,27 @@ def token(name: object) -> str:
     return raw
 
 
-def eligible(item: Row, *, cash: bool) -> bool:
+PERPETUALS = {'usdt_perpetual': 'USDT', 'usdc_perpetual': 'USDC'}
+
+
+def eligible(item: Row, *, product: str) -> bool:
     if item.get('status') != 'TRADING':
         return False
-    if cash:
+    if product == 'spot':
         return 'contractType' not in item and 'marginAsset' not in item
     return (
         item.get('contractType') == 'PERPETUAL'
-        and item.get('quoteAsset') == 'USDT'
-        and item.get('marginAsset') == 'USDT'
+        and product in PERPETUALS
+        and item.get('quoteAsset') == item.get('marginAsset') == PERPETUALS[product]
     )
 
 
-def parse(item: Row, *, cash: bool) -> Instrument:
+def parse(item: Row, *, product: str) -> Instrument:
+    cash = product == 'spot'
     name = token(item.get('symbol'))
     base = token(item.get('baseAsset'))
     quote = token(item.get('quoteAsset'))
-    if name != base + quote or base == quote or not eligible(item, cash=cash):
+    if name != base + quote or base == quote or not eligible(item, product=product):
         raise ValueError('Wrong native pair or contract')
     rules = rows(item.get('filters'))
     indexed = {text(i.get('filterType')): i for i in rules}
@@ -106,11 +110,11 @@ def parse(item: Row, *, cash: bool) -> Instrument:
                 raise ValueError('Conflicting maximum notional')
             ceiling = maximum
     spec = Instrument(
-        product='spot' if cash else 'usdt_perpetual',
+        product=product,
         symbol=name,
         base=base,
         quote=quote,
-        settle=None if cash else 'USDT',
+        settle=None if cash else quote,
         price_tick=positive(price.get('tickSize')),
         price_min=positive(price.get('minPrice')),
         price_max=positive(price.get('maxPrice')),
@@ -135,20 +139,25 @@ def parse(item: Row, *, cash: bool) -> Instrument:
     return spec
 
 
-async def universe(*, cash: bool) -> tuple[list[Row], int, int]:
-    catalog = row(await public('exchangeInfo', cash=cash))
+async def universe(*, product: str) -> tuple[list[Row], int, int]:
+    catalog = row(await public('exchangeInfo', cash=product == 'spot'))
     source = rows(catalog.get('symbols'))
-    items = [item for item in source if eligible(item, cash=cash)]
+    items = [item for item in source if eligible(item, product=product)]
     unavailable = sum(item.get('status') != 'TRADING' for item in source)
     if len({token(v.get('symbol')) for v in items}) != len(items):
         raise ValueError('Ambiguous Aster symbol')
     return items, unavailable, len(source) - len(items) - unavailable
 
 
-async def instrument(symbol: str, *, cash: bool) -> Instrument:
+async def instrument(symbol: str, *, product: str) -> Instrument:
     token(symbol)
-    items, _, _ = await universe(cash=cash)
-    return parse(one([item for item in items if item['symbol'] == symbol]), cash=cash)
+    items, _, _ = await universe(product=product)
+    return parse(one([item for item in items if item['symbol'] == symbol]), product=product)
+
+
+async def trading_instrument(symbol: str, *, cash: bool) -> Instrument:
+    """Private routes use the original cash or USDT contract scope."""
+    return await instrument(symbol, product='spot' if cash else 'usdt_perpetual')
 
 
 def match(data: object, symbol: str) -> Row:

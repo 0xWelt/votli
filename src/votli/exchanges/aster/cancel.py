@@ -39,7 +39,7 @@ async def prepare(req: Request, *, cash: bool) -> Row:
     if not cash and not req.symbol.endswith('USDT'):
         raise ValueError('Expected an exact USDT contract')
     if req.check or req.submit:
-        await market.instrument(req.symbol, cash=cash)
+        await market.trading_instrument(req.symbol, cash=cash)
     product = 'spot' if cash else 'usdt_perpetual'
     return {
         'address': req.address,

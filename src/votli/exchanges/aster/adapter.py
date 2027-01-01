@@ -1,4 +1,4 @@
-"""Aster spot and USDT perpetuals use separate V3 networks."""
+"""Aster V3 binds a public catalog and account capabilities to each product."""
 
 from typing import TYPE_CHECKING
 
@@ -33,9 +33,19 @@ if TYPE_CHECKING:
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 
-class Features(BaseFeatures):
+class MarketFeatures(BaseFeatures):
     network: str = 'mainnet'
     api_version: int = 3
+    native_unit: str = 'base'
+    book_depths: tuple[int, ...] = market.DEPTHS
+    candle_window: bool = True
+    candle_intervals: tuple[str, ...] = market.INTERVALS
+    candle_limit: int = 1500
+    funding_history_limit: int = 0
+    recent_trades_limit: int = 1000
+
+
+class Features(MarketFeatures):
     signature: str = 'external_eip712'
     nonce_unit: str = 'microsecond'
     account_scope: str = 'user_and_signer'
@@ -62,16 +72,9 @@ class Features(BaseFeatures):
     trailing_trigger_types: tuple[str, ...] = ()
     trailing_activation_required: bool = False
 
-    native_unit: str = 'base'
-    book_depths: tuple[int, ...] = market.DEPTHS
-    candle_window: bool = True
-    candle_intervals: tuple[str, ...] = market.INTERVALS
-    candle_limit: int = 1500
     bill_limit: int = bills.MAX_LIMIT
     bill_filters: tuple[str, ...] = ('symbol', 'bill_type', 'page')
     bill_page_ceiling: int | None = bills.MAX_OFFSET
-    funding_history_limit: int = 0
-    recent_trades_limit: int = 1000
 
     @computed_field
     @property
@@ -98,7 +101,7 @@ class Market(Module['Aster']):
     async def get_instrument(self, symbol: str) -> market.Instrument:
         self._exchange.capabilities.require(m.GetInstrument)
         with self._exchange.scope():
-            return await market.instrument(symbol, cash=self._exchange.cash)
+            return await market.instrument(symbol, product=self._exchange.product)
 
     get_instruments = Operation(m.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
@@ -137,7 +140,7 @@ class Trade(Module):
     cancel_all_orders = Operation(cancel.CancelAllOrders)
 
 
-CASH = frozenset(
+MARKET = frozenset(
     {
         m.GetInstrument,
         m.GetInstruments,
@@ -145,32 +148,40 @@ CASH = frozenset(
         m.GetTicker,
         m.GetRecentTrades,
         m.GetCandles,
-        read.GetBalance,
-        read.GetFeeRates,
-        bills.GetBills,
-        read.GetOrder,
-        history.GetOrderHistory,
-        read.GetOpenOrders,
-        read.GetFills,
-        history.GetFillHistory,
-        trade.PlaceOrder,
-        trade.CancelOrder,
-        cancel.CancelAllOrders,
     }
 )
-PERP = CASH | {
-    trigger.PlaceTriggerOrder,
-    trigger.PlaceTrailingStop,
-    batch.PlaceBatchOrders,
-    amend.AmendOrder,
-    amend.AmendBatchOrders,
-    read.GetPositions,
-    read.GetPositionMode,
+PERP_MARKET = MARKET | {
     m.GetFundingRate,
     m.GetFundingRateHistory,
     m.GetMarkPrice,
     m.GetIndexPrice,
 }
+CASH = MARKET | {
+    read.GetBalance,
+    read.GetFeeRates,
+    bills.GetBills,
+    read.GetOrder,
+    history.GetOrderHistory,
+    read.GetOpenOrders,
+    read.GetFills,
+    history.GetFillHistory,
+    trade.PlaceOrder,
+    trade.CancelOrder,
+    cancel.CancelAllOrders,
+}
+PERP = (
+    CASH
+    | PERP_MARKET
+    | {
+        trigger.PlaceTriggerOrder,
+        trigger.PlaceTrailingStop,
+        batch.PlaceBatchOrders,
+        amend.AmendOrder,
+        amend.AmendBatchOrders,
+        read.GetPositions,
+        read.GetPositionMode,
+    }
+)
 
 
 class Aster(Native):
@@ -178,7 +189,7 @@ class Aster(Native):
     network_scope = Network(frozenset({client.host(cash=False)}))
     product = 'usdt_perpetual'
     operations = OPERATIONS
-    capabilities = Features(
+    capabilities: MarketFeatures = Features(
         operations=PERP,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
@@ -257,9 +268,9 @@ class Aster(Native):
 
     async def _market(self, req: m.Request) -> Row:
         if isinstance(req, m.GetInstruments):
-            items, unavailable, other = await market.universe(cash=self.cash)
+            items, unavailable, other = await market.universe(product=self.product)
             data = [
-                market.parse(item, cash=self.cash).model_dump(mode='json')
+                market.parse(item, product=self.product).model_dump(mode='json')
                 for item in items
                 if (
                     not req.base
@@ -277,6 +288,15 @@ class Aster(Native):
         if isinstance(req, m.GetInstrument):
             return spec.model_dump(mode='json')
         return (await market.read(req, spec, cash=self.cash)) | {'quantityUnit': 'base'}
+
+
+class AsterUSDC(Aster):
+    product = 'usdc_perpetual'
+    capabilities = MarketFeatures(
+        operations=PERP_MARKET,
+        funding_history_window=True,
+        funding_history_limit=market.FUNDING_LIMIT,
+    )
 
 
 class AsterSpot(Aster):
