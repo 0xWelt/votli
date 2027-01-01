@@ -130,18 +130,34 @@ async def pages(
     raise ValueError('Incomplete spot archive')
 
 
+DAY = 86_400_000
+
+
+def validate_window(window: tuple[int, int] | None, retention: int | None) -> None:
+    if window is None:
+        return
+    start, end = window
+    now = time.time_ns() // 1_000_000
+    if end > now or end - start > 7 * DAY:
+        raise ValueError('Select a past spot window of at most seven days')
+    if retention and start < now - retention * DAY:
+        raise ValueError(f'Select a window within the last {retention} days')
+
+
 class History:
-    """Freeze a seven-day UTC window and require distinct, scoped rows."""
+    """Freeze a UTC window and require distinct, scoped rows."""
 
     kind: str
     selector = 'instId'
 
-    def __init__(self, symbol: str, source: str, timestamp: str) -> None:
+    def __init__(
+        self, symbol: str, source: str, timestamp: str, window: tuple[int, int] | None = None
+    ) -> None:
         self.symbol = symbol
         self.source = source
         self.timestamp = timestamp
-        self.end = time.time_ns() // 1_000_000
-        self.start = self.end - 7 * 86_400_000
+        self.now = time.time_ns() // 1_000_000
+        self.start, self.end = window or (self.now - 7 * DAY, self.now)
         self.data: dict[tuple[str, str], Row] = {}
 
     @staticmethod

@@ -229,11 +229,11 @@ class BybitSpot(Spot):
             'Only spot-category changes. Positive fees represent expenses. Confirm funding mode on the order.',
         )
 
-    async def order_history(self, symbol: str) -> Row:
-        archive = records.OrderHistory(symbol, '/v5/order/history', 'createdTime')
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
+        archive = records.OrderHistory(symbol, '/v5/order/history', 'createdTime', window)
         excluded = 0
         async for item in order_rows(
-            self.api, symbol, 'spot', 'Order', (archive.start, archive.end)
+            self.api, symbol, 'spot', 'Order', (archive.start, archive.end), as_of=archive.now
         ):
             if item.get('isLeverage') == '1':
                 excluded += 1
@@ -245,9 +245,9 @@ class BybitSpot(Spot):
             'warning': 'Margin orders excluded. ' + ORDER_WARNING,
         }
 
-    async def fill_history(self, symbol: str) -> Row:
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         path = 'execution/list'
-        archive = records.FillHistory(symbol, '/v5/' + path, 'execTime')
+        archive = records.FillHistory(symbol, '/v5/' + path, 'execTime', window)
         params: Row = {
             'category': 'spot',
             'symbol': symbol,

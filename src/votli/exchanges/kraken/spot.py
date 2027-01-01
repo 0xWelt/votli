@@ -136,15 +136,15 @@ class KrakenSpot(Spot):
     async def bills(self, asset: str) -> Row:
         return await read.bills(self.api, asset)
 
-    async def order_history(self, symbol: str) -> Row:
+    async def order_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         if symbol not in self.keys:
             await self.instrument(symbol)
-        return await read.order_history(self.api, symbol, self.keys[symbol])
+        return await read.order_history(self.api, symbol, self.keys[symbol], window)
 
-    async def fill_history(self, symbol: str) -> Row:
+    async def fill_history(self, symbol: str, window: tuple[int, int] | None) -> Row:
         if symbol not in self.keys:
             await self.instrument(symbol)
-        return await read.fill_history(self.api, symbol, self.keys[symbol])
+        return await read.fill_history(self.api, symbol, self.keys[symbol], window)
 
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         if req.symbol not in self.keys:

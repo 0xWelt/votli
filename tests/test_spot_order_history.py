@@ -193,7 +193,11 @@ def test_order_history_python(monkeypatch: pytest.MonkeyPatch) -> None:
 
     async def check() -> None:
         async with create_exchange('okx', product='spot') as exchange:
-            result = await exchange.trade.get_order_history(symbol='BTC-USDT')
+            result = await exchange.trade.get_order_history(
+                symbol='BTC-USDT', start_time=START + 2, end_time=START + 3
+            )
+            assert result.final['startMs'] == START + 2
+            assert result.final['endMs'] == START + 3
             assert result.final['count'] == 1
             assert result.final['windowField'] == 'cTime'
 
@@ -417,6 +421,7 @@ def test_htx_sliced_orders(
         ht.ok([block[-1], ht_order(1)]),
         ht.ok([]),
         ht.ok([]),
+        ht.ok([]),
         ht.ok([ht_order(102) | {'account-id': 999, 'created-at': END - 1}]),
     )
     assert run(HT_ORDERS, '') == 0
@@ -430,12 +435,16 @@ def test_htx_sliced_orders(
     assert report['data'][0]['accFillSz'] == '3.25'
     assert api.params(2)['from'] == ['2']
     assert api.params(2)['direct'] == ['next']
+    cut = END - 2 * 3_600_000
     for i, day in enumerate([0, 0, 2, 4, 6], 1):
         assert urlsplit(api.calls[i][1]).path == '/v1/order/orders'
-        assert api.params(i)['states'] == ['filled,partial-canceled,canceled']
+        assert api.params(i)['states'] == ['filled,partial-canceled']
         assert api.params(i)['size'] == ['100']
         assert api.params(i)['start-time'] == [str(START + day * DAY)]
-        assert api.params(i)['end-time'] == [str(min(END, START + (day + 2) * DAY) - 1)]
+        assert api.params(i)['end-time'] == [str(min(cut, START + (day + 2) * DAY) - 1)]
+    assert api.params()['states'] == ['filled,partial-canceled,canceled']
+    assert api.params()['start-time'] == [str(cut)]
+    assert api.params()['end-time'] == [str(END - 1)]
 
 
 @pytest.mark.parametrize(

@@ -195,8 +195,8 @@ async def history_rows(
                 yield item, stamp
 
 
-async def fill_history(api: Client, symbol: str, key: str) -> Row:
-    archive = records.FillHistory(symbol, '/0/private/TradesHistory', 'tradeTimeMs')
+async def fill_history(api: Client, symbol: str, key: str, window: tuple[int, int] | None) -> Row:
+    archive = records.FillHistory(symbol, '/0/private/TradesHistory', 'tradeTimeMs', window)
     async for item, stamp in history_rows(
         api,
         archive,
@@ -213,8 +213,8 @@ async def fill_history(api: Client, symbol: str, key: str) -> Row:
     return archive.report()
 
 
-async def order_history(api: Client, symbol: str, key: str) -> Row:
-    archive = records.OrderHistory(symbol, '/0/private/ClosedOrders', 'closedMs')
+async def order_history(api: Client, symbol: str, key: str, window: tuple[int, int] | None) -> Row:
+    archive = records.OrderHistory(symbol, '/0/private/ClosedOrders', 'closedMs', window)
     excluded = 0
     async for item, stamp in history_rows(
         api,

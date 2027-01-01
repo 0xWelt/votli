@@ -661,3 +661,20 @@ def test_cash_client_reference(
     assert json.loads(capsys.readouterr().out)['data'][0]['clOrdId'] == ref
     assert len(api.calls) == 3
     verify(api, key)
+
+
+@pytest.mark.usefixtures('key')
+@pytest.mark.parametrize(
+    ('cmd', 'key_name', 'collection', 'fraction'),
+    [
+        (FILL_HISTORY, 'start_sequence_timestamp', 'fills', '011'),
+        (CASH_HISTORY, 'start_date', 'orders', '012'),
+    ],
+)
+def test_explicit_history_dates(
+    api: Wire, cmd: str, key_name: str, collection: str, fraction: str
+) -> None:
+    api.reply({collection: [], 'has_next': False})
+    assert run(cmd + ' --start-time 1767225601012 --end-time 1767225601013', '') == 0
+    assert api.params()[key_name] == [f'2026-01-01T00:00:01.{fraction}Z']
+    assert api.params()[key_name.replace('start', 'end')] == ['2026-01-01T00:00:01.013Z']

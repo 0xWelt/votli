@@ -832,3 +832,12 @@ def test_invalid_spot_reference(api: Wire, value: str) -> None:
     with pytest.raises(SystemExit):
         run(BUY + ' --client-id ' + value)
     assert not api.calls
+
+
+@pytest.mark.parametrize(('cmd', 'key'), [(FILL_HISTORY, 'trades'), (CLOSED_HISTORY, 'closed')])
+def test_explicit_history_dates(api: Wire, cmd: str, key: str) -> None:
+    login()
+    api.reply(SPEC, good({key: {}, 'count': 0}))
+    assert run(cmd + ' --start-time 1767225601012 --end-time 1767225601013', '') == 0
+    assert api.body(1)['start'] == 1767225600
+    assert api.body(1)['end'] == 1767225602
