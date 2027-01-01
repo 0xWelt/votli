@@ -50,6 +50,7 @@ class Features(BaseFeatures):
     post_only: bool = True
     expiration_lead_seconds: int = 180
     wallet_approval: bool = False
+    cancel_limit: int = order.CANCEL_LIMIT
 
 
 class Market(Module['Polymarket']):

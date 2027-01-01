@@ -3,9 +3,9 @@
 import secrets
 import time
 from decimal import ROUND_DOWN, Decimal
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from votli.auth.eip712 import signature
 from votli.core import models as m
@@ -68,8 +68,32 @@ class PlaceOrder(read.Scope, m.Write):
     )
 
 
-class CancelOrder(read.GetOrder, m.Write):
-    """Cancel one live order by its exact CLOB hash and funding wallet."""
+CANCEL_LIMIT = 1000
+
+
+class CancelOrder(read.Scope, m.Write):
+    """Cancel one or more live orders for the same market and funding wallet."""
+
+    execution: ClassVar[m.Execution] = 'single_or_batch'
+    order_id: str | None = Field(default=None, pattern=r'^0x[0-9a-fA-F]{64}$')
+    order_ids: tuple[str, ...] | None = Field(
+        default=None,
+        min_length=2,
+        max_length=CANCEL_LIMIT,
+        description='Space-separated CLOB order hashes.',
+    )
+
+    @model_validator(mode='after')
+    def validate_targets(self) -> Self:
+        if (self.order_id is None) == (self.order_ids is None):
+            raise ValueError('Use one order hash or a list')
+        if len(set(self.ids)) != len(self.ids):
+            raise ValueError('Duplicate order hash')
+        return self
+
+    @property
+    def ids(self) -> tuple[str, ...]:
+        return tuple(read.order_id(raw) for raw in self.order_ids or (self.order_id,))
 
 
 def check_expiry(req: PlaceOrder) -> None:

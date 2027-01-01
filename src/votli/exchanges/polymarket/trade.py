@@ -3,9 +3,11 @@
 from typing import TYPE_CHECKING
 
 from votli.core.rest import Call, fields, row, text
+from votli.core.values import number
 from votli.exchanges.polymarket import client, market, order, read
 from votli.exchanges.polymarket.auth import Session
 from votli.exchanges.polymarket.order import CancelOrder, PlaceOrder
+from votli.products.native import batch_result
 
 
 if TYPE_CHECKING:
@@ -27,7 +29,12 @@ async def prepare(req: PlaceOrder | CancelOrder) -> Row:
         if req.check:
             await market.resolve(req.symbol)
             plan['instrumentChecked'] = True
-        return plan | {'lookup': lookup(req, req.order_id)}
+        if req.order_ids:
+            return plan | {
+                'lookups': [lookup(req, oid) for oid in req.ids],
+                'warning': 'Verify every result and any concurrent fills. Never resend a batch.',
+            }
+        return plan | {'lookup': lookup(req, req.ids[0])}
     order.validate(req)
     if req.expiration:
         plan['effectiveExpiry'] = req.expiration - 60
@@ -72,27 +79,39 @@ async def preflight(session: Session, req: PlaceOrder, data: Row) -> None:
         raise ValueError('Insufficient balance or allowance')
 
 
-def cancel_receipt(data: Row, oid: str) -> Row:
+def cancellations(data: Row, ids: tuple[str, ...]) -> Row:
     if data.get('error') or data.get('errorMsg'):
         return {}
     ok, bad = data.get('canceled'), data.get('not_canceled')
-    if ok == [oid] and bad == {}:
-        return {'status': 'accepted', 'orderId': oid, 'state': 'canceled'}
+    if not isinstance(ok, list):
+        return {}
+    success = [read.order_id(key) for key in ok]
+    failure = {read.order_id(k): text(v) for k, v in row(bad).items()}
     if (
-        ok == []
-        and isinstance(bad, dict)
-        and set(bad) == {oid}
-        and isinstance(bad[oid], str)
-        and bad[oid]
+        len(set(success)) != len(success)
+        or len(failure) != len(row(bad))
+        or set(success) & failure.keys()
+        or not (set(success) | failure.keys()) <= set(ids)
     ):
-        return {'status': 'rejected', 'orderId': oid}
-    return {}
+        return {}
+    results = []
+    for key in ids:
+        result: Row = {'status': 'unknown', 'orderId': key}
+        if key in success:
+            result.update(status='accepted', state='canceled')
+        elif key in failure and not any(
+            term in failure[key].lower()
+            for term in ('timeout', 'timed out', 'unknown', 'unavailable', 'internal error')
+        ):
+            result['status'] = 'rejected'
+        results.append(result)
+    return results[0] if len(ids) == 1 else batch_result(results)
 
 
 def receipt(code: int, body: object, oid: str, *, cancel: bool) -> Row:
     data = row(body)
     if cancel and code == 200:
-        return cancel_receipt(data, oid)
+        return cancellations(data, (oid,))
     reason = data.get('error') or data.get('errorMsg')
     if reason:
         if (
@@ -132,11 +151,21 @@ def receipt(code: int, body: object, oid: str, *, cancel: bool) -> Row:
 async def authorize(req: PlaceOrder | CancelOrder, plan: Row) -> Send:
     session = Session.load(req.signer)
     if isinstance(req, CancelOrder):
-        oid = read.order_id(req.order_id)
-        current = await read.lookup(session, req, await market.resolve(req.symbol))
-        if current.get('state') != 'LIVE':
-            raise ValueError('Order is not resting')
-        call = Call('/order', method='DELETE', payload={'orderID': oid})
+        info = await market.resolve(req.symbol)
+        ids = req.ids
+        for target in ids:
+            query = read.GetOrder(
+                symbol=req.symbol, maker=req.maker, signer=req.signer, order_id=target
+            )
+            current = await read.lookup(session, query, info)
+            if current.get('state') != 'LIVE' or not number(current.get('unmatchedSize')):
+                raise ValueError('Order is not resting')
+        oid = ids[0]
+        call = (
+            Call('/orders', method='DELETE', payload=list(ids))
+            if req.order_ids
+            else Call('/order', method='DELETE', payload={'orderID': oid})
+        )
     else:
         data = row(plan['typedData'])
         oid = order.digest(data)
@@ -147,6 +176,8 @@ async def authorize(req: PlaceOrder | CancelOrder, plan: Row) -> Send:
 
     async def send() -> Row:
         code, body = await session.send(call)
+        if isinstance(req, CancelOrder) and req.order_ids:
+            return cancellations(row(body), req.ids) if code == 200 else {}
         return receipt(code, body, oid, cancel=isinstance(req, CancelOrder))
 
     return send
