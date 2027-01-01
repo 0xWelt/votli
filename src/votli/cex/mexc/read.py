@@ -5,6 +5,7 @@ from time import time_ns
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex import order_history
 from votli.cex.common import number
 from votli.cex.fees import rates, schedule
 from votli.cex.mexc import plans, stops
@@ -16,6 +17,8 @@ from votli.cex.runtime import UnsupportedError, order_id
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from votli.cex.common import Row
 
 
@@ -167,6 +170,113 @@ def position_record(item: Row) -> Row:
     return result
 
 
+ORDER_PATHS = {
+    'orders': 'order/list/history_orders',
+    'trigger': 'planorder/list/orders',
+    'tp_sl': stops.PATH,
+    'trailing': 'trackorder/list/orders',
+}
+
+
+def historical_order(item: Row, family: str, product: str, expected: int | None) -> Row:
+    state = item.get('state')
+    if type(state) is not int or (
+        state != expected if expected is not None else state not in range(1, 6)
+    ):
+        raise ValueError('Unexpected MEXC order state')
+    timestamps = {
+        'cTime': item.get('createTime'),
+        'uTime': item.get('updateTime'),
+        'family': family,
+    }
+    if family == 'orders':
+        size = number(decimal_string(item.get('vol')))
+        filled = number(decimal_string(item.get('dealVol')))
+        if filled > size or type(item.get('side')) is not int or item['side'] not in range(1, 5):
+            raise ValueError('Unexpected MEXC order quantities or side')
+        return fields(item, ORDER) | timestamps | {'ordId': order_id(str(item.get('orderId')))}
+    if family == 'tp_sl':
+        entry = stops.project(item, text(item.get('symbol')), pending=False)
+        child = item.get('placeOrderId')
+    else:
+        entry = fields(
+            item, plans.TRIGGER_FIELDS if family == 'trigger' else plans.TRAIL_FIELDS
+        ) | {'algoId': order_id(str(item.get('id')))}
+        child = item.get('orderId')
+    ids = [] if child is None or str(child) in ('', '0') else [order_id(str(child))]
+    return (
+        entry
+        | timestamps
+        | {
+            'orderLookups': order_history.lookups(
+                'mexc', text(item['symbol']), ids, product=product
+            )
+        }
+    )
+
+
+async def order_archive(
+    api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, settle: str, product: str
+) -> Row:
+    window = order_history.recent()
+    families = (
+        ('orders',) if isinstance(req, m.GetOrderHistory) else ('trigger', 'tp_sl', 'trailing')
+    )
+    records: dict[tuple[str, str], Row] = {}
+    for family in families:
+        for state in range(5) if family == 'trailing' else (None,):
+            size = 20 if state is not None else 100
+            params: Row = {'symbol': req.symbol, 'start_time': window[0], 'end_time': window[1] - 1}
+            if family == 'orders':
+                params['states'] = '1,2,3,4,5'
+            if state is not None:
+                params['states'] = state
+            if family != families[0] or state:
+                await sleep(0.11)
+            async for item in pages(
+                api, ORDER_PATHS[family], params, size, track=state is not None
+            ):
+                if item.get('symbol') != req.symbol or item.get('settleCoin', settle) != settle:
+                    raise ValueError('Mismatched MEXC historical order')
+                entry = historical_order(item, family, product, state)
+                key = (family, str(entry['ordId' if family == 'orders' else 'algoId']))
+                if key in records:
+                    raise ValueError('Duplicate MEXC historical order')
+                records[key] = entry
+    return order_history.report(
+        req.symbol,
+        list(records.values()),
+        window,
+        source=','.join(PRIVATE + ORDER_PATHS[f] for f in families),
+        kind=req.kind,
+        scope=','.join(families),
+        warning='State codes and order IDs are family specific. Verify generated orders and fills separately.',
+    ) | {'settle': settle, 'windowField': 'createTime'}
+
+
+async def pages(
+    api: Client, path: str, params: Row, size: int, *, track: bool = False
+) -> AsyncIterator[Row]:
+    total = None
+    for page in range(1, 257):
+        if page > 1:
+            await sleep(0.11)
+        paging = (
+            {'pageIndex': page, 'pageSize': size}
+            if track
+            else {'page_num': page, 'page_size': size}
+        )
+        entries, count = history_page(await api.read(path, **params, **paging), page, size)
+        if len(entries) > size or (page > 1 and total != count):
+            raise ValueError('MEXC history pagination changed')
+        total = count
+        for entry in entries:
+            yield entry
+        if len(entries) < size or count == page * size:
+            return
+    raise ValueError('MEXC history exceeded the page budget')
+
+
 async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory, settle: str) -> Row:
     start, end = bounds(req, time_ns() // 1_000_000)
     if isinstance(req, m.GetPositionHistory):
@@ -174,40 +284,19 @@ async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory, set
     else:
         path, size, reference, stamp = FILL_PATH, HISTORY_PAGE, 'id', 'timestamp'
     records: dict[str, Row] = {}
-    total = None
-    for page in range(1, 257):
-        if page > 1:
-            await sleep(0.11)
-        raw = await api.read(
-            path,
-            symbol=req.symbol,
-            start_time=start,
-            end_time=end,
-            page_num=page,
-            page_size=size,
+    params: Row = {'symbol': req.symbol, 'start_time': start, 'end_time': end}
+    async for entry in pages(api, path, params, size):
+        key = order_id(str(entry.get(reference)))
+        if (
+            entry.get('symbol') != req.symbol
+            or entry.get('settleCoin', settle) != settle
+            or key in records
+            or not start <= epoch_ms(entry.get(stamp)) <= end
+        ):
+            raise ValueError('MEXC record outside request or repeated')
+        records[key] = (
+            position_record(entry) if isinstance(req, m.GetPositionHistory) else fields(entry, FILL)
         )
-        entries, count = history_page(raw, page, size)
-        if len(entries) > size or (page > 1 and total != count):
-            raise ValueError('MEXC history pagination changed')
-        total = count
-        for entry in entries:
-            key = order_id(str(entry.get(reference)))
-            if (
-                entry.get('symbol') != req.symbol
-                or entry.get('settleCoin', settle) != settle
-                or key in records
-                or not start <= epoch_ms(entry.get(stamp)) <= end
-            ):
-                raise ValueError('MEXC record outside request or repeated')
-            records[key] = (
-                position_record(entry)
-                if isinstance(req, m.GetPositionHistory)
-                else fields(entry, FILL)
-            )
-        if len(entries) < size or len(records) == count:
-            break
-    else:
-        raise ValueError('MEXC history exceeded the page budget')
     return {
         'kind': req.kind,
         'source': PRIVATE + path,

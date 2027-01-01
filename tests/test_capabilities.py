@@ -94,6 +94,8 @@ SUPPORTED = {
     },
     'mexc': NATIVE_SWAPS
     | {
+        'get_order_history',
+        'get_algo_order_history',
         'adjust_isolated_margin',
         'set_position_mode',
         'get_margin_mode',
