@@ -22,6 +22,7 @@ from votli.exchanges.binance import (
     request,
 )
 from votli.exchanges.binance.adapter import Binance
+from votli.exchanges.binance.brackets import brackets
 from votli.exchanges.binance.cancel import CoinCancel
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.trailing import NativeTrailing
@@ -619,6 +620,7 @@ class CoinTrail(NativeTrailing):
 
 
 INVERSE_MANAGEMENT = (
+    dm.GetLeverageBrackets,
     dm.AmendBatchOrders,
     dm.PlaceBatchOrders,
     dm.AmendOrder,
@@ -646,6 +648,7 @@ class BinanceInverse(Derivative):
     network_scope = api.COIN_NETWORK
     validate_client_id = staticmethod(fields.client_id)
     _fees = staticmethod(fees)
+    _brackets = staticmethod(brackets)
     product = 'coin_perpetual'
     capabilities = native_contract(
         Binance.capabilities,

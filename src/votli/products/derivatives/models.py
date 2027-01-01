@@ -113,6 +113,10 @@ class SetMarginMode(m.Write):
     margin_mode: Literal['cross', 'isolated']
 
 
+class GetLeverageBrackets(m.Symbol):
+    """Account-specific leverage limits for one native contract."""
+
+
 class GetMaxOrderSize(m.Symbol):
     order_price_type: str | None = None
     margin_mode: Literal['cross', 'isolated'] | None = None
