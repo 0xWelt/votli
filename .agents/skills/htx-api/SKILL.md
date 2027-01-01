@@ -46,3 +46,5 @@ Use [one batch](https://huobiapi.github.io/docs/spot/v1/en/#place-a-batch-of-ord
 For [open-order cancellation](https://huobiapi.github.io/docs/spot/v1/en/#cancel-open-orders), send the exact symbol and working spot account. A positive next-id indicates more targets. Never issue another cancellation automatically.
 
 A [spot stop-limit](https://huobiapi.github.io/docs/spot/v1/en/#place-a-new-order) uses the regular account-scoped order endpoint. Send stop-price, execution price and gte/lte operator separately. Track through the normal order ID or client ID.
+
+[Classic coin swaps](https://huobiapi.github.io/docs/coin_margined_swap/v1/en/) use the V3 exact endpoints. Keep the minimum query ID separate from the unique fill ID. A match ID can repeat. The seven-day window is subject to two-hour retention for canceled API limit orders.

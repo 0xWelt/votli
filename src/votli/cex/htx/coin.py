@@ -8,7 +8,7 @@ from votli.cex.common import Row, number, positive
 from votli.cex.expiry import calendar
 from votli.cex.fees import rates, schedule
 from votli.cex.funding import entry
-from votli.cex.htx import market
+from votli.cex.htx import coin_history, market
 from votli.cex.htx.adapter import HTX
 from votli.cex.htx.client import Client, envelope, public
 from votli.cex.htx.trade import HTXOrders
@@ -180,6 +180,8 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
 
 
 async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
+    if not dated and isinstance(req, (m.GetOrderHistory, m.GetFillHistory, m.GetBills)):
+        return await coin_history.fetch(api, req)
     if isinstance(req, m.GetBalance):
         if dated:
             raw = await api.request(DELIVERY + 'account_info', {'symbol': req.asset})
@@ -362,6 +364,9 @@ class HTXInverse(HTX):
                 m.GetOpenOrders,
                 m.GetOpenAlgoOrders,
                 m.GetFills,
+                m.GetFillHistory,
+                m.GetBills,
+                m.GetOrderHistory,
                 m.GetPositions,
                 m.GetBalance,
                 m.GetFeeRates,
