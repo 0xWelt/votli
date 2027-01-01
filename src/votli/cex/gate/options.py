@@ -318,7 +318,7 @@ class GateOptions(options.Options):
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
         client_lookup=False,
-        permissions=True,
+        extra=(m.GetPermissions,),
         market_order=True,
         intervals=tuple(INTERVALS),
         candle_limit=1000,

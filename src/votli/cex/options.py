@@ -146,14 +146,14 @@ def net(value: object) -> Decimal:
 def capabilities(
     *,
     unit: m.QuantityUnit,
+    extra: tuple[type[m.Request], ...] = (),
+    position_history: Literal['updates', 'closed_pnl', 'position_close'] | None = None,
     client_lookup: bool = True,
     explicit_unit: bool = False,
     native_margin: bool = True,
     require_base: bool = True,
     market_order: bool = False,
     balance_asset: bool = False,
-    fees: bool = False,
-    permissions: bool = False,
     reduce_only: bool = True,
     intervals: tuple[str, ...] = (),
     candle_limit: int = 0,
@@ -176,14 +176,13 @@ def capabilities(
         m.GetOrder,
         m.GetFills,
     }
-    operations.update((m.PlaceOrder, m.CancelOrder))
+    operations.update((m.PlaceOrder, m.CancelOrder, *extra))
+    if position_history:
+        operations.add(m.GetPositionHistory)
     if intervals:
         operations.add(m.GetCandles)
-    if fees:
-        operations.add(m.GetFeeRates)
-    if permissions:
-        operations.add(m.GetPermissions)
     return m.Capabilities(
+        position_history_kind=position_history,
         native_unit=unit,
         explicit_unit=explicit_unit,
         operations=frozenset(operations),
@@ -228,6 +227,10 @@ class Options(Derivative):
         if isinstance(request, m.Symbol):
             code = series(self.name, request.symbol)
             event.update(code.description())
+            if isinstance(request, m.Archive):
+                if event.get('settle', code.premium) != code.premium:
+                    raise ValueError('Unexpected option settlement currency')
+                event['settle'] = code.premium
             if isinstance(request, m.PlaceOrder) and request.action == 'close':
                 event['nativeReduceOnly'] = self.capabilities.reduce_only
             if isinstance(request, m.GetIndexPrice):
