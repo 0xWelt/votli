@@ -62,6 +62,7 @@ class Gate(Derivative):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                dm.GetPositionTiers,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -127,6 +128,7 @@ class Gate(Derivative):
     _funding = staticmethod(market.funding)
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
+    _tiers = staticmethod(market.tiers)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
@@ -188,6 +190,7 @@ class GateInverse(Gate):
         inverse=True,
         multi_cancel=True,
         extra=(
+            dm.GetPositionTiers,
             dm.AmendOrder,
             dm.PlaceBatchOrders,
             dm.AmendBatchOrders,
@@ -240,6 +243,7 @@ class GateFutures(Gate):
                 m.GetInstruments,
                 m.GetTicker,
                 m.GetOpenInterest,
+                dm.GetPositionTiers,
                 m.GetCandles,
                 m.GetIndexPrice,
                 m.GetMarkPrice,

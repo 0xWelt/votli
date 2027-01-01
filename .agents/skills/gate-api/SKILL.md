@@ -9,6 +9,8 @@ description: Use for Gate v4 cash spot and perpetual orders, market rules, autho
 
 Use `--venue gate --product spot` for regular pairs like `BTC_USDT` in the spot account. Market buys take quote, market sells take base. Verify order IDs and account type separately for fills. [Spot v4](https://www.gate.com/docs/developers/apiv4/en/spot/)
 
+Request [perpetual tiers](https://raw.githubusercontent.com/gateio/gateapi-python/master/docs/FuturesApi.md#list_futures_risk_limit_tiers) or [delivery tiers](https://raw.githubusercontent.com/gateio/gateapi-python/master/docs/DeliveryApi.md#list_delivery_risk_limit_tiers) by exact contract. The risk limit is a position value. Keep the maintenance deduction absent when omitted.
+
 ## Perpetuals
 
 Keep native Han characters in USDT contract names. Encode the contract as a path segment. Follow the [Gate signature rules](https://www.gate.com/docs/developers/apiv4/en/#api-signature-string-generation) for the unescaped query string in its original order.
