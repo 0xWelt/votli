@@ -156,9 +156,11 @@ async def fetch(
     interval = req.interval
     first = grid.bucket(window[0] - 1, interval) + 1
     limit = min(req.limit, grid.page_limit or req.limit)
-    stop = min(grid.bucket(window[1] - 1, interval) + 1, first + limit)
+    # Never report a future opening as a missing interval or a page to fetch.
+    available_end = min(window[1], time.time_ns() // 1_000_000 + 1)
+    stop = min(grid.bucket(available_end - 1, interval) + 1, first + limit)
     start = grid.opening(first, interval)
-    if start >= window[1]:
+    if start >= available_end:
         return series(req, [])
     if grid.page_days:
         stop = min(stop, grid.bucket(start + grid.page_days * 86_400_000, interval))
@@ -169,7 +171,7 @@ async def fetch(
     if any(not start <= epoch_ms(item['openTime']) < end for item in data):
         raise ValueError('Unexpected native candle outside page')
     # The next page starts at a known bucket, even if this one had no trades.
-    remaining = [{'startMs': end, 'endMs': window[1]}] if end < window[1] else []
+    remaining = [{'startMs': end, 'endMs': available_end}] if end < available_end else []
     return result | {
         'remainingWindows': remaining,
         'possiblyTruncated': bool(remaining),
