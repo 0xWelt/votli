@@ -62,6 +62,7 @@ class Bybit(Derivative):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                dm.GetPositionTiers,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -138,6 +139,7 @@ class Bybit(Derivative):
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
+    _tiers = staticmethod(market.tiers)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
@@ -215,6 +217,7 @@ class USDCOrders(BybitOrders):
 
 
 CONTRACT_MANAGEMENT = (
+    dm.GetPositionTiers,
     m.GetFillHistory,
     m.GetBills,
     dm.GetPositionHistory,

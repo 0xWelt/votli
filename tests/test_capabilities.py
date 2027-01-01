@@ -144,7 +144,7 @@ MISSING = {
         'place_ladder',
         'get_position_tiers',
     },
-    'bybit': {'get_max_order_size', 'place_ladder', 'get_position_tiers'},
+    'bybit': {'get_max_order_size', 'place_ladder'},
 }
 
 
