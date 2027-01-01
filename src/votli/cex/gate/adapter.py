@@ -14,11 +14,11 @@ from votli.cex.gate.trade import GateOrders
 from votli.cex.gate.trailing import NativeTrailing
 from votli.cex.gate.trigger import NativeTrigger
 from votli.cex.products import native_contract
-from votli.cex.runtime import emit
+from votli.core.events import emit
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Gate(Derivative):

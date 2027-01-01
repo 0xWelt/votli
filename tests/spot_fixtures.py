@@ -8,7 +8,7 @@ from tests.test_catalog import HOSTS
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 SYMBOLS = {v: 'BTC-USDT' if v == 'okx' else 'BTC_USDT' if v == 'gate' else 'BTCUSDT' for v in HOSTS}
 ORIGINS = HOSTS | {'binance': 'api.binance.com'}

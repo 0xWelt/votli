@@ -7,13 +7,14 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex import order_history
 from votli.cex.bitget.client import Client, currency, get
-from votli.cex.common import history_records, number
+from votli.cex.common import history_records
 from votli.cex.positions import bounds
-from votli.cex.rest import Call, fields, identifier, one, recent_limit, row, rows, text
+from votli.core.rest import Call, fields, identifier, one, recent_limit, row, rows, text
+from votli.core.values import number
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 ORDER = (

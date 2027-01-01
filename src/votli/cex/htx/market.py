@@ -3,17 +3,16 @@
 import re
 
 from votli import models as m
-from votli.book import snapshot
-from votli.cex.candles import candle
-from votli.cex.common import Row, positive
 from votli.cex.expiry import calendar, expiry
-from votli.cex.funding import entry
 from votli.cex.htx.client import public
 from votli.cex.interest import observation
-from votli.cex.prices import epoch_ms
-from votli.cex.prints import report, trade
-from votli.cex.rest import decimal_string, one, row, rows, text
 from votli.cex.spot.models import precision
+from votli.core.rest import decimal_string, one, row, rows, text
+from votli.core.values import Row, epoch_ms, positive
+from votli.products.market.book import snapshot
+from votli.products.market.candles import candle
+from votli.products.market.funding import entry
+from votli.products.market.prints import report, trade
 
 
 CONTRACT = '/linear-swap-api/v1/swap_contract_info'

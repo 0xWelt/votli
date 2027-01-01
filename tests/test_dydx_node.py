@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from votli import transport
+from votli.core import transport
 from votli.dex.dydx import node
 
 from tests.helpers import run

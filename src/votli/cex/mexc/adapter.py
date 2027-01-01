@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.base import Derivative
+from votli.cex.common import client_id
 from votli.cex.mexc import market, read
 from votli.cex.mexc.batch import STP, NativeBatch
 from votli.cex.mexc.cancel import NativeCancel
@@ -13,11 +14,11 @@ from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
 from votli.cex.mexc.trigger import CYCLES, NativeTrailing, NativeTrigger
 from votli.cex.products import native_contract
-from votli.cex.runtime import client_id, emit
+from votli.core.events import emit
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class MEXC(Derivative):

@@ -5,14 +5,14 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.auth.eip712 import Address
-from votli.cex.rest import Call, row, text
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import Call, row, text
 from votli.prediction.limitless import market, read
 from votli.prediction.limitless.client import address, uint
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 HOST = 'mainnet.base.org'

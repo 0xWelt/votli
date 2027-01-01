@@ -8,10 +8,11 @@ from unittest.mock import Mock
 import pytest
 from pydantic.alias_generators import to_camel
 
-from votli import OKX, PRODUCTS, VENUES, UnsupportedError, transport
+from votli import OKX, PRODUCTS, VENUES, UnsupportedError
 from votli import models as m
 from votli.auth import profiles
 from votli.cex.base import OPERATIONS
+from votli.core import transport
 
 from tests.helpers import run, success
 

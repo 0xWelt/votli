@@ -3,16 +3,16 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.core.transport import Network
 from votli.dex.uniswap import client, quote, swap
 from votli.exchange import Module, Operation, Registry
 from votli.native import Native
-from votli.transport import Network
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 OPERATIONS: Registry = {}

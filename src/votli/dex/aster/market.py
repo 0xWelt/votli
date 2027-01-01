@@ -5,12 +5,12 @@ from decimal import Decimal
 from typing import Literal
 
 from votli import models as m
-from votli.book import snapshot
-from votli.cex import candles, funding, prints
-from votli.cex.common import Row, positive
-from votli.cex.prices import epoch_ms, reference_price
-from votli.cex.rest import fields, one, recent_limit, row, rows, text
+from votli.core.rest import fields, one, recent_limit, row, rows, text
+from votli.core.values import Row, epoch_ms, positive
 from votli.dex.aster.client import public
+from votli.products.market import candles, funding, prints
+from votli.products.market.book import snapshot
+from votli.products.market.prices import reference_price
 
 
 DEPTHS = (5, 10, 20, 50, 100, 500, 1000)

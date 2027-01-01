@@ -14,7 +14,7 @@ from tests.test_forecastex import DETAIL, KEY, PREFIX, login
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 

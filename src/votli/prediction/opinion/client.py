@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from votli.auth.profiles import credential
-from votli.cex.rest import Call, decimal_string, row, text
+from votli.core.rest import Call, decimal_string, row, text
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 HOST = 'openapi.opinion.trade'

@@ -1,7 +1,7 @@
 """Votli public exchange API."""
 
 from votli.cex.base import CEX
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
 from votli.exchange import Exchange
 from votli.registry import (
     ALL_VENUES,

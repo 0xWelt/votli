@@ -4,20 +4,20 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from votli import models as m
-from votli.book import snapshot
-from votli.cex.candles import candle
-from votli.cex.common import Row, number, positive
+from votli.cex.common import order_id
 from votli.cex.gate.client import ORIGIN, Client, client_id
 from votli.cex.gate.fees import fees
 from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack, Leg
-from votli.cex.prices import epoch_ms
-from votli.cex.prints import report, trade
-from votli.cex.rest import Call, decimal_string, fields, one, row, rows, text
-from votli.cex.runtime import RejectedError, order_id
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
+from votli.core.errors import RejectedError
+from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
+from votli.core.values import Row, epoch_ms, number, positive
+from votli.products.market.book import snapshot
+from votli.products.market.candles import candle
+from votli.products.market.prints import report, trade
 
 
 PREFIX = '/api/v4/spot/'

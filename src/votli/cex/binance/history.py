@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING
 from votli.cex import order_history
 from votli.cex.binance import client as api
 from votli.cex.binance import fields
-from votli.cex.common import number
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.values import number
 
 
 if TYPE_CHECKING:
     from votli.cex.binance.client import BinanceAuth
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 DAY = 86_400_000
 PAGE = 1000

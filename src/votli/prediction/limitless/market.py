@@ -6,16 +6,16 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from votli import models as m
-from votli.book import levels, snapshot
-from votli.cex.common import number
-from votli.cex.rest import decimal_string, fields, row, rows, text
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import decimal_string, fields, row, rows, text
+from votli.core.values import number
 from votli.prediction import base
 from votli.prediction.limitless.client import address, get, milliseconds, slug, uint
+from votli.products.market.book import levels, snapshot
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Page(m.Request):

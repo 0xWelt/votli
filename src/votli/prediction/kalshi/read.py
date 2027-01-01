@@ -5,15 +5,15 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from votli import models as m
-from votli.cex.common import number, positive
-from votli.cex.rest import fields, identifier, one, row, rows, text
+from votli.core.rest import fields, identifier, one, row, rows, text
+from votli.core.values import number, positive
 from votli.prediction.kalshi.auth import Session
 from votli.prediction.kalshi.client import direction, page, ticker
 from votli.prediction.kalshi.market import Page
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class GetPermissions(m.Request):

@@ -1,9 +1,8 @@
 """Preserve venue rate semantics. Only history entries describe past settlements."""
 
 from votli import models as m
-from votli.cex.common import Row, number
-from votli.cex.prices import epoch_ms
-from votli.cex.rest import text
+from votli.core.rest import text
+from votli.core.values import Row, epoch_ms, number
 
 
 def entry(rate: object, stamp: object, field: str, *, kind: str = 'settled') -> Row:

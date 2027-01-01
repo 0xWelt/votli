@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 from pydantic.alias_generators import to_camel
 
 from votli import PRODUCTS, REGISTRY
-from votli.cex.runtime import emit
+from votli.core.events import emit
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
     from votli.exchange import Exchange
 
 

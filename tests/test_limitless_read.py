@@ -9,15 +9,15 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import transport
 from votli.auth import profiles
+from votli.core import transport
 
 from tests.helpers import run
 from tests.test_limitless import AMM, DATA, KEY, NO, PREFIX, SYMBOL, YES, connect
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 

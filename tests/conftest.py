@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from votli import transport
 from votli.cex.okx import adapter as okx_venue
+from votli.core import transport
 
 from tests.binance_fixtures import Exchange
 from tests.helpers import CLIENT_ID, FAKES, reply

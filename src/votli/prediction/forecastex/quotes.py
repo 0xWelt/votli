@@ -2,15 +2,15 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.prices import epoch_ms
-from votli.cex.rest import one, rows, text
+from votli.core.rest import one, rows, text
+from votli.core.values import epoch_ms
 from votli.prediction.forecastex.client import Session, identifier
 from votli.prediction.forecastex.market import resolve
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 AVAILABILITY = {

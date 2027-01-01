@@ -10,7 +10,7 @@ from votli.cex.okx.order import instrument_type
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 STREAMS = {

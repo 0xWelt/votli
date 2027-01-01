@@ -3,8 +3,8 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bitget.client import Client
-from votli.cex.common import Row, number
-from votli.cex.rest import row, text
+from votli.core.rest import row, text
+from votli.core.values import Row, number
 
 
 if TYPE_CHECKING:

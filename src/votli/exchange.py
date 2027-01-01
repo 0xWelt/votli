@@ -5,18 +5,14 @@ from inspect import signature
 from typing import TYPE_CHECKING, ClassVar, Self, overload
 
 from votli import models as m
-from votli import transport
+from votli.core import transport
 
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from contextvars import Token
 
-    from votli.cex.common import Row
-
-
-class InvalidRequestError(ValueError):
-    """A command-level validation failure before any requests are sent."""
+    from votli.core.values import Row
 
 
 Registry = dict[str, dict[str, type[m.Request]]]

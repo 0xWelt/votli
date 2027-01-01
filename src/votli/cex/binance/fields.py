@@ -3,7 +3,7 @@
 import re
 from decimal import Decimal
 
-from votli.cex.common import Row, number, positive
+from votli.core.values import Row, number, positive
 
 
 SIDES = {'BUY': 'buy', 'SELL': 'sell'}

@@ -9,12 +9,12 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
 from votli.auth.profiles import credential
-from votli.cex.rest import Call, row
+from votli.core.rest import Call, row
 from votli.prediction.kalshi.client import HOST, PATH
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Session:

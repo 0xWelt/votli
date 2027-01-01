@@ -5,15 +5,15 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from votli import models as m
-from votli.book import decimal_text, levels, snapshot
-from votli.cex.common import number
-from votli.cex.rest import decode, fields, rows, text
+from votli.core.rest import decode, fields, rows, text
+from votli.core.values import number
 from votli.prediction import base
 from votli.prediction.polymarket.client import CLOB, GAMMA, asset_id, condition, gamma_id, get
+from votli.products.market.book import decimal_text, levels, snapshot
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Page(m.Request):

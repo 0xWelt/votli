@@ -6,8 +6,8 @@ import re
 import time
 
 from votli.auth.profiles import credential
-from votli.cex.rest import Call
-from votli.cex.runtime import RejectedError
+from votli.core.errors import RejectedError
+from votli.core.rest import Call
 
 
 ORIGIN = 'https://api.gateio.ws'

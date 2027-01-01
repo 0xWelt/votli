@@ -5,9 +5,10 @@ from decimal import Decimal
 
 from votli import models as m
 from votli.cex import options
-from votli.cex.common import Row, net_size, number, positive, remaining
+from votli.cex.common import net_size, remaining
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import check_size, instrument_type, price, product_terms, protection
+from votli.core.values import Row, number, positive
 
 
 ORDER_FIELDS = 'ordId clOrdId side posSide tdMode ordType px sz accFillSz avgPx state uTime'

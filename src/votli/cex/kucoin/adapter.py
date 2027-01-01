@@ -5,17 +5,18 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.base import Derivative
+from votli.cex.common import client_id
 from votli.cex.kucoin import market, read
 from votli.cex.kucoin.actions import NativeCancel, NativeClose
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import NativeSettings
 from votli.cex.kucoin.trade import KuCoinOrders, NativeBatchStops, NativeTrigger
 from votli.cex.products import native_contract
-from votli.cex.runtime import client_id, emit
+from votli.core.events import emit
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class KuCoin(Derivative):

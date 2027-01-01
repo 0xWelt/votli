@@ -33,8 +33,8 @@ from votli.cex.mexc.spot import MEXCSpot
 from votli.cex.okx.adapter import OKX, OKXFutures, OKXInverse
 from votli.cex.okx.options import OKXOptions
 from votli.cex.okx.spot import OKXSpot
-from votli.cex.runtime import UnsupportedError
 from votli.cex.spot.base import Spot
+from votli.core.errors import UnsupportedError
 from votli.dex.aster.adapter import Aster, AsterSpot
 from votli.dex.dydx.adapter import Dydx
 from votli.dex.hyperliquid.adapter import Hyperliquid, HyperliquidSpot

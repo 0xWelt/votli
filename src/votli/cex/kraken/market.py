@@ -3,12 +3,12 @@
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from votli.book import snapshot
-from votli.cex.candles import candle
-from votli.cex.common import Row, positive
 from votli.cex.kraken.client import public
-from votli.cex.prints import report, trade
-from votli.cex.rest import decimal_string, row, text
+from votli.core.rest import decimal_string, row, text
+from votli.core.values import Row, positive
+from votli.products.market.book import snapshot
+from votli.products.market.candles import candle
+from votli.products.market.prints import report, trade
 
 
 if TYPE_CHECKING:

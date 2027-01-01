@@ -10,8 +10,8 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from votli import transport
 from votli.auth.terminal import hidden_input, require_terminal
+from votli.core import transport
 
 
 if TYPE_CHECKING:

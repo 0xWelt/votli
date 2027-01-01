@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, NamedTuple
 from pydantic import Field
 
 from votli import models as m
-from votli.cex.rest import Call, row, text
+from votli.core.rest import Call, row, text
 from votli.dex.dydx.indexer import epoch, uint
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 HOST = 'dydx-rest.publicnode.com'

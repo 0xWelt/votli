@@ -3,8 +3,8 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.common import Row, positive
 from votli.cex.trigger import Conditional
+from votli.core.values import Row, positive
 
 
 if TYPE_CHECKING:

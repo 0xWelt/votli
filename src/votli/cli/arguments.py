@@ -11,9 +11,8 @@ from typer.main import get_command
 
 from votli import ALL_VENUES, PRODUCTS, REGISTRY, __version__
 from votli import models as m
-from votli.cex.runtime import UnsupportedError
 from votli.cex.spot import models as s
-from votli.exchange import InvalidRequestError
+from votli.core.errors import InvalidRequestError, UnsupportedError
 
 
 if TYPE_CHECKING:

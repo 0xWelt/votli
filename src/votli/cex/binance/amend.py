@@ -12,7 +12,7 @@ from votli.cex.orders import Ack, Orders
 
 if TYPE_CHECKING:
     from votli.cex.binance.client import BinanceAuth
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class NativeAmend(Orders[m.AmendBatchOrders]):

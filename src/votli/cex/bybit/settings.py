@@ -5,13 +5,13 @@ from typing import TYPE_CHECKING
 from votli.cex.bybit import read
 from votli.cex.bybit.client import ORIGIN, Client
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, one, row
 from votli.cex.settings import Settings, isolated_state, margin, state
+from votli.core.rest import Call, one, row
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class NativeSettings(Settings):

@@ -9,14 +9,14 @@ from pydantic import Field
 
 from votli import models as m
 from votli.auth.eip712 import signature
-from votli.cex.common import positive
-from votli.cex.rest import row
+from votli.core.rest import row
+from votli.core.values import positive
 from votli.prediction.polymarket import read
 from votli.prediction.polymarket.client import asset_id, gamma_id
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 CTF = '0xE111180000d2663C0091e4f400237545B87B996B'

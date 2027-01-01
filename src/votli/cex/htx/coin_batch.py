@@ -3,17 +3,17 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
+from votli.cex.common import order_id
 from votli.cex.htx.client import Client, envelope
 from votli.cex.htx.trade import reject
 from votli.cex.orders import Ack
-from votli.cex.rest import row, rows
-from votli.cex.runtime import order_id
+from votli.core.rest import row, rows
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
     from votli.cex.orders import Leg
+    from votli.core.values import Row
 
 
 def strict_id(item: Row) -> str:

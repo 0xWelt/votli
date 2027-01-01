@@ -7,11 +7,11 @@ from urllib.parse import quote
 from pydantic import Field
 
 from votli import models as m
-from votli.book import snapshot
-from votli.cex import candles, prints
-from votli.cex.common import Row, positive
-from votli.cex.rest import fields, recent_limit, row, rows, text
+from votli.core.rest import fields, recent_limit, row, rows, text
+from votli.core.values import Row, positive
 from votli.dex.dydx.indexer import amount, epoch, get, uint
+from votli.products.market import candles, prints
+from votli.products.market.book import snapshot
 
 
 INTERVALS = {

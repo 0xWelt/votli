@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from votli.auth.profiles import credential
-from votli.cex.rest import row
+from votli.core.rest import row
 from votli.prediction.polymarket.client import CLOB
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
-    from votli.cex.rest import Call
+    from votli.core.rest import Call
+    from votli.core.values import Row
 
 
 @dataclass(frozen=True, repr=False)

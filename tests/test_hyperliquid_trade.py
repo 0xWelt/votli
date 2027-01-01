@@ -8,7 +8,7 @@ import pytest
 from eth_account import Account
 from hyperliquid.utils.signing import sign_l1_action
 
-from votli import transport
+from votli.core import transport
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -19,7 +19,7 @@ from tests.test_hyperliquid_read import CLIENT, ORDER, STATE, USER
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 NOW = time.time_ns() // 1_000_000

@@ -4,16 +4,16 @@ import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from votli.book import snapshot
-from votli.cex.candles import candle
 from votli.cex.coinbase.client import public
-from votli.cex.prints import report, trade
-from votli.cex.rest import rows, text
+from votli.core.rest import rows, text
+from votli.products.market.book import snapshot
+from votli.products.market.candles import candle
+from votli.products.market.prints import report, trade
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 INTERVALS = {
     '1m': 'ONE_MINUTE',
@@ -58,7 +58,7 @@ def levels(raw: object) -> list[list[object]]:
 
 
 async def book(req: m.GetOrderBook) -> Row:
-    from votli.cex.rest import row
+    from votli.core.rest import row
 
     item = row(
         (await public('product_book', product_id=req.symbol, limit=req.limit)).get('pricebook')

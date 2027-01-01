@@ -7,12 +7,12 @@ import time
 from typing import TYPE_CHECKING
 
 from votli.auth.profiles import credential
-from votli.cex.rest import Call, row
-from votli.cex.runtime import RejectedError
+from votli.core.errors import RejectedError
+from votli.core.rest import Call, row
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 ORIGIN = 'https://api.kraken.com'

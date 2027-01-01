@@ -4,16 +4,16 @@ import re
 from decimal import Decimal
 
 from votli import models as m
-from votli.book import snapshot
-from votli.cex.candles import candle
-from votli.cex.common import Row, number, positive
 from votli.cex.expiry import calendar, expiry
-from votli.cex.funding import entry
 from votli.cex.gate.client import BTC_PREFIX, DELIVERY, PREFIX, get, prefix
 from votli.cex.interest import observation
-from votli.cex.prints import report, trade
-from votli.cex.rest import Call, decimal_string, fields, one, row, rows, text
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
+from votli.core.values import Row, number, positive
+from votli.products.market.book import snapshot
+from votli.products.market.candles import candle
+from votli.products.market.funding import entry
+from votli.products.market.prints import report, trade
 
 
 def inverse_symbol(symbol: str) -> str:

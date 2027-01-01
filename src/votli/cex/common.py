@@ -2,24 +2,26 @@
 
 import json
 import re
-from decimal import Decimal
 from tempfile import NamedTemporaryFile
+from typing import TYPE_CHECKING
+
+from votli.core.values import Row, number, positive
 
 
-type Row = dict[str, object]
+if TYPE_CHECKING:
+    from decimal import Decimal
 
 
-def number(value: object) -> Decimal:
-    if not isinstance(value, str) or not re.fullmatch(r'[0-9]{1,18}(?:\.[0-9]{1,18})?', value):
-        raise ValueError('需要非负十进制数，整数和小数各至多 18 位')
-    return Decimal(value)
+def order_id(value: str) -> str:
+    if not re.fullmatch('[1-9][0-9]{0,31}', value):
+        raise ValueError('无效的 ordId')
+    return value
 
 
-def positive(value: object) -> Decimal:
-    n = number(value)
-    if not n:
-        raise ValueError('数值必须大于零')
-    return n
+def client_id(value: str) -> str:
+    if not re.fullmatch('[a-zA-Z0-9]{1,32}', value):
+        raise ValueError('无效的 clOrdId')
+    return value
 
 
 def side(direction: str, *, opening: bool) -> str:

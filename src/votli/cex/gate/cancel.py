@@ -4,7 +4,7 @@ from votli.cex.cancel import CancelAll
 from votli.cex.gate import read
 from votli.cex.gate.client import DELIVERY, ORIGIN, Client, prefix
 from votli.cex.gate.trade import reject
-from votli.cex.rest import Call, row, rows
+from votli.core.rest import Call, row, rows
 
 
 if TYPE_CHECKING:

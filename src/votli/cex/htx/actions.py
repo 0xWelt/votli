@@ -5,13 +5,13 @@ from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
 from votli.cex.close import Close
-from votli.cex.common import number
+from votli.cex.common import order_id
 from votli.cex.htx import market, read
 from votli.cex.htx.client import Client
 from votli.cex.htx.trade import HTXOrders, receipt, reject
 from votli.cex.orders import Ack
-from votli.cex.rest import decimal_string, one, row, rows
-from votli.cex.runtime import order_id
+from votli.core.rest import decimal_string, one, row, rows
+from votli.core.values import number
 
 
 if TYPE_CHECKING:

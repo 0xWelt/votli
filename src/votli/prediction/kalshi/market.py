@@ -6,15 +6,15 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from votli import models as m
-from votli.book import levels
-from votli.cex.common import number, positive
-from votli.cex.rest import fields, row, rows, text
+from votli.core.rest import fields, row, rows, text
+from votli.core.values import number, positive
 from votli.prediction import base
 from votli.prediction.kalshi.client import direction, get, page, ticker
+from votli.products.market.book import levels
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Page(m.Request):

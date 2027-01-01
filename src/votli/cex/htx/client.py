@@ -8,14 +8,14 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlencode
 
-from votli import transport
 from votli.auth.profiles import credential
-from votli.cex.rest import Call, invalid, row, unique
-from votli.cex.runtime import RejectedError
+from votli.core import transport
+from votli.core.errors import RejectedError
+from votli.core.rest import Call, invalid, row, unique
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 FUTURES = 'api.hbdm.com'

@@ -7,12 +7,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from votli.auth.profiles import credential
-from votli.cex.rest import Call, one, row, rows
+from votli.core.rest import Call, one, row, rows
 from votli.prediction.limitless.client import ORIGIN, address
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 @dataclass(frozen=True, repr=False)

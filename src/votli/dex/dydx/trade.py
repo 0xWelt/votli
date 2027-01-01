@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Literal, Self
 from pydantic import Field, model_validator
 
 from votli import models as m
-from votli.cex.common import Row, positive
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.values import Row, positive
 from votli.dex.dydx import market, node, read
 from votli.dex.dydx.indexer import uint
 

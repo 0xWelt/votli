@@ -5,10 +5,10 @@ import time
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.common import Row, positive
 from votli.cex.okx import client as okx
 from votli.cex.okx import queries
 from votli.cex.okx.order import check_size, instrument_type, price, protection
+from votli.core.values import Row, positive
 
 
 if TYPE_CHECKING:

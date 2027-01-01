@@ -5,9 +5,9 @@ from votli.cex.bybit.client import ORIGIN, category
 from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import receipt, rejected
 from votli.cex.close import Close
-from votli.cex.common import number
 from votli.cex.orders import Ack, Leg
-from votli.cex.rest import Call, one, row
+from votli.core.rest import Call, one, row
+from votli.core.values import number
 
 
 if TYPE_CHECKING:

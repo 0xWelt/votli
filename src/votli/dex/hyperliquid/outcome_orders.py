@@ -6,15 +6,15 @@ from typing import TYPE_CHECKING
 from pydantic import Field
 
 from votli import models as m
-from votli.cex.common import number, positive
-from votli.cex.rest import row, rows, text
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import row, rows, text
+from votli.core.values import number, positive
 from votli.dex.hyperliquid import outcomes, read, trade
 from votli.dex.hyperliquid.client import info
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class GetBalance(read.GetBalance, m.Symbol):

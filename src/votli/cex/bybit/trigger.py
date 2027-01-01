@@ -1,8 +1,8 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bybit.trade import BybitOrders, basis
-from votli.cex.rest import Call, row
 from votli.cex.trigger import CheckedTrigger
+from votli.core.rest import Call, row
 
 
 if TYPE_CHECKING:

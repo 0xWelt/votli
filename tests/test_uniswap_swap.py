@@ -12,7 +12,7 @@ from tests.test_uniswap import DATA, NEXT, OUTPUT, PREFIX, TERMS, TOKEN, URL, WA
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 

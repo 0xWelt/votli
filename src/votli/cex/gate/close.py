@@ -6,7 +6,7 @@ from votli.cex.gate import read
 from votli.cex.gate.client import DELIVERY, ORIGIN, Client, prefix
 from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, decimal_string, one, row
+from votli.core.rest import Call, decimal_string, one, row
 
 
 if TYPE_CHECKING:

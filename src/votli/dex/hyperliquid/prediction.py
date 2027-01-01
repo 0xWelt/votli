@@ -13,9 +13,9 @@ from votli.prediction import base
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.common import Row
+    from votli.core.transport import Network
+    from votli.core.values import Row
     from votli.native import Send
-    from votli.transport import Network
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}

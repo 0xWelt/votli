@@ -7,11 +7,11 @@ from votli.cex.expiry import active
 from votli.cex.okx import client as api
 from votli.cex.okx import plans, queries
 from votli.cex.orders import Ack, Orders
-from votli.cex.runtime import emit
+from votli.core.events import emit
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class NativeAmend(Orders[m.AmendBatchOrders]):

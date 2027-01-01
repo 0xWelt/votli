@@ -12,11 +12,11 @@ from votli.cex.htx.settings import NativeSettings
 from votli.cex.htx.trade import HTXOrders
 from votli.cex.htx.trigger import NativeTrailing, NativeTrigger
 from votli.cex.products import native_contract
-from votli.cex.runtime import emit
+from votli.core.events import emit
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class HTX(Derivative):

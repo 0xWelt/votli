@@ -3,13 +3,13 @@
 import re
 from typing import TYPE_CHECKING
 
-from votli.book import decimal_text
-from votli.cex.prices import epoch_ms
+from votli.core.values import epoch_ms
+from votli.products.market.book import decimal_text
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 def trade(

@@ -3,15 +3,15 @@
 import re
 
 from votli import models as m
-from votli.book import snapshot
 from votli.cex.bitget.client import PREFIX, get, product_type
-from votli.cex.candles import arrays
-from votli.cex.common import Row, positive
-from votli.cex.funding import entry
 from votli.cex.interest import observation
-from votli.cex.prints import report, trade
-from votli.cex.rest import Call, fields, one, row, rows, text
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import Call, fields, one, row, rows, text
+from votli.core.values import Row, positive
+from votli.products.market.book import snapshot
+from votli.products.market.candles import arrays
+from votli.products.market.funding import entry
+from votli.products.market.prints import report, trade
 
 
 def normalize(symbol: str, *, settle: str = 'USDT') -> str:

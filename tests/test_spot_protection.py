@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import SPOT_VENUES, transport
+from votli import SPOT_VENUES
+from votli.core import transport
 
 from tests import spot_fixtures as fx
 from tests.helpers import run

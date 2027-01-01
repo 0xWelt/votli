@@ -5,13 +5,13 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from votli import models as m
-from votli.cex.rest import decimal_string, fields, row, rows, text
+from votli.core.rest import decimal_string, fields, row, rows, text
 from votli.prediction import base
 from votli.prediction.forecastex.client import VENUE, Session, identifier
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class GetEvents(m.Request):

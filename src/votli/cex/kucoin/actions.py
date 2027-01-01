@@ -4,12 +4,12 @@ from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
 from votli.cex.close import Close
+from votli.cex.common import order_id
 from votli.cex.kucoin import read
 from votli.cex.kucoin.client import Client, rejection
 from votli.cex.kucoin.settings import margin, mode
 from votli.cex.kucoin.trade import position_size
-from votli.cex.rest import Call, row, text
-from votli.cex.runtime import order_id
+from votli.core.rest import Call, row, text
 
 
 if TYPE_CHECKING:

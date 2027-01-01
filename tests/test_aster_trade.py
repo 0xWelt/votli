@@ -6,7 +6,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from votli import transport
+from votli.core import transport
 
 from tests.helpers import run
 from tests.test_aster import ASSET, CASH, PERP, catalog, connect, endpoint, prefix
@@ -16,7 +16,7 @@ from tests.test_aster_read import ORDER, sign
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 LIMIT = (

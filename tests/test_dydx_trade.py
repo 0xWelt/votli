@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 from v4_proto.cosmos.tx.v1beta1.tx_pb2 import AuthInfo, SignDoc, TxBody, TxRaw
 from v4_proto.dydxprotocol.clob.tx_pb2 import MsgCancelOrder, MsgPlaceOrder
 
-from votli import transport
+from votli.core import transport
 from votli.dex.dydx import node
 from votli.dex.dydx.sign import encode
 
@@ -25,7 +25,7 @@ from tests.test_dydx_read import ADDRESS
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 TERMS = f' --address {ADDRESS} --subaccount 3 --client-id 7 --clob-pair-id 0 --symbol BTC-USD'
 SHORT = ' --order-flags 0 --good-til-block 120000020'

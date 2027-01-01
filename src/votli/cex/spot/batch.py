@@ -5,14 +5,15 @@ from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
 from votli.cex.orders import Ack, Leg, report_orders
-from votli.cex.rest import text
-from votli.cex.runtime import RejectedError, emit
 from votli.cex.spot import models as s
+from votli.core.errors import RejectedError
+from votli.core.events import emit
+from votli.core.rest import text
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
     from votli.cex.spot.base import Spot
+    from votli.core.values import Row
 
 
 REPLACEMENT = 'The venue cancels and replaces in one request. The old order can be canceled even if replacement fails. Verify both orders and cumulative fills. Do not retry automatically.'

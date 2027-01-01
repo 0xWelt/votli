@@ -1,6 +1,6 @@
 """Production V3 endpoints only. The product fixes the destination before signing."""
 
-from votli.cex.rest import Call
+from votli.core.rest import Call
 
 
 def host(*, cash: bool) -> str:

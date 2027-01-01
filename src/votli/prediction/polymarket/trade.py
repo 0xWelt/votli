@@ -2,14 +2,14 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import Call, fields, row, text
+from votli.core.rest import Call, fields, row, text
 from votli.prediction.polymarket import client, market, order, read
 from votli.prediction.polymarket.auth import Session
 from votli.prediction.polymarket.order import CancelOrder, PlaceOrder
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
     from votli.native import Send
 
 

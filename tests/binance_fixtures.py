@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from votli import transport
+from votli.core import transport
 
 
 @dataclass

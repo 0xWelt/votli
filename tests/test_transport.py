@@ -10,7 +10,7 @@ import pytest
 
 from votli import ALL_VENUES, REGISTRY, create_exchange
 from votli.auth import profiles
-from votli.transport import Network, Pool, bind, send
+from votli.core.transport import Network, Pool, bind, send
 
 
 if TYPE_CHECKING:

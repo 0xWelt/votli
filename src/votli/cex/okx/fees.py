@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 from votli.cex.fees import rates, schedule
 from votli.cex.okx import client as api
 from votli.cex.okx.order import instrument_type
-from votli.cex.rest import identifier, rows, text
+from votli.core.rest import identifier, rows, text
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 async def fees(symbol: str, *, spot: bool) -> Row:
