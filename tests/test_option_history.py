@@ -2,9 +2,11 @@
 
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
+from tests import test_bybit as by
 from tests import test_options as o
 from tests import test_order_history as orders
 from tests.helpers import run
@@ -80,3 +82,115 @@ def test_okx_scope(okx: Wire, bad: dict[str, object]) -> None:
         == 1
     )
     assert not list(Path.cwd().glob('vt-*.json'))
+
+
+MS = by.BYBIT_END
+CLOSED = {
+    'symbol': o.BY,
+    'side': 'Sell',
+    'qty': '0.1',
+    'closeTime': MS - 1,
+    'openTime': MS - 2000,
+    'totalOpenFee': '1.25',
+    'deliveryFee': '0.3',
+    'totalCloseFee': '0',
+    'totalPnl': '-2.105',
+    'deliveryPrice': '54200',
+    'private': 'omit',
+}
+BY_P = o.prefix('bybit')
+BY_CLOSED = BY_P + 'account get-position-history --symbol ' + o.BY
+
+
+def page(*entries: object, cursor: str = '') -> object:
+    return by.reply({'list': list(entries), 'category': 'option', 'nextPageCursor': cursor})
+
+
+@pytest.fixture
+def bybit(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api = Wire(monkeypatch, 'bybit', o.HOSTS['bybit'])
+    api.login()
+    monkeypatch.setattr('votli.cex.bybit.read.time.time_ns', lambda: MS * 1000000)
+    monkeypatch.setattr('votli.cex.bybit.read.sleep', AsyncMock())
+    return api
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'path', 'item'),
+    [
+        (
+            'account get-bills',
+            'account/transaction-log',
+            {'category': 'option', 'currency': 'USDT', 'id': '541', 'transactionTime': MS - 100},
+        ),
+        ('trade get-order-history', 'order/history', by.PAST | {'orderIv': '0.83'}),
+        ('trade get-fill-history', 'execution/list', {'execId': '1', 'execTime': MS - 10}),
+        ('account get-position-history', 'position/get-closed-positions', CLOSED),
+    ],
+)
+def test_bybit_history(
+    bybit: Wire, cmd: str, path: str, item: dict[str, object], capsys: pytest.CaptureFixture[str]
+) -> None:
+    bybit.reply(page(item | {'symbol': o.BY}))
+    if 'order-history' in cmd:
+        bybit.reply(page())
+    assert run(BY_P + cmd + ' --symbol ' + o.BY, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 1
+    assert report['settle'] == 'USDT'
+    assert report['premiumCurrency'] == 'USDT'
+    assert 'omit' not in str(report)
+    assert bybit.params(0)['category'] == ['option']
+    assert bybit.calls[0][1].split('?')[0].endswith('/v5/' + path)
+    if 'order-history' in cmd:
+        assert report['data'][0]['orderIv'] == '0.83'
+    if 'position-history' in cmd:
+        assert report['data'][0]['deliveryFee'] == '0.3'
+        assert report['data'][0]['totalPnl'] == '-2.105'
+    assert not bybit.queue
+
+
+def test_closed_cursor(bybit: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    bybit.reply(page(CLOSED, cursor='19%3A1'), page(CLOSED | {'closeTime': MS - 2}))
+    assert run(BY_CLOSED + f' --start-time {MS - 5} --end-time {MS}', '') == 0
+    assert bybit.params()['endTime'] == [str(MS - 1)]
+    assert bybit.params()['cursor'] == ['19:1']
+    assert json.loads(capsys.readouterr().out)['count'] == 2
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {'side': 'Long'},
+        {'symbol': o.BY.replace('-C-', '-P-')},
+        {'qty': '0'},
+        {'settleCoin': 'USDC'},
+        {'totalPnl': 'nan'},
+        {'closeTime': MS + 1},
+        {'openTime': MS},
+    ],
+)
+def test_wrong_closed_option(bybit: Wire, bad: dict[str, object]) -> None:
+    bybit.reply(page(CLOSED | bad))
+    assert run(BY_CLOSED, '') == 1
+
+
+def test_duplicate_closes(bybit: Wire) -> None:
+    bybit.reply(page(CLOSED, cursor='abc'), page(CLOSED))
+    assert run(BY_CLOSED, '') == 1
+    assert len(bybit.calls) == 2
+
+
+@pytest.mark.parametrize(
+    'raw',
+    [
+        page(cursor='x'),
+        page({'symbol': o.BY, 'execTime': MS + 1, 'execId': '1'}),
+        page({'symbol': o.BY, 'execTime': MS}),
+        page({'symbol': o.BN, 'execTime': MS, 'execId': '1'}),
+    ],
+)
+def test_bad_option_fill(bybit: Wire, raw: object) -> None:
+    bybit.reply(raw)
+    assert run(BY_P + 'trade get-fill-history --symbol ' + o.BY, '') == 1
+    assert len(bybit.calls) == 1
