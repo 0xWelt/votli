@@ -12,6 +12,7 @@ from votli.exchanges.gate.client import BTC_PREFIX, DELIVERY, PREFIX, get, prefi
 from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import calendar, expiry
 from votli.products.market.funding import entry
 from votli.products.market.interest import observation
@@ -26,7 +27,7 @@ def inverse_symbol(symbol: str) -> str:
 
 def normalize(symbol: str) -> str:
     if not re.fullmatch(r'[A-Z0-9\u3400-\u4dbf\u4e00-\u9fff]{1,32}_USDT', symbol):
-        raise ValueError('Expected a native Gate USDT perpetual contract')
+        raise CatalogExclusionError('symbol', 'Expected a native Gate USDT perpetual contract')
     return symbol
 
 
@@ -45,7 +46,7 @@ def delivery_spec(data: Row) -> dm.Instrument:
         or data.get('type') != 'direct'
         or data.get('in_delisting') is not False
     ):
-        raise ValueError('Unavailable Gate delivery contract')
+        raise CatalogExclusionError('unavailable', 'Unavailable Gate delivery contract')
     deadline = expiry(str(data.get('expire_time')) + '000', symbol[-6:])
     minimum = positive(decimal_string(data.get('order_size_min')))
     maximum = positive(decimal_string(data.get('order_size_max')))

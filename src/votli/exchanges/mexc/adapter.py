@@ -16,6 +16,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import client_id
 
 
@@ -122,6 +123,8 @@ class MEXC(Derivative):
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> dm.Instrument:
+        if data.get('quoteCoin') != cls.quote_currency:
+            raise CatalogExclusionError('product', 'Different MEXC quote currency')
         return market.parse(data, quote_currency=cls.quote_currency)
 
     _candles = staticmethod(market.candles)

@@ -7,6 +7,7 @@ from votli.core.rest import identifier, one, row, rows, text
 from votli.core.values import Row, positive
 from votli.exchanges.coinbase import market, read
 from votli.exchanges.coinbase.client import NETWORK, Client, public
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import batch
 from votli.products.spot import models as s
@@ -79,7 +80,7 @@ class CoinbaseSpot(Spot):
                 )
             )
         ):
-            raise ValueError('Unavailable Coinbase spot pair')
+            raise CatalogExclusionError('unavailable', 'Unavailable Coinbase spot pair')
         types = ['LIMIT_MAKER']
         if entry.get('post_only') is False:
             types.append('LIMIT')

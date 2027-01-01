@@ -12,6 +12,7 @@ from votli.exchanges.gate.fees import fees
 from votli.exchanges.gate.trade import reject
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.prints import report, trade
 from votli.products.receipts import Ack, OrderRef, order_id
 from votli.products.spot import models as s
@@ -100,7 +101,7 @@ class GateSpot(Spot):
             str(entry.get('trade_status'))
         )
         if not sides or entry.get('type') != 'normal' or entry.get('trade_quote'):
-            raise ValueError('Not an active regular Gate pair')
+            raise CatalogExclusionError('unavailable', 'Not an active regular Gate pair')
         step = s.precision(entry.get('amount_precision'))
         low = s.optional(entry.get('min_quote_amount'))
         return s.Instrument(

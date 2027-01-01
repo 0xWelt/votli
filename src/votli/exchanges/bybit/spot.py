@@ -11,6 +11,7 @@ from votli.exchanges.bybit.fees import fees
 from votli.exchanges.bybit.read import ORDER_WARNING, next_cursor, order_rows
 from votli.exchanges.bybit.trade import batch_receipts, rejected
 from votli.products.market.candles import arrays
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import models as s
 from votli.products.spot import records
@@ -115,7 +116,7 @@ class BybitSpot(Spot):
     @classmethod
     def parse(cls, entry: Row) -> s.Instrument:
         if entry.get('status') != 'Trading':
-            raise ValueError('Not a live spot pair')
+            raise CatalogExclusionError('unavailable', 'Not a live spot pair')
         lot = row(entry.get('lotSizeFilter'))
         step = positive(lot.get('basePrecision'))
         minimum = positive(lot.get('minOrderAmt'))

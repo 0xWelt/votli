@@ -12,6 +12,7 @@ from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
 from votli.products.derivatives import models as dm
 from votli.products.derivatives import options
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, client_id, remaining
 
 
@@ -42,6 +43,8 @@ async def chain(base: str, symbol: str | None = None) -> list[Row]:
 
 
 def parse(item: Row) -> dm.OptionInstrument:
+    if item.get('state') != 'live':
+        raise CatalogExclusionError('unavailable', 'Inactive option series')
     code = options.series('okx', text(item.get('instId')))
     inverse = code.premium == code.base
     if (
@@ -51,7 +54,6 @@ def parse(item: Row) -> dm.OptionInstrument:
         or item.get('ctValCcy') != code.base
         or item.get('ctType') != ('inverse' if inverse else 'linear')
         or item.get('settleCcy') != code.premium
-        or item.get('state') != 'live'
         or item.get('ruleType') != 'normal'
     ):
         raise ValueError('Unexpected OKX option terms')

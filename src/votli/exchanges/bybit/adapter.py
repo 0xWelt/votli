@@ -19,6 +19,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.catalog import CatalogExclusionError
 
 
 if TYPE_CHECKING:
@@ -155,6 +156,15 @@ class Bybit(Derivative):
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> dm.Instrument:
+        kind = 'Futures' if cls.dated else 'Perpetual'
+        if data.get('quoteCoin') != cls.quote_currency or not str(
+            data.get('contractType')
+        ).endswith(kind):
+            raise CatalogExclusionError('product', 'Different Bybit contract family')
+        if data.get('status') != 'Trading' or (not cls.dated and data.get('deliveryTime') != '0'):
+            raise CatalogExclusionError(
+                'unavailable', 'Bybit contract is not active for this product'
+            )
         return market.parse_instrument(data, quote_currency=cls.quote_currency, dated=cls.dated)
 
     @staticmethod

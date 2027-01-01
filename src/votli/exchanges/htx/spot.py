@@ -6,6 +6,7 @@ from votli.core.values import Row, epoch_ms, number, positive
 from votli.exchanges.htx import market
 from votli.exchanges.htx.client import SPOT_NETWORK, Client, envelope, public
 from votli.products.fees import rates, schedule
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef, order_id
 from votli.products.spot import batch, records
 from votli.products.spot import models as s
@@ -145,7 +146,7 @@ class HTXSpot(Spot):
     @classmethod
     def parse(cls, entry: Row) -> s.Instrument:
         if entry.get('state') != 'online' or entry.get('api-trading') != 'enabled':
-            raise ValueError('Unavailable HTX spot pair')
+            raise CatalogExclusionError('unavailable', 'Unavailable HTX spot pair')
         pair: Row = {
             key: text(entry.get(key)).upper()
             for key in ('symbol', 'base-currency', 'quote-currency')

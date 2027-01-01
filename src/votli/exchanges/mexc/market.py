@@ -10,6 +10,7 @@ from votli.exchanges.mexc.client import CONTRACT, SPOT, public
 from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import base_turnover, candle
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.funding import entry
 from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
@@ -54,7 +55,7 @@ def parse(item: Row, *, quote_currency: str = 'USDT') -> dm.Instrument:
         or item.get('apiAllowed') is not True
         or item.get('positionOpenType') not in (1, 2, 3)
     ):
-        raise ValueError('Unavailable MEXC contract')
+        raise CatalogExclusionError('unavailable', 'Unavailable MEXC contract')
     lot = value(item.get('volUnit'))
     minimum = value(item.get('minVol'))
     maximum = value(item.get('maxVol'))

@@ -14,6 +14,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import client_id
 
 
@@ -130,6 +131,11 @@ class KuCoin(Derivative):
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> dm.Instrument:
+        if (
+            data.get('quoteCurrency') != cls.quote_currency
+            or (data.get('expireDate') is not None) != cls.dated
+        ):
+            raise CatalogExclusionError('product', 'Different KuCoin contract family')
         return market.parse(data, quote_currency=cls.quote_currency, dated=cls.dated)
 
     _candles = staticmethod(market.candles)

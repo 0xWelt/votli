@@ -1,6 +1,9 @@
-"""Discover only instruments recognized by the native order path."""
+"""Validate native catalog rows and report why records were left out."""
 
-from typing import TYPE_CHECKING
+from collections import Counter
+from typing import TYPE_CHECKING, Literal
+
+from votli.core.errors import UnsupportedError
 
 
 if TYPE_CHECKING:
@@ -12,21 +15,37 @@ if TYPE_CHECKING:
     from votli.products.spot.models import Instrument as SpotInstrument
 
 
+class CatalogExclusionError(ValueError):
+    """Carry a stable category without exposing the exchange record or parsing error."""
+
+    def __init__(self, reason: Literal['product', 'unavailable', 'symbol'], message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
 def discover[T: dm.Instrument | SpotInstrument](
     parse: Callable[[Row], T], request: m.GetInstruments, items: list[Row]
 ) -> Row:
     specs: dict[str, T] = {}
+    reasons: Counter[str] = Counter()
     for item in items:
         try:
             spec = parse(item)
+        except CatalogExclusionError as exc:
+            reasons[exc.reason] += 1
+            continue
+        except UnsupportedError:
+            reasons['unsupported'] += 1
+            continue
         except ValueError:
-            # Some catalogs also return delivery contracts or inactive markets.
+            reasons['invalidRules'] += 1
             continue
         if spec.symbol in specs:
             raise ValueError('Duplicate instrument in exchange catalog')
         specs[spec.symbol] = spec
     if not specs:
-        raise ValueError('No identifiable instruments in exchange catalog')
+        summary = ', '.join(f'{k}={v}' for k, v in sorted(reasons.items()))
+        raise ValueError('No identifiable instruments in exchange catalog: ' + (summary or 'empty'))
     matches = [
         specs[key].model_dump(mode='json')
         for key in sorted(specs)
@@ -37,5 +56,9 @@ def discover[T: dm.Instrument | SpotInstrument](
         'action': request.operation,
         'data': matches,
         'count': len(matches),
-        'excluded': len(items) - len(specs),
+        'excluded': reasons.total(),
+        'exclusionReasons': dict(sorted(reasons.items())),
+        'filtered': len(specs) - len(matches),
+        'sourceCount': len(items),
+        'unverifiedOrderRules': sum(bool(item.get('order_rule_gap')) for item in matches),
     }

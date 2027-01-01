@@ -10,6 +10,7 @@ from votli.exchanges.mexc import market
 from votli.exchanges.mexc.client import NETWORK, SPOT, Client, public
 from votli.exchanges.mexc.read import fees
 from votli.products.market.candles import arrays
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import batch, records
 from votli.products.spot import models as s
@@ -62,7 +63,7 @@ class MEXCSpot(Spot):
         if '(' not in value:
             return super().normalize(value)
         if value.find(')') >= 32 or not re.fullmatch(WRAPPED_ASSET + '[A-Z0-9]{1,32}', value):
-            raise ValueError('Invalid MEXC spot pair')
+            raise CatalogExclusionError('symbol', 'Invalid MEXC spot pair')
         return value
 
     def authorize(self) -> None:
@@ -84,7 +85,7 @@ class MEXCSpot(Spot):
             or not isinstance(enabled, list)
             or not sides
         ):
-            raise ValueError('MEXC cash instrument unavailable')
+            raise CatalogExclusionError('unavailable', 'MEXC cash instrument unavailable')
         minimum = number(entry.get('baseSizePrecision'))
         return s.Instrument(
             **cls.pair(entry, 'symbol', 'baseAsset', 'quoteAsset'),

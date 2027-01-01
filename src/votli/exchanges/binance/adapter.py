@@ -22,6 +22,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active
 from votli.products.receipts import references
 
@@ -256,6 +257,13 @@ class Binance(Derivative):
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> dm.Instrument:
+        kind = data.get('contractType')
+        if data.get('quoteAsset') != cls.settlement or (kind in market.QUARTERLY) != (
+            cls.product == 'usdt_futures'
+        ):
+            raise CatalogExclusionError('product', 'Different Binance contract family')
+        if data.get('status') != 'TRADING':
+            raise CatalogExclusionError('unavailable', 'Inactive Binance contract')
         symbol = cls.normalize_symbol(str(data.get('symbol')))
         return cls._spec(symbol, market.validate_product(symbol, data))
 
