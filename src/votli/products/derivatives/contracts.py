@@ -119,6 +119,7 @@ def native_contract(
         attached_default_trigger=source.attached_default_trigger,
         attached_trigger_types=source.attached_trigger_types,
         post_only=source.post_only,
+        limit_price_matches=() if inverse else source.limit_price_matches,
         time_in_force=tuple(tif for tif in source.time_in_force if not inverse or tif != 'gtd'),
         reduce_only=source.reduce_only,
         hedge_reduce_only_via=source.hedge_reduce_only_via,

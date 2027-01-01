@@ -5,6 +5,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
+[USDⓈ-M price matching](https://developers.binance.com/docs/derivatives/usds-margined-futures/common-definition) selects opposing or same-side depth. Send exactly one of `priceMatch` and `price` for limits.
+
 For [USDⓈ-M GTD](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade), use an explicit whole-second `goodTillDate` in milliseconds, strictly more than 600 seconds ahead. Check it again at dispatch. Confirm the actual terminal order state separately.
 
 Check `icebergAllowed`, the base lot and [ICEBERG_PARTS](https://github.com/binance/binance-spot-api-docs/blob/master/filters.md#iceberg_parts) for the display quantity. Keep `icebergQty` on a GTC or maker limit and `workingIcebergQty` on the entry of an attached list. Verify the echoed display quantity.

@@ -159,3 +159,12 @@ BILL = {
     'asset': 'USDT',
     'info': 'never expose',
 }
+
+
+def depth(n: int = 5, mid: int = 95000) -> dict[str, object]:
+    return {
+        'E': time.time_ns() // 1_000_000,
+        'lastUpdateId': 17,
+        'bids': [[str(mid - v), '1'] for v in range(1, n + 1)],
+        'asks': [[str(mid + v), '1'] for v in range(1, n + 1)],
+    }

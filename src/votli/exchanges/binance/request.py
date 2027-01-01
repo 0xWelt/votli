@@ -25,7 +25,10 @@ def ordinary(item: Row, *, batch: bool = False) -> Row:
     if item.get('reduceOnly') is True and item['posSide'] == 'net':
         result['reduceOnly' if batch else 'reduce_only'] = 'true'
     if item['ordType'] == 'limit':
-        result['price'] = item['px']
+        if 'priceMatch' in item:
+            result['price_match'] = item['priceMatch']
+        else:
+            result['price'] = item['px']
         result['timeInForce' if batch else 'time_in_force'] = item['timeInForce']
         if 'goodTillDate' in item:
             result['good_till_date'] = item['goodTillDate']

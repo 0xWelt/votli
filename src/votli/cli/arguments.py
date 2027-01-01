@@ -268,6 +268,8 @@ def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | 
         hint = '指定相应触发价时必填，仅支持触发后限价'
     if isinstance(caps, s.Capabilities):
         return hint
+    if model is dm.PlaceOrder and name == 'order_type' and caps.limit_price_matches:
+        return 'limit 需指定 --price 或 --price-match，market 不带价格'
     if name == 'base' and caps.catalog_base_required:
         hint = '必填，选择期权标的资产，例如 BTC'
     if name == 'unit':
@@ -313,6 +315,7 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
         ): 'LIMIT STOP STOP_LIMIT，限价单和触发限价单互撤'
         if isinstance(caps, s.Capabilities) and caps.bracket_stop_limit
         else 'LIMIT STOP，挂出限价单，止损触发后由交易所重新定价，方向见 bracketSides',
+        (dm.PlaceOrder, 'price_match'): '按对手方或同侧盘口定价，与 --price 互斥',
         (s.PlaceOrder, 'tp_type'): '现货止盈触发依据',
         (s.PlaceOrder, 'sl_type'): '现货止损触发依据',
         (s.GetAlgoOrderHistory, 'from_id'): '起始订单组编号，不能同时使用时间范围',

@@ -14,13 +14,24 @@ from votli.exchanges.binance import client as api
 from votli.exchanges.binance import intent as binance_intent
 from votli.exchanges.binance import preflight as binance_preflight
 
-from tests.fixtures.binance import ALGO, MARGIN, ORDER, POSITION, STAMP, SYMBOL, product, quote
+from tests.fixtures.binance import (
+    ALGO,
+    MARGIN,
+    ORDER,
+    POSITION,
+    STAMP,
+    SYMBOL,
+    depth,
+    product,
+    quote,
+)
 from tests.fixtures.binance_orders import AMEND, BATCH, CANCEL, CONFIG, INFO, PROTECT, REMOVE, SHORT
 from tests.helpers import CLIENT_ID, FAKES, run
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
+    from votli.products.derivatives.models import LimitPriceMatch
 
     from tests.fixtures.binance import Exchange
 
@@ -698,3 +709,104 @@ def test_python_gtd(exchange: Exchange) -> None:
     exchange.respond(GTD_INFO)
     asyncio.run(invoke())
     assert len(exchange.calls) == 1
+
+
+MATCH = LIMIT.replace('--price 95000', '--price-match opponent_5')
+
+
+@pytest.mark.parametrize('reply', ['OPPONENT_5', 'NONE', 'QUEUE_5'])
+def test_native_book_limit(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str], reply: str
+) -> None:
+    exchange.respond(
+        INFO,
+        depth(),
+        CONFIG,
+        MARGIN,
+        INFO,
+        depth(mid=95001),
+        ACK | {'priceMatch': reply, 'price': '94996'},
+    )
+    submit(exchange, capsys, MATCH, 0 if reply == 'OPPONENT_5' else 6)
+    assert exchange.calls[1][1] == '/fapi/v1/depth'
+    assert exchange.calls[1][2] == {'symbol': SYMBOL, 'limit': '5'}
+    params = exchange.calls[-1][2]
+    assert params['type'] == 'LIMIT'
+    assert params['priceMatch'] == 'OPPONENT_5'
+    assert 'price' not in params
+
+
+@pytest.mark.parametrize(
+    ('mode', 'buy', 'level', 'price'),
+    [
+        ('queue', False, 1, '95001'),
+        ('queue_10', True, 10, '94990'),
+        ('opponent_20', True, 20, '95020'),
+        ('opponent', False, 1, '94999'),
+    ],
+)
+def test_book_reference(
+    exchange: Exchange, mode: LimitPriceMatch, buy: bool, level: int, price: str
+) -> None:
+    async def invoke() -> None:
+        async with create_exchange('binance') as ex:
+            result = await ex.trade.place_order(
+                symbol=SYMBOL,
+                side='buy' if buy else 'sell',
+                position_side='long' if buy else 'short',
+                margin_mode='cross',
+                unit='base',
+                order_type='limit',
+                price_match=mode,
+                quantity='0.005',
+                check=True,
+            )
+            order, terms = result.final['order'], result.final['terms']
+            assert isinstance(order, dict)
+            assert isinstance(terms, dict)
+            assert 'px' not in order
+            assert order['priceMatch'] == mode.upper()
+            assert terms['priceMatchReference'] == price
+
+    exchange.respond(INFO, depth(max(5, level)))
+    asyncio.run(invoke())
+    assert exchange.calls[-1][2]['limit'] == str(max(5, level))
+
+
+@pytest.mark.parametrize(
+    'book',
+    [depth(4), depth(mid=9000), depth() | {'E': STAMP}, depth() | {'asks': [['94999', '2']]}],
+)
+def test_book_guard(exchange: Exchange, capsys: pytest.CaptureFixture[str], book: Row) -> None:
+    exchange.respond(INFO, depth(), CONFIG, MARGIN, INFO, book)
+    submit(exchange, capsys, MATCH, 1, sent=False)
+
+
+def test_match_limits_only(exchange: Exchange) -> None:
+    for cmd in (LIMIT + ' --price-match queue', CLOSE + ' --price-match queue'):
+        with pytest.raises(SystemExit) as caught:
+            run(BIN + cmd, '')
+        assert caught.value.code == 2
+    assert (
+        run(
+            '--product coin_perpetual '
+            + BIN
+            + MATCH.replace(SYMBOL, 'BTCUSD_PERP').replace('unit base', 'unit contract'),
+            '',
+        )
+        == 3
+    )
+    assert not exchange.calls
+
+
+def test_depth_respects_percent_price(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str]
+) -> None:
+    contract = product()
+    filters = contract['filters']
+    assert isinstance(filters, list)
+    filters.append(
+        {'filterType': 'PERCENT_PRICE', 'multiplierDown': '0.95', 'multiplierUp': '1.05'}
+    )
+    exchange.respond({'symbols': [contract]}, depth(), quote(markPrice='100000'))
+    submit(exchange, capsys, MATCH, 1, sent=False)
