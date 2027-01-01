@@ -558,6 +558,7 @@ class CoinTrigger(NativeTrigger):
         self.checked, tick = await conditional_terms(
             self.req, self.exchange.product, self.kind, self.checked
         )
+        self.expires_at = self.checked.expires_at
         return self.check_direction(tick['markPrice' if self.mark else 'lastPrice'])
 
     async def prepare(self) -> None:
@@ -572,6 +573,7 @@ class CoinTrail(NativeTrailing):
         self.checked, tick = await conditional_terms(
             self.req, self.exchange.product, 'TRAILING_STOP_MARKET', self.checked
         )
+        self.expires_at = self.checked.expires_at
         return self.validate_prices(
             self.checked.price_tick,
             tick['markPrice' if self.req.trigger_type == 'mark' else 'lastPrice'],
@@ -582,10 +584,29 @@ class CoinTrail(NativeTrailing):
         self.auth = await prepare_conditional(self.req, self.item)
 
 
+INVERSE_MANAGEMENT = (
+    m.AmendBatchOrders,
+    m.PlaceBatchOrders,
+    m.AmendOrder,
+    m.CancelAllOrders,
+    m.GetBills,
+    m.GetFillHistory,
+    m.GetOrderHistory,
+    m.GetAlgoOrderHistory,
+    m.GetAlgoOrder,
+    m.PlaceTriggerOrder,
+    m.PlaceTrailingStop,
+    m.CancelAlgoOrder,
+    m.PlaceAlgoOrder,
+)
+
+
 class BinanceInverse(Derivative):
+    orders = CoinOrders
     trigger = CoinTrigger
     trailing = CoinTrail
-    amend_batch = Management
+    management = Management
+    amend_batch = management
     cancellation = CoinCancel
     name = 'binance'
     validate_client_id = staticmethod(fields.client_id)
@@ -595,21 +616,7 @@ class BinanceInverse(Derivative):
         Binance.capabilities,
         inverse=True,
         multi_cancel=True,
-        extra=(
-            m.AmendBatchOrders,
-            m.PlaceBatchOrders,
-            m.AmendOrder,
-            m.CancelAllOrders,
-            m.GetBills,
-            m.GetFillHistory,
-            m.GetOrderHistory,
-            m.GetAlgoOrderHistory,
-            m.GetAlgoOrder,
-            m.PlaceTriggerOrder,
-            m.PlaceTrailingStop,
-            m.CancelAlgoOrder,
-            m.PlaceAlgoOrder,
-        ),
+        extra=INVERSE_MANAGEMENT,
     )
 
     @classmethod
@@ -672,8 +679,8 @@ class BinanceInverse(Derivative):
         if isinstance(args, (m.AmendOrder, m.PlaceBatchOrders, m.CancelAlgoOrder)) or (
             isinstance(args, m.CancelOrder) and len(args.order_ids) > 1
         ):
-            return await Management(args).run()
-        return await CoinOrders(args).run()
+            return await cls.management(args).run()
+        return await cls.orders(args).run()
 
 
 class DeliveryOrders(CoinOrders):
@@ -681,11 +688,20 @@ class DeliveryOrders(CoinOrders):
     instrument = staticmethod(partial(instrument, dated=True))
 
 
-class BinanceCoinFutures(BinanceInverse):
+class DeliveryManagement(Management):
     product = 'coin_futures'
-    capabilities = native_contract(Binance.capabilities, inverse=True, funding=False)
-    normalize_symbol = staticmethod(normalize_future)
 
-    @classmethod
-    async def _write(cls, args: m.WriteRequest) -> int:
-        return await DeliveryOrders(args).run()
+
+class BinanceCoinFutures(BinanceInverse):
+    orders = DeliveryOrders
+    management = DeliveryManagement
+    amend_batch = management
+    product = 'coin_futures'
+    capabilities = native_contract(
+        Binance.capabilities,
+        inverse=True,
+        funding=False,
+        extra=INVERSE_MANAGEMENT,
+        multi_cancel=True,
+    )
+    normalize_symbol = staticmethod(normalize_future)

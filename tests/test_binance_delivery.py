@@ -4,9 +4,12 @@ import json
 
 import pytest
 
+from tests import test_binance_coin_algo as ca
+from tests import test_binance_coin_management as cm
 from tests import test_binance_submit as bn
 from tests import test_cancel_all as cancel
 from tests import test_delivery as d
+from tests import test_inverse as inv
 from tests.binance_fixtures import ALGO
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -103,3 +106,104 @@ def test_foreign_algo_no_cancel(api: Wire) -> None:
     api.reply(*before)
     assert run(P + cmd.replace('BTCUSDT', SYM)) == 1
     assert all(m == 'GET' for m, *_ in api.calls)
+
+
+BOTH = [cm.ORDER, cm.SECOND]
+ORDER_CHECKS = [*cm.START, *BOTH, *BOTH, *cm.FRESH]
+
+
+def coin_series(steps: list[object]) -> list[object]:
+    def native(item: dict[str, object]) -> dict[str, object]:
+        if item.get('symbol') != 'BTCUSD_PERP':
+            return item
+        if 'contractType' in item:
+            return item | {
+                k: d.DATA[d.BINANCE_COIN][k] for k in ('symbol', 'contractType', 'deliveryDate')
+            }
+        return item | {'symbol': d.BINANCE_COIN}
+
+    return json.loads(json.dumps(steps), object_hook=native)
+
+
+@pytest.fixture
+def dapi(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api = d.intercepted(monkeypatch, d.BINANCE_COIN)
+    api.login()
+    return api
+
+
+@pytest.mark.parametrize(
+    ('raw', 'steps', 'route'),
+    [
+        (cm.BATCH, [*cm.START, [inv.BPOS], *cm.FRESH], 'batchOrders'),
+        (cm.CHANGE, ORDER_CHECKS, 'batchOrders'),
+        (cm.AMEND, [*cm.START, cm.ORDER, cm.ORDER, *cm.FRESH], 'order'),
+        (cm.DELETE, [*cm.START, BOTH, BOTH], 'batchOrders'),
+        (
+            ca.REMOVE,
+            [*ca.PRICES, *inv.CONFIG, ca.CURRENT, [ca.CURRENT], ca.CURRENT, [ca.CURRENT]],
+            'algoOrder',
+        ),
+        (ca.LIMIT, [*ca.PRICES, *inv.CONFIG, *ca.RESERVED, *ca.PRICES], 'algoOrder'),
+        (ca.STOP, [*ca.PRICES, *inv.CONFIG, *ca.RESERVED, *ca.PRICES], 'algoOrder'),
+        (ca.OPEN, [*ca.PRICES, *inv.CONFIG, [inv.BPOS], *ca.PRICES], 'algoOrder'),
+        (ca.TRAIL, [*ca.PRICES, *inv.CONFIG, *ca.RESERVED, *ca.PRICES], 'algoOrder'),
+        (
+            cm.P + 'cancel-all-orders' + cm.S + ' --order-kind ordinary',
+            [cm.INFO, [cm.ORDER]],
+            'allOpenOrders',
+        ),
+    ],
+)
+def test_inverse_management(
+    dapi: Wire, raw: str, steps: list[object], route: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cmd = raw.replace('coin_perpetual', 'coin_futures').replace('BTCUSD_PERP', d.BINANCE_COIN)
+    assert run(cmd, '') == 0
+    assert not dapi.calls
+    capsys.readouterr()
+    dapi.reply(*coin_series(steps), TimeoutError())
+    assert run(cmd) == 6
+    reply = json.loads(capsys.readouterr().out)
+    assert reply['product'] == d.COIN
+    assert 'vt --venue binance --product coin_futures trade ' in str(reply)
+    assert d.BINANCE_COIN in str(reply)
+    assert not dapi.queue
+    assert sum(m != 'GET' for m, *_ in dapi.calls) == 1
+    assert '/dapi/v1/' + route + '?' in dapi.calls[-1][1]
+    assert 'BTCUSD_PERP' not in str(dapi.calls)
+
+
+def test_inverse_series_isolation(dapi: Wire) -> None:
+    lookup = (
+        d.prefix(d.BINANCE_COIN)
+        + 'trade get-algo-order --symbol '
+        + d.BINANCE_COIN
+        + ' --algo-id 456'
+    )
+    dapi.reply(*coin_series([ca.CURRENT]), ca.CURRENT)
+    assert run(lookup, '') == 0
+    assert run(lookup, '') == 1
+    cmd = cm.AMEND.replace('coin_perpetual', 'coin_futures').replace('BTCUSD_PERP', d.BINANCE_COIN)
+    dapi.reply(*coin_series([*cm.START]), cm.ORDER)
+    assert run(cmd) == 1
+    assert all(m == 'GET' for m, *_ in dapi.calls)
+
+
+def test_inverse_pair_only_one_expiry(dapi: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    row = inv.BPOS | {
+        'symbol': d.BINANCE_COIN,
+        'positionAmt': '-7',
+        'entryPrice': '100',
+        'markPrice': '101',
+        'unRealizedProfit': '-1',
+    }
+    dapi.reply([inv.BPOS, row, inv.BPOS | {'symbol': 'BTCUSD_990624'}])
+    command = d.prefix(d.BINANCE_COIN) + 'account get-positions --symbol ' + d.BINANCE_COIN
+    assert run(command, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert len(report['data']) == 1
+    assert report['instId'] == d.BINANCE_COIN
+    assert report['data'][0]['pos'] == '7'
+    assert report['data'][0]['posSide'] == 'short'
+    assert dapi.params()['pair'] == ['BTCUSD']
