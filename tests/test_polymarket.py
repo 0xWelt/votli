@@ -160,3 +160,39 @@ def test_scope(api: Wire) -> None:
     assert run(MARKET + 'get-instruments', '') != 0
     assert run(MARKET + 'get-instrument' + KEY, '') != 0
     assert len(api.calls) == 4
+
+
+@pytest.mark.parametrize('value', [0, 12345.000006])
+def test_priced_interest(api: Wire, capsys: pytest.CaptureFixture[str], value: float) -> None:
+    api.reply(RECORD, {'data': [{'condition_id': CONDITION, 'value': value}]})
+    assert run(MARKET + 'get-open-interest' + KEY, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['available'] is True
+    assert result['conditionId'] == CONDITION
+    assert result['quantityUnit'] == 'USDC'
+    assert result['basis'] == 'priced_gross'
+    assert result['openInterest'] == str(value)
+    assert api.params() == {'condition': [CONDITION]}
+    assert api.calls[-1][1].startswith('https://data-api.polymarket.com/v2/oi?')
+
+
+def test_absent_interest(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(RECORD, {'data': []})
+    assert run(MARKET + 'get-open-interest' + KEY, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['available'] is False
+    assert result['openInterest'] is None
+
+
+@pytest.mark.parametrize(
+    'items',
+    [
+        [{'condition_id': 'GLOBAL', 'value': 120}],
+        [{'condition_id': '0x' + '13' * 32, 'value': 1}],
+        [{'condition_id': CONDITION, 'value': 1}] * 2,
+        *[[{'condition_id': CONDITION, 'value': v}] for v in ('120', None, True, -1)],
+    ],
+)
+def test_unverified_interest(api: Wire, items: object) -> None:
+    api.reply(RECORD, {'data': items})
+    assert run(MARKET + 'get-open-interest' + KEY, '') == 1
