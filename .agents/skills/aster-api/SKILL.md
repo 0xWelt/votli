@@ -7,4 +7,6 @@ Use [Aster Futures V3](https://github.com/asterdex/api-docs/blob/master/V3%28Rec
 
 Use the [V3 signing guide](https://github.com/asterdex/aster-skills-hub/blob/main/skills/aster-api-auth-v3/SKILL.md) for the API-wallet signer, user, microsecond nonce and typed message. The domain chain ID is 1666. Sign the exact encoded parameters once. The endpoint and method are separate from that message. Keep GET queries separate from form-encoded writes. See the [official changelog](https://github.com/asterdex/api-docs/blob/master/CHANGELOG.md) for eligibility requirements including error -5050. Never fund an account during development.
 
+Query `allOrders` once per V3 signature. Use an order ID or a time range of up to seven days. Spot excludes older orders. Futures can omit older unfilled cancelled and expired orders. The futures order ID is a lower bound.
+
 Send a signed order as a form POST, a cancellation as a form DELETE. Check `positionSide` before any perpetual order. Hedge mode forbids `reduceOnly`. Check cash `quoteOrderQty` independently of base lots. Treat backend timeouts as unknown and reconcile using the original order reference.

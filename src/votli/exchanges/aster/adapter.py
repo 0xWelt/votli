@@ -8,7 +8,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.aster import client, market, read, trade
+from votli.exchanges.aster import client, history, market, read, trade
 from votli.exchanges.aster.auth import Auth
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -84,6 +84,7 @@ class Account(Module):
 class Trade(Module):
     _registry = OPERATIONS
     get_order = Operation(read.GetOrder)
+    get_order_history = Operation(history.GetOrderHistory)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
     place_order = Operation(trade.PlaceOrder)
@@ -100,6 +101,7 @@ CASH = frozenset(
         m.GetCandles,
         read.GetBalance,
         read.GetOrder,
+        history.GetOrderHistory,
         read.GetOpenOrders,
         read.GetFills,
         trade.PlaceOrder,
@@ -144,6 +146,8 @@ class Aster(Native):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, history.GetOrderHistory):
+            return await history.orders(req, cash=self.cash)
         if isinstance(req, Auth):
             return await read.read(req, cash=self.cash)
         if isinstance(req, m.GetInstruments):
