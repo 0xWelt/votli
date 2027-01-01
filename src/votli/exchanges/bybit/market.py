@@ -6,8 +6,8 @@ from decimal import Decimal
 
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
-from votli.core.rest import Call, fields, one, row, rows
-from votli.core.values import Row, positive
+from votli.core.rest import Call, decimal_string, fields, one, row, rows
+from votli.core.values import Row, number, positive
 from votli.exchanges.bybit.client import category as contract_category
 from votli.exchanges.bybit.client import get, records
 from votli.products.derivatives import models as dm
@@ -107,17 +107,22 @@ async def ticker(symbol: str) -> Row:
 
 
 async def instruments(*, category: str = 'linear', base: str | None = None) -> list[Row]:
+    query: Row = {'limit': 1000}
+    if base:
+        query['baseCoin'] = base
+    return await pages('/v5/market/instruments-info', category, **query)
+
+
+async def pages(path: str, category: str, **filters: object) -> list[Row]:
     from urllib.parse import unquote
 
     from votli.core.rest import text
 
-    query: Row = {'category': category, 'limit': 1000}
-    if base:
-        query['baseCoin'] = base
+    query = {'category': category, **filters}
     result: list[Row] = []
     seen: set[str] = set()
     for _ in range(100):
-        page = await get(Call('/v5/market/instruments-info', query))
+        page = await get(Call(path, query))
         if page.get('category') != category:
             raise ValueError('Unexpected Bybit market')
         result.extend(records(page, category))
@@ -126,10 +131,10 @@ async def instruments(*, category: str = 'linear', base: str | None = None) -> l
             return result
         cursor = unquote(text(raw))
         if cursor in seen:
-            raise ValueError('Repeated instrument cursor')
+            raise ValueError('Repeated Bybit market cursor')
         query['cursor'] = cursor
         seen.add(cursor)
-    raise ValueError('Instrument pagination limit reached')
+    raise ValueError('Bybit market pagination limit reached')
 
 
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
@@ -263,3 +268,45 @@ async def interest(symbol: str) -> Row:
         singleSideOpenInterest=item.get('singleOpenInterest'),
         singleSideQuoteValue=item.get('singleOpenInterestValue'),
     )
+
+
+async def tiers(req: dm.GetPositionTiers, spec: dm.Instrument) -> Row:
+    path = '/v5/market/risk-limit'
+    category = contract_category(spec.symbol)
+    items = await pages(path, category, symbol=req.symbol)
+    if not items:
+        raise ValueError('Missing Bybit risk limits')
+    seen: set[int] = set()
+    result: list[Row] = []
+    previous = Decimal(0)
+    for item in items:
+        key, lowest = item.get('id'), item.get('isLowestRisk')
+        ceiling = positive(item.get('riskLimitValue'))
+        if (
+            item.get('symbol') != spec.symbol
+            or type(key) is not int
+            or key <= 0
+            or key in seen
+            or type(lowest) is not int
+            or lowest != int(not seen)
+            or ceiling <= previous
+        ):
+            raise ValueError('Unexpected Bybit tier')
+        seen.add(key)
+        previous = ceiling
+        tier = fields(item, 'id isLowestRisk riskLimitValue')
+        for name in ('initialMargin', 'maintenanceMargin', 'maxLeverage'):
+            value = decimal_string(item.get(name))
+            positive(value)
+            tier[name] = value
+        if item.get('mmDeduction') not in ('', None):
+            number(item['mmDeduction'])
+            tier['mmDeduction'] = item['mmDeduction']
+        result.append(tier)
+    return {
+        'source': path,
+        'scope': 'symbol',
+        'category': category,
+        'tierUnit': spec.settle,
+        'data': result,
+    }
