@@ -112,6 +112,7 @@ class Features(TypedDict, total=False):
     algo_types: tuple[str, ...]
     algo_operations: tuple[type[s.AlgoQuery | s.CancelAlgoOrder | s.GetAlgoOrderHistory], ...]
     algo_client: bool
+    amend_precheck: Literal['edit_preview']
     order_precheck: m.OrderPrecheck
     order_client_input: bool
     attached: Literal['market-or-limit', 'limit']
@@ -181,6 +182,7 @@ def supported(
         cash_algo_types=features.get('algo_types', ()),
         algo_client_lookup=features.get('algo_client', False),
         order_precheck=features.get('order_precheck'),
+        amend_precheck=features.get('amend_precheck'),
         order_client_input=features.get('order_client_input', False),
         exit_order_types=features.get('exits', ()),
         exit_trigger_types=('last',) if features.get('exits') else (),
@@ -499,7 +501,7 @@ class Spot(Exchange, BookReads):
         return current
 
     async def preflight(self, req: SingleWrite, plan: Row) -> None:
-        if not (req.submit or req.check or (isinstance(req, s.PlaceOrder) and req.precheck)):
+        if not (req.submit or req.check or (isinstance(req, m.Precheck) and req.precheck)):
             return
         spec = await self.instrument(req.symbol)
         plan.update(base=spec.base, quote=spec.quote)
@@ -517,7 +519,7 @@ class Spot(Exchange, BookReads):
             last = text((await self.ticker(req.symbol)).get('lastPrice'))
             req.check_triggers(last)
             plan['referenceLastPrice'] = last
-        if not req.submit:
+        if not req.submit and not (isinstance(req, s.AmendOrder) and req.precheck):
             return
         self.authorize()
         if isinstance(req, s.CancelOrder):
@@ -785,19 +787,26 @@ class Spot(Exchange, BookReads):
     async def _precheck(self, _request: s.PlaceOrder, /) -> Row:
         raise UnsupportedError('order_precheck')
 
+    async def _amend_precheck(self, _request: s.AmendOrder, _current: Row, /) -> Row:
+        raise UnsupportedError('amend_precheck')
+
     async def _dispatch(self, request: m.Request) -> int:
-        if isinstance(request, s.PlaceOrder) and request.precheck:
+        if isinstance(request, (s.PlaceOrder, s.AmendOrder)) and request.precheck:
             require_terminal()
             plan: Row = {'scope': 'cash', 'instId': request.symbol}
             await self.preflight(request, plan)
-            if request.attached:
-                plan['protectionVerified'] = False
+            if isinstance(request, s.AmendOrder):
+                result = await self._amend_precheck(request, row(plan.pop('current')))
+            else:
+                if request.attached:
+                    plan['protectionVerified'] = False
+                result = await self._precheck(request)
             emit(
                 status='prechecked',
                 submitted=False,
-                precheckKind=self.capabilities.order_precheck,
+                precheckKind=self.capabilities.precheck_kind(type(request)),
                 **plan,
-                **await self._precheck(request),
+                **result,
             )
             return 0
         if isinstance(request, m.CancelAllOrders):

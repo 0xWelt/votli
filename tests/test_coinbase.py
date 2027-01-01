@@ -855,3 +855,83 @@ def test_preview_failure(
     assert len(api.calls) == 2
     assert api.calls[-1][1].endswith('/orders/preview')
     verify(api, key)
+
+
+PREVIEW_EDIT = EDIT + ' --price 101 --quantity 0.4 --unit base'
+EDIT_COSTS = {
+    'errors': [],
+    'base_size': '0.40',
+    'quote_size': '40.4',
+    'order_total': '40.4',
+    'commission_total': '0.01',
+    'average_filled_price': '100',
+}
+
+
+def test_edit_preview(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.reply(
+        SPEC, {'order': CB_LIMIT | {'filled_size': '0.2'}}, EDIT_COSTS | {'private': 'sensitive'}
+    )
+    assert run(PREVIEW_EDIT, '--precheck') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'prechecked'
+    assert result['submitted'] is False
+    assert result['precheckKind'] == 'edit_preview'
+    assert result['ordId'] == OID
+    assert result['estimate']['average_filled_price'] == '100'
+    assert result['current']['accFillSz'] == '0.2'
+    assert result['current']['state'] == 'partially_filled'
+    assert result['change'] == api.body() == {'order_id': OID, 'price': '101', 'size': '0.4'}
+    assert 'sensitive' not in str(result)
+    assert CID not in str(result)
+    assert [a[0] for a in api.calls] == ['GET', 'GET', 'POST']
+    assert api.calls[-1][1].endswith('/orders/edit_preview')
+    verify(api, key)
+
+
+@pytest.mark.parametrize(
+    'failure',
+    [
+        {'errors': [{'preview_failure_reason': 'private'}]},
+        PREVIEW,
+        EDIT_COSTS | {'order_id': CID},
+        EDIT_COSTS | {'success': True},
+        EDIT_COSTS | {'base_size': '0.3'},
+        TimeoutError(),
+    ],
+)
+def test_edit_preview_mismatch(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str], failure: object
+) -> None:
+    api.reply(SPEC, {'order': CB_LIMIT}, failure)
+    assert run(PREVIEW_EDIT, '--precheck') == 1
+    assert 'private' not in capsys.readouterr().out
+    assert len(api.calls) == 3
+    assert api.calls[-1][1].endswith('/edit_preview')
+    verify(api, key)
+
+
+def test_edit_precheck_gates(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        run(PREVIEW_EDIT, '--precheck --submit')
+    assert (
+        run(
+            PREVIEW_EDIT.replace('coinbase', 'okx')
+            .replace('BTC-USD', 'BTC-USDT')
+            .replace(OID, '123'),
+            '--precheck',
+        )
+        == 3
+    )
+    assert 'amend_precheck' in capsys.readouterr().out
+    assert not api.calls
+    api.reply(SPEC, {'order': CB_LIMIT | {'filled_size': '0.2'}})
+    assert run(PREVIEW_EDIT.replace('0.4', '0.2'), '--precheck') == 1
+    api.reply(SPEC, {'order': CB_LIMIT | {'attached_order_id': CID}})
+    assert run(PREVIEW_EDIT, '--precheck') == 1
+    assert all(call[0] == 'GET' for call in api.calls)
+    verify(api, key)

@@ -60,7 +60,8 @@ class CancelOrder(m.Symbol, m.Write):
     order_ids: tuple[str, ...]
 
 
-class AmendOrder(m.Symbol, m.Write):
+class AmendOrder(m.Symbol, m.Write, m.Precheck):
+    precheck_feature = 'amend_precheck'
     order_id: str
     price: m.Amount | None = None
     quantity: m.Amount | None = None
