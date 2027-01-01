@@ -15,7 +15,7 @@ Before sizing, check the native `--symbol`, base, quote, settlement and trading 
 | `swap` | Use [on-chain swaps](swaps.md). Verify the chain, addresses, raw token amounts and routing before acting. |
 | `usdt_perpetual`, `usdc_perpetual` | Check quote and settlement currencies separately. Check the native unit and multiplier. A public listing alone does not establish trading support. |
 | `coin_perpetual` | Verify the settlement coin and the contract face value. |
-| `usdt_futures`, `coin_futures` | Check the exact delivery series and `expires_at` in UTC milliseconds. Never roll a date or substitute a perpetual. |
+| `usdt_futures`, `coin_futures`, `usd_futures` | Check the exact series, `rule_type` when present and `expires_at` in UTC milliseconds. A perpetual-style contract with an expiry is still dated. Recheck pre-market terms after conversion. |
 | `option` | Match `underlying`, `expires_at`, `strike_price`, `strike_currency` and `option_type`. Quote `--price` in `premium_currency` and check `price_bands` at that premium. Buying a put to open is a long position. |
 
 For inverse contracts, multiply the contract count by `contract_size` to get face notional in `contract_value_currency`. For dated products recheck active terms with `--check`. An offline preview cannot verify expiry or liquidity.

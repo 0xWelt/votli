@@ -68,6 +68,7 @@ _ENTRIES = (
     ('usdt_futures', 'binance.adapter.BinanceFutures'),
     ('usdt_futures', 'htx.adapter.HTXFutures'),
     ('usdt_futures', 'gate.adapter.GateFutures'),
+    ('usd_futures', 'okx.usd.OKXUSD'),
     ('option', 'okx.options.OKXOptions'),
     ('option', 'bybit.options.BybitOptions'),
     ('option', 'binance.options.BinanceOptions'),
@@ -218,6 +219,7 @@ def create_exchange(
         'coin_perpetual',
         'coin_futures',
         'usdt_futures',
+        'usd_futures',
     ] = 'usdt_perpetual',
 ) -> Derivative[Account]: ...
 
