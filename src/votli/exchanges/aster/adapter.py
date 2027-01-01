@@ -8,7 +8,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.aster import bills, cancel, client, history, market, read, trade
+from votli.exchanges.aster import batch, bills, cancel, client, history, market, read, trade
 from votli.exchanges.aster.auth import Auth
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -28,6 +28,7 @@ class Features(BaseFeatures):
     signature: str = 'external_eip712'
     nonce_unit: str = 'microsecond'
     account_scope: str = 'user_and_signer'
+    batch_limit: int = 5
     cancel_limit: int = 10
     cancel_all_kinds: tuple[str, ...] = ('all',)
     order_client_lookup: bool = True
@@ -106,6 +107,7 @@ class Trade(Module):
     get_fills = Operation(read.GetFills)
     get_fill_history = Operation(history.GetFillHistory)
     place_order = Operation(trade.PlaceOrder)
+    place_batch_orders = Operation(batch.PlaceBatchOrders)
     cancel_order = Operation(trade.CancelOrder)
     cancel_all_orders = Operation(cancel.CancelAllOrders)
 
@@ -132,6 +134,7 @@ CASH = frozenset(
     }
 )
 PERP = CASH | {
+    batch.PlaceBatchOrders,
     read.GetPositions,
     read.GetPositionMode,
     m.GetFundingRate,
@@ -161,6 +164,8 @@ class Aster(Native):
         return self.product == 'spot'
 
     async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, batch.PlaceBatchOrders):
+            return await batch.prepare(req)
         if isinstance(req, cancel.CancelAllOrders) or (
             isinstance(req, trade.CancelOrder) and req.order_ids
         ):
@@ -170,6 +175,8 @@ class Aster(Native):
         return await super()._prepare(req)
 
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, batch.PlaceBatchOrders):
+            return await batch.authorize(req, plan)
         if isinstance(req, cancel.CancelAllOrders) or (
             isinstance(req, trade.CancelOrder) and req.order_ids
         ):
@@ -231,6 +238,7 @@ class AsterSpot(Aster):
     capabilities = Features(
         operations=CASH,
         cancel_limit=1,
+        batch_limit=0,
         bill_filters=('asset', 'bill_type'),
         bill_page_ceiling=None,
         position_sides=(),

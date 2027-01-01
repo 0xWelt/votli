@@ -383,17 +383,11 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
                 raw = values.get(key)
                 if isinstance(raw, str):
                     values[key] = tuple(raw.split(' '))
-            if model in (
-                s.PlaceBatchOrders,
-                s.AmendBatchOrders,
-                dm.PlaceBatchOrders,
-                dm.PlaceBatchAlgoOrders,
-                dm.AmendBatchOrders,
-            ):
-                orders = values.get('order')
-                if not isinstance(orders, list) or not orders:
-                    fail()
-                values['order'] = tuple(tuple(v.split(' ')) for v in orders)
+        if 'order' in model.model_fields:
+            orders = values.get('order')
+            if not isinstance(orders, list) or not orders:
+                fail()
+            values['order'] = tuple(tuple(v.split(' ')) for v in orders)
         return model.model_validate(values)
 
     params = []
@@ -410,7 +404,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
                     name,
                     Parameter.KEYWORD_ONLY,
                     default=binding,
-                    annotation=str if name == 'order_ids' else field.annotation,
+                    annotation={'order_ids': str, 'order': list[str]}.get(name, field.annotation),
                 )
             )
             continue
