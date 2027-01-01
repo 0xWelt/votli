@@ -5,17 +5,17 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
-from votli.cex.expiry import active
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
+from votli.products.market.expiry import active
 from votli.products.receipts import trade_prefix
 
 
 if TYPE_CHECKING:
-    from votli.cex.base import Derivative
-    from votli.cex.spot.base import Spot
     from votli.core import models as m
     from votli.core.values import Row
+    from votli.products.derivatives.base import Derivative
+    from votli.products.spot.base import Spot
 
 
 class CancelAll(ABC):

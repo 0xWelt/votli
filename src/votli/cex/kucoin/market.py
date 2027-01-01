@@ -3,8 +3,6 @@
 import re
 import time
 
-from votli.cex.expiry import expiry
-from votli.cex.interest import observation
 from votli.cex.kucoin.client import public
 from votli.core import models as m
 from votli.core.rest import decimal_string, row, rows, text
@@ -12,7 +10,9 @@ from votli.core.values import Row, epoch_ms, positive
 from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
+from votli.products.market.expiry import expiry
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 
 

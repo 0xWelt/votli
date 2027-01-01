@@ -9,7 +9,7 @@ import pytest
 
 from votli import create_exchange
 from votli.cex.bitget.spot import BitgetSpot
-from votli.cex.spot.base import Spot
+from votli.products.spot.base import Spot
 
 from tests import spot_fixtures as fx
 from tests import test_kucoin as ku

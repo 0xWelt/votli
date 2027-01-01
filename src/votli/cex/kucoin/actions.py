@@ -2,13 +2,13 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.cancel import CancelAll
-from votli.cex.close import Close
 from votli.cex.kucoin import read
 from votli.cex.kucoin.client import Client, rejection
 from votli.cex.kucoin.settings import margin, mode
 from votli.cex.kucoin.trade import position_size
 from votli.core.rest import Call, row, text
+from votli.products.cancel import CancelAll
+from votli.products.derivatives.close import Close
 from votli.products.receipts import order_id
 
 

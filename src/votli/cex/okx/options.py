@@ -2,7 +2,6 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex import options
 from votli.cex.okx import adapter, market, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.fees import fees
@@ -12,11 +11,12 @@ from votli.core.events import emit
 from votli.core.rest import one, recent_limit, rows, text
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import options
 from votli.products.receipts import Ack, client_id, remaining
 
 
 if TYPE_CHECKING:
-    from votli.cex.orders import Leg
+    from votli.products.derivatives.orders import Leg
 
 
 async def chain(base: str, symbol: str | None = None) -> list[Row]:

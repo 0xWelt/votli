@@ -2,13 +2,13 @@ import json
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from votli.cex.close import Close
 from votli.cex.okx import client as api
 from votli.cex.okx import queries
 from votli.cex.okx.settings import NativeSettings
-from votli.cex.positions import net_size
 from votli.core.rest import one, rows
 from votli.core.values import number
+from votli.products.derivatives.close import Close
+from votli.products.derivatives.positions import net_size
 from votli.products.receipts import Ack
 
 

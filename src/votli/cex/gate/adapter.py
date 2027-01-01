@@ -2,7 +2,6 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.base import Derivative
 from votli.cex.gate import dated_history, market, read
 from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import NETWORK, Client, client_id
@@ -12,11 +11,12 @@ from votli.cex.gate.settings import NativeSettings
 from votli.cex.gate.trade import GateOrders
 from votli.cex.gate.trailing import NativeTrailing
 from votli.cex.gate.trigger import NativeTrigger
-from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.events import emit
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.contracts import native_contract
 
 
 if TYPE_CHECKING:

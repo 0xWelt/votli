@@ -7,16 +7,16 @@ from votli.cex.binance import client as api
 from votli.cex.binance import market, spot_lists
 from votli.cex.binance.fees import fees
 from votli.cex.binance.fields import STATES, client_id
-from votli.cex.spot import models as s
-from votli.cex.spot import records
-from votli.cex.spot.base import SingleWrite, Spot, supported
-from votli.cex.spot.cancel import canceled_orders
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.market.candles import arrays
 from votli.products.receipts import Ack, order_id
+from votli.products.spot import models as s
+from votli.products.spot import records
+from votli.products.spot.base import SingleWrite, Spot, supported
+from votli.products.spot.cancel import canceled_orders
 
 
 if TYPE_CHECKING:

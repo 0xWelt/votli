@@ -2,9 +2,9 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.trigger import Conditional
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.trigger import Conditional
 
 
 if TYPE_CHECKING:

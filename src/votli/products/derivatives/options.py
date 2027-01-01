@@ -6,22 +6,22 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 
-from votli.cex.base import Derivative
-from votli.cex.catalog import discover
-from votli.cex.expiry import calendar, expiry
-from votli.cex.orders import Orders
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, rows
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.orders import Orders
+from votli.products.market.catalog import discover
+from votli.products.market.expiry import calendar, expiry
 
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from votli.cex.orders import Leg
+    from votli.products.derivatives.orders import Leg
 
 
 @dataclass(frozen=True)

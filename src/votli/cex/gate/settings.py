@@ -4,10 +4,17 @@ from typing import TYPE_CHECKING
 
 from votli.cex.gate import read
 from votli.cex.gate.client import ORIGIN, PREFIX, Client
-from votli.cex.positions import net_size
-from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, state
 from votli.core.rest import Call, one, row, rows
 from votli.core.values import positive
+from votli.products.derivatives.positions import net_size
+from votli.products.derivatives.settings import (
+    Settings,
+    isolated_state,
+    leverage,
+    margin,
+    mode,
+    state,
+)
 from votli.products.receipts import Ack
 
 

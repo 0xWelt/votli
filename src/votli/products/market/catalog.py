@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.spot.models import Instrument as SpotInstrument
     from votli.core import models as m
     from votli.core.values import Row
     from votli.products.derivatives import models as dm
+    from votli.products.spot.models import Instrument as SpotInstrument
 
 
 def discover[T: dm.Instrument | SpotInstrument](

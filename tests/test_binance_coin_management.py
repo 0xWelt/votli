@@ -31,7 +31,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     wire = Wire(monkeypatch, 'binance', inv.HOSTS['binance'])
     wire.login()
     ids = iter(['coin123', 'coin234'])
-    monkeypatch.setattr('votli.cex.orders.Orders.new_id', staticmethod(lambda: next(ids)))
+    monkeypatch.setattr(
+        'votli.products.derivatives.orders.Orders.new_id', staticmethod(lambda: next(ids))
+    )
     return wire
 
 

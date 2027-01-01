@@ -6,8 +6,6 @@ from decimal import Decimal
 
 from votli.cex.bybit.client import category as contract_category
 from votli.cex.bybit.client import get, records
-from votli.cex.expiry import calendar, expiry
-from votli.cex.interest import observation
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, fields, one, row, rows
@@ -15,7 +13,9 @@ from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
+from votli.products.market.expiry import calendar, expiry
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 
 

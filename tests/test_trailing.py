@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 from votli import PRODUCTS
-from votli.cex.orders import Orders
 from votli.core.transport import Response
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.orders import Orders
 
 from tests import test_bybit as by
 from tests import test_triggers as tr
@@ -76,7 +76,9 @@ def ack(venue: str) -> object:
 @pytest.fixture(params=VENUES)
 def api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wire:
     v = request.param
-    monkeypatch.setattr('votli.cex.trigger.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID))
+    monkeypatch.setattr(
+        'votli.products.derivatives.trigger.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID)
+    )
     monkeypatch.setattr(Orders, 'new_id', staticmethod(lambda: 'order1'))
     return Wire(monkeypatch, v, HOSTS[v])
 
@@ -200,7 +202,9 @@ def test_changed_binance_rate(
     v = 'binance'
     api = Wire(monkeypatch, v, HOSTS[v])
     api.login()
-    monkeypatch.setattr('votli.cex.trigger.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID))
+    monkeypatch.setattr(
+        'votli.products.derivatives.trigger.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID)
+    )
     result = ack(v)
     assert isinstance(result, dict)
     api.reply(*quotes(v), *prepare(v), *quotes(v), result | {'callbackRate': '2.00'})

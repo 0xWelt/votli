@@ -2,22 +2,22 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex import options
 from votli.cex.bybit import market, read, trade
 from votli.cex.bybit.cancel import NativeCancel
 from votli.cex.bybit.client import NETWORK, Client
 from votli.cex.bybit.fees import fees
-from votli.cex.interest import observation
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import Call, fields, identifier, one, row, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import options
+from votli.products.market.interest import observation
 
 
 if TYPE_CHECKING:
-    from votli.cex.orders import Leg
+    from votli.products.derivatives.orders import Leg
     from votli.products.receipts import Ack
 
 

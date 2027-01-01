@@ -3,7 +3,6 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli.cex.base import Derivative
 from votli.cex.mexc import market, read
 from votli.cex.mexc.batch import STP, NativeBatch
 from votli.cex.mexc.cancel import NativeCancel
@@ -11,11 +10,12 @@ from votli.cex.mexc.client import NETWORK, Client
 from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
 from votli.cex.mexc.trigger import CYCLES, NativeTrailing, NativeTrigger
-from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.events import emit
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.contracts import native_contract
 from votli.products.receipts import client_id
 
 

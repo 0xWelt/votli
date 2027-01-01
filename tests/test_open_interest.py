@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from votli.cex.interest import observation
+from votli.products.market.interest import observation
 
 from tests.helpers import run
 from tests.public import SYMBOLS, public

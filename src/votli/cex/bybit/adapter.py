@@ -3,7 +3,6 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli.cex.base import Derivative
 from votli.cex.bybit import market, read
 from votli.cex.bybit.cancel import NativeCancel
 from votli.cex.bybit.client import NETWORK, Client
@@ -13,12 +12,13 @@ from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import BybitOrders
 from votli.cex.bybit.trailing import NativeTrailing
 from votli.cex.bybit.trigger import NativeTrigger
-from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.events import emit
 from votli.core.rest import identifier
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.contracts import native_contract
 
 
 if TYPE_CHECKING:

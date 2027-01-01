@@ -10,11 +10,11 @@ from urllib.parse import urlsplit
 import pytest
 
 from votli import UnsupportedError, create_exchange
-from votli.cex.spot import models as spot
-from votli.cex.spot.base import OPERATIONS, Spot
 from votli.core import models as m
 from votli.core.capabilities import OrderFeatures
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.spot import models as spot
+from votli.products.spot.base import OPERATIONS, Spot
 
 from tests import spot_fixtures as fx
 from tests.helpers import PERPETUAL_ADAPTERS, SPOT_ADAPTERS, run

@@ -267,7 +267,7 @@ def test_full_exit_requires_flat(
 ) -> None:
     from uuid import UUID
 
-    monkeypatch.setattr('votli.cex.close.uuid4', lambda: UUID('a' * 32))
+    monkeypatch.setattr('votli.products.derivatives.close.uuid4', lambda: UUID('a' * 32))
     ack = ENTRY | {'text': 't-' + 'a' * 24, 'is_close': True, 'size': 0}
     api.reply(d.DATA[SYM], d.ACCOUNT, d.POSITION, ack, d.POSITION | {'size': remaining})
     assert run(CLOSE) == code

@@ -4,11 +4,11 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli.cex import order_history
 from votli.cex.gate.client import DELIVERY
 from votli.core import models as m
 from votli.core.rest import decimal_string, fields, recent_limit, row, rows, text
 from votli.core.values import epoch_ms, number
+from votli.products import order_history
 from votli.products.derivatives import models as dm
 from votli.products.history import history_records
 from votli.products.receipts import order_id as checked_id

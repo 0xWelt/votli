@@ -1,6 +1,6 @@
 # Market data
 
-For a DEX, resolve the native symbol with `market get-instruments`. Preserve case and punctuation. Verify the numeric order asset separately from a pair index and its token IDs. Some markets constrain price by both significant figures and decimal places. Oracle, mark and midpoint values cannot establish a last execution price. Keep indicative funding separate from settled history.
+Preserve the native symbol’s case and punctuation. If the venue uses numeric identifiers, verify the order asset, pair index and token IDs separately. Some markets constrain price by both significant figures and decimal places. Oracle, mark and midpoint values cannot establish a last execution price. Keep indicative funding separate from settled history.
 
 ## Resolve the instrument
 

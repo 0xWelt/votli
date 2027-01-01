@@ -6,8 +6,8 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.prediction import base
 from votli.prediction.polymarket import client, data, market, order, read, trade
+from votli.products import prediction
 
 
 if TYPE_CHECKING:
@@ -50,11 +50,11 @@ class Market(Module['Polymarket']):
 
     get_recent_trades = Operation(data.GetRecentTrades)
     get_events = Operation(market.GetEvents)
-    get_event = Operation(base.GetEvent)
+    get_event = Operation(prediction.GetEvent)
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(market.GetOrderBook)
     get_ticker = Operation(market.GetTicker)
-    get_resolution = Operation(base.GetResolution)
+    get_resolution = Operation(prediction.GetResolution)
 
 
 class Account(Module):
@@ -73,7 +73,7 @@ class Trade(Module):
     get_fills = Operation(read.GetFills)
 
 
-class Polymarket(base.Prediction):
+class Polymarket(prediction.Prediction):
     name = 'polymarket'
     network_scope = Network(
         frozenset({client.GAMMA, client.CLOB, data.HOST, trade.SITE}), account=name

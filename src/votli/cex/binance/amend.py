@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, receipt
-from votli.cex.expiry import active
-from votli.cex.orders import Orders
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.orders import Orders
+from votli.products.market.expiry import active
 from votli.products.receipts import Ack
 
 

@@ -7,8 +7,8 @@ from pydantic import Field
 from votli.core import models as m
 from votli.core.rest import decode, fields, rows, text
 from votli.core.values import number
-from votli.prediction import base
 from votli.prediction.polymarket.client import CLOB, GAMMA, asset_id, condition, gamma_id, get
+from votli.products import prediction
 from votli.products.market.book import decimal_text, levels, snapshot
 
 
@@ -42,7 +42,7 @@ class GetTicker(m.GetTicker):
     outcome: str
 
 
-class Instrument(base.Instrument):
+class Instrument(prediction.Instrument):
     venue: str = 'polymarket'
     condition_id: str
     version: Literal['v1', 'v2']
@@ -83,7 +83,7 @@ def instrument(data: Row) -> Instrument:
     if prices and (len(prices) != len(ids) or any(number(p) > 1 for p in prices)):
         raise ValueError('Invalid outcome prices')
     outcomes = tuple(
-        base.Outcome(id=asset_id(key), label=label, price=prices[i] if prices else None)
+        prediction.Outcome(id=asset_id(key), label=label, price=prices[i] if prices else None)
         for i, (key, label) in enumerate(zip(ids, labels, strict=True))
     )
     return Instrument.model_validate(
@@ -223,17 +223,17 @@ async def book(req: GetOrderBook | GetTicker, *, trading: bool = False) -> Row:
 async def read(req: m.Request) -> Row:
     if isinstance(req, Page):
         return await page(req)
-    if isinstance(req, base.GetEvent):
+    if isinstance(req, prediction.GetEvent):
         data = await get(GAMMA, '/events/' + gamma_id(req.event_id))
         if data.get('id') != req.event_id:
             raise ValueError('Mismatched event')
         return event(data, detailed=True)
     if isinstance(req, (GetOrderBook, GetTicker)):
         return await book(req)
-    if isinstance(req, (m.GetInstrument, base.GetResolution)):
+    if isinstance(req, (m.GetInstrument, prediction.GetResolution)):
         market = await resolve(req.symbol)
         data = market.model_dump(mode='json')
-        if isinstance(req, base.GetResolution):
+        if isinstance(req, prediction.GetResolution):
             data['resolved'] = market.resolution == 'resolved' if market.resolution else None
             data['source'] = 'resolutionStatus' if market.version == 'v2' else 'umaResolutionStatus'
         return data

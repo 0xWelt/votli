@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bitget.trade import BitgetOrders
-from votli.cex.trigger import CheckedTrigger
+from votli.products.derivatives.trigger import CheckedTrigger
 
 
 if TYPE_CHECKING:

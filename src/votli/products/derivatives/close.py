@@ -6,18 +6,18 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
-from votli.cex.expiry import active
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
+from votli.products.market.expiry import active
 from votli.products.receipts import Ack, venue_prefix
 
 
 if TYPE_CHECKING:
     from decimal import Decimal
 
-    from votli.cex.base import Derivative
     from votli.core.values import Row
     from votli.products.derivatives import models as dm
+    from votli.products.derivatives.base import Derivative
 
 
 class Close(ABC):

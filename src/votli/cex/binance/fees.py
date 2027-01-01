@@ -3,8 +3,8 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
-from votli.cex.fees import rate, rates, schedule
 from votli.core.rest import identifier, text
+from votli.products.fees import rate, rates, schedule
 
 
 if TYPE_CHECKING:

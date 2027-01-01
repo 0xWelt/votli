@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 from votli.cex.mexc.client import Client, rejection
 from votli.cex.mexc.settings import active_mode
 from votli.cex.mexc.trade import MEXCOrders, order
-from votli.cex.orders import amount
-from votli.cex.trailing import Trailing
-from votli.cex.trigger import CheckedTrigger
 from votli.core.rest import row
 from votli.core.values import positive
+from votli.products.derivatives.orders import amount
+from votli.products.derivatives.trailing import Trailing
+from votli.products.derivatives.trigger import CheckedTrigger
 from votli.products.receipts import Ack, order_id
 
 

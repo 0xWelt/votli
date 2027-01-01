@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from votli.cex.orders import Orders
 from votli.core import transport
+from votli.products.derivatives.orders import Orders
 
 from tests import test_bitget as bg
 from tests import test_bybit as by
@@ -103,7 +103,9 @@ def accepted(venue: str, *, close: bool) -> object:
 @pytest.fixture(params=list(SYMBOLS))
 def api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wire:
     name = request.param
-    monkeypatch.setattr('votli.cex.trigger.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID))
+    monkeypatch.setattr(
+        'votli.products.derivatives.trigger.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID)
+    )
     monkeypatch.setattr(Orders, 'new_id', staticmethod(lambda: 'order1'))
     return Wire(monkeypatch, name, HOSTS[name])
 

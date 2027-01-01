@@ -5,13 +5,13 @@ from asyncio import sleep
 from votli.cex.okx import algos, market, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.fees import fees
-from votli.cex.spot import models as s
-from votli.cex.spot import records
-from votli.cex.spot.base import Spot, supported
 from votli.core import models as m
 from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.receipts import Ack, OrderRef, client_id, order_id
+from votli.products.spot import models as s
+from votli.products.spot import records
+from votli.products.spot.base import Spot, supported
 
 
 STATES = {

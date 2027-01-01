@@ -3,12 +3,12 @@
 import re
 from decimal import Decimal
 
-from votli.cex import options
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import check_size, instrument_type, price, product_terms, protection
-from votli.cex.positions import net_size
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import options
+from votli.products.derivatives.positions import net_size
 from votli.products.receipts import remaining
 
 

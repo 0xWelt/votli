@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
 from votli.cex.binance.fields import milliseconds, token
-from votli.cex.expiry import calendar, expiry
-from votli.cex.interest import observation
 from votli.core.errors import UnsupportedError
 from votli.core.values import Row, number, positive
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
+from votli.products.market.expiry import calendar, expiry
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 
 

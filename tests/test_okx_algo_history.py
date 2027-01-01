@@ -9,8 +9,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from votli import OKX
-from votli.cex import order_history
 from votli.cex.okx import order_history as history
+from votli.products import order_history
 
 from tests.helpers import ID, run
 from tests.public import HOSTS

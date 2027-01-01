@@ -5,12 +5,12 @@ from uuid import uuid4
 
 from votli.cex.coinbase import market, read
 from votli.cex.coinbase.client import NETWORK, Client, public
-from votli.cex.spot import batch
-from votli.cex.spot import models as s
-from votli.cex.spot.base import Spot, supported
 from votli.core.rest import identifier, one, row, rows, text
 from votli.core.values import Row, positive
 from votli.products.receipts import Ack, OrderRef
+from votli.products.spot import batch
+from votli.products.spot import models as s
+from votli.products.spot.base import Spot, supported
 
 
 if TYPE_CHECKING:

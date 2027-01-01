@@ -4,19 +4,19 @@ import re
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from votli.cex.fees import rate, rates, schedule
 from votli.cex.kraken import market
 from votli.cex.kraken.client import Client, public
-from votli.cex.spot import records
 from votli.core import models as m
 from votli.core.rest import decimal_string, one, row, text
 from votli.core.values import Row, epoch_ms, number
+from votli.products.fees import rate, rates, schedule
+from votli.products.spot import records
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from votli.cex.spot import models as s
+    from votli.products.spot import models as s
 
 STATES = {
     'pending': 'pending',

@@ -21,7 +21,9 @@ ACK = o.TRADES['gate'] | {'is_close': True, 'status': 'finished', 'text': TAG, '
 
 @pytest.fixture
 def gate(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    monkeypatch.setattr('votli.cex.close.uuid4', lambda: SimpleNamespace(hex='a' * 32))
+    monkeypatch.setattr(
+        'votli.products.derivatives.close.uuid4', lambda: SimpleNamespace(hex='a' * 32)
+    )
     api = Wire(monkeypatch, 'gate', o.HOSTS['gate'])
     api.login()
     return api

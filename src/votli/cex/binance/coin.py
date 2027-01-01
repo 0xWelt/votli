@@ -5,7 +5,6 @@ import time
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli.cex.base import Derivative
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, history, intent, market, preflight, read, receipt, request
 from votli.cex.binance.adapter import Binance
@@ -13,19 +12,20 @@ from votli.cex.binance.cancel import CoinCancel
 from votli.cex.binance.fees import fees
 from votli.cex.binance.trailing import NativeTrailing
 from votli.cex.binance.trigger import NativeTrigger
-from votli.cex.expiry import active, expiry
-from votli.cex.interest import observation
-from votli.cex.orders import Leg, Orders, amount
-from votli.cex.positions import net_size
-from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import decimal_string, one, recent_limit, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
+from votli.products.derivatives.contracts import native_contract
+from votli.products.derivatives.orders import Leg, Orders, amount
+from votli.products.derivatives.positions import net_size
 from votli.products.market.candles import arrays, base_turnover
+from votli.products.market.expiry import active, expiry
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.receipts import Ack
 
 

@@ -8,7 +8,7 @@ from votli.core.exchange import Module, Operation, Registry
 from votli.dex.hyperliquid import outcome_orders as orders
 from votli.dex.hyperliquid import outcomes, trade
 from votli.dex.hyperliquid.client import NETWORK
-from votli.prediction import base
+from votli.products import prediction
 
 
 if TYPE_CHECKING:
@@ -51,8 +51,8 @@ class Market(Module['HyperliquidOutcomes']):
             return (await outcomes.catalog()).resolve(symbol)
 
     get_events = Operation(outcomes.GetEvents)
-    get_event = Operation(base.GetEvent)
-    get_resolution = Operation(base.GetResolution)
+    get_event = Operation(prediction.GetEvent)
+    get_resolution = Operation(prediction.GetResolution)
     get_instruments = Operation(outcomes.GetInstruments)
     get_ticker = Operation(outcomes.GetTicker)
     get_order_book = Operation(outcomes.GetOrderBook)
@@ -76,7 +76,7 @@ class Trade(Module):
 ACTIONS = frozenset(v for group in OPERATIONS.values() for v in group.values())
 
 
-class HyperliquidOutcomes(base.Prediction):
+class HyperliquidOutcomes(prediction.Prediction):
     name = 'hyperliquid'
     network_scope = NETWORK
     operations = OPERATIONS

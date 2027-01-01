@@ -6,8 +6,8 @@ import pytest
 from votli.cex.bitget import trade as bg
 from votli.cex.bybit import trade as by
 from votli.cex.gate import trade as gt
-from votli.cex.orders import legs
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.orders import legs
 
 from tests.helpers import PERPETUAL_ADAPTERS, run
 from tests.public import SYMBOLS

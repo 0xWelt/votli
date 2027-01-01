@@ -7,14 +7,14 @@ from votli.cex.bybit.client import NETWORK, ORIGIN, Client, get
 from votli.cex.bybit.fees import fees
 from votli.cex.bybit.read import ORDER_WARNING, next_cursor, order_rows
 from votli.cex.bybit.trade import batch_receipts, rejected
-from votli.cex.spot import models as s
-from votli.cex.spot import records
-from votli.cex.spot.base import Spot, supported
 from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.market.candles import arrays
 from votli.products.receipts import Ack, OrderRef
+from votli.products.spot import models as s
+from votli.products.spot import records
+from votli.products.spot.base import Spot, supported
 
 
 STATES = {

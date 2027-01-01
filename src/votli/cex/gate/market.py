@@ -3,9 +3,7 @@
 import re
 from decimal import Decimal
 
-from votli.cex.expiry import calendar, expiry
 from votli.cex.gate.client import BTC_PREFIX, DELIVERY, PREFIX, get, prefix
-from votli.cex.interest import observation
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
@@ -13,7 +11,9 @@ from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
+from votli.products.market.expiry import calendar, expiry
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 
 

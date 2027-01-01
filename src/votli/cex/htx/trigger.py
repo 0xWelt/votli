@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 from votli.cex.htx import read
 from votli.cex.htx.client import Client
 from votli.cex.htx.trade import HTXOrders, check_position, submit_strategy
-from votli.cex.orders import amount
-from votli.cex.trailing import Trailing
-from votli.cex.trigger import CheckedTrigger
 from votli.core.rest import row
 from votli.core.values import positive
+from votli.products.derivatives.orders import amount
+from votli.products.derivatives.trailing import Trailing
+from votli.products.derivatives.trigger import CheckedTrigger
 
 
 if TYPE_CHECKING:

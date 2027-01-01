@@ -6,14 +6,14 @@ from votli.cex.bitget import market
 from votli.cex.bitget.client import NETWORK, ORIGIN, Client, get
 from votli.cex.bitget.fees import fees
 from votli.cex.bitget.trade import correlate, reject
-from votli.cex.spot import batch, records
-from votli.cex.spot import models as s
-from votli.cex.spot.base import Spot, supported
 from votli.core import models as m
 from votli.core.rest import Call, fields, one, row, rows, text
 from votli.core.values import epoch_ms, positive
 from votli.products.market.candles import arrays
 from votli.products.receipts import Ack, OrderRef, order_id
+from votli.products.spot import batch, records
+from votli.products.spot import models as s
+from votli.products.spot.base import Spot, supported
 
 
 if TYPE_CHECKING:

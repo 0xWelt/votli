@@ -7,8 +7,8 @@ from pydantic import Field
 from votli.core import models as m
 from votli.core.rest import fields, row, rows, text
 from votli.core.values import epoch_ms, number, positive
-from votli.prediction import base
 from votli.prediction.opinion.client import address, digest, get, identifier, page_info, token
+from votli.products import prediction
 from votli.products.market.book import levels, snapshot
 
 
@@ -61,7 +61,7 @@ class Resolution(m.Model):
     dispute_deadline: int | None
 
 
-class Instrument(base.Instrument):
+class Instrument(prediction.Instrument):
     venue: str = 'opinion'
     state: str
     condition_id: str
@@ -88,9 +88,9 @@ def identity(data: Row, *, categorical: bool = False) -> tuple[str, str]:
     return identifier(data.get('marketId')), STATES[status]
 
 
-def outcomes(data: Row) -> tuple[base.Outcome, ...]:
+def outcomes(data: Row) -> tuple[prediction.Outcome, ...]:
     choices = tuple(
-        base.Outcome(id=token(data.get(k + 'TokenId')), label=text(data.get(k + 'Label')))
+        prediction.Outcome(id=token(data.get(k + 'TokenId')), label=text(data.get(k + 'Label')))
         for k in ('yes', 'no')
     )
     if choices[0].id == choices[1].id or choices[0].label == choices[1].label:
@@ -280,7 +280,7 @@ async def quote(req: GetOrderBook | GetTicker | GetPriceHistory) -> Row:
 async def read(req: m.Request) -> Row:
     if isinstance(req, Page):
         return await page(req)
-    if isinstance(req, base.GetEvent):
+    if isinstance(req, prediction.GetEvent):
         raw = await get('/market/categorical/' + identifier(req.event_id))
         detail = event(row(raw.get('data')), detailed=True)
         if detail['eventId'] != req.event_id:
@@ -288,10 +288,10 @@ async def read(req: m.Request) -> Row:
         return detail
     if isinstance(req, (GetOrderBook, GetTicker, GetPriceHistory)):
         return await quote(req)
-    if isinstance(req, (m.GetInstrument, base.GetResolution)):
+    if isinstance(req, (m.GetInstrument, prediction.GetResolution)):
         info = await resolve(req.symbol)
         result = info.model_dump(mode='json')
-        if isinstance(req, base.GetResolution):
+        if isinstance(req, prediction.GetResolution):
             result['resolved'] = (
                 info.state == 'Resolved'
                 and info.result_token_id is not None

@@ -10,10 +10,10 @@ from pydantic.alias_generators import to_camel
 
 from votli import OKX, PRODUCTS, UnsupportedError
 from votli.auth import profiles
-from votli.cex.base import OPERATIONS
 from votli.core import models as m
 from votli.core import transport
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import OPERATIONS
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 from tests.helpers import PERPETUAL_ADAPTERS, run, success

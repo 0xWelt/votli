@@ -5,13 +5,13 @@ from asyncio import sleep
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
-from votli.cex import order_history
 from votli.cex.bybit.client import Client, category, records
-from votli.cex.positions import bounds
 from votli.core import models as m
 from votli.core.rest import fields, identifier, one, recent_limit, row, rows, text
 from votli.core.values import epoch_ms, number, positive
+from votli.products import order_history
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.positions import bounds
 from votli.products.history import history_records
 
 

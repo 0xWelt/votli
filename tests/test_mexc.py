@@ -621,7 +621,7 @@ PAST_ORDER: dict[str, object] = {
 
 @pytest.fixture
 def timeline(archive: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
-    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (MX_END - 604800000, MX_END))
+    monkeypatch.setattr('votli.products.order_history.recent', lambda: (MX_END - 604800000, MX_END))
     return archive
 
 

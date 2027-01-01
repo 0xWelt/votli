@@ -5,12 +5,12 @@ from uuid import uuid4
 
 from votli.cex.kraken import market, read
 from votli.cex.kraken.client import NETWORK, Client
-from votli.cex.spot import models as s
-from votli.cex.spot.base import GroupAck, Spot, supported
 from votli.core.errors import UnsupportedError
 from votli.core.rest import identifier, row, rows, text
 from votli.core.values import Row, positive
 from votli.products.receipts import Ack, OrderRef
+from votli.products.spot import models as s
+from votli.products.spot.base import GroupAck, Spot, supported
 
 
 if TYPE_CHECKING:

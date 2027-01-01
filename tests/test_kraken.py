@@ -13,7 +13,7 @@ import pytest
 
 from votli.auth import profiles
 from votli.cex.kraken.spot import KrakenSpot
-from votli.cex.spot import records
+from votli.products.spot import records
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

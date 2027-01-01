@@ -84,7 +84,7 @@ def test_archives(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     end = history.END if 'algo' in cmd else ordinary.END
-    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (end - 604800000, end))
+    monkeypatch.setattr('votli.products.order_history.recent', lambda: (end - 604800000, end))
     api.reply(
         history.page(
             record | {'instType': series.kind, 'instId': series.symbol, 'settleCcy': 'BTC'}

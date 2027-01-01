@@ -4,11 +4,11 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli.cex import order_history
 from votli.cex.binance import client as api
 from votli.cex.binance import fields
 from votli.core.errors import UnsupportedError
 from votli.core.values import number
+from votli.products import order_history
 
 
 if TYPE_CHECKING:

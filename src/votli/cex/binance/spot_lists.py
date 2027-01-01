@@ -4,13 +4,13 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from votli.cex.binance import client as api
-from votli.cex.spot import models as s
-from votli.cex.spot import records
-from votli.cex.spot.base import GroupAck
 from votli.core.errors import UnsupportedError
 from votli.core.rest import rows, text
 from votli.core.values import Row, positive
 from votli.products.receipts import Ack, order_id
+from votli.products.spot import models as s
+from votli.products.spot import records
+from votli.products.spot.base import GroupAck
 
 
 if TYPE_CHECKING:

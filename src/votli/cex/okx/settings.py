@@ -5,10 +5,18 @@ from typing import TYPE_CHECKING
 
 from votli.cex.okx import client as api
 from votli.cex.okx import queries
-from votli.cex.positions import net_size
-from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, order_margin, state
 from votli.core.rest import one, rows
 from votli.core.values import positive
+from votli.products.derivatives.positions import net_size
+from votli.products.derivatives.settings import (
+    Settings,
+    isolated_state,
+    leverage,
+    margin,
+    mode,
+    order_margin,
+    state,
+)
 from votli.products.receipts import Ack
 
 

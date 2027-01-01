@@ -6,7 +6,7 @@ import json
 import pytest
 
 from votli import PRODUCTS, create_exchange
-from votli.cex.orders import Orders
+from votli.products.derivatives.orders import Orders
 
 from tests import test_bitget as bg
 from tests import test_bybit as by

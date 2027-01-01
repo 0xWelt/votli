@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING, ClassVar
 from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
-from votli.cex.expiry import active
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+from votli.products.market.expiry import active
 from votli.products.receipts import Ack, OrderRef, report_orders
 
 

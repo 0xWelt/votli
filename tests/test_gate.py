@@ -525,7 +525,7 @@ COIN = '--venue gate --product coin_perpetual '
 @pytest.fixture
 def history_api(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
     api.login()
-    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (END - 604800000, END))
+    monkeypatch.setattr('votli.products.order_history.recent', lambda: (END - 604800000, END))
     return api
 
 

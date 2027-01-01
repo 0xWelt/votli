@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from votli.cex.expiry import calendar
-from votli.cex.expiry import expiry as contract_expiry
 from votli.core.values import Row, positive
 from votli.products.derivatives.models import side
+from votli.products.market.expiry import calendar
+from votli.products.market.expiry import expiry as contract_expiry
 
 
 if TYPE_CHECKING:

@@ -3,8 +3,6 @@ import time
 from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
-from votli.cex.base import Derivative
-from votli.cex.expiry import active
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
 from votli.cex.okx.amend import NativeAmend
@@ -23,13 +21,15 @@ from votli.cex.okx.order import (
 from votli.cex.okx.settings import NativeSettings
 from votli.cex.okx.trailing import NativeTrailing
 from votli.cex.okx.trigger import NativeTrigger
-from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.contracts import native_contract
+from votli.products.market.expiry import active
 from votli.products.receipts import client_id, identify, references, trade_prefix
 
 

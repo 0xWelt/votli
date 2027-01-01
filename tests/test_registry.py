@@ -11,9 +11,6 @@ import typer
 from typer.main import get_command
 
 from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
-from votli.cex.base import Derivative
-from votli.cex.spot import models as spot
-from votli.cex.spot.base import Spot
 from votli.cli.arguments import register
 from votli.cli.capabilities import describe
 from votli.core import models as m
@@ -21,6 +18,9 @@ from votli.core.capabilities import Features
 from votli.core.events import capture, emit
 from votli.core.registry import Action, ExchangeRegistry
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
+from votli.products.spot import models as spot
+from votli.products.spot.base import Spot
 from votli.registry import CashVenue, DerivativeVenue
 
 from tests.helpers import run
