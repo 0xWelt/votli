@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from votli.cex.gate.client import ORIGIN, PREFIX
+from votli.cex.gate.client import ORIGIN
 from votli.cex.gate.read import order_id
 from votli.cex.gate.trade import GateOrders, reject
 from votli.cex.orders import Ack, amount
@@ -34,9 +34,9 @@ class NativeTrigger(CheckedTrigger[GateOrders]):
         }
 
     async def send(self) -> Ack:
-        status, raw = await Call(PREFIX + 'price_orders', method='POST', payload=self.payload).send(
-            ORIGIN, self.orders.api.sign
-        )
+        status, raw = await Call(
+            self.orders.api.prefix + 'price_orders', method='POST', payload=self.payload
+        ).send(ORIGIN, self.orders.api.sign)
         data = row(raw)
         if status == 201 and not data.get('label'):
             return Ack('accepted', order_id(data))
