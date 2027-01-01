@@ -29,6 +29,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active
 from votli.products.receipts import client_id, identify, references, trade_prefix
 
@@ -487,6 +488,11 @@ class OKX(Derivative):
 
     @classmethod
     def _parse_instrument(cls, data: Row) -> dm.Instrument:
+        kind = 'inverse' if cls.product.startswith('coin_') else 'linear'
+        if data.get('ctType') != kind:
+            raise CatalogExclusionError('product', 'Different OKX contract family')
+        if data.get('state') != 'live':
+            raise CatalogExclusionError('unavailable', 'Inactive OKX contract')
         symbol = cls.normalize_symbol(str(data.get('instId')))
         return cls._spec(symbol, product_terms(symbol, data))
 

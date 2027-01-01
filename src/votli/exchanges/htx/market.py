@@ -9,6 +9,7 @@ from votli.exchanges.htx.client import public
 from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import calendar, expiry
 from votli.products.market.funding import entry
 from votli.products.market.interest import observation
@@ -33,7 +34,7 @@ INTERVALS = {
 
 def normalize(symbol: str) -> str:
     if not re.fullmatch(r'[A-Z0-9\u3400-\u4dbf\u4e00-\u9fff]{1,32}-USDT', symbol):
-        raise ValueError('Expected an HTX USDT perpetual')
+        raise CatalogExclusionError('symbol', 'Expected an HTX USDT perpetual')
     return symbol
 
 
@@ -70,7 +71,7 @@ def parse(item: Row, *, dated: bool = False) -> dm.Instrument:
         )
         or (not dated and (item.get('contract_type') != 'swap' or item.get('delivery_time')))
     ):
-        raise ValueError('Not an eligible HTX linear contract')
+        raise CatalogExclusionError('unavailable', 'Not an eligible HTX linear contract')
     minimum = positive(decimal_string(item.get('min_order_volume')))
     step = precision(item.get('volume_precision'))
     return dm.Instrument(

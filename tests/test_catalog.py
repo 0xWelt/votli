@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.fixtures import bitget, bybit, gate
+from tests.fixtures import bitget, bybit, gate, mexc
 from tests.fixtures.binance import product
 from tests.fixtures.public import HOSTS
 from tests.helpers import PRODUCT, run
@@ -59,15 +59,68 @@ def test_lookup(
     assert run(cmd + ' --search usdt', '') == 0
     data = json.loads(capsys.readouterr().out)
     assert data['count'] == data['excluded'] == 1
+    assert data['sourceCount'] == 2
+    assert data['filtered'] == 0
+    assert sum(data['exclusionReasons'].values()) == 1
     assert data['data'][0]['symbol'] == symbol
     assert data['data'][0]['quantity_unit'] == data['quantityUnit']
     assert run(cmd + ' --search unmatched', '') == 0
-    assert json.loads(capsys.readouterr().out)['data'] == []
+    miss = json.loads(capsys.readouterr().out)
+    assert miss['data'] == []
+    assert miss['filtered'] == 1
+    assert miss['exclusionReasons'] == data['exclusionReasons']
     wire.credentials.assert_not_called()
     assert all(
         method == 'GET' and not body and not any('key' in h.lower() for h in headers)
         for method, _, headers, body in api.calls
     )
+
+
+def test_catalog_counts_only_the_first_rejection_and_never_echoes_raw_fields(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'mexc', 'api.mexc.com')
+    pairs = [
+        mexc.SPOT,
+        mexc.SPOT | {'symbol': 'AAAUSDT', 'baseAsset': 'AAA', 'baseSizePrecision': '0'},
+        mexc.SPOT | {'symbol': 'bad-name', 'isSpotTradingAllowed': False},
+        mexc.SPOT | {'symbol': 'bad-name'},
+        mexc.SPOT | {'baseAssetPrecision': 'untrusted-text'},
+    ]
+    api.reply({'symbols': pairs}, {'symbols': pairs[2:]})
+    cmd = mexc.S + 'market get-instruments --base AAA'
+    assert run(cmd, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['sourceCount'] == 5
+    assert report['filtered'] == report['count'] == report['unverifiedOrderRules'] == 1
+    assert report['excluded'] == 3
+    assert report['exclusionReasons'] == {'symbol': 1, 'invalidRules': 1, 'unavailable': 1}
+    assert 'untrusted-text' not in str(report)
+    assert run(cmd, '') == 1
+    error = json.loads(capsys.readouterr().out)['error']['message']
+    assert 'invalidRules=1' in error
+    assert 'untrusted-text' not in error
+
+
+def test_other_contracts_and_inactive_rows_are_distinct(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'binance', HOSTS['binance'])
+    api.reply(
+        {
+            'symbols': [
+                product(),
+                product('BTCUSDC', quoteAsset='USDC'),
+                product('BTCUSDT_270326', contractType='CURRENT_QUARTER'),
+                product('AAAUSDT', status='SETTLING'),
+            ]
+        }
+    )
+    assert run('--venue binance market get-instruments', '') == 0
+    assert json.loads(capsys.readouterr().out)['exclusionReasons'] == {
+        'product': 2,
+        'unavailable': 1,
+    }
 
 
 def test_cursor(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

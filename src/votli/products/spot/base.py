@@ -19,7 +19,7 @@ from votli.products.cancel import cancel_all
 from votli.products.history import export_history
 from votli.products.market import candles
 from votli.products.market.base import BookReads
-from votli.products.market.catalog import discover
+from votli.products.market.catalog import CatalogExclusionError, discover
 from votli.products.receipts import Ack, OrderRef, order_id
 from votli.products.spot import algos, batch
 from votli.products.spot import models as s
@@ -224,7 +224,7 @@ class Spot(Exchange, BookReads):
     def normalize(cls, value: str) -> str:
         coin = r'[A-Z0-9\u3400-\u9fff]{1,32}'
         if not re.fullmatch(coin + re.escape(cls.separator) + coin, value):
-            raise ValueError('Expected the native cash trading pair')
+            raise CatalogExclusionError('symbol', 'Expected the native cash trading pair')
         return value
 
     @classmethod
@@ -233,7 +233,7 @@ class Spot(Exchange, BookReads):
         lhs = cls.base_asset(raw.get(base))
         rhs = s.asset(raw.get(quote))
         if name != (lhs + cls.separator + rhs).upper() or lhs.upper() == rhs.upper():
-            raise ValueError('Spot pair identity mismatch')
+            raise CatalogExclusionError('symbol', 'Spot pair identity mismatch')
         return {'venue': cls.name, 'symbol': name, 'base': lhs, 'quote': rhs}
 
     @classmethod

@@ -8,6 +8,7 @@ from votli.core.rest import identifier, row, rows, text
 from votli.core.values import Row, positive
 from votli.exchanges.kraken import market, read
 from votli.exchanges.kraken.client import NETWORK, Client
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import models as s
 from votli.products.spot.base import GroupAck, Spot, supported
@@ -91,7 +92,7 @@ class KrakenSpot(Spot):
             raise ValueError('Expected a Kraken currency pair')
         status = entry.get('status')
         if status not in ('online', 'post_only', 'limit_only'):
-            raise ValueError('Unavailable Kraken pair')
+            raise CatalogExclusionError('unavailable', 'Unavailable Kraken pair')
         base, quote = text(entry.get('wsname')).split('/')
         kinds = (
             ('LIMIT_MAKER',)

@@ -32,6 +32,7 @@ from votli.products.derivatives.contracts import native_contract
 from votli.products.derivatives.orders import Leg, Orders, amount
 from votli.products.derivatives.positions import net_size
 from votli.products.market.candles import arrays, base_turnover
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active, expiry
 from votli.products.market.funding import entry
 from votli.products.market.interest import observation
@@ -642,7 +643,10 @@ class BinanceInverse(Derivative):
 
     @classmethod
     def _parse_instrument(cls, item: Row) -> dm.Instrument:
-        return parse(item, dated=cls.product == 'coin_futures')
+        dated = cls.product == 'coin_futures'
+        if (item.get('contractType') in market.QUARTERLY) != dated:
+            raise CatalogExclusionError('product', 'Different COIN-M contract family')
+        return parse(item, dated=dated)
 
     _instruments = staticmethod(instruments)
     _reference = staticmethod(reference)

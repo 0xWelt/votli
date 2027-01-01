@@ -10,6 +10,7 @@ from votli.exchanges.bitget.client import NETWORK, ORIGIN, Client, get
 from votli.exchanges.bitget.fees import fees
 from votli.exchanges.bitget.trade import correlate, reject
 from votli.products.market.candles import arrays
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef, order_id
 from votli.products.spot import batch, records
 from votli.products.spot import models as s
@@ -103,7 +104,7 @@ class BitgetSpot(Spot):
     @classmethod
     def parse(cls, entry: Row) -> s.Instrument:
         if entry.get('status') != 'online':
-            raise ValueError('Inactive Bitget spot pair')
+            raise CatalogExclusionError('unavailable', 'Inactive Bitget spot pair')
         step = s.precision(entry.get('quantityPrecision'))
         minimum = (
             s.optional(entry.get('minTradeUSDT')) if entry.get('quoteCoin') == 'USDT' else None

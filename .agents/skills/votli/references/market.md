@@ -4,7 +4,7 @@ Preserve the native symbol’s case and punctuation. Quote symbols containing pa
 
 ## Resolve the instrument
 
-- `market get-instruments` searches the selected product. Where available, combine `--base` with a case-insensitive symbol substring via `--search`. Supply the underlying if `catalogBaseRequired` is true. Check `excluded` before drawing conclusions from a partial catalog.
+- `market get-instruments` searches the selected product. Where available, combine `--base` with a case-insensitive symbol substring via `--search`. Supply the underlying if `catalogBaseRequired` is true. Where returned, `sourceCount` counts fetched rows. `excluded` counts rejected rows by `exclusionReasons` (product, availability, symbol, unsupported features or invalid rules). `filtered` counts valid rows outside your search. `unverifiedOrderRules` counts matches with a rule gap. Use the exact symbol lookup to investigate. Never infer account eligibility from a catalog.
 - `market get-instrument` returns the rules for one native `--symbol`. Use it to validate the selected series and its current rules before preparing an order. Keep the symbol on subsequent reads. If `order_rule_gap` is present, public data is available but the named order rule is unverified. Stop before submitting.
 
 ## Choose the data source

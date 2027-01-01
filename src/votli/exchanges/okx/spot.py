@@ -8,6 +8,7 @@ from votli.core.values import Row, number, positive
 from votli.exchanges.okx import algos, market, queries
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef, client_id, order_id
 from votli.products.spot import models as s
 from votli.products.spot import records
@@ -79,7 +80,7 @@ class OKXSpot(Spot):
     @classmethod
     def parse(cls, entry: Row) -> s.Instrument:
         if entry.get('instType') != 'SPOT' or entry.get('state') != 'live':
-            raise ValueError('Not a live OKX spot pair')
+            raise CatalogExclusionError('unavailable', 'Not a live OKX spot pair')
         # maxMktSz and maxLmtAmt are value ceilings. Never use them as a base size.
         usdt = entry.get('quoteCcy') == 'USDT'
         return s.Instrument(

@@ -9,6 +9,7 @@ from votli.core.values import Row, number, positive
 from votli.exchanges.kucoin import market
 from votli.exchanges.kucoin.client import SPOT_NETWORK, Client, public, rejection
 from votli.exchanges.kucoin.read import fees
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import batch, records
 from votli.products.spot import models as s
@@ -85,8 +86,10 @@ class KuCoinSpot(Spot):
 
     @classmethod
     def parse(cls, entry: Row) -> s.Instrument:
-        if entry.get('enableTrading') is not True or 'minFunds' not in entry:
-            raise ValueError('Unavailable KuCoin pair')
+        if 'minFunds' not in entry:
+            raise ValueError('Missing KuCoin minimum funds')
+        if entry.get('enableTrading') is not True:
+            raise CatalogExclusionError('unavailable', 'Unavailable KuCoin pair')
         maximum = positive(entry.get('baseMaxSize'))
         funds = entry['minFunds']
         minimum = positive(funds) if funds is not None else None

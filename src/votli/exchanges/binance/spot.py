@@ -12,6 +12,7 @@ from votli.exchanges.binance import market, spot_lists
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import STATES, client_id
 from votli.products.market.candles import arrays
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, order_id
 from votli.products.spot import models as s
 from votli.products.spot import records
@@ -67,7 +68,7 @@ class BinanceSpot(Spot):
     @classmethod
     def parse(cls, entry: Row) -> s.Instrument:
         if entry.get('status') != 'TRADING' or entry.get('isSpotTradingAllowed') is not True:
-            raise ValueError('Not a spot symbol')
+            raise CatalogExclusionError('unavailable', 'Not a spot symbol')
         filters = rows(entry.get('filters'))
         by_type = {text(i.get('filterType')): i for i in filters}
         if (

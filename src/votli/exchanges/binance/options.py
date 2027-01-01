@@ -18,6 +18,7 @@ from votli.products.derivatives import options
 from votli.products.fees import rates, schedule
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 from votli.products.receipts import Ack
@@ -51,12 +52,13 @@ async def chain(_base: str) -> list[Row]:
 
 
 def parse(item: Row) -> dm.OptionInstrument:
+    if item.get('status') != 'TRADING':
+        raise CatalogExclusionError('unavailable', 'Inactive option series')
     code = options.series('binance', text(item.get('symbol')))
     underlying = api.row(item.get('terms'))
     short = underlying.get('nakedSell')
     if (
-        item.get('status') != 'TRADING'
-        or item.get('underlying') != code.family
+        item.get('underlying') != code.family
         or item.get('contractType') not in ('CRYPTO_OPTIONS', 'TRADFI_OPTIONS')
         or underlying.get('baseAsset') != code.base
         or underlying.get('underlying') != code.family

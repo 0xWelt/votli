@@ -13,6 +13,7 @@ from votli.exchanges.bybit.client import NETWORK, Client
 from votli.exchanges.bybit.fees import fees
 from votli.products.derivatives import models as dm
 from votli.products.derivatives import options
+from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.interest import observation
 
 
@@ -22,12 +23,13 @@ if TYPE_CHECKING:
 
 
 def parse(item: Row) -> dm.OptionInstrument:
+    if item.get('status') != 'Trading':
+        raise CatalogExclusionError('unavailable', 'Inactive option series')
     code = options.series('bybit', text(item.get('symbol')))
     if (
         item.get('baseCoin') != code.base
         or item.get('quoteCoin') != code.premium
         or item.get('settleCoin') != code.premium
-        or item.get('status') != 'Trading'
     ):
         raise ValueError('Unexpected Bybit option series')
     # V5 encodes the strike only in the symbol.
