@@ -68,3 +68,5 @@ USDⓈ-M [orders, conditional history and trades](https://developers.binance.com
 Carry the exact contract symbol through [USD-M order management](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade). Standard and algo cancellation scopes are independent. Batch changes are limit-only and may partially succeed.
 
 Use [COIN-M trade history](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/trade) for the exact symbol. Limit allOrders to 100 rows and query each seven-day window independently. Validate pair, USD quote and base settlement separately from commissionAsset and [income](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/account) asset.
+
+The [COIN-M batch endpoints](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/trade) accept up to five creates or changes and ten cancellation IDs. Resolve missing amendment values from the same live order and transmit both price and quantity. Recheck the order snapshot before submission.
