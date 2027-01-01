@@ -12,12 +12,14 @@ from votli.cex.binance import fields, history, intent, market, preflight, read, 
 from votli.cex.binance.adapter import Binance
 from votli.cex.binance.cancel import CoinCancel
 from votli.cex.binance.fees import fees
+from votli.cex.binance.trailing import NativeTrailing
+from votli.cex.binance.trigger import NativeTrigger
 from votli.cex.candles import arrays, base_turnover
 from votli.cex.common import Row, net_size, number, positive
-from votli.cex.expiry import expiry
+from votli.cex.expiry import active, expiry
 from votli.cex.funding import entry
 from votli.cex.interest import observation
-from votli.cex.orders import Ack, Orders
+from votli.cex.orders import Ack, Leg, Orders, amount
 from votli.cex.products import native_contract
 from votli.cex.rest import credential, decimal_string, one, recent_limit, text
 from votli.cex.runtime import UnsupportedError, emit
@@ -377,7 +379,11 @@ class CoinOrders(Orders):
         return [Ack('accepted', oid)]
 
 
-class Management(Orders[m.PlaceBatchOrders | m.AmendOrder | m.AmendBatchOrders | m.CancelOrder]):
+class Management(
+    Orders[
+        m.PlaceBatchOrders | m.AmendOrder | m.AmendBatchOrders | m.CancelOrder | m.CancelAlgoOrder
+    ]
+):
     venue = 'binance'
     product = 'coin_perpetual'
     changes: list[Row]
@@ -414,10 +420,14 @@ class Management(Orders[m.PlaceBatchOrders | m.AmendOrder | m.AmendBatchOrders |
             self.endpoint = api.CM_BATCH
             _, self.params = request.build('batch', self.changes)
         else:
-            action = 'cancel' if isinstance(req, m.CancelOrder) else 'amend'
+            action = 'amend' if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)) else req.action
             self.changes = await preflight.changing(
                 self.auth, self.symbol, action, self.changes, net=req.one_way, inverse=True
             )
+            if isinstance(req, m.CancelAlgoOrder):
+                self.endpoint = api.CM_CANCEL_ALGO
+                _, self.params = request.single('cancel-algo', self.changes[0])
+                return
             if isinstance(req, m.CancelOrder):
                 self.endpoint = api.CM_CANCEL_BATCH
                 _, self.params = request.build('cancel', self.changes)
@@ -479,7 +489,102 @@ def check_price(change: Row, data: Row, mark: Decimal) -> None:
     validate_limit(data, px, text(change['side']), text(change.get('timeInForce', 'GTC')), mark)
 
 
+async def conditional_terms(
+    req: m.PlaceTriggerOrder | m.PlaceTrailingStop,
+    product: str,
+    kind: str,
+    previous: m.Instrument | None,
+) -> tuple[m.Instrument, Row]:
+    data = await info(req.symbol)
+    spec = parse(data, dated=product == 'coin_futures')
+    if previous is not None and spec != previous:
+        raise ValueError('COIN-M conditional terms changed')
+    types = data.get('orderTypes')
+    if not isinstance(types, list) or kind not in types:
+        raise UnsupportedError(
+            'Unsupported COIN-M conditional type', capability='trigger_order_type'
+        )
+    tick = await ticker(req.symbol)
+    limit = req.price if isinstance(req, m.PlaceTriggerOrder) else None
+    leg = Leg(quantity=amount(req.quantity), price=str(limit) if limit else None)
+    leg.check_size(
+        spec,
+        market=not limit,
+        close=not isinstance(req, m.PlaceTriggerOrder) or req.action != 'open',
+        reference=positive(tick['lastPrice']),
+    )
+    price = one(
+        [
+            entry
+            for entry in api.rows(data.get('filters'))
+            if entry.get('filterType') == 'PRICE_FILTER'
+        ]
+    )
+    trigger = req.trigger_price if isinstance(req, m.PlaceTriggerOrder) else req.activation_price
+    if trigger is not None:
+        market.grid(trigger, price.get('minPrice'), price.get('maxPrice'), price.get('tickSize'))
+    if isinstance(req, m.PlaceTriggerOrder) and limit is not None:
+        validate_limit(data, str(limit), req.side, 'GTC', positive(tick['markPrice']))
+    if spec.expires_at is not None:
+        active(spec.expires_at)
+    return spec, tick
+
+
+async def prepare_conditional(
+    req: m.PlaceTriggerOrder | m.PlaceTrailingStop, item: Row
+) -> BinanceAuth:
+    auth = credentials()
+    await permission(auth, req.one_way)
+    selected = req if isinstance(req, m.PlaceTriggerOrder) else req.close()
+    pos = await position_for(auth, selected)
+    if selected.action == 'close':
+        available = positive(text(pos.get('positionAmt')).removeprefix('-'))
+        pending = await read.pending(auth, req.symbol, inverse=True)
+        strategies = await read.pending(auth, req.symbol, inverse=True, strategy=True)
+        available = preflight.after_reservations(
+            available, pending + strategies, item, net=req.one_way
+        )
+        fresh = await position_for(auth, selected)
+        if fresh.get('positionAmt') != pos.get('positionAmt') or positive(req.quantity) > available:
+            raise ValueError('COIN-M position changed or insufficient capacity')
+    return auth
+
+
+class CoinTrigger(NativeTrigger):
+    endpoint = api.CM_PROTECT
+    checked: m.Instrument | None = None
+
+    async def check(self) -> str:
+        self.checked, tick = await conditional_terms(
+            self.req, self.exchange.product, self.kind, self.checked
+        )
+        return self.check_direction(tick['markPrice' if self.mark else 'lastPrice'])
+
+    async def prepare(self) -> None:
+        self.auth = await prepare_conditional(self.req, self.item)
+
+
+class CoinTrail(NativeTrailing):
+    endpoint = api.CM_PROTECT
+    checked: m.Instrument | None = None
+
+    async def check(self) -> str:
+        self.checked, tick = await conditional_terms(
+            self.req, self.exchange.product, 'TRAILING_STOP_MARKET', self.checked
+        )
+        return self.validate_prices(
+            self.checked.price_tick,
+            tick['markPrice' if self.req.trigger_type == 'mark' else 'lastPrice'],
+            direction=True,
+        )
+
+    async def prepare(self) -> None:
+        self.auth = await prepare_conditional(self.req, self.item)
+
+
 class BinanceInverse(Derivative):
+    trigger = CoinTrigger
+    trailing = CoinTrail
     amend_batch = Management
     cancellation = CoinCancel
     name = 'binance'
@@ -500,6 +605,10 @@ class BinanceInverse(Derivative):
             m.GetOrderHistory,
             m.GetAlgoOrderHistory,
             m.GetAlgoOrder,
+            m.PlaceTriggerOrder,
+            m.PlaceTrailingStop,
+            m.CancelAlgoOrder,
+            m.PlaceAlgoOrder,
         ),
     )
 
@@ -558,7 +667,9 @@ class BinanceInverse(Derivative):
 
     @classmethod
     async def _write(cls, args: m.WriteRequest) -> int:
-        if isinstance(args, (m.AmendOrder, m.PlaceBatchOrders)) or (
+        if isinstance(args, m.PlaceAlgoOrder):
+            return await CoinTrigger.protection(args).run(cls)
+        if isinstance(args, (m.AmendOrder, m.PlaceBatchOrders, m.CancelAlgoOrder)) or (
             isinstance(args, m.CancelOrder) and len(args.order_ids) > 1
         ):
             return await Management(args).run()

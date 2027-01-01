@@ -15,17 +15,18 @@ if TYPE_CHECKING:
 
 
 class NativeTrigger(Trigger):
+    endpoint = api.PROTECT
     auth: BinanceAuth
 
-    @staticmethod
-    def protection(req: m.PlaceAlgoOrder) -> NativeTrigger:
-        # STOP and TAKE_PROFIT on the same native Algo endpoint use a GTC limit child.
+    @classmethod
+    def protection(cls, req: m.PlaceAlgoOrder) -> NativeTrigger:
+        # Native STOP and TAKE_PROFIT use GTC for a limit child.
         tp = req.tp is not None
         trigger = req.tp if tp else req.sl
         source = req.tp_type if tp else req.sl_type
         if trigger is None or (req.sl_type if tp else req.tp_type) is not None:
             raise ValueError('Missing stop trigger')
-        return NativeTrigger(
+        return cls(
             m.PlaceTriggerOrder(
                 symbol=req.symbol,
                 position_side=req.position_side,
@@ -35,7 +36,7 @@ class NativeTrigger(Trigger):
                 quantity=req.quantity,
                 submit=req.submit,
                 check=req.check,
-                order_type='limit',
+                order_type='limit' if req.has_limits else 'market',
                 side='sell' if req.position_side == 'long' else 'buy',
                 reduce_only=True,
                 trigger_price=trigger,
@@ -93,7 +94,7 @@ class NativeTrigger(Trigger):
             await preflight.check_net_entry(self.auth, self.symbol, self.item)
 
     async def send(self) -> Ack:
-        response = await api.request(api.PROTECT, self.auth, **self.params)
+        response = await api.request(self.endpoint, self.auth, **self.params)
         data = api.row(response.data)
         if receipt.rejected(data, response.status):
             return Ack('rejected', code=str(data['code']))
