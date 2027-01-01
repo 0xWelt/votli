@@ -211,7 +211,12 @@ class DeliveryOrders(GateOrders):
     product = 'usdt_futures'
 
 
+class DeliveryTrigger(NativeTrigger):
+    order_class = DeliveryOrders
+
+
 class GateFutures(Gate):
+    trigger = DeliveryTrigger
     product = 'usdt_futures'
     normalize_symbol = staticmethod(market.delivery_symbol)
     _fees = staticmethod(delivery_fees)
@@ -244,10 +249,19 @@ class GateFutures(Gate):
                 m.GetAlgoOrderHistory,
                 m.GetAlgoOrder,
                 m.PlaceOrder,
+                m.PlaceTriggerOrder,
+                m.PlaceAlgoOrder,
+                m.CancelAlgoOrder,
+                m.CancelAllOrders,
+                m.ClosePosition,
                 m.CancelOrder,
             }
         ),
         position_modes=('one-way',),
+        position_limit_protection=True,
+        cancel_all_kinds=('ordinary', 'algo'),
+        close_position_method='close-order',
+        trigger_direction='explicit',
         limit_order=True,
         market_order=True,
         reduce_only=True,

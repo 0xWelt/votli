@@ -68,6 +68,11 @@ async def positions(api: Client, symbol: str, *, one_way: bool = False) -> list[
         data = scoped(row(await api.get('positions/' + symbol)), symbol)
         if data.get('mode') != 'single':
             raise ValueError('Gate position mode mismatch')
+        if api.prefix == DELIVERY:
+            margin = 'isolated' if number(decimal_string(data.get('leverage'))) else 'cross'
+            if data.get('pos_margin_mode', margin) != margin:
+                raise ValueError('Gate delivery margin setting is ambiguous')
+            data = data | {'pos_margin_mode': margin}
         return [data]
     return [scoped(item, symbol) for item in rows(await api.get('dual_comp/positions/' + symbol))]
 
