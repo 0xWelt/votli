@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from votli import PRODUCTS
+from votli import models as m
 from votli.cex.orders import Orders
 from votli.transport import Response
 
@@ -260,3 +262,55 @@ def test_gate_trail_reconciliation(
     assert api.calls[-1][1].endswith('/autoorder/v1/trail/stop')
     assert not api.queue
     assert ' --trailing' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ('product', 'symbol'), [('coin_perpetual', 'BTCUSD_PERP'), ('coin_futures', 'BTCUSD_991225')]
+)
+def test_trailing_requires_explicit_contract(
+    product: str, symbol: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'binance', HOSTS['binance'])
+    cmd = (
+        f'--venue binance --product {product} trade place-trailing-stop --symbol {symbol}'
+        ' --position-side short --margin-mode cross --quantity 2 --callback-pct 1 --trigger-type mark'
+    )
+    for mode in ('', '--check', '--submit'):
+        with pytest.raises(SystemExit) as error:
+            run(cmd, mode)
+        assert error.value.code == 2
+    capsys.readouterr()
+    assert run(cmd + ' --unit contract', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['quantityUnit'] == 'contract'
+    assert result['order']['quantity'] == '2'
+    assert not api.calls
+
+
+def test_trailing_unit_rules_follow_capabilities() -> None:
+    for venues in PRODUCTS.values():
+        for adapter in venues.values():
+            caps = adapter.capabilities
+            if not caps.supports(m.PlaceTrailingStop) or caps.trailing_scope != 'quantity':
+                continue
+            args = {
+                'symbol': 'SYNTH',
+                'position_side': 'short',
+                'margin_mode': caps.order_margin_modes[0],
+                'quantity': '2',
+                'trigger_type': caps.trailing_trigger_types[0],
+                'callback_' + caps.trailing_callbacks[0]: '1',
+                'activation_price': '90',
+            }
+            if caps.trailing_price_matches:
+                args['price_match'] = caps.trailing_price_matches[0]
+            request = m.PlaceTrailingStop.model_validate(args)
+            caps.check(request.model_copy(update={'unit': caps.native_unit.value}))
+            wrong = 'contract' if caps.native_unit.value == 'base' else 'base'
+            with pytest.raises(ValueError, match='单位'):
+                caps.check(request.model_copy(update={'unit': wrong}))
+            if caps.explicit_unit or caps.native_unit.requires_explicit:
+                with pytest.raises(ValueError, match='unit'):
+                    caps.check(request)
+            else:
+                caps.check(request)

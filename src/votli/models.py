@@ -341,8 +341,8 @@ class Sized(PositionedWrite):
         if self.unit and self.unit != native:
             raise ValueError('不支持数量单位换算')
 
-    def quantities(self, native: QuantityUnit) -> tuple[Quantity, ...]:
-        self.validate_unit(native)
+    def quantities(self, native: QuantityUnit, *, explicit: bool = False) -> tuple[Quantity, ...]:
+        self.validate_unit(native, explicit=explicit)
         return tuple(Quantity(unit=native, value=positive(v)) for v in self.values())
 
     def values(self) -> tuple[Amount, ...]:
@@ -511,14 +511,14 @@ class PlaceTrailingStop(PositionedWrite):
             reduce_only=True,
         )
 
-    def validate_trail(self, native: QuantityUnit) -> None:
+    def validate_trail(self, native: QuantityUnit, *, explicit: bool) -> None:
         if (self.callback_distance is None) == (self.callback_pct is None):
             raise ValueError('Provide exactly one trailing callback')
         if self.full_position:
             if self.quantity is not None or self.unit is not None:
                 raise ValueError('A position-wide trailing stop cannot carry a quantity or unit')
         else:
-            self.close().quantities(native)
+            self.close().quantities(native, explicit=explicit)
         for value in (self.activation_price, self.callback_pct, self.callback_distance):
             if value is not None:
                 positive(value)
@@ -890,7 +890,7 @@ class Capabilities(Model):
             raise ValueError('Select an explicit trailing execution price match')
         if req.price_match is not None:
             _need(req.price_match in self.trailing_price_matches, 'trailing_price_matches')
-        req.validate_trail(self.native_unit)
+        req.validate_trail(self.native_unit, explicit=self.explicit_unit)
         if self.trailing_activation_required and req.activation_price is None:
             raise ValueError('An activation price is required')
 
