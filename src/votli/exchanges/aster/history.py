@@ -85,11 +85,7 @@ async def fetch(req: Page, endpoint: str, *, cash: bool) -> list[Row]:
     if len(data) > req.limit:
         raise ValueError('Oversized Aster history page')
     for item in data:
-        if (
-            text(item.get('user', req.address)).lower() != req.address.lower()
-            or text(item.get('signer', req.signer)).lower() != req.signer.lower()
-        ):
-            raise ValueError('Aster account scope mismatch')
+        req.check_scope(item)
         when = epoch_ms(item.get('time'))
         if (
             req.start_time is not None

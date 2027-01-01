@@ -10,7 +10,7 @@ from pydantic import Field
 from votli.auth import eip712
 from votli.core import models as m
 from votli.core import transport
-from votli.core.rest import decode
+from votli.core.rest import decode, text
 from votli.exchanges.aster.client import host, prefix
 
 
@@ -27,6 +27,13 @@ class Auth(m.Request):
     nonce_window: int | None = Field(
         default=None, gt=0, le=60000, description='Optional deadline in milliseconds'
     )
+
+    def check_scope(self, item: Row) -> None:
+        if (
+            text(item.get('user', self.address)).lower() != self.address.lower()
+            or text(item.get('signer', self.signer)).lower() != self.signer.lower()
+        ):
+            raise ValueError('Aster account scope mismatch')
 
 
 def typed(params: str) -> Row:

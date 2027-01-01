@@ -9,12 +9,17 @@ from votli.core.rest import fields, row, rows, text
 from votli.core.values import Row, epoch_ms, number, positive
 from votli.exchanges.aster import market
 from votli.exchanges.aster.auth import Auth, private
+from votli.products.fees import rates, schedule
 
 
 class GetBalance(Auth):
     """Spot balances or the native USDT futures balance."""
 
     asset: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9\u3400-\u9fff]{1,32}$')
+
+
+class GetFeeRates(Auth, m.GetFeeRates):
+    """Signed V3 commission rates for the selected product and symbol."""
 
 
 class GetPositions(Auth, m.Symbol):
@@ -155,9 +160,16 @@ async def read(req: Auth, *, cash: bool) -> Row:
         if type(dual) is not bool:
             raise ValueError('Missing position mode')
         return {'positionMode': 'hedge' if dual else 'one-way', 'scope': 'account'}
-    if not isinstance(req, (GetOrder, GetPositions, GetOpenOrders, GetFills)):
+    if not isinstance(req, (GetOrder, GetPositions, GetOpenOrders, GetFills, GetFeeRates)):
         raise TypeError('Unexpected private query')
     await market.instrument(req.symbol, cash=cash)
+    if isinstance(req, GetFeeRates):
+        fee = market.match(
+            await private(req, 'commissionRate', cash=cash, symbol=req.symbol), req.symbol
+        )
+        req.check_scope(fee)
+        entry = rates(text(fee.get('makerCommissionRate')), text(fee.get('takerCommissionRate')))
+        return schedule(req.symbol, [entry], source='commissionRate')
     if isinstance(req, GetPositions):
         return await positions(req)
     if isinstance(req, GetOrder):
