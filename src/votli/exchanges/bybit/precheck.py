@@ -24,7 +24,7 @@ async def account(book: str, expected: str) -> tuple[Client, str]:
     if (
         mode not in ('cross', 'portfolio')
         or (book == 'inverse' and mode != 'portfolio')
-        or expected != mode
+        or expected != ('native' if book == 'option' else mode)
     ):
         raise UnsupportedError('Bybit precheck margin mode mismatch', capability='margin_mode')
     return settings.api, mode
@@ -50,6 +50,7 @@ async def rates(api: Client, mode: str, order: Row) -> Row:
     if (
         result.get('orderLinkId') != order['orderLinkId']
         or result.get('symbol', order['symbol']) != order['symbol']
+        or result.get('category', order['category']) != order['category']
     ):
         raise ValueError('Mismatched Bybit precheck')
     return {

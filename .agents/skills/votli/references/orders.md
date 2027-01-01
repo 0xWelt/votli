@@ -2,7 +2,7 @@
 
 ## Signed precheck
 
-When `orderPrecheck` is present, `trade place-order --precheck` uses the local terminal and signed account access. Use it alone, without `--check` or `--submit`. Match the exact terms and units. Review any `notEvaluated` fields, especially market size adjustments. `margin_change` returns current requirements and signed deltas in USD. `margin_rates` returns pre/post initial and maintenance rates as fractions. Match `precheckMarginModes` to the active account where listed. Use `orderMarginModes` separately for placement. An estimate cannot confirm acceptance, fills or protection. For options, verify the premium currency, expiry, strike, right and any closing warning. Never switch to submission on failure.
+When `orderPrecheck` is present, `trade place-order --precheck` uses the local terminal and signed account access. Use it alone, without `--check` or `--submit`. Match the exact terms and units. Review any `notEvaluated` fields, especially market size adjustments. `margin_change` returns current requirements and signed deltas in USD. `margin_rates` returns pre/post initial and maintenance rates as fractions. Match `precheckMarginModes` to the active account where listed. Use `orderMarginModes` separately for placement. An estimate cannot confirm acceptance, fills or protection. For options, verify the premium currency, expiry, strike, right and any closing warning. A position-wide exit includes earlier fills. Never switch to submission on failure.
 
 ## Externally signed requests
 

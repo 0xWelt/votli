@@ -10,7 +10,7 @@ import pytest
 from votli import create_exchange
 
 from tests.fixtures import bybit as by
-from tests.fixtures import delivery, inverse, spot
+from tests.fixtures import delivery, inverse, options, spot
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -186,3 +186,66 @@ def test_protection(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
     assert api.body()['positionIdx'] == 2
     assert api.body()['takeProfit'] == '90000'
     assert api.body()['stopLoss'] == '110000'
+
+
+@pytest.mark.parametrize('account', [CROSS, PORTFOLIO])
+def test_option_market_protection(
+    api: Wire, capsys: pytest.CaptureFixture[str], account: Row
+) -> None:
+    cmd = (
+        options.order('bybit').replace('limit --price 5000', 'market')
+        + ' --protect-full-position --tp 6000 --sl 4000'
+    )
+    mark = options.by({'symbol': options.BY, 'markPrice': '5000', 'lastPrice': '6200'})
+    options.spec(api)
+    api.reply(mark, by.reply(account), options.by(), mark, by.reply(E4))
+    assert run(cmd, PRE) == 0
+    response = json.loads(capsys.readouterr().out)
+    assert response['protectionScope'] == 'position'
+    assert response['protectionVerified'] is False
+    assert response['triggerBasis'] == 'mark'
+    assert response['premiumCurrency'] == 'USDT'
+    assert response['marginMode'] == ('portfolio' if account == PORTFOLIO else 'cross')
+    assert response['estimate']['preImr'] == '0.0030'
+    assert response['submitted'] is False
+    assert api.calls[-1][1].endswith('/order/pre-check')
+    assert api.body() == {
+        'category': 'option',
+        'symbol': options.BY,
+        'side': 'Buy',
+        'orderType': 'Market',
+        'qty': '0.01',
+        'orderLinkId': 'p1',
+        'reduceOnly': False,
+        'takeProfit': '6000',
+        'stopLoss': '4000',
+    }
+
+
+def test_option_stops_before_estimate(api: Wire) -> None:
+    cmd = options.order('bybit')
+    options.spec(api)
+    api.reply(by.reply(CROSS | {'marginMode': 'ISOLATED_MARGIN'}))
+    assert run(cmd, PRE) == 3
+    options.spec(api)
+    api.reply(by.reply(CROSS), options.by())
+    assert run(cmd.replace('side buy', 'side sell'), PRE) == 1
+    options.spec(api)
+    api.reply(
+        options.by({'symbol': options.BY, 'markPrice': '5000'}),
+        by.reply(CROSS),
+        options.by(options.position('bybit') | {'takeProfit': '5800', 'stopLoss': '0'}),
+    )
+    assert (
+        run(cmd.replace('limit --price 5000', 'market') + ' --protect-full-position --tp 6000', PRE)
+        == 1
+    )
+    assert all(method == 'GET' for method, *_ in api.calls)
+    assert not api.queue
+
+
+def test_option_rate_identity(api: Wire) -> None:
+    options.spec(api)
+    api.reply(by.reply(CROSS), options.by(), by.reply(E4 | {'category': 'linear'}))
+    assert run(options.order('bybit'), PRE) == 1
+    assert len(api.calls) == 4
