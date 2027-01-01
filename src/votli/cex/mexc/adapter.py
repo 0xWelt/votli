@@ -58,6 +58,8 @@ class MEXC(Derivative):
                 m.GetOrder,
                 m.GetFills,
                 m.GetFillHistory,
+                m.GetOrderHistory,
+                m.GetAlgoOrderHistory,
                 m.GetPositionHistory,
                 m.PlaceOrder,
                 m.PlaceBatchOrders,
@@ -133,6 +135,12 @@ class MEXC(Derivative):
 
     @classmethod
     async def _read(cls, args: m.ReadRequest) -> int:
+        if isinstance(args, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+            emit(
+                venue=cls.name,
+                **await read.order_archive(Client(), args, cls.quote_currency, cls.product),
+            )
+            return 0
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
@@ -163,7 +171,8 @@ class MEXCUSDC(MEXC):
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
     capabilities = native_contract(
-        MEXC.capabilities, extra=(m.GetFillHistory, m.GetPositionHistory)
+        MEXC.capabilities,
+        extra=(m.GetFillHistory, m.GetPositionHistory, m.GetOrderHistory, m.GetAlgoOrderHistory),
     )
 
     @staticmethod

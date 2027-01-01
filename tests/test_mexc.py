@@ -603,3 +603,104 @@ def test_mexc_usdc_history(archive: Wire, closes: bool, capsys: pytest.CaptureFi
     assert archive.params()['symbol'] == ['BTC_USDC']
     assert report['count'] == 1
     assert run(cmd, '') == 1
+
+
+MX_END = 1_800_000_000_000
+PAST_ORDER: dict[str, object] = {
+    'orderId': '81',
+    'state': 4,
+    'side': 1,
+    'vol': 3,
+    'dealVol': 1,
+    'createTime': MX_END - 3,
+    'updateTime': MX_END - 1,
+    'symbol': SYM,
+    'debug': 'ignored',
+}
+
+
+@pytest.fixture
+def timeline(archive: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
+    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (MX_END - 604800000, MX_END))
+    return archive
+
+
+@pytest.mark.parametrize(
+    ('product', 'symbol'), [('usdt_perpetual', 'BTC_USDT'), ('usdc_perpetual', 'BTC_USDC')]
+)
+def test_contract_order_archive(
+    timeline: Wire, product: str, symbol: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    item = PAST_ORDER | {'symbol': symbol}
+    timeline.reply(good([item | {'orderId': str(i)} for i in range(100, 200)]), good([item]))
+    assert (
+        run(f'--venue mexc --product {product} trade get-order-history --symbol {symbol}', '') == 0
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 101
+    assert 'ignored' not in str(report)
+    assert report['quantityUnit'] == 'contract'
+    assert report['data'][-1]['ordId'] == '81'
+    assert report['data'][-1]['dealVol'] == 1
+    assert timeline.params(0)['states'] == ['1,2,3,4,5']
+    assert timeline.params(1)['page_num'] == ['2']
+    assert timeline.params(1)['end_time'] == [str(MX_END - 1)]
+
+
+@pytest.mark.parametrize(
+    ('product', 'symbol'), [('usdt_perpetual', 'BTC_USDT'), ('usdc_perpetual', 'BTC_USDC')]
+)
+def test_contract_strategy_ids(
+    timeline: Wire, product: str, symbol: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = PAST_ORDER | {'symbol': symbol, 'id': 12, 'state': 3}
+    timeline.reply(
+        good([plan]),
+        good([plan | {'placeOrderId': 91}]),
+        good([]),
+        good([]),
+        good([plan | {'state': 2, 'orderId': 94}]),
+        good([]),
+        good([]),
+    )
+    assert (
+        run(f'--venue mexc --product {product} trade get-algo-order-history --symbol {symbol}', '')
+        == 0
+    )
+    report = json.loads(capsys.readouterr().out)
+    data = report['data']
+    assert [i['family'] for i in data] == ['trigger', 'tp_sl', 'trailing']
+    assert all(i['algoId'] == '12' for i in data)
+    assert 'ignored' not in str(report)
+    prefix = 'vt --venue mexc' + (' --product ' + product if product != 'usdt_perpetual' else '')
+    for entry, child in zip(data, [81, 91, 94], strict=True):
+        assert entry['orderLookups'] == [
+            f'{prefix} trade get-order --symbol {symbol} --order-id {child}'
+        ]
+    assert [timeline.params(i)['states'] for i in range(2, 7)] == [[str(i)] for i in range(5)]
+    assert timeline.params(2)['pageIndex'] == ['1']
+    assert all(timeline.params(i)['symbol'] == [symbol] for i in range(7))
+
+
+@pytest.mark.parametrize(
+    'pages',
+    [
+        [[PAST_ORDER, PAST_ORDER]],
+        [[PAST_ORDER | {'dealVol': 4}]],
+        [[PAST_ORDER | {'settleCoin': 'USDC'}]],
+        [[PAST_ORDER | {'state': True}]],
+        [[PAST_ORDER | {'updateTime': MX_END - 8}]],
+    ],
+)
+def test_order_conflict(timeline: Wire, pages: list[list[dict[str, object]]]) -> None:
+    timeline.reply(*(good(items) for items in pages))
+    assert run('--venue mexc trade get-order-history --symbol BTC_USDT --export-dir .', '') == 1
+    assert not list(Path('.').glob('vt-*.json'))
+
+
+def test_strategy_state_conflict(timeline: Wire) -> None:
+    timeline.reply(good([]), good([]), good([PAST_ORDER | {'id': 20}]))
+    assert (
+        run('--venue mexc trade get-algo-order-history --symbol BTC_USDT --export-dir .', '') == 1
+    )
+    assert not list(Path('.').glob('vt-*.json'))
