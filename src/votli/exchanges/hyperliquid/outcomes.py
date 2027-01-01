@@ -215,16 +215,21 @@ async def catalog() -> Catalog:
     return Catalog(events, contracts)
 
 
-async def resolution(symbol: str) -> Row:
+async def historical_instrument(symbol: str) -> tuple[Instrument, Row | None]:
     result = await info('settledOutcome', outcome=native_id(symbol))
     if result is None:
-        (await catalog()).resolve(symbol)
-        return {'instId': symbol, 'settled': False}
+        return (await catalog()).resolve(symbol), None
     data = row(result)
     spec = row(data.get('spec'))
     if str(market.uint(spec.get('outcome'))) != symbol or number(data.get('settleFraction')) > 1:
         raise ValueError('Invalid settlement evidence')
-    contract = instrument(spec, await template_map([spec]))
+    return instrument(spec, await template_map([spec])), data
+
+
+async def resolution(symbol: str) -> Row:
+    contract, data = await historical_instrument(symbol)
+    if data is None:
+        return {'instId': symbol, 'settled': False}
     return (
         contract.model_dump(mode='json')
         | fields(data, 'settleFraction details')

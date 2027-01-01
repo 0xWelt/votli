@@ -222,10 +222,9 @@ class Hyperliquid(Native):
             return await ledger.updates(req)
         if isinstance(req, ledger.GetFundingPayments):
             return await ledger.funding(req)
-        if isinstance(req, history.GetOrderHistory):
-            return await history.orders(req, cash=self.cash)
-        if isinstance(req, history.GetFillHistory):
-            return await history.fills(req, cash=self.cash)
+        if isinstance(req, (history.GetOrderHistory, history.GetFillHistory)):
+            spec = market.resolve(await market.instruments(cash=self.cash), req.symbol)
+            return await history.archive(req, coin=spec.symbol, asset_id=spec.asset_id)
         if isinstance(
             req,
             (
