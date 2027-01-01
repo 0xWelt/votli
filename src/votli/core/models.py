@@ -244,7 +244,7 @@ def decimal_text(value: object) -> object:
 type Amount = Annotated[str | Decimal, BeforeValidator(decimal_text)]
 
 
-TimeInForce = Literal['gtc', 'ioc', 'fok']
+TimeInForce = Literal['gtc', 'ioc', 'fok', 'gtd']
 
 
 type OrderPrecheck = Literal['margin_change', 'margin_rates', 'order_preview', 'test_order']

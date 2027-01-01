@@ -185,6 +185,11 @@ def order(raw: Row, *, strategy: bool = False) -> Row:
     for name in ('timeInForce', 'priceMatch', 'selfTradePreventionMode'):
         if name in raw:
             result[name] = token(raw[name])
+    if raw.get('timeInForce') == 'GTD':
+        deadline = raw.get('goodTillDate')
+        if type(deadline) is not int or not 0 < deadline < 253402300799000 or deadline % 1000:
+            raise ValueError('Invalid order expiration')
+        result['goodTillDate'] = deadline
     if 'origType' in raw:
         result['origType'] = token(raw['origType'])
     if 'priceProtect' in raw:

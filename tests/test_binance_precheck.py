@@ -137,3 +137,34 @@ def test_reject_spot_receipt(api: Wire) -> None:
     assert run(spot.place('binance'), TEST) == 1
     assert len(api.calls) == 2
     assert '/api/v3/order/test?' in api.calls[-1][1]
+
+
+@pytest.mark.parametrize('product', ['usdt_perpetual', 'usdc_perpetual', 'usdt_futures'])
+def test_gtd_precheck(api: Wire, capsys: pytest.CaptureFixture[str], product: str) -> None:
+    import time
+
+    symbol = {
+        'usdt_perpetual': 'BTCUSDT',
+        'usdc_perpetual': 'BTCUSDC',
+        'usdt_futures': delivery.BINANCE_USDT,
+    }[product]
+    end = (int(time.time()) + 900) * 1000
+    cmd = (
+        f'--product {product} '
+        + LIMIT.replace(bn.SYMBOL, symbol)
+        + f' --time-in-force gtd --good-till-date {end}'
+    )
+    terms = delivery.DATA.get(symbol) or bn.product(
+        symbol, quoteAsset=symbol[3:], marginAsset=symbol[3:]
+    )
+    info = {'symbols': [terms | {'timeInForce': ['GTD', 'GTC']}]}
+    api.reply(
+        info,
+        CONFIG,
+        [bn.MARGIN[0] | {'symbol': symbol}],
+        info,
+        bn.ORDER | {'symbol': symbol, 'timeInForce': 'GTD', 'goodTillDate': end},
+    )
+    assert run(cmd, TEST) == 0
+    check(api, json.loads(capsys.readouterr().out), '/fapi/v1/order/test')
+    assert api.params()['goodTillDate'] == [str(end)]

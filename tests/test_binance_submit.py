@@ -1,12 +1,15 @@
 """From CLI to REST request serialization, with the transport always intercepted."""
 
+import asyncio
 import json
 import sys
+import time
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
 
+from votli import create_exchange
 from votli.exchanges.binance import client as api
 from votli.exchanges.binance import intent as binance_intent
 from votli.exchanges.binance import preflight as binance_preflight
@@ -616,3 +619,82 @@ def test_caller_order_id(
     exchange.respond(ACK | {'clientOrderId': ref})
     assert run(str(result['lookup']).removeprefix('vt '), '') == 0
     assert exchange.calls[-1][2]['origClientOrderId'] == ref
+
+
+GTD_INFO = {'symbols': [product(timeInForce=['GTC', 'GTD'])]}
+
+
+@pytest.mark.parametrize('shift', [0, 1000, None])
+def test_gtd_limit(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str], shift: int | None
+) -> None:
+    end = (int(time.time()) + 1200) * 1000
+    ack = ACK | {'timeInForce': 'GTD', 'goodTillDate': end + shift if shift is not None else None}
+    exchange.respond(GTD_INFO, CONFIG, MARGIN, GTD_INFO, ack)
+    submit(
+        exchange,
+        capsys,
+        LIMIT + f' --time-in-force gtd --good-till-date {end}',
+        0 if shift == 0 else 6,
+    )
+    params = exchange.calls[-1][2]
+    assert params['goodTillDate'] == str(end)
+    assert params['timeInForce'] == 'GTD'
+
+
+def test_gtd_deadline(exchange: Exchange, monkeypatch: pytest.MonkeyPatch) -> None:
+    prefix = BIN + LIMIT + ' --time-in-force gtd'
+    now = int(time.time())
+    for args in (prefix, BIN + LIMIT + f' --good-till-date {(now + 900) * 1000}'):
+        with pytest.raises(SystemExit) as caught:
+            run(args, '')
+        assert caught.value.code == 2
+    for value in ((now + 600) * 1000, (now + 900) * 1000 + 1, 253402300799000):
+        assert run(prefix + f' --good-till-date {value}', '') == 1
+    assert not exchange.calls
+    end = (now + 700) * 1000
+    cmd = prefix + f' --good-till-date {end}'
+    exchange.respond(INFO)
+    assert run(cmd, '--check') == 3
+    monkeypatch.setattr(api.time, 'time_ns', lambda: (now + 100) * 10**9)
+    with pytest.raises(api.NotSentError):
+        api.require_fields(
+            api.PLACE,
+            {
+                'symbol': SYMBOL,
+                'type': 'LIMIT',
+                'side': 'SELL',
+                'quantity': '0.005',
+                'price': '95000',
+                'time_in_force': 'GTD',
+                'good_till_date': end,
+                'position_side': 'SHORT',
+                'new_client_order_id': 'abc',
+            },
+        )
+
+
+def test_python_gtd(exchange: Exchange) -> None:
+    async def invoke() -> None:
+        async with create_exchange('binance') as ex:
+            end = (int(time.time()) + 1200) * 1000
+            result = await ex.trade.place_order(
+                symbol=SYMBOL,
+                side='sell',
+                position_side='short',
+                margin_mode='cross',
+                unit='base',
+                order_type='limit',
+                price='95000',
+                quantity='0.005',
+                time_in_force='gtd',
+                good_till_date=end,
+                check=True,
+            )
+            order = result.final['order']
+            assert isinstance(order, dict)
+            assert order['goodTillDate'] == end
+
+    exchange.respond(GTD_INFO)
+    asyncio.run(invoke())
+    assert len(exchange.calls) == 1

@@ -27,6 +27,8 @@ def ordinary(item: Row, *, batch: bool = False) -> Row:
     if item['ordType'] == 'limit':
         result['price'] = item['px']
         result['timeInForce' if batch else 'time_in_force'] = item['timeInForce']
+        if 'goodTillDate' in item:
+            result['good_till_date'] = item['goodTillDate']
         if 'selfTradePreventionMode' in item:
             result['selfTradePreventionMode' if batch else 'self_trade_prevention_mode'] = item[
                 'selfTradePreventionMode'

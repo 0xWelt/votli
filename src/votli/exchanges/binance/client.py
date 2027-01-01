@@ -442,7 +442,25 @@ def encode(params: Row) -> str:
     return urlencode(fields)
 
 
+def check_deadline(value: object) -> None:
+    if (
+        type(value) is not int
+        or value % 1000
+        or value <= time.time_ns() // 1_000_000 + 600_000
+        or value >= 253402300799000
+    ):
+        raise NotSentError(
+            'GTD requires whole seconds more than 600 seconds ahead, in milliseconds'
+        )
+
+
 def require_fields(endpoint: Endpoint, params: Row) -> None:
+    if endpoint in (PLACE, FUTURES_TEST) and (
+        params.get('time_in_force') == 'GTD' or 'good_till_date' in params
+    ):
+        if params.get('type') != 'LIMIT' or params.get('time_in_force') != 'GTD':
+            raise NotSentError('GTD requires a limit order')
+        check_deadline(params.get('good_till_date'))
     if endpoint in WRITES:
         required = REQUIRED[ORDER_TESTS.get(endpoint, endpoint)]
         if endpoint in (PROTECT, CM_PROTECT) and params.get('type') == 'TRAILING_STOP_MARKET':
