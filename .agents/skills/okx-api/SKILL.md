@@ -76,6 +76,8 @@ Filter the [option summary](https://www.okx.com/docs-v5/en/#public-data-rest-api
 
 [Option history](https://www.okx.com/docs-v5/en/#order-book-trading-trade-get-order-history-last-7-days) requires the full series. Preserve the original price basis (`px`, `pxUsd`, or `pxVol`) alongside the premium. The position archive reports updates and may include several rows for a single position.
 
+For option prechecks, use the native premium (`px`) and the exact series. Cross-margin long entries require portfolio margin. Ordinary closing orders can reverse exposure if the position changes.
+
 [Option batches](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) use one exact series with separate client IDs. Validate each premium against its own tick band. Batch cancellation checks each native order ID against the same option before sending.
 
 [Option amendments](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order) use the original premium basis (`px`) and a new total including fills. A volatility or alternative USD order must not be repriced as a premium.
