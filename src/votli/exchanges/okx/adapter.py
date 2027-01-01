@@ -381,6 +381,7 @@ class OKX(Derivative):
         order_history_retention_days=7,
         order_client_input=True,
         position_mode_scope='account',
+        tier_margin_mode=True,
         position_mode_reference=False,
         margin_mode_scope='order',
         isolated_hedge_leverage='per-side',
@@ -402,6 +403,7 @@ class OKX(Derivative):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                dm.GetPositionTiers,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -478,6 +480,7 @@ class OKX(Derivative):
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
+    _tiers = staticmethod(market.tiers)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
@@ -553,6 +556,7 @@ class OKX(Derivative):
 
 
 INVERSE_MANAGEMENT = (
+    dm.GetPositionTiers,
     m.GetBills,
     dm.GetPositionHistory,
     m.GetFillHistory,

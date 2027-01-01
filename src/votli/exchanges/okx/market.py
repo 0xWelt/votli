@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from votli.core import models as m
+from votli.core.rest import fields, text
+from votli.core.values import number, positive
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.order import instrument_type
 from votli.products.market.book import snapshot
@@ -15,6 +17,7 @@ from votli.products.market.prints import report, trade
 
 if TYPE_CHECKING:
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
@@ -115,3 +118,44 @@ async def interest(symbol: str) -> Row:
         baseAmount=item.get('oiCcy'),
         usdValue=item.get('oiUsd'),
     )
+
+
+async def tiers(req: dm.GetPositionTiers, spec: dm.Instrument) -> Row:
+    kind = instrument_type(spec.symbol)
+    family = '-'.join(spec.symbol.split('-')[:2])
+    items = await api.get(api.TIERS, instType=kind, instFamily=family, tdMode=text(req.margin_mode))
+    if not items:
+        raise ValueError('Missing OKX position tiers')
+    result = []
+    last = None
+    for index, item in enumerate(items, 1):
+        low, high = number(item.get('minSz')), positive(item.get('maxSz'))
+        if (
+            item.get('instFamily') != family
+            or item.get('instId') not in ('', None)
+            or item.get('instType', kind) != kind
+            or item.get('tdMode', req.margin_mode) != req.margin_mode
+            or item.get('tier') != str(index)
+            or high < low
+            or (last is not None and (low < last or high <= last))
+        ):
+            raise ValueError('Invalid OKX position tier')
+        last = high
+        tier = fields(item, 'tier minSz maxSz')
+        if kind == 'OPTION':
+            positive(item.get('optMgnFactor'))
+            tier['optMgnFactor'] = item['optMgnFactor']
+        else:
+            for key in ('imr', 'mmr', 'maxLever'):
+                positive(item.get(key))
+                tier[key] = item[key]
+        result.append(tier)
+    return {
+        'source': api.TIERS,
+        'scope': 'instrument_family',
+        'instFamily': family,
+        'instType': kind,
+        'marginMode': req.margin_mode,
+        'tierUnit': 'contract',
+        'data': result,
+    }

@@ -50,6 +50,10 @@ class OptionInstrument(Instrument):
     public_fee_rates: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class GetPositionTiers(m.Symbol):
+    margin_mode: Literal['cross', 'isolated'] | None = None
+
+
 class GetOpenAlgoOrders(m.Recent):
     trigger: bool = False
     trailing: bool = False
@@ -451,6 +455,7 @@ MarketRead = (
     | m.GetOrderBook
     | m.GetCandles
     | m.GetOpenInterest
+    | GetPositionTiers
     | m.GetMarkPrice
     | m.GetIndexPrice
 )

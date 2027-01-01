@@ -39,6 +39,7 @@ class Market(Module['Derivative']):
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
     get_open_interest = Operation(m.GetOpenInterest)
+    get_position_tiers = Operation(dm.GetPositionTiers)
     get_mark_price = Operation(m.GetMarkPrice)
     get_index_price = Operation(m.GetIndexPrice)
 
@@ -143,6 +144,10 @@ class Derivative(Exchange, BookReads):
         raise NotImplementedError
 
     @staticmethod
+    async def _tiers(req: dm.GetPositionTiers, spec: dm.Instrument) -> Row:
+        raise NotImplementedError
+
+    @staticmethod
     async def _interest(symbol: str) -> Row:
         raise NotImplementedError
 
@@ -233,10 +238,15 @@ class Derivative(Exchange, BookReads):
                 'quoteUnit': spec.quote,
                 'data': [await self._interest(request.symbol)],
             }
-        if isinstance(request, m.GetRecentTrades):
-            return await self._trades(request) | {'baseUnit': spec.base, 'quoteUnit': spec.quote}
-        if isinstance(request, m.GetOrderBook):
-            return await self._book(request) | {'baseUnit': spec.base, 'quoteUnit': spec.quote}
+        if isinstance(request, dm.GetPositionTiers):
+            return await self._tiers(request, spec) | {'instId': spec.symbol}
+        if isinstance(request, (m.GetRecentTrades, m.GetOrderBook)):
+            report_data = await (
+                self._trades(request)
+                if isinstance(request, m.GetRecentTrades)
+                else self._book(request)
+            )
+            return report_data | {'baseUnit': spec.base, 'quoteUnit': spec.quote}
         if isinstance(request, (m.GetFundingRate, m.GetFundingRateHistory)):
             return report(request, await self._funding(request))
         if isinstance(request, m.GetCandles):

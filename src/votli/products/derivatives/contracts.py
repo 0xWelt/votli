@@ -9,6 +9,7 @@ from votli.products.derivatives.capabilities import DerivativeCapabilities
 _TERMS: dict[type[m.Request], tuple[str, ...]] = {
     m.GetOrderHistory: ('order_history_window_days', 'order_history_retention_days'),
     m.GetFillHistory: ('fill_history_window_days', 'fill_history_retention_months'),
+    dm.GetPositionTiers: ('tier_margin_mode',),
     dm.GetPositionHistory: ('position_history_kind',),
     dm.GetAlgoOrder: ('algo_client_lookup', 'algo_lookup_types'),
     dm.PlaceBatchOrders: (
