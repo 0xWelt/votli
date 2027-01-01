@@ -79,6 +79,7 @@ def test_reject_cross_venue_hosts(venue: str, monkeypatch: pytest.MonkeyPatch) -
         'kraken': 'api.kraken.com',
         'hyperliquid': 'api.hyperliquid.xyz',
         'aster': 'fapi.asterdex.com',
+        'opinion': 'openapi.opinion.trade',
         'limitless': 'api.limitless.exchange',
         'kalshi': 'external-api-read.kalshi.com',
         'polymarket': 'gamma-api.polymarket.com',

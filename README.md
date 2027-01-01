@@ -31,7 +31,8 @@
   <a href="https://app.uniswap.org/"><kbd><img src="https://www.google.com/s2/favicons?domain=app.uniswap.org&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Uniswap</kbd></a> &nbsp;
   <a href="https://polymarket.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=polymarket.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Polymarket</kbd></a> &nbsp;
   <a href="https://kalshi.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=kalshi.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Kalshi</kbd></a> &nbsp;
-  <a href="https://limitless.exchange/"><kbd><img src="https://www.google.com/s2/favicons?domain=limitless.exchange&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Limitless</kbd></a>
+  <a href="https://limitless.exchange/"><kbd><img src="https://www.google.com/s2/favicons?domain=limitless.exchange&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Limitless</kbd></a> &nbsp;
+  <a href="https://opinion.trade/"><kbd><img src="https://www.google.com/s2/favicons?domain=opinion.trade&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Opinion</kbd></a>
 </p>
 
 ## Install
