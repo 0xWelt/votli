@@ -219,7 +219,7 @@ class AmendBatchOrders(m.Symbol, m.Write):
 type Batch = PlaceBatchOrders | AmendBatchOrders | CancelOrder
 
 
-type PermissionScope = Literal['key_wide', 'spot_and_margin', 'spot', 'parent_key']
+type PermissionScope = Literal['key_wide', 'spot_and_margin', 'spot', 'parent_key', 'portfolio']
 
 
 class Capabilities(OrderFeatures):

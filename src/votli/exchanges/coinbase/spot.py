@@ -38,6 +38,7 @@ class CoinbaseSpot(Spot):
     separator = '-'
     validate_id = staticmethod(identifier)
     capabilities = supported(
+        permissions='portfolio',
         order_client_input=True,
         buy_bracket=True,
         exits=('limit',),
@@ -63,6 +64,14 @@ class CoinbaseSpot(Spot):
 
     def authorize(self) -> None:
         self.api = Client()
+
+    async def permissions(self) -> Row:
+        data = await self.api.get('key_permissions')
+        return {
+            'canRead': data.get('can_view'),
+            'canTrade': data.get('can_trade'),
+            'canTransfer': data.get('can_transfer'),
+        }
 
     @staticmethod
     def new_id() -> str:

@@ -708,3 +708,42 @@ def test_single_opening(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(cmd + f' --start-time {start + 1} --end-time {start + 3600000}', '') == 0
     assert json.loads(capsys.readouterr().out)['data'] == []
     assert len(api.calls) == 3
+
+
+@pytest.mark.parametrize(
+    ('trade', 'expected'), [(True, True), (False, False), (None, None), ('true', None)]
+)
+def test_portfolio_key_permissions(
+    api: Wire,
+    key: ec.EllipticCurvePublicKey,
+    capsys: pytest.CaptureFixture[str],
+    trade: object,
+    expected: object,
+) -> None:
+    api.reply(
+        {
+            'can_view': True,
+            'can_trade': trade,
+            'can_transfer': False,
+            'portfolio_uuid': 'private-portfolio',
+            'portfolio_type': 'private-type',
+        }
+    )
+    assert run(S + 'account get-permissions', '') == 0
+    streams = capsys.readouterr()
+    assert 'private-' not in streams.out + streams.err
+    result = json.loads(streams.out)
+    expected_flags = {
+        'authenticated': True,
+        'scope': 'api_key',
+        'tradeScope': 'portfolio',
+        'productEligibilityVerified': False,
+        'canTrade': expected,
+        'canRead': True,
+        'canTransfer': False,
+    }
+    assert expected_flags.items() <= result.items()
+    assert 'canCancel' not in result
+    assert len(api.calls) == 1
+    verify(api, key)
+    assert api.calls[0][:2] == ('GET', 'https://api.coinbase.com/api/v3/brokerage/key_permissions')

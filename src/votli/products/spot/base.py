@@ -393,6 +393,8 @@ class Spot(Exchange, BookReads):
             'readOnly',
             'canRead',
             'canReadOrders',
+            'canReadOpenOrders',
+            'canReadFunds',
             'canTrade',
             'canWithdraw',
             'canTransfer',

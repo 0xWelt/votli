@@ -51,6 +51,7 @@ class KrakenSpot(Spot):
     validate_client = staticmethod(read.client_id)
     validate_algo_id = staticmethod(read.txid)
     capabilities = supported(
+        permissions='spot_and_margin',
         order_client_input=True,
         exits=('market', 'limit'),
         oco=True,
@@ -84,6 +85,22 @@ class KrakenSpot(Spot):
 
     def authorize(self) -> None:
         self.api = Client()
+
+    async def permissions(self) -> Row:
+        data = await self.api.get('GetApiKeyInfo')
+        if 'api_key' in data and data['api_key'] != self.api.key:
+            raise ValueError('Kraken API key mismatch')
+        flags = data.get('permissions')
+        if flags is None:
+            return {}
+        if not isinstance(flags, list) or not all(isinstance(v, str) and v.strip() for v in flags):
+            raise ValueError('Invalid Kraken permissions')
+        return {
+            'canReadFunds': 'query-funds' in flags,
+            'canReadOpenOrders': 'query-open-trades' in flags,
+            'canTrade': 'modify-trades' in flags,
+            'canWithdraw': 'withdraw-funds' in flags,
+        }
 
     async def catalog(self, symbol: str | None) -> list[Row]:
         data = await market.catalog(symbol)
