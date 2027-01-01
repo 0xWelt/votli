@@ -87,6 +87,7 @@ class Trade(Module):
     get_order_history = Operation(history.GetOrderHistory)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
+    get_fill_history = Operation(history.GetFillHistory)
     place_order = Operation(trade.PlaceOrder)
     cancel_order = Operation(trade.CancelOrder)
 
@@ -104,6 +105,7 @@ CASH = frozenset(
         history.GetOrderHistory,
         read.GetOpenOrders,
         read.GetFills,
+        history.GetFillHistory,
         trade.PlaceOrder,
         trade.CancelOrder,
     }
@@ -145,7 +147,19 @@ class Aster(Native):
             return trade.authorize(req, plan, cash=self.cash)
         return await super()._authorize(req, plan)
 
+    def _validate_request(self, request: m.Request) -> m.Request:
+        if (
+            not self.cash
+            and isinstance(request, history.GetFillHistory)
+            and request.order_id is not None
+            and (request.from_id is not None or request.start_time is not None)
+        ):
+            raise ValueError('A futures order ID overrides the other fill filters')
+        return request
+
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, history.GetFillHistory):
+            return await history.fills(req, cash=self.cash)
         if isinstance(req, history.GetOrderHistory):
             return await history.orders(req, cash=self.cash)
         if isinstance(req, Auth):

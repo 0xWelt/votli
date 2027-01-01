@@ -9,11 +9,10 @@ import pytest
 from tests.fixtures.aster import (
     ASSET,
     CASH,
-    OID,
+    FILL,
     ORDER,
     PERP,
     SYMBOL,
-    TIME,
     USER,
     catalog,
     connect,
@@ -34,18 +33,6 @@ POS = {
     'positionAmt': '-1.2',
     'marginType': 'cross',
     'leverage': '8',
-}
-FILL = {
-    'symbol': SYMBOL,
-    'id': 197,
-    'orderId': int(OID),
-    'side': 'BUY',
-    'time': TIME,
-    'price': '10.01',
-    'qty': '1.0',
-    'commission': '0.012',
-    'commissionAsset': 'USDT',
-    'positionSide': 'LONG',
 }
 
 

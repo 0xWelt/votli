@@ -13,6 +13,7 @@ from votli.exchanges.aster.history import WEEK
 from tests.fixtures.aster import (
     ASSET,
     CASH,
+    FILL,
     OID,
     ORDER,
     PERP,
@@ -134,3 +135,96 @@ def test_wrong_futures_id(wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     api = connect(monkeypatch, cash=False)
     api.reply(catalog(), [ORD | {'positionSide': 'SHORT'}])
     assert run(PERP + HISTORY + sign(wire) + f' --order-id {int(OID) + 1}', '') == 1
+
+
+FILLS = 'trade get-fill-history' + ASSET
+
+
+@pytest.mark.parametrize('cash', [True, False])
+def test_fills_by_order(
+    wire: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, cash: bool
+) -> None:
+    item = FILL.copy()
+    if cash:
+        item.pop('positionSide')
+    api = connect(monkeypatch, cash=cash)
+    api.reply(catalog(cash=cash), [item | {'id': 198}, item | {'commission': '-0.01'}])
+    query = ' --order-id ' + OID + (WINDOW if cash else '')
+    assert run(prefix(cash) + FILLS + sign(wire) + query + ' --limit 2', '') == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['kind'] == 'fills'
+    assert data['possiblyTruncated']
+    assert data['quantityUnit'] == 'base'
+    assert [r['tradeId'] for r in data['data']] == ['197', '198']
+    assert data['data'][0]['commission'] == '-0.01'
+    assert data['data'][0]['commissionAsset'] == 'USDT'
+    assert api.calls[-1][1].startswith(endpoint(cash) + 'userTrades?')
+    assert api.params()['orderId'] == [OID]
+    assert ('startTime' in api.params()) is cash
+    wire.credentials.assert_called_once()
+    assert len(api.calls) == 2
+
+
+def test_trade_cursor(wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    api = connect(monkeypatch, cash=False)
+    api.reply(catalog(), [FILL])
+    _, _, _, signer, _, nonce = sign(wire).split()
+
+    async def check() -> None:
+        async with create_exchange('aster', product='usdt_perpetual') as session:
+            result = await session.trade.get_fill_history(
+                address=USER, signer=signer, nonce=int(nonce), symbol=SYMBOL, from_id='197'
+            )
+            assert result.final['count'] == 1
+            assert not result.final['possiblyTruncated']
+
+    asyncio.run(check())
+    assert api.params()['fromId'] == ['197']
+    assert 'startTime' not in api.params()
+    assert 'orderId' not in api.params()
+
+
+@pytest.mark.parametrize('extra', [' --order-id 9 --from-id 2', ' --order-id 9' + WINDOW])
+def test_ignored_filters(wire: Mock, monkeypatch: pytest.MonkeyPatch, extra: str) -> None:
+    api = connect(monkeypatch, cash=False)
+    with pytest.raises(SystemExit) as exc:
+        run(PERP + FILLS + sign(wire) + extra, '')
+    assert exc.value.code == 2
+    wire.credentials.assert_not_called()
+    assert not api.calls
+
+
+@pytest.mark.parametrize('extra', [' --from-id 1' + WINDOW, ' --from-id 9223372036854775808'])
+def test_bad_trade_cursor(wire: Mock, monkeypatch: pytest.MonkeyPatch, extra: str) -> None:
+    api = connect(monkeypatch, cash=True)
+    with pytest.raises(SystemExit) as exc:
+        run(CASH + FILLS + sign(wire) + extra, '')
+    assert exc.value.code == 2
+    assert not api.calls
+
+
+@pytest.mark.parametrize(
+    ('extra', 'rows'),
+    [
+        (' --order-id 2', [FILL]),
+        (' --from-id 198', [FILL]),
+        ('', [FILL, FILL]),
+        ('', [FILL | {'commissionAsset': None}]),
+        ('', [FILL | {'positionSide': None}]),
+    ],
+)
+def test_invalid_fill_page(
+    wire: Mock, monkeypatch: pytest.MonkeyPatch, extra: str, rows: list[object]
+) -> None:
+    api = connect(monkeypatch, cash=False)
+    api.reply(catalog(), rows)
+    assert run(PERP + FILLS + sign(wire) + extra, '') == 1
+    wire.credentials.assert_called_once()
+
+
+def test_cash_rejects_derivative_fill(wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    api = connect(monkeypatch, cash=True)
+    api.reply(catalog(cash=True), [FILL])
+    assert run(CASH + FILLS + sign(wire), '') == 1

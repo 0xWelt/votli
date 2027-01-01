@@ -51,6 +51,34 @@ class GetOrderHistory(Page):
         return super().params() | ({'orderId': self.order_id} if self.order_id else {})
 
 
+class GetFillHistory(Page):
+    """A signed V3 fill page. Use a trade cursor or time bounds. Futures order IDs stand alone."""
+
+    kind = 'fills'
+    order_id: NativeId | None = Field(default=None, description='Match this order only')
+    from_id: str | None = Field(
+        default=None, pattern=r'^(0|[1-9][0-9]{0,18})$', description='Starting trade ID'
+    )
+
+    @model_validator(mode='after')
+    def selector(self) -> Self:
+        if any(
+            int(value) >= 1 << 63 for value in (self.from_id, self.order_id) if value is not None
+        ):
+            raise ValueError('Aster ID exceeds a signed long')
+        if self.from_id is not None and self.start_time is not None:
+            raise ValueError('Select a trade ID or time window')
+        return self
+
+    def params(self) -> Row:
+        params = super().params()
+        if self.order_id is not None:
+            params['orderId'] = self.order_id
+        if self.from_id is not None:
+            params['fromId'] = self.from_id
+        return params
+
+
 async def fetch(req: Page, endpoint: str, *, cash: bool) -> list[Row]:
     await market.instrument(req.symbol, cash=cash)
     data = rows(await private(req, endpoint, cash=cash, **req.params()))
@@ -108,3 +136,21 @@ async def orders(req: GetOrderHistory, *, cash: bool) -> Row:
         if cash
         else 'Unfilled expired or cancelled orders older than seven days may be absent.',
     }
+
+
+async def fills(req: GetFillHistory, *, cash: bool) -> Row:
+    data = []
+    for raw in await fetch(req, 'userTrades', cash=cash):
+        if cash and raw.get('positionSide') is not None:
+            raise ValueError('Unexpected futures fill in spot history')
+        item = read.fill(raw, req.symbol, cash=cash)
+        if req.order_id is not None and item['orderId'] != req.order_id:
+            raise ValueError('Wrong Aster fill order')
+        if req.from_id is not None and int(text(item['tradeId'])) < int(req.from_id):
+            raise ValueError('Fill precedes the trade cursor')
+        text(item.get('commissionAsset'))
+        data.append(item)
+    result = report(req, data, 'userTrades', 'tradeId', cash=cash)
+    if req.start_time is None and not (req.order_id and not cash):
+        result['warning'] = 'Without time bounds, the venue limits results to recent fills.'
+    return result

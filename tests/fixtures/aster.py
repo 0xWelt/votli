@@ -90,6 +90,20 @@ ORDER: Row = {
 }
 
 
+FILL: Row = {
+    'symbol': SYMBOL,
+    'id': 197,
+    'orderId': int(OID),
+    'side': 'BUY',
+    'time': TIME,
+    'price': '10.01',
+    'qty': '1.0',
+    'commission': '0.012',
+    'commissionAsset': 'USDT',
+    'positionSide': 'LONG',
+}
+
+
 def sign(wire: Mock, *, age: int = 0, wrong: bool = False) -> str:
     wallet = Account.create()
 
