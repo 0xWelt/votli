@@ -13,6 +13,8 @@ For [executions](https://bybit-exchange.github.io/docs/v5/order/execution), scop
 
 For [order creation](https://bybit-exchange.github.io/docs/v5/order/create-order), use a unique `orderLinkId` up to 36 characters drawn from ASCII letters, digits, hyphen and underscore. Verify the echoed ID before using the order reference.
 
+Read [holder shares](https://bybit-exchange.github.io/docs/v5/market/long-short-ratio) only for USDT and inverse contracts. Each side uses total holders as its denominator. Preserve the two published values.
+
 Use [V5 risk tiers](https://bybit-exchange.github.io/docs/v5/market/risk-limit) with the exact linear or inverse symbol. Keep native risk IDs. The position value and maintenance deduction use settlement currency, independently of order quantity.
 
 ## USDT perpetuals
