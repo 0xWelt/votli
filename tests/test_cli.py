@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from votli.cex.okx import client as okx
+from votli.exchanges.okx import client as okx
 
 from tests.helpers import CLIENT_ID, FAKES, ID, LONG, PRODUCT, reply, run, success
 

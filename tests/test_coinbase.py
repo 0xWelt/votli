@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from votli import UnsupportedError, create_exchange
 from votli.auth import profiles
-from votli.cex.coinbase.spot import CoinbaseSpot
+from votli.exchanges.coinbase.spot import CoinbaseSpot
 from votli.products.spot import records
 
 from tests.helpers import run

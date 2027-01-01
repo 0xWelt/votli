@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from votli.cex.binance import option_history as ehistory
-from votli.cex.gate import dated_history as ghistory
+from votli.exchanges.binance import option_history as ehistory
+from votli.exchanges.gate import dated_history as ghistory
 
 from tests import test_bybit as by
 from tests import test_options as o
@@ -113,8 +113,8 @@ def page(*entries: object, cursor: str = '') -> object:
 def bybit(monkeypatch: pytest.MonkeyPatch) -> Wire:
     api = Wire(monkeypatch, 'bybit', o.HOSTS['bybit'])
     api.login()
-    monkeypatch.setattr('votli.cex.bybit.read.time.time_ns', lambda: MS * 1000000)
-    monkeypatch.setattr('votli.cex.bybit.read.sleep', AsyncMock())
+    monkeypatch.setattr('votli.exchanges.bybit.read.time.time_ns', lambda: MS * 1000000)
+    monkeypatch.setattr('votli.exchanges.bybit.read.sleep', AsyncMock())
     return api
 
 

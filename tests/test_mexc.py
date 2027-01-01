@@ -9,8 +9,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli.cex.mexc import read
-from votli.cex.mexc.client import decode
+from votli.exchanges.mexc import read
+from votli.exchanges.mexc.client import decode
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

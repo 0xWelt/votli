@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from votli.cex.gate import dated_history as history
+from votli.exchanges.gate import dated_history as history
 
 from tests import test_delivery as d
 from tests.helpers import run

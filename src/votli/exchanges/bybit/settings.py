@@ -1,0 +1,159 @@
+"""Native bybit account configuration, independent of order submission."""
+
+from typing import TYPE_CHECKING
+
+from votli.core.rest import Call, one, row
+from votli.exchanges.bybit import read
+from votli.exchanges.bybit.client import ORIGIN, Client
+from votli.products.derivatives.settings import Settings, isolated_state, margin, state
+from votli.products.receipts import Ack
+
+
+if TYPE_CHECKING:
+    from votli.core.values import Row
+    from votli.products.derivatives import models as dm
+
+
+class NativeSettings(Settings):
+    def __init__(self) -> None:
+        self.api = Client()
+
+    margin_field = 'positionIM'
+    margin_precision = 4
+
+    @staticmethod
+    def index(req: dm.AdjustIsolatedMargin) -> int:
+        return 0 if req.one_way else 1 if req.position_side == 'long' else 2
+
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
+        if await self.margin_mode() != 'isolated':
+            raise ValueError('Expected an isolated Bybit account')
+        data = await read.positions(self.api, req.symbol)
+        item = one(
+            [
+                i
+                for i in data
+                if type(i.get('positionIdx')) is int and i.get('positionIdx') == self.index(req)
+            ]
+        )
+        if (
+            item.get('side') != ('Buy' if req.position_side == 'long' else 'Sell')
+            or item.get('positionStatus') != 'Normal'
+        ):
+            raise ValueError('Bybit position mismatch')
+        return isolated_state(item.get('size'), item.get('positionIM'))
+
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
+        body = {
+            'category': 'linear',
+            'symbol': req.symbol,
+            'positionIdx': self.index(req),
+            'margin': req.delta,
+        }
+        status, raw = await Call('/v5/position/add-margin', method='POST', payload=body).send(
+            ORIGIN, self.api.sign
+        )
+        data = row(raw)
+        code = data.get('retCode')
+        if status == 200 and type(code) is int and code == 0:
+            result = row(data.get('result'))
+            if (
+                result.get('symbol') == req.symbol
+                and type(result.get('positionIdx')) is int
+                and result.get('positionIdx') == self.index(req)
+            ):
+                return Ack('accepted', code='0')
+        if status < 500 and code in (10001, 10002, 10003, 10004, 10005, 110014):
+            return Ack('rejected', code=str(code))
+        return Ack()
+
+    async def margin_mode(self) -> str:
+        info = await self.api.get('account/info')
+        return margin(info.get('marginMode'), 'REGULAR_MARGIN', 'ISOLATED_MARGIN')
+
+    async def leverage(self, symbol: str, _margin_mode: str) -> Row:
+        active = await self.margin_mode()
+        if active == 'isolated':
+            data = await self.api.get('position/symbol-info', category='linear', symbol=symbol)
+            entries = read.scoped(data, symbol)
+        else:
+            entries = await read.positions(self.api, symbol)
+        values = {i.get('positionIdx'): i.get('leverage') for i in entries}
+        if len(values) != len(entries) or not all(type(v) is int for v in values):
+            raise ValueError('Ambiguous Bybit leverage response')
+        if values.keys() == {0}:
+            return state('one-way', active, values[0], values[0])
+        if values.keys() == {1, 2}:
+            return state('hedge', active, values[1], values[2])
+        raise ValueError('Incomplete Bybit leverage information')
+
+    async def set_leverage(self, req: dm.SetLeverage, target: Row) -> Ack:
+        params = {
+            'category': 'linear',
+            'symbol': req.symbol,
+            'buyLeverage': target['long'],
+            'sellLeverage': target['short'],
+        }
+        status, raw = await Call('/v5/position/set-leverage', method='POST', payload=params).send(
+            ORIGIN, self.api.sign
+        )
+        result = row(raw)
+        code = result.get('retCode')
+        if status == 200 and type(code) is int and code == 0 and result.get('result') == {}:
+            return Ack('accepted', code='0')
+        if status < 500 and code in (10001, 10005, 110013, 110043):
+            return Ack('rejected', code=str(code))
+        return Ack()
+
+    async def margin_info(self, _symbol: str) -> Row:
+        return {'marginMode': await self.margin_mode()}
+
+    async def set_margin(self, _symbol: str, desired: Row) -> Ack:
+        params = {
+            'setMarginMode': 'ISOLATED_MARGIN'
+            if desired['marginMode'] == 'isolated'
+            else 'REGULAR_MARGIN'
+        }
+        status, raw = await Call('/v5/account/set-margin-mode', method='POST', payload=params).send(
+            ORIGIN, self.api.sign
+        )
+        data = row(raw)
+        code = data.get('retCode')
+        if (
+            status == 200
+            and type(code) is int
+            and code == 0
+            and row(data.get('result')).get('reasons') == []
+        ):
+            return Ack('accepted', code='0')
+        if status < 500 and code in (10001, 10005, 3400045):
+            return Ack('rejected', code=str(code))
+        return Ack()
+
+    async def position_info(self, symbol: str) -> Row:
+        entries = await read.positions(self.api, symbol)
+        indexes = {i.get('positionIdx') for i in entries}
+        if (
+            len(indexes) != len(entries)
+            or not all(type(i) is int for i in indexes)
+            or indexes not in ({0}, {1, 2})
+        ):
+            raise ValueError('Incomplete Bybit position mode')
+        return {'positionMode': 'one-way' if indexes == {0} else 'hedge'}
+
+    async def set_position(self, symbol: str, desired: Row) -> Ack:
+        params = {
+            'category': 'linear',
+            'symbol': symbol,
+            'mode': 3 if desired['positionMode'] == 'hedge' else 0,
+        }
+        status, raw = await Call('/v5/position/switch-mode', method='POST', payload=params).send(
+            ORIGIN, self.api.sign
+        )
+        result = row(raw)
+        code = result.get('retCode')
+        if status == 200 and type(code) is int and code == 0 and result.get('result') == {}:
+            return Ack('accepted', code='0')
+        if status < 500 and code in (10001, 10005, 110024, 110028):
+            return Ack('rejected', code=str(code))
+        return Ack()

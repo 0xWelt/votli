@@ -15,7 +15,7 @@ from tests.rest_helpers import Wire
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-    from votli.dex.aster import market
+    from votli.exchanges.aster import market
 
 
 PERP = '--venue aster '

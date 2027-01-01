@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from votli.cex.mexc import plans
+from votli.exchanges.mexc import plans
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

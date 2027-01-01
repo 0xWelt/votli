@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli.cex.binance import client as api
+from votli.exchanges.binance import client as api
 
 from tests.binance_fixtures import product, quote
 from tests.helpers import run

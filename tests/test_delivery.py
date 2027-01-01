@@ -335,7 +335,7 @@ def test_gate_quantity_and_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     api.reply(DATA[GATE], [GATE_TICK], ACCOUNT, POSITION | {'leverage': '3'})
     assert run(cmd) == 1
     assert all(i[0] == 'GET' for i in api.calls)
-    from votli.cex.gate.trade import GateOrders
+    from votli.exchanges.gate.trade import GateOrders
 
     monkeypatch.setattr(GateOrders, 'new_id', staticmethod(lambda: 't-order123'))
     api.reply(

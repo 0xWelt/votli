@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from votli import HTX
-from votli.cex.htx import history
+from votli.exchanges.htx import history
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

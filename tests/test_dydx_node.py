@@ -5,7 +5,7 @@ import json
 import pytest
 
 from votli.core import transport
-from votli.dex.dydx import node
+from votli.exchanges.dydx import node
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

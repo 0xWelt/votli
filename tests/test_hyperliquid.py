@@ -6,7 +6,7 @@ import json
 import pytest
 
 from votli import create_exchange
-from votli.dex.hyperliquid import market
+from votli.exchanges.hyperliquid import market
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

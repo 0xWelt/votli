@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli.cex.binance import client as api
-from votli.cex.binance import receipt
-from votli.cex.binance.client import BinanceAuth
-from votli.cex.binance.request import build
+from votli.exchanges.binance import client as api
+from votli.exchanges.binance import receipt
+from votli.exchanges.binance.client import BinanceAuth
+from votli.exchanges.binance.request import build
 
 from tests.binance_fixtures import ALGO, ORDER, SYMBOL
 from tests.helpers import FAKES

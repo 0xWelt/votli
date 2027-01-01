@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from votli.cex.htx import coin_history as history
+from votli.exchanges.htx import coin_history as history
 
 from tests import test_inverse as inv
 from tests.helpers import run

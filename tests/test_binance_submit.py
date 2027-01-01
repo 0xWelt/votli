@@ -7,9 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from votli.cex.binance import client as api
-from votli.cex.binance import intent as binance_intent
-from votli.cex.binance import preflight as binance_preflight
+from votli.exchanges.binance import client as api
+from votli.exchanges.binance import intent as binance_intent
+from votli.exchanges.binance import preflight as binance_preflight
 
 from tests.binance_fixtures import ALGO, MARGIN, ORDER, POSITION, STAMP, SYMBOL, product, quote
 from tests.helpers import CLIENT_ID, FAKES, run

@@ -247,7 +247,7 @@ LONG = [POS | {'mode': 'dual_long', 'size': '4.1'}]
 
 @pytest.fixture
 def ready(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
-    from votli.cex.gate.trade import GateOrders
+    from votli.exchanges.gate.trade import GateOrders
 
     ids = iter(['t-client.1', 't-client.2'])
     monkeypatch.setattr(GateOrders, 'new_id', staticmethod(lambda: next(ids)))

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from votli.cex.htx.coin import CoinOrders
+from votli.exchanges.htx.coin import CoinOrders
 
 from tests import test_inverse as inv
 from tests.helpers import run

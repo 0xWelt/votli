@@ -8,7 +8,7 @@ from eth_account import Account
 from eth_account.messages import encode_typed_data
 
 from votli.core import transport
-from votli.prediction.opinion.order import EXCHANGE, USDT
+from votli.exchanges.opinion.order import EXCHANGE, USDT
 
 from tests.helpers import run
 from tests.test_opinion import KEY, OUTCOME, RECORD, TOKEN, connect, detail, ok
