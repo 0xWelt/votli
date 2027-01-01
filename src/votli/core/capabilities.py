@@ -70,6 +70,8 @@ class OrderFeatures(Features):
     book_depths: tuple[int, ...] = ()
     candle_intervals: tuple[str, ...] = ()
     candle_limit: int = Field(default=0, ge=0)
+    candle_page_limit: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
+    candle_page_days: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
     market_order: bool = False
     limit_order: bool = False
     time_in_force: tuple[m.TimeInForce, ...] = ()

@@ -594,6 +594,7 @@ class HTXInverse(HTX):
         trailing_activation_required=True,
         trailing_filter=True,
         candle_window=True,
+        candle_page_days=HTX.capabilities.candle_page_days,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
         book_limit=100,

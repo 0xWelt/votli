@@ -132,6 +132,7 @@ class Grid:
 
     utc_offset_hours: int = 0
     page_days: int | None = None
+    page_limit: int | None = None
 
     def offset(self, interval: str) -> int:
         week = self.week_offset_days * 86_400_000 if interval in ('1w', '7d') else 0
@@ -154,7 +155,8 @@ async def fetch(
         return series(req, await read(req))
     interval = req.interval
     first = grid.bucket(window[0] - 1, interval) + 1
-    stop = min(grid.bucket(window[1] - 1, interval) + 1, first + req.limit)
+    limit = min(req.limit, grid.page_limit or req.limit)
+    stop = min(grid.bucket(window[1] - 1, interval) + 1, first + limit)
     start = grid.opening(first, interval)
     if start >= window[1]:
         return series(req, [])

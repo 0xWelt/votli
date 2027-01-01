@@ -15,9 +15,15 @@ Preserve the native symbol’s case and punctuation. Quote symbols containing pa
 | `market get-mark-price` or `market get-index-price` | Verify `source`, `price` and `timestamp` for the requested reference. Never substitute a different trigger basis. |
 | `market get-order-book` | Check supported depths and price basis. Some event books contain bids for two different outcomes. Stop on a crossed or incomplete book. |
 | `market get-recent-trades` | Public trades are newest first. `takerSide` identifies the aggressor. Public prints cannot confirm a private fill. |
-| `market get-candles` | Choose `--interval` and `--limit` using `candleIntervals` and `candleLimit`. Bars ascend by `openTime`. When `candleWindow` is true, use paired `--start-time` (inclusive) and `--end-time` (exclusive) in UTC milliseconds to select openings. Respect `candleWindowDays` if present. Follow each `remainingWindows` range with unchanged symbol and interval. A short page cannot guarantee complete coverage. Follow returned boundaries for monthly bars since some venues use fixed durations and others use calendar months. Check `includesOpenCandle` and `missingIntervals` when present. `intervalElapsed` compares the scheduled close with request time. Trust `closed` only when explicit. Never fill gaps. |
+| `market get-candles` | Select `--interval` and `--limit` from `candleIntervals` and `candleLimit`. Check `missingIntervals` and `includesOpenCandle`. `intervalElapsed` only compares timestamps. Trust `closed` when explicitly supplied. |
 | `market get-open-interest` | Compare `quantityUnit`, `scope` and `interval` before comparing totals. Native scope may leave counting conventions unspecified. |
 | `market get-funding-rate` | Check `kind` and `sourceField` for the current or latest rate. `nextFundingTime` identifies a scheduled event. |
-| `market get-funding-rate-history` | Inspect settled rates oldest first within `fundingHistoryLimit`. If `fundingHistoryWindow` is true, select `fundingTime` with the same paired UTC bounds and follow `remainingWindows`. Keep millisecond offsets. Funding rates are signed decimal fractions. Check for gaps before aggregating them. An account payment requires separate evidence. |
+| `market get-funding-rate-history` | Use `fundingHistoryLimit`. Settled rates are signed decimal fractions. Verify account payments separately. |
 
 Read sizes and `volume` in `quantityUnit`. Read `baseVolume` in `baseUnit` and `quoteVolume` in `quoteUnit` when provided. Treat missing values as unknown. Exchange times are epoch milliseconds unless stated otherwise. Local `receivedAt` alone cannot establish freshness.
+
+## Replay market data
+
+- Check `candleWindow` or `fundingHistoryWindow` before passing both `--start-time` (inclusive) and `--end-time` (exclusive) in UTC milliseconds. Use the exact `openTime` or `fundingTime` without rounding.
+- Respect `candleWindowDays` for the whole request. A page may also be capped by `candlePageLimit` or `candlePageDays`. Follow every `remainingWindows` range with the same symbol and interval. Monthly bars can follow a calendar or a fixed duration.
+- Check ascending timestamps, duplicates and gaps across pages. A short page cannot prove full retention. Never fill gaps with synthetic data.

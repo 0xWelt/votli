@@ -9,7 +9,6 @@ from votli.exchanges.bitget import market
 from votli.exchanges.bitget.client import NETWORK, ORIGIN, Client, get
 from votli.exchanges.bitget.fees import fees
 from votli.exchanges.bitget.trade import correlate, reject
-from votli.products.market.candles import arrays
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef, order_id
 from votli.products.spot import batch, records
@@ -64,6 +63,7 @@ def fill(item: Row, symbol: str) -> Row:
 
 
 class BitgetSpot(Spot):
+    candle_grid = market.SPOT_GRID
     name = 'bitget'
     order_retention_days = 90
     fill_retention_days = 90
@@ -89,6 +89,8 @@ class BitgetSpot(Spot):
         bills=True,
         recent_trades_limit=100,
         book_limit=150,
+        candle_window=True,
+        candle_page_limit=candle_grid.page_limit,
         intervals=INTERVALS,
         limit=1000,
         buy=('quote',),
@@ -137,18 +139,7 @@ class BitgetSpot(Spot):
         return await market.book(req, spot=True)
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
-        return arrays(
-            await get(
-                Call(
-                    PREFIX + 'market/candles',
-                    {
-                        'symbol': req.symbol,
-                        'granularity': INTERVALS[req.interval],
-                        'limit': req.limit,
-                    },
-                )
-            )
-        )
+        return await market.candles(req, spot_interval=INTERVALS[req.interval])
 
     async def balance(self, asset: str | None) -> list[Row]:
         items = rows(

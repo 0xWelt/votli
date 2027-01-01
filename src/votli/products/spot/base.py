@@ -95,6 +95,7 @@ class GroupAck(Ack):
 
 class Features(TypedDict, total=False):
     candle_window: bool
+    candle_page_limit: int | None
     fees: bool
     fill_history: bool
     order_history: bool
@@ -200,6 +201,7 @@ def supported(
         market_buy_units=buy,
         market_sell_units=sell,
         candle_window=features.get('candle_window', False),
+        candle_page_limit=features.get('candle_page_limit'),
         candle_intervals=tuple(intervals),
         candle_limit=limit,
         recent_trades_limit=recent_trades_limit,

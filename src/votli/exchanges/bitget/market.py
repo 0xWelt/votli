@@ -1,15 +1,16 @@
 """Public linear perpetual contract data."""
 
 import re
+import time
 
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, fields, one, row, rows, text
-from votli.core.values import Row, positive
+from votli.core.values import Row, epoch_ms, positive
 from votli.exchanges.bitget.client import PREFIX, get, product_type
 from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
-from votli.products.market.candles import arrays
+from votli.products.market.candles import Grid, arrays
 from votli.products.market.funding import entry
 from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
@@ -106,20 +107,44 @@ INTERVALS = {
 }
 
 
-async def candles(req: m.GetCandles) -> list[Row]:
-    symbol, interval, limit = req.symbol, req.interval, req.limit
-    data = await get(
-        Call(
-            PREFIX + 'market/candles',
-            {
-                'productType': product_type(symbol),
-                'symbol': symbol,
-                'granularity': INTERVALS[interval],
-                'limit': limit,
-            },
-        )
-    )
-    return arrays(data)
+SPOT_GRID = Grid(page_limit=200)
+CONTRACT_GRID = Grid(page_limit=200, page_days=90)
+
+
+async def candles(req: m.GetCandles, *, spot_interval: str | None = None) -> list[Row]:
+    spot = spot_interval is not None
+    prefix = '/api/v2/spot/' if spot else PREFIX
+    params: Row = {
+        'symbol': req.symbol,
+        'granularity': spot_interval or INTERVALS[req.interval],
+        'limit': req.limit,
+    }
+    if not spot:
+        params['productType'] = product_type(req.symbol)
+    path = 'market/candles'
+    window = req.window()
+    if window:
+        start, end = window
+        now = time.time_ns() // 1_000_000
+        if start > now:
+            return []
+        if end <= now:
+            path = 'market/history-candles'
+            params['endTime'] = end
+            if not spot:
+                params['startTime'] = start
+        else:
+            # Historical data excludes the current bucket, even if it was requested.
+            grid = SPOT_GRID if spot else CONTRACT_GRID
+            current = grid.bucket(now, req.interval)
+            params.update(startTime=start, endTime=grid.opening(current + 1, req.interval) - 1)
+    data = arrays(await get(Call(prefix + path, params)))
+    if len(data) > req.limit:
+        raise ValueError('Bitget candle response exceeds requested page')
+    if window and spot and path == 'market/history-candles':
+        # Spot history accepts only an upper bound and a count.
+        data = [item for item in data if epoch_ms(item['openTime']) >= window[0]]
+    return data
 
 
 async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
