@@ -15,6 +15,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.candles import Grid
 
 
 if TYPE_CHECKING:
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 
 
 class HTX(Derivative):
+    candle_grid = Grid(utc_offset_hours=8, page_days=730)
     name = 'htx'
     network_scope = CONTRACT_NETWORK
     settings = NativeSettings
@@ -111,6 +113,7 @@ class HTX(Derivative):
         trailing_price_matches=('optimal_5', 'optimal_10', 'optimal_20'),
         attached_limit_protection=True,
         position_limit_protection=True,
+        candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
         funding_history_limit=100,

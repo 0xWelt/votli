@@ -9,7 +9,7 @@ from votli.core.values import Row, number
 from votli.exchanges.mexc import market
 from votli.exchanges.mexc.client import NETWORK, SPOT, Client, public
 from votli.exchanges.mexc.read import fees
-from votli.products.market.candles import arrays
+from votli.products.market.candles import Grid, arrays
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import batch, records
@@ -32,6 +32,7 @@ WRAPPED_ASSET = r'[A-Z0-9]+\([A-Z0-9]+\)'
 
 
 class MEXCSpot(Spot):
+    candle_grid = Grid()
     name = 'mexc'
     network_scope = NETWORK
     validate_id = staticmethod(identifier)
@@ -44,6 +45,7 @@ class MEXCSpot(Spot):
         batch_limit=20,
         recent_trades_limit=1000,
         book_limit=5000,
+        candle_window=True,
         intervals=INTERVALS,
         limit=500,
         buy=('quote',),
@@ -110,12 +112,15 @@ class MEXCSpot(Spot):
         return fields(item, 'lastPrice closeTime bidPrice askPrice')
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
+        window = req.window()
+        bounds = {'startTime': window[0], 'endTime': window[1]} if window else {}
         return arrays(
             await public(
                 SPOT + 'klines',
                 symbol=req.symbol,
                 interval=INTERVALS[req.interval],
                 limit=req.limit,
+                **bounds,
             ),
             quote_at=7,
         )

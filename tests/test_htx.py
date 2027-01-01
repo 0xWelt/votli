@@ -346,3 +346,45 @@ def test_client_id_must_round_trip_as_int64(api: Wire, bad: str) -> None:
         run(ENTRY + ' --client-id ' + bad)
     assert result.value.code == 2
     assert not api.calls
+
+
+def test_derivative_months(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    offset = 8 * 3600000
+    feb, mar = 1706745600000 - offset, 1709251200000 - offset
+    cmd = (
+        P
+        + f'market get-candles --symbol BTC-USDT --interval 1M --start-time {feb} --end-time {mar}'
+    )
+    api.reply(ok([SPEC]), ok([BAR | {'id': feb // 1000}]))
+    assert run(cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 1
+    assert api.params()['from'] == [str(feb // 1000)]
+    assert api.params()['to'] == [str(mar // 1000 - 1)]
+    assert 'size' not in api.params()
+    api.reply(ok([SPEC]), ok([BAR | {'id': (feb + offset) // 1000}]))
+    assert run(cmd, '') == 1
+
+
+def test_derivative_span(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    start = 1704067200000 - 8 * 3600000
+    end = start + 800 * 86400000
+    api.reply(ok([SPEC]), ok([]))
+    cmd = (
+        P
+        + f'market get-candles --symbol BTC-USDT --interval 1d --start-time {start} --end-time {end} --limit 1000'
+    )
+    assert run(cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['remainingWindows'] == [{'startMs': start + 730 * 86400000, 'endMs': end}]
+    assert result['missingIntervals'] == 730
+
+
+def test_no_spot_window(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    cmd = (
+        S
+        + 'market get-candles --symbol BTCUSDT --start-time 1704067200000 --end-time 1704070800000'
+    )
+    assert run(cmd, '') == 3
+    assert json.loads(capsys.readouterr().out)['error']['capability'] == 'candle_window'
+    assert not api.calls

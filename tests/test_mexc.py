@@ -781,3 +781,37 @@ def test_derivative_client_reference(api: Wire, capsys: pytest.CaptureFixture[st
     assert run(ENTRY + ' --client-id ' + reference('mexc')) == 6
     check_reference(api, json.loads(capsys.readouterr().out))
     assert not api.queue
+
+
+@pytest.mark.parametrize('spot', [True, False])
+def test_month_end(api: Wire, capsys: pytest.CaptureFixture[str], *, spot: bool) -> None:
+    feb, mar, apr = 1706745600000, 1709251200000, 1711929600000
+    if spot:
+        api.reply(CASH, [[feb, '1', '3', '1', '2', '3', mar - 1, '4']])
+    else:
+        api.reply(
+            good(SPEC),
+            good(
+                {
+                    'time': [feb // 1000],
+                    'open': [1],
+                    'high': [3],
+                    'low': [1],
+                    'close': [2],
+                    'vol': [3],
+                    'amount': [4],
+                }
+            ),
+        )
+    cmd = (S if spot else F) + 'market get-candles --symbol ' + ('BTCUSDT' if spot else SYM)
+    assert run(cmd + f' --interval 1M --start-time {feb - 1} --end-time {apr} --limit 1', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['remainingWindows'] == [{'startMs': mar, 'endMs': apr}]
+    assert result['missingIntervals'] == 0
+    if spot:
+        assert api.params()['startTime'] == [str(feb)]
+        assert api.params()['endTime'] == [str(mar)]
+    else:
+        assert api.params()['start'] == [str(feb // 1000)]
+        assert api.params()['end'] == [str(mar // 1000 - 1)]
+        assert 'limit' not in api.params()

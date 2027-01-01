@@ -147,7 +147,11 @@ async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
 
 async def candles(req: m.GetCandles) -> list[Row]:
     symbol, interval, limit = req.symbol, req.interval, req.limit
-    raw = row(await public(CONTRACT + 'kline/' + symbol, interval=INTERVALS[interval], limit=limit))
+    window = req.window()
+    params = (
+        {'start': window[0] // 1000, 'end': (window[1] - 1) // 1000} if window else {'limit': limit}
+    )
+    raw = row(await public(CONTRACT + 'kline/' + symbol, interval=INTERVALS[interval], **params))
     columns = []
     for key in ('time', 'open', 'high', 'low', 'close', 'vol', 'amount'):
         column = raw.get(key)

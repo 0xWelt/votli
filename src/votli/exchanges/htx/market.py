@@ -203,7 +203,11 @@ async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
 
 async def candles(req: m.GetCandles, *, spot: bool = False) -> list[Row]:
     symbol, interval, limit = req.symbol, req.interval, req.limit
-    raw = await quotes('history/kline', symbol, spot=spot, period=INTERVALS[interval], size=limit)
+    window = req.window()
+    params = (
+        {'from': window[0] // 1000, 'to': (window[1] - 1) // 1000} if window else {'size': limit}
+    )
+    raw = await quotes('history/kline', symbol, spot=spot, period=INTERVALS[interval], **params)
     keys = (
         'open',
         'high',

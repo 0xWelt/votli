@@ -68,15 +68,18 @@ def month_start(month: int) -> int:
     return int(datetime(year, index + 1, 1, tzinfo=UTC).timestamp()) * 1000
 
 
-def schedule(times: list[int], interval: str, fixed_ms: int | None) -> tuple[int, list[int], int]:
-    if interval == '1M' and fixed_ms is None:
-        months = [month_number(t) for t in times]
-        if any(month_start(month) != stamp for month, stamp in zip(months, times, strict=True)):
-            raise ValueError('Expected a UTC calendar month opening')
+def schedule(
+    times: list[int], interval: str, fixed_ms: int | None, grid: Grid | None
+) -> tuple[int, list[int], int]:
+    if grid or (interval == '1M' and fixed_ms is None):
+        grid = grid or Grid()
+        indexes = [grid.bucket(t, interval) for t in times]
+        if any(grid.opening(i, interval) != t for i, t in zip(indexes, times, strict=True)):
+            raise ValueError('Unexpected native candle opening')
         return (
-            month_start(months[0] - 1),
-            [month_start(month + 1) for month in months],
-            months[-1] - months[0] + 1 - len(months),
+            grid.opening(indexes[0] - 1, interval),
+            [grid.opening(i + 1, interval) for i in indexes],
+            indexes[-1] - indexes[0] + 1 - len(times),
         )
     width = fixed_ms or width_ms(interval)
     if any((b - a) % width for a, b in pairwise(times)):
@@ -88,7 +91,9 @@ def schedule(times: list[int], interval: str, fixed_ms: int | None) -> tuple[int
     )
 
 
-def series(req: m.GetCandles, data: list[Row], *, fixed_ms: int | None = None) -> Row:
+def series(
+    req: m.GetCandles, data: list[Row], *, fixed_ms: int | None = None, grid: Grid | None = None
+) -> Row:
     if len(data) > req.limit or len({v['openTime'] for v in data}) != len(data):
         raise ValueError('Too many or duplicate candles')
     data.sort(key=lambda r: epoch_ms(r['openTime']))
@@ -98,7 +103,7 @@ def series(req: m.GetCandles, data: list[Row], *, fixed_ms: int | None = None) -
         adjacent = None
         missing = 0
         if times:
-            previous, following, missing = schedule(times, req.interval, fixed_ms)
+            previous, following, missing = schedule(times, req.interval, fixed_ms, grid)
             adjacent = previous, following[-1]
             now = time.time_ns() // 1_000_000
             for item, end in zip(data, following, strict=True):
@@ -125,10 +130,20 @@ class Grid:
     # Monday is four days after the Unix epoch. Some venues use epoch weeks.
     week_offset_days: int = 4
 
-    def ceil(self, stamp: int, interval: str) -> int:
-        width = width_ms(interval)
-        anchor = self.week_offset_days * 86_400_000 if interval in ('1w', '7d') else 0
-        return stamp + (anchor - stamp) % width
+    utc_offset_hours: int = 0
+    page_days: int | None = None
+
+    def offset(self, interval: str) -> int:
+        week = self.week_offset_days * 86_400_000 if interval in ('1w', '7d') else 0
+        return week - self.utc_offset_hours * 3_600_000
+
+    def bucket(self, stamp: int, interval: str) -> int:
+        local = stamp - self.offset(interval)
+        return month_number(local) if interval == '1M' else local // width_ms(interval)
+
+    def opening(self, index: int, interval: str) -> int:
+        stamp = month_start(index) if interval == '1M' else index * width_ms(interval)
+        return stamp + self.offset(interval)
 
 
 async def fetch(
@@ -137,24 +152,26 @@ async def fetch(
     window = req.window()
     if grid is None or not window:
         return series(req, await read(req))
-    start = grid.ceil(window[0], req.interval)
+    interval = req.interval
+    first = grid.bucket(window[0] - 1, interval) + 1
+    stop = min(grid.bucket(window[1] - 1, interval) + 1, first + req.limit)
+    start = grid.opening(first, interval)
     if start >= window[1]:
         return series(req, [])
-    width = width_ms(req.interval)
-    end = min(grid.ceil(window[1], req.interval), start + req.limit * width)
-    page = req.model_copy(update={'start_time': start, 'end_time': end})
+    if grid.page_days:
+        stop = min(stop, grid.bucket(start + grid.page_days * 86_400_000, interval))
+    end = grid.opening(stop, interval)
+    page = req.model_copy(update={'start_time': start, 'end_time': end, 'limit': stop - first})
     data = await read(page)
-    for item in data:
-        stamp = epoch_ms(item['openTime'])
-        if not start <= stamp < end or (stamp - start) % width:
-            raise ValueError('Unexpected native candle opening')
-    result = series(req, data)
+    result = series(req, data, grid=grid)
+    if any(not start <= epoch_ms(item['openTime']) < end for item in data):
+        raise ValueError('Unexpected native candle outside page')
     # The next page starts at a known bucket, even if this one had no trades.
     remaining = [{'startMs': end, 'endMs': window[1]}] if end < window[1] else []
     return result | {
         'remainingWindows': remaining,
         'possiblyTruncated': bool(remaining),
-        'missingIntervals': (end - start) // width - len(data),
+        'missingIntervals': stop - first - len(data),
     }
 
 

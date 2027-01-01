@@ -16,6 +16,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.candles import Grid
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import client_id
 
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
 
 class MEXC(Derivative):
+    candle_grid = Grid()
     name = 'mexc'
     network_scope = NETWORK
     quote_currency = 'USDT'
@@ -105,6 +107,7 @@ class MEXC(Derivative):
         batch_limit=50,
         batch_stp_modes=tuple(STP),
         batch_account='market-maker',
+        candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
         funding_history_limit=1000,
