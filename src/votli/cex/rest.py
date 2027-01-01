@@ -95,13 +95,16 @@ class Call:
             headers.update(sign(self.method, self.path, query, body))
         url = origin + self.path + ('?' + query if query else '')
         reply = await transport.send(self.method, url, headers, body)
-        try:
-            data = json.loads(
-                reply.content, object_pairs_hook=unique, parse_float=Decimal, parse_constant=invalid
-            )
-        except (ValueError, RecursionError) as exc:
-            raise ValueError('Invalid exchange response') from exc
-        return reply.status, data
+        return reply.status, decode(reply.content)
+
+
+def decode(content: bytes) -> object:
+    try:
+        return json.loads(
+            content, object_pairs_hook=unique, parse_float=Decimal, parse_constant=invalid
+        )
+    except (ValueError, RecursionError) as exc:
+        raise ValueError('Invalid exchange response') from exc
 
 
 def fields(record: Row, names: str) -> Row:

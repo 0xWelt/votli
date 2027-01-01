@@ -3,7 +3,8 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.aster import client, market
+from votli.dex.aster import client, market, read
+from votli.dex.aster.auth import Auth
 from votli.exchange import Module, Operation, Registry
 from votli.native import Native
 from votli.transport import Network
@@ -20,6 +21,10 @@ OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 class Features(m.Features):
     network: str = 'mainnet'
     api_version: int = 3
+    signature: str = 'external_eip712'
+    nonce_unit: str = 'microsecond'
+    account_scope: str = 'user_and_signer'
+    order_client_lookup: bool = True
     native_unit: str = 'base'
     book_depths: tuple[int, ...] = market.DEPTHS
     candle_intervals: tuple[str, ...] = market.INTERVALS
@@ -48,10 +53,16 @@ class Market(Module['Aster']):
 
 class Account(Module):
     _registry = OPERATIONS
+    get_balance = Operation(read.GetBalance)
+    get_positions = Operation(read.GetPositions)
+    get_position_mode = Operation(read.GetPositionMode)
 
 
 class Trade(Module):
     _registry = OPERATIONS
+    get_order = Operation(read.GetOrder)
+    get_open_orders = Operation(read.GetOpenOrders)
+    get_fills = Operation(read.GetFills)
 
 
 CASH = frozenset(
@@ -62,9 +73,20 @@ CASH = frozenset(
         m.GetTicker,
         m.GetRecentTrades,
         m.GetCandles,
+        read.GetBalance,
+        read.GetOrder,
+        read.GetOpenOrders,
+        read.GetFills,
     }
 )
-PERP = CASH | {m.GetFundingRate, m.GetFundingRateHistory, m.GetMarkPrice, m.GetIndexPrice}
+PERP = CASH | {
+    read.GetPositions,
+    read.GetPositionMode,
+    m.GetFundingRate,
+    m.GetFundingRateHistory,
+    m.GetMarkPrice,
+    m.GetIndexPrice,
+}
 
 
 class Aster(Native):
@@ -89,6 +111,8 @@ class Aster(Native):
         return Network(frozenset({client.host(cash=cls.product == 'spot')}))
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, Auth):
+            return await read.read(req, cash=self.cash)
         if isinstance(req, m.GetInstruments):
             data = [
                 market.parse(item, cash=self.cash).model_dump(mode='json')
