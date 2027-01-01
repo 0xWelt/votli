@@ -23,6 +23,8 @@ Set `--product prediction`. Check capabilities and help before each operation. V
 
 ## Reconcile
 
+Use `account get-positions-snapshot` with `--address` and `--date YYYY-MM-DD` for a closed UTC day. Keep the date and wallet fixed across cursors. Read daily totals once from the first page. Check `priceSource` and the share threshold before comparing valuations. Settlement values cannot confirm a redemption.
+
 For `trade get-fill-history` with `--signer` and `--maker`, match the funding wallet to the condition. Use paired UTC millisecond bounds aligned to seconds for older matches. Multiple orders can share a transaction hash. Check the settlement state on each match.
 
 For `trade get-order-history` with `--statuses`, repeat the flag to narrow the states. A full page with `possiblyTruncated` and no cursor cannot establish complete history.
