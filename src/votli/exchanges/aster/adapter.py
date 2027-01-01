@@ -8,7 +8,18 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.aster import amend, batch, bills, cancel, client, history, market, read, trade
+from votli.exchanges.aster import (
+    amend,
+    batch,
+    bills,
+    cancel,
+    client,
+    history,
+    market,
+    read,
+    trade,
+    trigger,
+)
 from votli.exchanges.aster.auth import Auth
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -41,6 +52,15 @@ class Features(BaseFeatures):
     time_in_force: tuple[str, ...] = ('gtc', 'ioc', 'gtx', 'hidden')
     position_sides: tuple[str, ...] = ('long', 'short', 'both')
     reduce_only_one_way: bool = True
+    trigger_direction: str | None = None
+    trigger_order_types: tuple[str, ...] = ()
+    trigger_price_types: tuple[str, ...] = ()
+    trigger_close_modes: tuple[str, ...] = ()
+    trigger_full_position: bool = False
+    trailing_scope: str | None = None
+    trailing_callbacks: tuple[str, ...] = ()
+    trailing_trigger_types: tuple[str, ...] = ()
+    trailing_activation_required: bool = False
 
     native_unit: str = 'base'
     book_depths: tuple[int, ...] = market.DEPTHS
@@ -108,6 +128,8 @@ class Trade(Module):
     get_fills = Operation(read.GetFills)
     get_fill_history = Operation(history.GetFillHistory)
     place_order = Operation(trade.PlaceOrder)
+    place_trigger_order = Operation(trigger.PlaceTriggerOrder)
+    place_trailing_stop = Operation(trigger.PlaceTrailingStop)
     place_batch_orders = Operation(batch.PlaceBatchOrders)
     amend_order = Operation(amend.AmendOrder)
     amend_batch_orders = Operation(amend.AmendBatchOrders)
@@ -137,6 +159,8 @@ CASH = frozenset(
     }
 )
 PERP = CASH | {
+    trigger.PlaceTriggerOrder,
+    trigger.PlaceTrailingStop,
     batch.PlaceBatchOrders,
     amend.AmendOrder,
     amend.AmendBatchOrders,
@@ -155,7 +179,17 @@ class Aster(Native):
     product = 'usdt_perpetual'
     operations = OPERATIONS
     capabilities = Features(
-        operations=PERP, funding_history_window=True, funding_history_limit=market.FUNDING_LIMIT
+        operations=PERP,
+        funding_history_window=True,
+        funding_history_limit=market.FUNDING_LIMIT,
+        trigger_direction='explicit',
+        trigger_order_types=('limit', 'market'),
+        trigger_price_types=('last', 'mark'),
+        trigger_close_modes=('hedge', 'one-way'),
+        trigger_full_position=True,
+        trailing_scope='quantity',
+        trailing_callbacks=('pct',),
+        trailing_trigger_types=('last', 'mark'),
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -171,6 +205,8 @@ class Aster(Native):
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, amend.Request):
             return await amend.prepare(req)
+        if isinstance(req, trigger.Request):
+            return await trigger.prepare(req)
         if isinstance(req, batch.PlaceBatchOrders):
             return await batch.prepare(req)
         if isinstance(req, cancel.CancelAllOrders) or (
@@ -184,6 +220,8 @@ class Aster(Native):
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
         if isinstance(req, amend.Request):
             return await amend.authorize(req, plan)
+        if isinstance(req, trigger.Request):
+            return await trigger.authorize(req, plan)
         if isinstance(req, batch.PlaceBatchOrders):
             return await batch.authorize(req, plan)
         if isinstance(req, cancel.CancelAllOrders) or (

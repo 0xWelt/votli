@@ -17,6 +17,8 @@ Read one signed `transactionHistory` page for spot or `incomePage` for futures. 
 
 For `userTrades`, `orderId` filters fills of a single order. Futures gives that filter priority. Use `fromId` for a trade cursor without time bounds. Each result is a single signed page. Preserve trade IDs even when order and timestamp match.
 
+For [V3 conditionals](https://github.com/asterdex/api-docs/blob/master/V3%28Recommended%29/EN/aster-finance-futures-api-v3.md#new-order-trade) keep the original order ID through activation. Compare `origType` with `type`. Check `workingType`, `priceProtect`, `stopPrice` or the trailing pair `activatePrice` and `priceRate`. `closePosition` applies to the whole matching position at trigger time.
+
 For `PUT order` and `PUT batchOrders`, verify active ordinary limits, new totals above executed size and the mark-based price band. Every successful change resets time priority. Check each ID separately on mixed failure.
 
 Use one `POST batchOrders` with up to five ordinary futures legs. Encode the entire JSON list as one form value. Verify position mode and open client IDs first, then match each reply in order against the supplied IDs and quantities. Matching itself can be concurrent.

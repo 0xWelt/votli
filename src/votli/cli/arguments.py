@@ -153,6 +153,7 @@ def normalize(args: list[str]) -> list[str]:
                 '--trailing',
                 '--full-position',
                 '--protect-full-position',
+                '--price-protect',
                 '--post-only',
                 '--cancel-on-pause',
                 '--submit',
