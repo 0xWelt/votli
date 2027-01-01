@@ -770,6 +770,7 @@ class Capabilities(Model):
     oco: bool = False
     amend_oco: bool = False
     partial_amend: bool = False
+    amend_unfilled_only: bool = False
     algo_client_lookup: bool = False
     algo_lookup_types: tuple[AlgoType, ...] = ()
     amend_replaces_order: bool = False

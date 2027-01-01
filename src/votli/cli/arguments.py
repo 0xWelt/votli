@@ -165,6 +165,15 @@ def normalize(args: list[str]) -> list[str]:
     return out
 
 
+def amend_description(caps: m.Capabilities) -> str:
+    label = COMMANDS['amend_order'] if caps.partial_amend else '须同时提供新价格和新总量'
+    if caps.amend_unfilled_only:
+        label += '，仅限尚未成交的挂单'
+    if caps.amend_replaces_order:
+        label += '，交易所将撤销原订单并异步重建'
+    return label
+
+
 def description(action: str, model: type[m.Request], caps: m.Capabilities) -> str:
     if not caps.supports(model):
         return '不支持此操作'
@@ -200,10 +209,7 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
     elif (model is m.PlaceAlgoOrder and caps.oco) or (model is m.AmendAlgoOrder and caps.amend_oco):
         label += '，也支持 OCO'
     elif model is m.AmendOrder:
-        if not caps.partial_amend:
-            label = '须同时提供新价格和新总量'
-        if caps.amend_replaces_order:
-            label += '，交易所将撤销原订单并异步重建'
+        label = amend_description(caps)
     elif model is m.GetMaxOrderSize and caps.max_size_scope == 'order_price_type':
         label = '按报价类型查询单笔开仓和平仓上限'
     elif model is m.PlaceBatchOrders:

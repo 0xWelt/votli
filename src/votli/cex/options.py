@@ -156,6 +156,7 @@ class NativeLimits(TypedDict, total=False):
     attached_full_position: bool
     attached_default_trigger: Literal['last', 'mark']
     partial_amend: bool
+    amend_unfilled_only: bool
     amend_batch_limit: int
     batch_limit: int
     cancel_limit: int | None

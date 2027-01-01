@@ -199,3 +199,86 @@ def test_bybit_edit_one(bybit: Wire, change: dict[str, object]) -> None:
 def test_bybit_edit_max(bybit: Wire) -> None:
     assert run(BY_BATCH + ''.join(f' --order {i} - 0.02' for i in range(14, 18)), '') == 3
     assert not bybit.calls
+
+
+GA_EDIT = (
+    o.prefix('gate')
+    + f'trade amend-order --symbol {o.GA} --position-mode one-way --order-id 12 --unit contract --price 5400 --quantity 3'
+)
+GA = o.TRADES['gate'] | {'is_close': False, 'size': -2, 'left': 2, 'tif': 'gtc'}
+
+
+@pytest.fixture
+def gate(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api = Wire(monkeypatch, 'gate', o.HOSTS['gate'])
+    api.login()
+    return api
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+@pytest.mark.parametrize('case', ['ok', 'wrong', 'price', 'timeout', 'flag'])
+def test_gate_preserve_size_sign(gate: Wire, direction: int, case: str) -> None:
+    entry = GA | {'size': direction * 2, 'is_reduce_only': True}
+    o.spec(gate)
+    gate.reply(entry)
+    o.spec(gate, {'mark_price_up': '6400'})
+    gate.reply(
+        entry,
+        TimeoutError()
+        if case == 'timeout'
+        else entry
+        | {
+            'size': direction * (-3 if case == 'wrong' else 3),
+            'price': '5300' if case == 'price' else '5400',
+            'is_reduce_only': case != 'flag',
+        },
+    )
+    assert run(GA_EDIT) == (0 if case == 'ok' else 6)
+    assert sum(m == 'PUT' for m, *_ in gate.calls) == 1
+    assert gate.calls[-1][1].endswith('/options/orders/12')
+    assert gate.body() == {'contract': o.GA, 'price': '5400', 'size': direction * 3}
+
+
+@pytest.mark.parametrize(
+    ('change', 'code'),
+    [
+        ({'left': 1}, 3),
+        ({'size': 2}, 1),
+        ({'is_close': True}, 1),
+        ({'tif': 'ioc'}, 1),
+        ({'price': '5300'}, 1),
+        ({'contract': o.GA[:-1] + 'P'}, 1),
+    ],
+)
+def test_gate_stale_option(gate: Wire, change: dict[str, object], code: int) -> None:
+    o.spec(gate)
+    gate.reply(GA)
+    o.spec(gate)
+    gate.reply(GA | change)
+    assert run(GA_EDIT) == code
+    assert not gate.queue
+    assert all(m == 'GET' for m, *_ in gate.calls)
+
+
+def test_gate_option_constraints(gate: Wire) -> None:
+    assert run(GA_EDIT.partition(' --quantity')[0]) == 3
+    assert not gate.calls
+    o.spec(gate)
+    assert run(GA_EDIT.replace('quantity 3', 'quantity 3.1'), '--check') == 1
+    o.spec(gate)
+    gate.reply(GA)
+    o.spec(gate, {'mark_price_up': '5250'})
+    assert run(GA_EDIT) == 1
+    assert not gate.queue
+    assert all(m == 'GET' for m, *_ in gate.calls)
+
+
+def test_gate_edit_scope(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(o.prefix('gate') + 'capabilities', '') == 0
+    caps = json.loads(capsys.readouterr().out)['venues']['gate']
+    assert caps['amendUnfilledOnly']
+    assert not caps['partialAmend']
+    with pytest.raises(SystemExit) as exc:
+        run(o.prefix('gate') + 'trade amend-order --help', '')
+    assert exc.value.code == 0
+    assert '仅限尚未成交' in capsys.readouterr().out

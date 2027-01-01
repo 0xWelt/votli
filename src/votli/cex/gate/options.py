@@ -262,6 +262,55 @@ class OptionOrders(options.OptionOrders):
     api: OptionClient
     call: Call
 
+    original: Row
+
+    async def snapshot(self, req: m.AmendOrder) -> Row:
+        item = await detail(self.api, self.symbol, req.order_id)
+        size = options.net(item.get('size'))
+        left = abs(options.net(item.get('left')))
+        if (
+            item.get('status') != 'open'
+            or item.get('is_close') is not False
+            or type(item.get('is_reduce_only')) is not bool
+            or item.get('tif') not in ('gtc', 'poc')
+            or not size
+            or size % 1
+            or not left
+            or left > abs(size)
+        ):
+            raise ValueError('Expected a live Gate limit option')
+        if left != abs(size):
+            raise UnsupportedError(
+                'Gate option edit size after partial fills is ambiguous',
+                capability='amend_unfilled_only',
+            )
+        options.amended(
+            self.spec,
+            self.items[0],
+            quantity=format(abs(size), 'f'),
+            filled='0',
+            price=item.get('price'),
+        )
+        return read.order(item, algo=False)
+
+    async def amend(self, req: m.AmendOrder) -> Call:
+        self.original = await self.snapshot(req)
+        total = int(positive(req.quantity))
+        size = -total if options.net(self.original.get('size')) < 0 else total
+        spec = await instrument(self.symbol)
+        # Price bands can move with the mark. Validate the requested premium again.
+        if spec.expires_at != self.spec.expires_at or spec.contract_size != self.spec.contract_size:
+            raise ValueError('Gate option changed')
+        options.check_quantity(spec, req.quantity)
+        options.check_price(spec, positive(req.price))
+        if self.original != await self.snapshot(req):
+            raise ValueError('Gate order changed before amendment')
+        return Call(
+            PREFIX + 'orders/' + req.order_id,
+            method='PUT',
+            payload={'contract': self.symbol, 'price': req.price, 'size': size},
+        )
+
     def payload(self, req: m.PlaceOrder) -> Row:
         quantity = positive(req.quantity)
         if quantity % 1:
@@ -278,6 +327,9 @@ class OptionOrders(options.OptionOrders):
     async def prepare(self) -> None:
         self.api = OptionClient()
         req = self.req
+        if isinstance(req, m.AmendOrder):
+            self.call = await self.amend(req)
+            return
         if isinstance(req, m.CancelOrder):
             oid = req.order_ids[0]
             if (await detail(self.api, self.symbol, oid)).get('status') != 'open':
@@ -303,6 +355,16 @@ class OptionOrders(options.OptionOrders):
                 or data.get('finish_as') != 'cancelled'
             ):
                 return []
+        elif isinstance(self.req, m.AmendOrder):
+            if (
+                oid != self.req.order_id
+                or data.get('status') not in ('open', 'finished')
+                or data.get('is_reduce_only') is not self.original['is_reduce_only']
+                or data.get('is_close') is not False
+                or options.net(data.get('size')) != options.net(row(self.call.payload)['size'])
+                or positive(data.get('price')) != positive(self.req.price)
+            ):
+                return []
         elif (
             data.get('text') != self.items[0].client_id
             or data.get('status') not in ('open', 'finished')
@@ -318,8 +380,9 @@ class GateOptions(options.Options):
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
         client_lookup=False,
-        extra=(m.GetPermissions, m.GetOrderHistory, m.GetFillHistory),
+        extra=(m.GetPermissions, m.GetOrderHistory, m.GetFillHistory, m.AmendOrder),
         position_history_kind='position_close',
+        amend_unfilled_only=True,
         market_order=True,
         intervals=tuple(INTERVALS),
         candle_limit=1000,

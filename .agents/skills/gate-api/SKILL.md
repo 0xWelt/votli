@@ -66,3 +66,5 @@ Use distinct [perpetual history](https://www.gate.com/docs/developers/apiv4/en/f
 Delivery writes use signed whole contract counts in `size`. Use one-way mode, check the live leverage against margin mode and keep price orders separate from ordinary orders. A native full exit sets `close` on a zero-size IOC. Recheck the position after acknowledgement.
 
 [Option history](https://www.gate.com/docs/developers/apiv4/en/options/) keeps the underlying and contract together. The close endpoint has no cursor. Do not assign account ledger comments to an option series.
+
+[Option edits](https://www.gate.com/docs/developers/apiv4/en/options/) require both price and whole size. Keep the original sign and check the order again. The meaning of size after partial fills is not specified, so do not guess.
