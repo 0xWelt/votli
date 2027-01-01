@@ -6,7 +6,7 @@ from votli.cex.common import Row, positive
 from votli.cex.okx import adapter, market, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.fees import fees
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.rest import credential, one, recent_limit, rows, text
 from votli.cex.runtime import UnsupportedError, client_id, emit
 
@@ -92,21 +92,26 @@ class OptionOrders(options.OptionOrders):
     instrument = staticmethod(instrument)
     auth: api.Auth
     path: str
-    data: Row
+    entries: list[Row]
 
     def payload(self, req: m.PlaceOrder) -> Row:
+        return self.entry(req, self.items[0])
+
+    def entry(self, req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         return {
             'instId': self.symbol,
-            'clOrdId': self.items[0].client_id,
+            'clOrdId': leg.client_id,
             'side': req.side,
             'tdMode': req.margin_mode,
             'ordType': 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif,
-            'px': req.price,
-            'sz': req.quantity,
+            'px': leg.price,
+            'sz': leg.quantity,
         }
 
     def preview(self, terms: Row) -> Row:
         result = super().preview(terms)
+        if isinstance(self.req, m.PlaceBatchOrders):
+            result.update(nativeOrders=[self.entry(self.req, leg) for leg in self.items])
         if isinstance(self.req, m.PlaceOrder) and self.req.action == 'close':
             result.update(
                 nativeReduceOnly=False,
@@ -121,19 +126,20 @@ class OptionOrders(options.OptionOrders):
         if 'trade' not in adapter.account_permissions(config.get('perm')).split(','):
             raise ValueError('OKX trading permission unavailable')
         if isinstance(req, m.CancelOrder):
-            oid = req.order_ids[0]
-            item = await queries.detail(self.symbol, self.auth, ordId=oid)
-            if item.get('state') not in ('live', 'partially_filled'):
-                raise ValueError('Expected an active OKX option order')
-            self.data = {'instId': self.symbol, 'ordId': oid}
-            self.path = api.CANCEL
+            self.entries = []
+            for oid in req.order_ids:
+                item = await queries.detail(self.symbol, self.auth, ordId=oid)
+                if item.get('state') not in ('live', 'partially_filled'):
+                    raise ValueError('Expected an active OKX option order')
+                self.entries.append({'instId': self.symbol, 'ordId': oid})
+            self.path = api.CANCEL if len(self.entries) == 1 else api.CANCEL_BATCH
             return
-        if not isinstance(req, m.PlaceOrder):
+        if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
         if (
             req.margin_mode == 'cross'
             and req.position_side == 'long'
-            and req.action == 'open'
+            and req.action in ('open', 'batch')
             and config.get('acctLv') != '4'
         ):
             raise UnsupportedError(
@@ -147,23 +153,21 @@ class OptionOrders(options.OptionOrders):
             raise ValueError('Unexpected OKX option position')
         selected = [i for i in positions if i['mgnMode'] == req.margin_mode]
         options.exposure(req, options.net(one(selected).get('pos') if selected else '0'))
-        self.path = api.ORDER
-        self.data = self.payload(req)
+        self.path = api.ORDER if isinstance(req, m.PlaceOrder) else api.BATCH
+        self.entries = [self.entry(req, leg) for leg in self.items]
 
     async def send(self) -> list[Ack]:
-        reply = await api.post(self.path, self.auth, [self.data], receipt={})
-        result = one(api.results([self.data], reply))
-        if (
-            result.get('status') == 'accepted'
-            and one(rows(reply.get('data'))).get('instId', self.symbol) != self.symbol
-        ):
+        reply = await api.post(self.path, self.auth, self.entries, receipt={})
+        results = api.results(self.entries, reply)
+        if any(item.get('instId', self.symbol) != self.symbol for item in rows(reply.get('data'))):
             return []
         return [
             Ack(
-                text(result.get('status')),
-                str(result['ordId']) if result.get('ordId') else None,
-                str(result.get('sCode', result.get('code'))),
+                text(item.get('status')),
+                str(item['ordId']) if item.get('ordId') else None,
+                str(item.get('sCode', item.get('code'))),
             )
+            for item in results
         ]
 
 
@@ -171,8 +175,17 @@ class OKXOptions(options.Options):
     name = 'okx'
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
-        extra=(m.GetPermissions, m.GetFeeRates, m.GetFillHistory, m.GetOrderHistory, m.GetBills),
-        position_history='updates',
+        extra=(
+            m.GetPermissions,
+            m.GetFeeRates,
+            m.GetFillHistory,
+            m.GetOrderHistory,
+            m.GetBills,
+            m.PlaceBatchOrders,
+        ),
+        batch_limit=20,
+        cancel_limit=20,
+        position_history_kind='updates',
         native_margin=False,
         reduce_only=False,
         balance_asset=True,

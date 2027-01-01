@@ -4,7 +4,7 @@ import re
 from abc import abstractmethod
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 
 from votli import models as m
 from votli.cex.base import Derivative
@@ -131,10 +131,14 @@ def check_price(spec: m.OptionInstrument, price: Decimal) -> None:
         raise ValueError('Off-grid option premium')
 
 
-def exposure(request: m.PlaceOrder, size: Decimal) -> None:
+def exposure(request: m.PlaceOrder | m.PlaceBatchOrders, size: Decimal) -> None:
     if size and (size > 0) != (request.position_side == 'long'):
         raise ValueError('Conflicting net option position')
-    if request.action == 'close' and positive(request.quantity) > abs(size):
+    if (
+        isinstance(request, m.PlaceOrder)
+        and request.action == 'close'
+        and positive(request.quantity) > abs(size)
+    ):
         raise ValueError('Insufficient option position')
 
 
@@ -143,11 +147,16 @@ def net(value: object) -> Decimal:
     return -number(raw[1:]) if raw.startswith('-') else number(raw)
 
 
+class NativeLimits(TypedDict, total=False):
+    position_history_kind: Literal['updates', 'position_history', 'position_close']
+    batch_limit: int
+    cancel_limit: int
+
+
 def capabilities(
     *,
     unit: m.QuantityUnit,
     extra: tuple[type[m.Request], ...] = (),
-    position_history: Literal['updates', 'position_history', 'position_close'] | None = None,
     client_lookup: bool = True,
     explicit_unit: bool = False,
     native_margin: bool = True,
@@ -160,6 +169,7 @@ def capabilities(
     depth: int = 100,
     recent: int = 100,
     tif: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok'),
+    **limits: Unpack[NativeLimits],
 ) -> m.Capabilities:
     operations: set[type[m.Request]] = {
         m.GetInstrument,
@@ -177,12 +187,12 @@ def capabilities(
         m.GetFills,
     }
     operations.update((m.PlaceOrder, m.CancelOrder, *extra))
-    if position_history:
+    if limits.get('position_history_kind'):
         operations.add(m.GetPositionHistory)
     if intervals:
         operations.add(m.GetCandles)
+    limits.setdefault('cancel_limit', 1)
     return m.Capabilities(
-        position_history_kind=position_history,
         native_unit=unit,
         explicit_unit=explicit_unit,
         operations=frozenset(operations),
@@ -196,7 +206,7 @@ def capabilities(
         order_client_lookup=client_lookup,
         reduce_only=reduce_only,
         time_in_force=tif,
-        cancel_limit=1,
+        **limits,
         candle_intervals=intervals,
         candle_limit=candle_limit,
         book_limit=depth,
@@ -246,7 +256,19 @@ class Options(Derivative):
     async def _instrument(symbol: str) -> m.OptionInstrument: ...
 
 
+def check_quantity(spec: m.OptionInstrument, quantity: object, *, market: bool = False) -> None:
+    qty = positive(quantity)
+    minimum, step, maximum = (
+        (spec.market_min, spec.market_step, spec.market_max)
+        if market
+        else (spec.minimum, spec.step, spec.limit_max)
+    )
+    if not minimum or not step or not maximum or qty < minimum or qty % step or qty > maximum:
+        raise ValueError('Quantity outside native option bounds')
+
+
 class OptionOrders(Orders):
+    spec: m.OptionInstrument
     product = 'option'
 
     async def check(self) -> Row:
@@ -259,28 +281,20 @@ class OptionOrders(Orders):
             or not spec.expires_at
         ):
             raise ValueError('Option product mismatch')
+        self.spec = spec
         self.expires_at = spec.expires_at
         req = self.req
-        if isinstance(req, m.PlaceOrder):
-            if req.position_side == 'short' and req.action == 'open' and spec.short_entry is False:
-                raise UnsupportedError('Short entries unavailable', capability='short_entry')
-            qty = positive(req.quantity)
-            minimum, step, maximum = (
-                (spec.market_min, spec.market_step, spec.market_max)
-                if req.order_type == 'market'
-                else (spec.minimum, spec.step, spec.limit_max)
-            )
+        if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
             if (
-                not minimum
-                or not step
-                or not maximum
-                or qty < minimum
-                or qty % step
-                or qty > maximum
+                req.position_side == 'short'
+                and req.action in ('open', 'batch')
+                and spec.short_entry is False
             ):
-                raise ValueError('Quantity outside native option bounds')
-            if req.price:
-                check_price(spec, positive(req.price))
+                raise UnsupportedError('Short entries unavailable', capability='short_entry')
+            for leg in self.items:
+                check_quantity(spec, leg.quantity, market=not leg.price)
+                if leg.price:
+                    check_price(spec, positive(leg.price))
         return {'instrument': spec.model_dump(mode='json')}
 
     def preview(self, terms: Row) -> Row:

@@ -147,7 +147,7 @@ class BybitOptions(options.Options):
         depth=25,
         recent=100,
         extra=(m.GetPermissions, m.GetFeeRates, m.GetOrderHistory, m.GetFillHistory, m.GetBills),
-        position_history='position_history',
+        position_history_kind='position_history',
     )
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)
