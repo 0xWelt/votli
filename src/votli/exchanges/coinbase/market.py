@@ -2,7 +2,7 @@
 
 import time
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from votli.core.rest import rows, text
 from votli.exchanges.coinbase.client import public
@@ -35,12 +35,14 @@ def milliseconds(value: object) -> int:
     return int(dt.timestamp()) * 1000 + dt.microsecond // 1000
 
 
-async def catalog(symbol: str | None) -> list[Row]:
+async def catalog(
+    symbol: str | None, *, product_type: Literal['SPOT', 'FUTURE'] = 'SPOT'
+) -> list[Row]:
     if symbol:
         return [await public('products/' + symbol)]
     data: list[Row] = []
     for _ in range(20):
-        reply = await public('products', product_type='SPOT', limit=1000, offset=len(data))
+        reply = await public('products', product_type=product_type, limit=1000, offset=len(data))
         items = rows(reply.get('products'))
         data.extend(items)
         pagination = reply.get('pagination')
@@ -70,8 +72,11 @@ async def book(req: m.GetOrderBook) -> Row:
     )
 
 
-async def prints(req: m.GetRecentTrades) -> Row:
+async def prints(req: m.GetRecentTrades, *, exchange: str | None = None) -> Row:
     data = await public(f'products/{req.symbol}/ticker', limit=req.limit)
+    items = rows(data.get('trades'))
+    if exchange is not None and any(i.get('exchange') != exchange for i in items):
+        raise ValueError('Coinbase trading venue mismatch')
     # Coinbase reports the maker side, whereas Votli reports the aggressor.
     return report(
         req,
@@ -85,7 +90,7 @@ async def prints(req: m.GetRecentTrades) -> Row:
                 {'BUY': 'sell', 'SELL': 'buy'}.get(text(i.get('side'))),
                 milliseconds(i.get('time')),
             )
-            for i in rows(data.get('trades'))
+            for i in items
         ],
     )
 

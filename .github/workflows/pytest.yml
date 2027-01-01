@@ -204,6 +204,9 @@ jobs:
                 .ok and .venues.kraken.commands.market["get-order-book"].supported and
                 (.venues.kraken.commands.account["get-balance"].supported | not)'
             done
+            vt --venue coinbase --product usd_futures capabilities | jq -e '
+              .ok and .venues.coinbase.commands.market["get-instruments"].supported and
+              (.venues.coinbase.commands.trade["place-order"].supported | not)'
             vt --venue okx --product usd_futures capabilities | jq -e '
               .ok and .venues.okx.commands.market["get-index-price"].supported and
               (.venues.okx.commands.trade["place-order"].supported | not)'
