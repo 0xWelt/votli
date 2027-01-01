@@ -1,5 +1,6 @@
 """Single-dispatch protocol tests with ephemeral test signers and no blockchain calls."""
 
+import asyncio
 import base64
 import hmac
 import json
@@ -10,6 +11,7 @@ import pytest
 from eth_account import Account
 from eth_account.messages import encode_typed_data
 
+from votli import create_exchange
 from votli.core import transport
 from votli.exchanges.polymarket import order
 
@@ -25,6 +27,7 @@ from tests.fixtures.polymarket import (
     PREFIX,
     RECORD,
     SCOPE,
+    SIGNER,
     connect,
     login,
 )
@@ -297,3 +300,85 @@ def test_cancel_scope(api: Wire) -> None:
     assert run(CANCEL) == 1
     assert run(CANCEL) == 1
     assert all(v[0] == 'GET' for v in api.calls)
+
+
+SECOND = '0x' + 'ab' * 32
+MANY = PREFIX + 'trade cancel-order' + SCOPE + f' --order-ids {OID} {SECOND}'
+LIVE2 = LIVE | {'id': SECOND}
+
+
+@pytest.mark.parametrize(
+    ('result', 'code'),
+    [
+        ({'canceled': [SECOND, OID], 'not_canceled': {}}, 0),
+        ({'canceled': [SECOND], 'not_canceled': {OID: 'private'}}, 5),
+        ({'canceled': [], 'not_canceled': {OID: 'already canceled', SECOND: 'filled'}}, 4),
+        ({'canceled': [OID], 'not_canceled': {}}, 6),
+        ({'canceled': [OID], 'not_canceled': {SECOND: 'timeout'}}, 6),
+        ({'canceled': [OID, SECOND], 'not_canceled': {SECOND: 'error'}}, 6),
+        ({'canceled': [OID, OID], 'not_canceled': {}}, 6),
+        ({'canceled': [OID, '0x' + '5' * 64], 'not_canceled': {}}, 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_batch_cancel(
+    api: Wire, capsys: pytest.CaptureFixture[str], result: object, code: int
+) -> None:
+    login(api)
+    assert run(MANY, '') == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert not api.calls
+    api.reply(RECORD, LIVE, LIVE2, result)
+    assert run(MANY) == code
+    output = json.loads(capsys.readouterr().out)
+    assert output['lookups'] == plan['lookups']
+    assert [v.split()[-1] for v in output['lookups']] == [OID, SECOND]
+    assert 'private' not in str(output)
+    assert [v[0] for v in api.calls] == ['GET', 'GET', 'GET', 'DELETE']
+    _, url, headers, body = api.calls[-1]
+    assert url == 'https://clob.polymarket.com/orders'
+    assert json.loads(body) == [OID, SECOND]
+    signed = (headers['POLY_TIMESTAMP'] + 'DELETE/orders').encode() + body
+    assert (
+        headers['POLY_SIGNATURE']
+        == base64.urlsafe_b64encode(hmac.digest(b'fake-secret', signed, 'sha256')).decode()
+    )
+    if code == 5:
+        assert [i['status'] for i in output['results']] == ['rejected', 'accepted']
+
+
+def test_closed_batch_cancel(api: Wire) -> None:
+    login(api)
+    for cmd in (
+        MANY.replace(SECOND, OID.upper().replace('0X', '0x')),
+        MANY + ' --order-id ' + OID,
+        MANY.replace(SECOND, 'wrong'),
+        MANY + ''.join(f' 0x{i:064x}' for i in range(999)),
+    ):
+        with pytest.raises(SystemExit) as err:
+            run(cmd)
+        assert err.value.code == 2
+    assert not api.calls
+    for record in (
+        LIVE2 | {'maker_address': OTHER},
+        LIVE2 | {'status': 'MATCHED'},
+        LIVE2 | {'size_matched': '10'},
+        LIVE,
+    ):
+        api.reply(RECORD, LIVE, record)
+        assert run(MANY) == 1
+        assert not api.queue
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+def test_python_batch_cancel(api: Wire) -> None:
+    async def check() -> None:
+        async with create_exchange('polymarket', product='prediction') as ex:
+            result = await ex.trade.cancel_order(
+                symbol='27', maker=SIGNER, signer=SIGNER, order_ids=(OID, SECOND), check=True
+            )
+            assert result.final['instrumentChecked'] is True
+
+    api.reply(RECORD)
+    asyncio.run(check())
+    assert len(api.calls) == 1
