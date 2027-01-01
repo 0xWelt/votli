@@ -2,7 +2,7 @@
 
 import asyncio
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from votli import models as m
@@ -13,11 +13,15 @@ from votli.cex.rest import row
 from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
 
 
+if TYPE_CHECKING:
+    from votli.cex.base import Derivative
+
+
 class Conditional[T: m.PositionedWrite](ABC):
     payload: Row
     client_id: str | None
     lookup_suffix: str = ''
-    product: str = 'usdt_perpetual'
+    exchange: type[Derivative]
 
     def __init__(self, req: T):
         self.req = req
@@ -44,7 +48,7 @@ class Conditional[T: m.PositionedWrite](ABC):
             'status': ack.status,
             'warning': 'Verify trigger status and any resulting order before further action. Never automatically retry.',
         }
-        lookup = trade_prefix(venue, self.product) + ' '
+        lookup = trade_prefix(venue, self.exchange.product) + ' '
         if self.client_id:
             info['algoClOrdId'] = self.client_id
         if ack.code:
@@ -60,8 +64,14 @@ class Conditional[T: m.PositionedWrite](ABC):
         emit(**info)
         return receipt_exit(ack.status)
 
-    async def run(self, venue: str, product: str) -> int:
-        self.product = product
+    async def terms(self, orders: Orders[Any]) -> Row:
+        spec = await self.exchange._instrument(self.symbol)
+        tick = await type(orders).ticker(self.symbol)
+        return orders.check_terms(spec, tick)
+
+    async def run(self, exchange: type[Derivative]) -> int:
+        self.exchange = exchange
+        venue = exchange.name
         req = self.req
         plan = self.preview(venue)
         if req.submit:
@@ -152,7 +162,7 @@ class CheckedTrigger[T: Orders[Any]](Trigger):
     orders: T
 
     async def check(self) -> str:
-        terms = await self.orders.check()
+        terms = await self.terms(self.orders)
         spec = row(terms['instrument'])
         if positive(self.trigger) % positive(spec['price_tick']):
             raise ValueError('Off-grid trigger price')

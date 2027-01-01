@@ -105,8 +105,6 @@ def not_sent(args: m.WriteRequest, items: list[Row]) -> None:
 
 
 async def trade(args: m.WriteRequest, *, product: str = 'usdt_perpetual') -> int:
-    if isinstance(args, m.PlaceAlgoOrder) and args.has_limits:
-        return await NativeTrigger.protection(args).run('binance', product)
     items = intent.identified(args)
     if not args.submit:
         terms = (await market.check(args.symbol, args.action, items)) if args.check else {}
@@ -249,6 +247,8 @@ class Binance(Derivative):
 
     @classmethod
     async def _write(cls, args: m.WriteRequest) -> int:
+        if isinstance(args, m.PlaceAlgoOrder) and args.has_limits:
+            return await NativeTrigger.protection(args).run(cls)
         return await trade(args, product=cls.product)
 
     @classmethod

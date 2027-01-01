@@ -197,12 +197,32 @@ class USDCOrders(BybitOrders):
     instrument = staticmethod(partial(market.instrument, quote_currency='USDC'))
 
 
+CONTRACT_MANAGEMENT = (
+    m.AmendOrder,
+    m.PlaceBatchOrders,
+    m.AmendBatchOrders,
+    m.CancelAllOrders,
+    m.ClosePosition,
+    m.PlaceAlgoOrder,
+    m.GetAlgoOrder,
+    m.AmendAlgoOrder,
+    m.CancelAlgoOrder,
+    m.PlaceBatchAlgoOrders,
+    m.PlaceTriggerOrder,
+    m.PlaceTrailingStop,
+)
+
+
 class BybitUSDC(Bybit):
+    amend_batch = USDCOrders
+    algo_batch = USDCOrders
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
     capabilities = native_contract(
         Bybit.capabilities,
+        multi_cancel=True,
         extra=(
+            *CONTRACT_MANAGEMENT,
             m.GetFillHistory,
             m.GetBills,
             m.GetPositionHistory,

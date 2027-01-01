@@ -64,3 +64,5 @@ In [batch placement](https://bybit-exchange.github.io/docs/v5/order/batch-place)
 For USDC [execution history](https://bybit-exchange.github.io/docs/v5/order/execution) and [closed PnL](https://bybit-exchange.github.io/docs/v5/position/close-pnl), scope the linear symbol exactly. Filter [transactions](https://bybit-exchange.github.io/docs/v5/account/transaction-log) by currency and category before reporting the symbol.
 
 [Order history](https://bybit-exchange.github.io/docs/v5/order/order-list) uses two status scopes. Preserve partial fills with the default query. Fetch Cancelled, Rejected and Deactivated separately within 24 hours, with a combined 10,000-order cap. A triggered StopOrder needs independent execution evidence.
+
+Keep the full native symbol on [linear and inverse batches](https://bybit-exchange.github.io/docs/v5/order/batch-place), [batch amendments](https://bybit-exchange.github.io/docs/v5/order/batch-amend) and [cancellations](https://bybit-exchange.github.io/docs/v5/order/cancel-all). Check the live position index. A [trading stop](https://bybit-exchange.github.io/docs/v5/position/trading-stop) belongs to the selected position.
