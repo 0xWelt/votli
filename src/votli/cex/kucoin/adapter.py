@@ -153,6 +153,11 @@ class KuCoin(Derivative):
 
     @classmethod
     async def _read(cls, args: m.ReadRequest) -> int:
+        settle = cls.quote_currency
+        if isinstance(args, m.GetBalance) and args.asset:
+            settle = args.asset
+        elif isinstance(args, m.Archive) and settle == 'USD':
+            settle = args.symbol[:-4]
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
@@ -160,9 +165,7 @@ class KuCoin(Derivative):
             data = await read.query(
                 Client(),
                 args,
-                settle=args.asset
-                if isinstance(args, m.GetBalance) and args.asset
-                else cls.quote_currency,
+                settle=settle,
             )
         emit(
             venue='kucoin',
@@ -181,6 +184,11 @@ class USDCOrders(KuCoinOrders):
 
 
 CONTRACT_MANAGEMENT = (
+    m.GetFillHistory,
+    m.GetPositionHistory,
+    m.GetOrderHistory,
+    m.GetAlgoOrderHistory,
+    m.GetBills,
     m.PlaceBatchOrders,
     m.PlaceBatchAlgoOrders,
     m.PlaceAlgoOrder,
@@ -203,14 +211,7 @@ class KuCoinUSDC(KuCoin):
     quote_currency = 'USDC'
     capabilities = native_contract(
         KuCoin.capabilities,
-        extra=(
-            *CONTRACT_MANAGEMENT,
-            m.GetFillHistory,
-            m.GetPositionHistory,
-            m.GetBills,
-            m.GetOrderHistory,
-            m.GetAlgoOrderHistory,
-        ),
+        extra=CONTRACT_MANAGEMENT,
     )
 
     @staticmethod
@@ -223,10 +224,16 @@ class CoinOrders(KuCoinOrders):
     instrument = staticmethod(partial(market.instrument, quote_currency='USD'))
 
 
+class CoinBatchStops(NativeBatchStops):
+    product = CoinOrders.product
+    instrument = staticmethod(CoinOrders.instrument)
+
+
 class KuCoinInverse(KuCoin):
+    algo_batch = CoinBatchStops
     product = 'coin_perpetual'
     quote_currency = 'USD'
-    capabilities = native_contract(KuCoin.capabilities, inverse=True)
+    capabilities = native_contract(KuCoin.capabilities, inverse=True, extra=CONTRACT_MANAGEMENT)
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:

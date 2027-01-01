@@ -135,10 +135,15 @@ class MEXC(Derivative):
 
     @classmethod
     async def _read(cls, args: m.ReadRequest) -> int:
+        settle = cls.quote_currency
+        if isinstance(args, m.GetBalance) and args.asset:
+            settle = args.asset
+        elif isinstance(args, m.Archive) and settle == 'USD':
+            settle = args.symbol[:-4]
         if isinstance(args, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
             emit(
                 venue=cls.name,
-                **await read.order_archive(Client(), args, cls.quote_currency, cls.product),
+                **await read.order_archive(Client(), args, settle, cls.product),
             )
             return 0
         if isinstance(args, m.GetTicker):
@@ -148,9 +153,7 @@ class MEXC(Derivative):
             data = await read.query(
                 Client(),
                 args,
-                settle=args.asset
-                if isinstance(args, m.GetBalance) and args.asset
-                else cls.quote_currency,
+                settle=settle,
             )
         emit(venue='mexc', action=args.operation, instId=getattr(args, 'symbol', None), **data)
         return 0
@@ -168,6 +171,10 @@ class USDCOrders(MEXCOrders):
 
 
 CONTRACT_MANAGEMENT = (
+    m.GetFillHistory,
+    m.GetPositionHistory,
+    m.GetOrderHistory,
+    m.GetAlgoOrderHistory,
     m.PlaceBatchOrders,
     m.AmendOrder,
     m.CancelAllOrders,
@@ -191,13 +198,7 @@ class MEXCUSDC(MEXC):
     capabilities = native_contract(
         MEXC.capabilities,
         multi_cancel=True,
-        extra=(
-            *CONTRACT_MANAGEMENT,
-            m.GetFillHistory,
-            m.GetPositionHistory,
-            m.GetOrderHistory,
-            m.GetAlgoOrderHistory,
-        ),
+        extra=CONTRACT_MANAGEMENT,
     )
 
     @staticmethod
@@ -212,11 +213,20 @@ class CoinOrders(MEXCOrders):
     instrument = staticmethod(partial(market.instrument, quote_currency='USD'))
 
 
+class CoinBatch(NativeBatch):
+    product = CoinOrders.product
+    instrument = staticmethod(CoinOrders.instrument)
+
+
 class MEXCInverse(MEXC):
     product = 'coin_perpetual'
     quote_currency = 'USD'
-    capabilities = native_contract(MEXC.capabilities, inverse=True)
+    capabilities = native_contract(
+        MEXC.capabilities, inverse=True, extra=CONTRACT_MANAGEMENT, multi_cancel=True
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
+        if isinstance(args, m.PlaceBatchOrders):
+            return await CoinBatch(args).run()
         return await CoinOrders(args).run()

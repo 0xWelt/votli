@@ -149,7 +149,7 @@ def test_unstable_archive(api: Wire, reply: object) -> None:
 
 @pytest.mark.parametrize(
     ('product', 'symbol'),
-    [('coin_perpetual', 'XBTUSDM'), ('coin_futures', 'XBTMZ99')],
+    [('coin_futures', 'XBTMZ99')],
 )
 def test_no_implicit_history(api: Wire, product: str, symbol: str) -> None:
     assert (
@@ -451,3 +451,29 @@ def test_unexpected_completed_order(api: Wire, change: dict[str, object]) -> Non
     api.reply(page(FINAL | change))
     assert run(f'--venue kucoin trade get-order-history --symbol {SYM} --export-dir .', '') == 1
     assert not list(Path('.').glob('vt-*.json'))
+
+
+def test_xbt_archives(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    identity = {'symbol': 'XBTUSDM', 'settleCurrency': 'XBT'}
+    api.reply(
+        page(fill(10) | identity),
+        page(CLOSED | identity, pageSize=read.POSITION_PAGE),
+        page(FINAL | identity),
+        page(TRIGGERED | identity),
+        ledger(BILL | {'currency': 'XBT', 'remark': 'XBTUSDM'}),
+        *(ledger() for _ in range(6)),
+    )
+    for cmd in (
+        'trade get-fill-history',
+        'account get-position-history',
+        'trade get-order-history',
+        'trade get-algo-order-history',
+        'account get-bills',
+    ):
+        assert run('--venue kucoin --product coin_perpetual ' + cmd + ' --symbol XBTUSDM', '') == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result['count'] == 1
+        assert result['settle'] == 'XBT'
+        assert result['quantityUnit'] == 'contract'
+    assert api.params()['currency'] == ['XBT']
+    assert not api.queue

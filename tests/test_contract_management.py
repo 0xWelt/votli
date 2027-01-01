@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from tests import test_inverse as inv
 from tests import test_kucoin as ku
 from tests import test_kucoin_actions as ka
 from tests import test_kucoin_batch as kb
@@ -65,7 +66,9 @@ def mexc_cases() -> list[tuple[str, list[object], str]]:
 
 
 @pytest.mark.parametrize(('command', 'steps', 'route'), kucoin_cases() + mexc_cases())
-def test_usdc_ambiguous_writes(
+@pytest.mark.parametrize('product', ['usdc_perpetual', 'coin_perpetual'])
+def test_ambiguous_writes(
+    product: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     command: str,
@@ -74,32 +77,41 @@ def test_usdc_ambiguous_writes(
 ) -> None:
     venue = 'kucoin' if 'kucoin' in command else 'mexc'
     api = Wire(monkeypatch, venue, HOSTS[venue])
-    cmd = P + command.replace('USDT', 'USDC')
+    inverse = product == 'coin_perpetual'
+    quote = 'USD' if inverse else 'USDC'
+    cmd = f'--product {product} ' + command.replace('USDT', quote)
     assert run(cmd, '') == 0
     assert not api.calls
     capsys.readouterr()
     api.login()
     good = ku.good if venue == 'kucoin' else mx.good
-    api.reply(
-        *(good(item) for item in json.loads(json.dumps(steps).replace('USDT', 'USDC'))),
-        TimeoutError(),
-    )
+    replies = []
+    for item in steps:
+        if inverse and item == ku.SPEC:
+            replies.append(ku.good(inv.KU))
+        elif inverse and item == mx.SPEC:
+            replies.append(mx.good(inv.MX))
+        else:
+            replies.append(good(json.loads(json.dumps(item).replace('USDT', quote))))
+    api.reply(*replies, TimeoutError())
     assert run(cmd) == 6
     result = json.loads(capsys.readouterr().out)
     assert result['status'] == 'unknown'
-    assert result['product'] == 'usdc_perpetual'
+    assert result['product'] == product
     if 'cancel-all-orders' in cmd:
         assert result['scope'] == 'symbol'
     else:
         assert result['quantityUnit'] == 'contract'
-    assert f'vt --venue {venue} --product usdc_perpetual ' in str(result)
+    assert f'vt --venue {venue} --product {product} ' in str(result)
     assert f'vt --venue {venue} trade' not in str(result)
     assert 'USDT' not in str(api.calls)
     assert len([m for m, _, _, _ in api.calls if m != 'GET']) == 1
     assert urlsplit(api.calls[-1][1]).path.endswith('/' + route)
     assert not api.queue
     if 'cancel-all-orders' in cmd:
-        assert 'USDC' in str(api.calls[-1])
+        assert (
+            inv.SYMBOLS[venue] if inverse else ('XBTUSDCM' if venue == 'kucoin' else 'BTC_USDC')
+        ) in str(api.calls[-1])
 
 
 @pytest.mark.parametrize(
