@@ -15,7 +15,7 @@ import pytest
 
 from votli import ALL_VENUES, PRODUCTS
 from votli.auth import profiles
-from votli.cli import LOGIN_VENUES
+from votli.cli.credentials import LOGIN_VENUES
 from votli.exchanges.okx import client as okx
 
 from tests.helpers import CLIENT_ID, FAKES, LONG, PRODUCT, reply, run, success
@@ -401,7 +401,7 @@ def test_all_venues_choose_and_remove_independently(
 def test_without_local_account(
     action: str, monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr('votli.cli.LOGIN_VENUES', ('binance',))
+    monkeypatch.setattr('votli.cli.credentials.LOGIN_VENUES', ('binance',))
     opened = Mock(side_effect=AssertionError('No local account'))
     monkeypatch.setattr(profiles, 'directory', opened)
     assert run(f'--venue okx {action}', '') == 3

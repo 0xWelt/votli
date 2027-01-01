@@ -1,25 +1,24 @@
 """Typer bindings generated from the same request fields used by every exchange."""
 
-import sys
 from functools import cache
 from inspect import Parameter, Signature
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Literal, Never
+from typing import TYPE_CHECKING, Any, Literal
 
 import typer
 from typer.main import get_command
 
-from votli import ALL_VENUES, PRODUCTS, REGISTRY, __version__
+from votli import ALL_VENUES
+from votli.cli.protocol import LOCAL_ACTIONS, fail
 from votli.core import models as m
-from votli.core.errors import InvalidRequestError, UnsupportedError
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.spot import models as s
+from votli.registry import PRODUCT_NAMES, adapter_for
 
 
 if TYPE_CHECKING:
     from votli.core.capabilities import Features
-    from votli.core.exchange import Exchange
 
 
 type OrderOptions = DerivativeCapabilities | s.Capabilities
@@ -122,10 +121,6 @@ HELP = {
     'export_dir': '历史记录仅导出到私有目录',
 }
 MULTI = {'--bracket', '--tp-pct', '--tp-quantities', '--order', '--order-ids'}
-
-
-def fail(message: str = '参数无效。') -> Never:
-    raise InvalidRequestError(message)
 
 
 def normalize(args: list[str]) -> list[str]:
@@ -432,24 +427,25 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
 
 
 @cache
-def command(venue: str, product: str = 'usdt_perpetual') -> Any:
-    adapter = PRODUCTS[product][venue]
+def command(venue: str | None, product: str = 'usdt_perpetual') -> Any:
     app = typer.Typer(
         add_completion=False,
         pretty_exceptions_enable=False,
         rich_markup_mode=None,
-        help=f'vt [--venue {"|".join(ALL_VENUES)}] [--product {"|".join(PRODUCTS)}] 命令。默认 OKX 永续，交易默认预览。--skill-path 定位技能，--version 查看版本。',
+        help=f'vt [--venue {"|".join(ALL_VENUES)}] [--product {"|".join(PRODUCT_NAMES)}] 命令。默认 OKX 永续，交易默认预览。--skill-path 定位技能，--version 查看版本。',
         context_settings={'help_option_names': ['-h', '--help']},
     )
-    for name, group in adapter.operations.items():
-        commands = typer.Typer(add_completion=False, rich_markup_mode=None)
-        for action, model in group.items():
-            register(commands, action, model, caps=adapter.capabilities)
-        app.add_typer(
-            commands,
-            name=name,
-            help={'market': '行情和产品规格', 'account': '账户', 'trade': '委托和成交'}[name],
-        )
+    if venue is not None:
+        adapter = adapter_for(venue, product)
+        for name, group in adapter.operations.items():
+            commands = typer.Typer(add_completion=False, rich_markup_mode=None)
+            for action, model in group.items():
+                register(commands, action, model, caps=adapter.capabilities)
+            app.add_typer(
+                commands,
+                name=name,
+                help={'market': '行情和产品规格', 'account': '账户', 'trade': '委托和成交'}[name],
+            )
 
     @app.command(help=COMMANDS['skill'], hidden=product != 'usdt_perpetual')
     def skill(operation: Literal['install', 'uninstall']) -> SimpleNamespace:
@@ -476,33 +472,15 @@ def command(venue: str, product: str = 'usdt_perpetual') -> Any:
     return get_command(app)
 
 
-def arguments(venue: Exchange, args: list[str]) -> SimpleNamespace | m.Request:
-    if not args:
+def arguments(venue: str, product: str, args: list[str]) -> SimpleNamespace | m.Request:
+    if not args or '--version' in args or '--skill-path' in args:
         fail()
-    if len(args) >= 2 and REGISTRY.action(args[0], args[1]):
-        op = args[1].replace('-', '_')
-        model = venue.operations.get(args[0], {}).get(op)
-        if model is None:
-            raise UnsupportedError('Unavailable for the selected product', capability=op)
-        if args[2:] not in (['-h'], ['--help']):
-            venue.capabilities.require(model)
-    for flag in ('--version', '--skill-path'):
-        if flag in args and args != [flag]:
-            fail()
-    if args == ['--version']:
-        sys.stdout.write(f'Votli {__version__}\n')
-        raise SystemExit(0)
-    if args == ['--skill-path']:
-        return SimpleNamespace(action='skill_path')
     try:
-        prefix = 'vt' if venue.name == 'okx' else f'vt --venue {venue.name}'
-        if venue.product != 'usdt_perpetual':
-            prefix += f' --product {venue.product}'
-        parsed = command(venue.name, venue.product).main(
-            args=normalize(args),
-            prog_name=prefix,
-            standalone_mode=False,
-        )
+        prefix = 'vt' if venue == 'okx' else f'vt --venue {venue}'
+        if product != 'usdt_perpetual':
+            prefix += f' --product {product}'
+        parser = command(None if args[0] in LOCAL_ACTIONS else venue, product)
+        parsed = parser.main(args=normalize(args), prog_name=prefix, standalone_mode=False)
         if not isinstance(parsed, (m.Request, SimpleNamespace)):
             raise SystemExit(0)
     except typer.TyperException, ValueError:

@@ -15,6 +15,25 @@ from votli.products.spot import models as s
 from tests.helpers import run
 
 
+def test_metadata_uses_product_registration_order(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as result:
+        run('--product prediction --help', '')
+    assert result.value.code == 0
+    first = next(iter(PRODUCTS['prediction']))
+    assert f'--venue {first} --product prediction' in capsys.readouterr().out
+
+
+def test_local_actions_skip_exchange_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected(*args: object) -> None:
+        pytest.fail(f'Unexpected adapter lookup {args!r}')
+
+    monkeypatch.setattr('votli.cli.adapter_for', unexpected)
+    monkeypatch.setattr('votli.cli.arguments.adapter_for', unexpected)
+    monkeypatch.setattr('votli.cli.catalog', unexpected)
+    for action in ('--skill-path', 'skill install', 'skill uninstall', 'status'):
+        assert run(action, '') == 0
+
+
 def choices(*items: object) -> str:
     return '<' + '|'.join(map(str, items)) + '>'
 

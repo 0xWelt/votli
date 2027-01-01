@@ -93,7 +93,23 @@ jobs:
 
           assert not loaded()
           assert set(votli.__all__) <= set(dir(votli))
+          from votli import cli
+
+          def invoke(*args):
+              sys.argv = ["vt", *args]
+              try:
+                  assert cli.main() == 0
+              except SystemExit as exit:
+                  assert exit.code == 0
+
+          invoke("--version")
+          invoke("--skill-path")
+          assert "votli.cli.arguments" not in sys.modules
+          assert "votli.core.models" not in sys.modules
+          invoke("skill", "--help")
           assert not loaded()
+          invoke("--venue", "okx", "trade", "place-order", "--help")
+          assert loaded() == {"okx"}
           assert type(votli.create_exchange("okx")) is votli.OKX
           assert loaded() == {"okx"}
           assert votli.create_exchange("hyperliquid", product="prediction").product == "prediction"
