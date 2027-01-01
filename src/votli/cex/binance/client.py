@@ -132,6 +132,8 @@ OPT_BARS = Endpoint(MARKET, 'opt_bars', '/eapi/v1/klines')
 OPT_TICKER = Endpoint(MARKET, 'opt_ticker', '/eapi/v1/ticker')
 OPT_POSITIONS = Endpoint(TRADE, 'opt_positions', '/eapi/v1/position')
 OPT_BALANCE = Endpoint(ACCOUNT, 'opt_balance', '/eapi/v1/marginAccount')
+OPT_HISTORY = Endpoint(TRADE, 'opt_history', '/eapi/v1/historyOrders')
+OPT_BILLS = Endpoint(ACCOUNT, 'opt_bills', '/eapi/v1/bill')
 OPT_FILLS = Endpoint(TRADE, 'opt_fills', '/eapi/v1/userTrades')
 OPT_ORDER = Endpoint(TRADE, 'opt_order', '/eapi/v1/order')
 OPT_OPEN = Endpoint(TRADE, 'opt_open', '/eapi/v1/openOrders')
@@ -229,6 +231,8 @@ READS = (
     OPT_POSITIONS,
     OPT_BALANCE,
     OPT_FILLS,
+    OPT_HISTORY,
+    OPT_BILLS,
     OPT_ORDER,
     OPT_OPEN,
     OPT_FEES,

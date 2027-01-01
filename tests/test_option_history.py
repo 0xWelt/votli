@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from votli.cex.binance import option_history as ehistory
+
 from tests import test_bybit as by
 from tests import test_options as o
 from tests import test_order_history as orders
@@ -194,3 +196,110 @@ def test_bad_option_fill(bybit: Wire, raw: object) -> None:
     bybit.reply(raw)
     assert run(BY_P + 'trade get-fill-history --symbol ' + o.BY, '') == 1
     assert len(bybit.calls) == 1
+
+
+BN_CMD = o.prefix('binance')
+BN_ORDER = {
+    'symbol': o.BN,
+    'orderId': 12,
+    'status': 'ACCEPTED',
+    'quantity': '1',
+    'executedQty': '0',
+    'price': '9900',
+    'side': 'BUY',
+    'optionSide': 'CALL',
+    'quoteAsset': 'USDT',
+    'createTime': MS - 1,
+    'updateTime': MS,
+}
+BN_FILL = {
+    'symbol': o.BN,
+    'id': 19,
+    'orderId': 12,
+    'tradeId': 21,
+    'side': 'BUY',
+    'quantity': '0.5',
+    'price': '9100',
+    'fee': '-0.75',
+    'time': MS - 1,
+}
+BN_BILL = {
+    'id': 23,
+    'symbol': o.BN,
+    'amount': '-0.75',
+    'asset': 'USDT',
+    'type': 'FEE',
+    'createDate': MS - 1,
+}
+
+
+@pytest.fixture
+def eapi(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api = Wire(monkeypatch, 'binance', o.HOSTS['binance'])
+    api.login()
+    monkeypatch.setattr(ehistory.order_history, 'recent', lambda: (MS - 604800000, MS))
+    monkeypatch.setattr(ehistory, 'sleep', AsyncMock())
+    return api
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'path', 'item'),
+    [
+        ('trade get-fill-history', 'userTrades', BN_FILL),
+        ('account get-bills', 'bill', BN_BILL),
+        ('trade get-order-history', 'historyOrders', BN_ORDER),
+    ],
+)
+def test_eapi(
+    eapi: Wire, cmd: str, path: str, item: dict[str, object], capsys: pytest.CaptureFixture[str]
+) -> None:
+    eapi.reply([item | {'private': 'NOT_FOR_EXPORT'}])
+    assert run(BN_CMD + cmd + ' --symbol ' + o.BN, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['source'] == '/eapi/v1/' + path
+    assert eapi.calls[0][1].split('?')[0].endswith(report['source'])
+    assert report['count'] == 1
+    assert 'NOT_FOR_EXPORT' not in str(report)
+    assert eapi.params()['endTime'] == [str(MS - 1)]
+    if cmd == 'account get-bills':
+        assert report['scope'] == 'contract_attributed'
+        assert eapi.params()['currency'] == ['USDT']
+    else:
+        assert eapi.params()['symbol'] == [o.BN]
+
+
+def test_eapi_attributed(eapi: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    eapi.reply(
+        [BN_BILL, {'id': 555, 'type': 'TRANSFER'}, BN_BILL | {'symbol': o.BN[:-1] + 'P', 'id': 556}]
+    )
+    assert run(BN_CMD + 'account get-bills --symbol ' + o.BN, '') == 0
+    assert json.loads(capsys.readouterr().out)['data'] == [BN_BILL]
+
+
+def test_eapi_split(
+    eapi: Wire, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ehistory, 'PAGE', 2)
+    early = BN_FILL | {'id': 17, 'tradeId': 24, 'time': MS - 604800000}
+    eapi.reply([BN_FILL, early], [early], [BN_FILL])
+    assert run(BN_CMD + 'trade get-fill-history --symbol ' + o.BN, '') == 0
+    assert json.loads(capsys.readouterr().out)['count'] == 2
+    assert int(eapi.params(1)['endTime'][0]) + 1 == int(eapi.params(2)['startTime'][0])
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'optionSide': 'PUT'},
+        {'quoteAsset': 'BTC'},
+        {'symbol': o.BN[:-1] + 'P'},
+        {'createTime': MS},
+        {'updateTime': MS - 2},
+        {'executedQty': '2'},
+        {'orderId': 0},
+    ],
+)
+def test_option_history_mismatch(eapi: Wire, change: dict[str, object]) -> None:
+    eapi.reply([BN_ORDER | change])
+    assert run(BN_CMD + 'trade get-order-history --symbol ' + o.BN + ' --export-dir .', '') == 1
+    assert not list(Path.cwd().glob('vt-*.json'))
