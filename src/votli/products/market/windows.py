@@ -13,7 +13,9 @@ def inclusive(req: m.TimeBounds, start: str, end: str) -> dict[str, int]:
     return {start: window[0], end: window[1] - 1} if window else {}
 
 
-def page(req: m.TimeBounds, times: list[int], *, limit: int, width: int = 1) -> Row:
+def page(
+    req: m.TimeBounds, times: list[int], *, limit: int, adjacent: tuple[int, int] | None = None
+) -> Row:
     """The venue may select from either end. Only reopen ranges outside this page."""
     window = req.window()
     if not window:
@@ -24,10 +26,11 @@ def page(req: m.TimeBounds, times: list[int], *, limit: int, width: int = 1) -> 
     full = len(times) == limit
     remaining = []
     if full:
-        if times[0] - width >= start:
+        previous, following = adjacent or (times[0] - 1, times[-1] + 1)
+        if previous >= start:
             remaining.append({'startMs': start, 'endMs': times[0]})
-        if times[-1] + width < end:
-            remaining.append({'startMs': times[-1] + width, 'endMs': end})
+        if following < end:
+            remaining.append({'startMs': following, 'endMs': end})
     return {
         'startMs': start,
         'endMs': end,

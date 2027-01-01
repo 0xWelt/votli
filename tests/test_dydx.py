@@ -153,3 +153,20 @@ def test_wrong_scope(api: Wire) -> None:
     assert run('--venue dydx market get-ticker' + ASSET, '') == 3
     assert run(PREFIX + 'market get-instrument --symbol ../BTC-USD', '') == 1
     assert not api.calls
+
+
+def test_candle_bounds(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(META, {'candles': []})
+    assert (
+        run(
+            PREFIX
+            + 'market get-candles'
+            + ASSET
+            + ' --start-time 1704067200001 --end-time 1704070800000',
+            '',
+        )
+        == 0
+    )
+    assert api.params()['fromISO'] == ['2024-01-01T00:00:00.001Z']
+    assert api.params()['toISO'] == ['2024-01-01T00:59:59.999Z']
+    assert json.loads(capsys.readouterr().out)['count'] == 0

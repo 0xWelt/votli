@@ -29,6 +29,7 @@ class Features(BaseFeatures):
     fill_history_window: int = history.FILL_RETENTION
     native_unit: str = 'base'
     book_limit: int = 20
+    candle_window: bool = True
     candle_intervals: tuple[str, ...] = tuple(bars.INTERVALS)
     candle_limit: int = bars.CANDLE_LIMIT
     funding_history_limit: int = 0

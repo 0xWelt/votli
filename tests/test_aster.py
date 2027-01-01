@@ -158,3 +158,32 @@ def test_duplicate_or_swapped(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run(PERP + 'market get-ticker' + ASSET, '') == 1
     assert run(PERP + 'market get-order-book --limit 13' + ASSET, '') == 1
     assert len(api.calls) == 4
+
+
+@pytest.mark.parametrize('cash', [True, False])
+def test_calendar_candles(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, cash: bool
+) -> None:
+    api = connect(monkeypatch, cash=cash)
+    # Leap year, UTC month boundaries.
+    jan, feb, mar, apr = 1704067200000, 1706745600000, 1709251200000, 1711929600000
+    cmd = (
+        prefix(cash)
+        + 'market get-candles'
+        + ASSET
+        + f' --interval 1M --start-time {jan} --end-time {apr} --limit 2'
+    )
+    first = [jan, '1', '3', '1', '2', '3', feb - 1, '4']
+    second = [feb, '1', '3', '1', '2', '3', mar - 1, '4']
+    api.reply(catalog(cash=cash), [first, second])
+    assert run(cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['missingIntervals'] == 0
+    assert result['remainingWindows'] == [{'startMs': mar, 'endMs': apr}]
+    assert api.params()['startTime'] == [str(jan)]
+    assert api.params()['endTime'] == [str(apr - 1)]
+    api.reply(catalog(cash=cash), [first, [mar, *second[1:6], apr - 1, '4']])
+    assert run(cmd, '') == 0
+    assert json.loads(capsys.readouterr().out)['missingIntervals'] == 1
+    api.reply(catalog(cash=cash), [[jan + 1, *first[1:]]])
+    assert run(cmd, '') == 1

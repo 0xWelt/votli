@@ -40,6 +40,7 @@ class Features(BaseFeatures):
 
     native_unit: str = 'base'
     book_depths: tuple[int, ...] = market.DEPTHS
+    candle_window: bool = True
     candle_intervals: tuple[str, ...] = market.INTERVALS
     candle_limit: int = 1500
     recent_trades_limit: int = 1000
