@@ -475,3 +475,133 @@ def test_inconsistent_list_history(api: Wire, extra: str, page: list[object]) ->
     api.reply(page)
     assert run(HISTORY + extra, '') == 1
     assert len(api.calls) == 1
+
+
+CANCEL = TRADE + 'cancel-algo-order' + SELECTOR + ' --algo-id 0'
+
+
+def members() -> list[Row]:
+    refs = LIST['orders']
+    assert isinstance(refs, list)
+    return [
+        entry
+        | {
+            'orderListId': 0,
+            'status': 'NEW' if entry['orderId'] == 123 else 'PENDING_NEW',
+            'side': 'BUY' if entry['orderId'] == 123 else 'SELL',
+            'origQty': '0.5',
+            'executedQty': '0',
+        }
+        for entry in refs
+    ]
+
+
+def canceled(orders: list[Row]) -> Row:
+    return LIST | {
+        'listOrderStatus': 'ALL_DONE',
+        'listStatusType': 'ALL_DONE',
+        'orderReports': [
+            v
+            | {
+                'status': 'CANCELED',
+                'origClientOrderId': v['clientOrderId'],
+                'clientOrderId': 'cancel',
+            }
+            for v in reversed(orders)
+            if v['status'] != 'FILLED'
+        ],
+    }
+
+
+@pytest.mark.parametrize('activated', [True, False])
+def test_cancel_whole_list(
+    api: Wire, capsys: pytest.CaptureFixture[str], *, activated: bool
+) -> None:
+    api.login()
+    group = members()
+    if activated:
+        for item in group:
+            item['status'] = 'NEW'
+        group[1].update(status='FILLED', executedQty='0.5')
+    api.reply(fx.catalog(V, SPEC), LIST, *group, canceled(group))
+    assert run(CANCEL) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['groupId'] == '0'
+    assert set(result['groupOrderIds']) == ({'124', '125'} if activated else {'123', '124', '125'})
+    assert len(result['groupLookups']) == len(result['groupOrderIds'])
+    assert len(result['events'][0]['current']['orders']) == 3
+    assert [call[0] for call in api.calls] == ['GET'] * 5 + ['DELETE']
+    assert api.calls[-1][1].split('?')[0].endswith('/api/v3/orderList')
+    assert api.params()['symbol'] == [fx.SYMBOLS[V]]
+    assert api.params()['orderListId'] == ['0']
+    assert api.params()['listClientOrderId'] == ['list1']
+
+
+def test_list_cancel_preview(api: Wire) -> None:
+    assert run(CANCEL, '') == 0
+    assert not api.calls
+    api.reply(fx.catalog(V, SPEC))
+    assert run(CANCEL, '--check') == 0
+    assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'orderListId': 1},
+        {'orderId': 111},
+        {'clientOrderId': 'bad'},
+        {'status': 'PENDING_CANCEL'},
+        {'executedQty': '0.3'},
+        {'side': 'UNKNOWN'},
+    ],
+)
+def test_no_delete_for_unknown_member(api: Wire, change: Row) -> None:
+    api.login()
+    api.reply(fx.catalog(V, SPEC), LIST, members()[0] | change)
+    assert run(CANCEL) == 1
+    assert [call[0] for call in api.calls] == ['GET'] * 3
+
+
+@pytest.mark.parametrize(
+    'problem', ['missing', 'duplicate', 'client', 'partial', 'filled', 'wrong_list', 'timeout']
+)
+def test_uncertain_list_cancellation(
+    api: Wire, capsys: pytest.CaptureFixture[str], problem: str
+) -> None:
+    api.login()
+    group = members()
+    reply = canceled(group)
+    reports = reply['orderReports']
+    assert isinstance(reports, list)
+    if problem == 'missing':
+        reports.pop()
+    elif problem == 'duplicate':
+        reports[0] = reports[1]
+    elif problem == 'client':
+        reports[0]['origClientOrderId'] = 'wrong'
+    elif problem == 'partial':
+        reports[0]['executedQty'] = '0.2'
+    elif problem == 'filled':
+        reports[0]['status'] = 'FILLED'
+    elif problem == 'wrong_list':
+        reply['orderListId'] = 2
+    api.reply(fx.catalog(V, SPEC), LIST, *group, TimeoutError() if problem == 'timeout' else reply)
+    assert run(CANCEL) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'unknown'
+    assert result['lookup'].endswith('--algo-id 0')
+    assert len([c for c in api.calls if c[0] == 'DELETE']) == 1
+
+
+def test_cancel_list_python_preview(api: Wire) -> None:
+    async def preview() -> None:
+        async with create_exchange(V, product='spot') as client:
+            result = await client.trade.cancel_algo_order(
+                symbol=fx.SYMBOLS[V], algo_type='order_list', algo_id='0'
+            )
+            assert result.final['status'] == 'preview'
+            assert result.final['algoId'] == '0'
+
+    asyncio.run(preview())
+    assert not api.calls

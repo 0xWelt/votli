@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from votli.auth.terminal import require_terminal
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
-from votli.core.rest import one, rows, text
+from votli.core.rest import one, text
 from votli.products.receipts import Ack
 from votli.products.spot import models as s
 
@@ -80,6 +80,7 @@ def report(
         status=ack.status,
         code=ack.code,
         lookup=lookup,
+        **venue.group_fields(symbol, ack),
         **({'protectionVerified': False} if cancel_id is None else {}),
         warning='Check the strategy and resulting orders separately. Absence from open orders is inconclusive. Never resubmit an unknown outcome.',
     )
@@ -101,8 +102,7 @@ async def cancel(venue: Spot, req: s.CancelAlgoOrder) -> int:
     }
     if req.submit:
         venue.authorize()
-        lookup = s.GetAlgoOrder(symbol=req.symbol, algo_type=req.algo_type, algo_id=req.algo_id)
-        item = one(rows((await read(venue, lookup))['data']))
+        item = await venue.active_algo(req)
         if item.get('state') != 'live':
             raise ValueError('Expected an active cash strategy')
         plan['current'] = item

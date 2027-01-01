@@ -5,10 +5,10 @@ from uuid import uuid4
 
 from votli.core.errors import UnsupportedError
 from votli.core.rest import rows, text
-from votli.core.values import Row, epoch_ms, positive
+from votli.core.values import Row, epoch_ms, number, positive
 from votli.exchanges.binance import client as api
 from votli.exchanges.binance.fields import client_id, identifier
-from votli.products.receipts import Ack, order_id
+from votli.products.receipts import Ack, order_id, remaining
 from votli.products.spot import models as s
 from votli.products.spot import records
 from votli.products.spot.base import GroupAck
@@ -325,3 +325,61 @@ def history(req: s.GetAlgoOrderHistory, page: list[Row]) -> Row:
         'count': len(data),
         'data': data,
     }
+
+
+def check_member(gid: str, member: Row, order: Row) -> None:
+    if (
+        type(order.get('orderListId')) is not int
+        or str(order['orderListId']) != gid
+        or order.get('ordId') != member['ordId']
+        or order.get('clOrdId') != member['clOrdId']
+        or order.get('state') not in ('pending', 'live', 'partially_filled', 'filled')
+        or order.get('side') not in ('buy', 'sell')
+    ):
+        raise ValueError('Unexpected list membership or order state')
+    filled = number(order.get('accFillSz'))
+    if order['state'] == 'pending':
+        if filled:
+            raise ValueError('Pending list member already filled')
+    elif order.get('quantityUnit') == 'base':
+        if order['state'] in ('live', 'partially_filled'):
+            remaining(order)
+        elif filled != positive(order.get('sz')):
+            raise ValueError('Unexpected completed order quantity')
+    else:
+        positive(order.get('sz'))
+
+
+def cancel_receipt(current: Row, reply: Row) -> Ack:
+    closed = record(reply)
+    if closed['state'] != 'finished' or any(
+        closed[name] != current[name]
+        for name in ('instId', 'algoId', 'algoClOrdId', 'contingencyType')
+    ):
+        return Ack()
+    existing = {text(item['ordId']): item for item in rows(current['orders'])}
+    if {item['ordId']: item['clOrdId'] for item in rows(closed['orders'])} != {
+        key: item['clOrdId'] for key, item in existing.items()
+    }:
+        return Ack()
+    pending = {oid for oid, item in existing.items() if item['state'] != 'filled'}
+    confirmed = []
+    for item in records.scoped(rows(reply.get('orderReports')), text(current['instId'])):
+        oid = str(item.get('orderId'))
+        if (
+            type(item.get('orderId')) is not int
+            or oid not in pending
+            or type(item.get('orderListId')) is not int
+            or str(item['orderListId']) != current['algoId']
+            or item.get('origClientOrderId') != existing[oid]['clOrdId']
+            or item.get('status') != 'CANCELED'
+            or text(item.get('side')).lower() != existing[oid]['side']
+            or number(item.get('executedQty')) != number(existing[oid]['accFillSz'])
+        ):
+            return Ack()
+        pending.remove(oid)
+        confirmed.append(oid)
+    if pending or not confirmed:
+        return Ack()
+    gid = text(current['algoId'])
+    return GroupAck('accepted', gid, group_id=gid, member_ids=tuple(confirmed))
