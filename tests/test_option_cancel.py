@@ -152,3 +152,36 @@ def test_eapi_open_orders(binance: Wire, capsys: pytest.CaptureFixture[str]) -> 
     binance.reply([BN | {'optionSide': 'PUT'}])
     assert run(BINANCE) == 1
     assert all(m == 'GET' for m, *_ in binance.calls)
+
+
+GATE = cancel('gate')
+GA = o.TRADES['gate']
+
+
+@pytest.mark.parametrize(
+    'case', ['accepted', 'missing', 'remaining', 'other', 'timeout', 'filled', 'bad-scope']
+)
+def test_gate_option_cancel(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    gate = Wire(monkeypatch, 'gate', o.HOSTS['gate'])
+    gate.login()
+    assert run(GATE.replace('ordinary', 'all')) == 3
+    assert not gate.calls
+    o.spec(gate)
+    gate.reply([GA | {'contract': o.GA[:-1] + 'P' if case == 'bad-scope' else o.GA}])
+    if case == 'bad-scope':
+        assert run(GATE) == 1
+        assert all(m == 'GET' for m, *_ in gate.calls)
+        return
+    reply = GA | {
+        'contract': o.GA[:-1] + 'P' if case == 'other' else o.GA,
+        'status': 'finished',
+        'finish_as': 'filled' if case == 'filled' else 'cancelled',
+    }
+    gate.reply(TimeoutError() if case == 'timeout' else [] if case == 'missing' else [reply])
+    if case in ('accepted', 'remaining'):
+        gate.reply([GA] if case == 'remaining' else [])
+    assert run(GATE) == (0 if case == 'accepted' else 6)
+    assert not gate.queue
+    assert sum(m == 'DELETE' for m, *_ in gate.calls) == 1
+    assert '/api/v4/options/orders?' in gate.calls[2][1]
+    assert gate.params(2) == {'contract': [o.GA]}

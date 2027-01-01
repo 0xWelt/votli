@@ -10,6 +10,7 @@ from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.fees import rate
 from votli.cex.gate import dated_history, read, trade
+from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import OPTIONS as PREFIX
 from votli.cex.gate.client import ORIGIN, OptionClient, client_id, get
 from votli.cex.interest import observation
@@ -375,12 +376,24 @@ class OptionOrders(options.OptionOrders):
         return [Ack('accepted', oid)]
 
 
+class OptionCancel(NativeCancel):
+    def __init__(self, req: m.CancelAllOrders):
+        super().__init__(req, OptionClient())
+
+
 class GateOptions(options.Options):
     name = 'gate'
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
         client_lookup=False,
-        extra=(m.GetPermissions, m.GetOrderHistory, m.GetFillHistory, m.AmendOrder),
+        extra=(
+            m.GetPermissions,
+            m.GetOrderHistory,
+            m.GetFillHistory,
+            m.AmendOrder,
+            m.CancelAllOrders,
+        ),
+        cancel_all_kinds=('ordinary',),
         position_history_kind='position_close',
         amend_unfilled_only=True,
         market_order=True,
@@ -388,6 +401,7 @@ class GateOptions(options.Options):
         candle_limit=1000,
         tif=('gtc', 'ioc'),
     )
+    cancellation = OptionCancel
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)
     _instrument = staticmethod(instrument)
