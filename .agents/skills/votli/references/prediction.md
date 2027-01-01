@@ -23,6 +23,8 @@ Set `--product prediction`. Check capabilities and help before each operation. V
 
 ## Reconcile
 
+Read `account get-redemptions` for the exact funding wallet. Use `--condition` for a single condition ID. Keep the original query and follow the account cursor even if the requested wallet has no matches on this page. Verify any subsequent transfer separately.
+
 Use `account get-positions-snapshot` with `--address` and `--date YYYY-MM-DD` for a closed UTC day. Keep the date and wallet fixed across cursors. Read daily totals once from the first page. Check `priceSource` and the share threshold before comparing valuations. Settlement values cannot confirm a redemption.
 
 For `trade get-fill-history` with `--signer` and `--maker`, match the funding wallet to the condition. Use paired UTC millisecond bounds aligned to seconds for older matches. Multiple orders can share a transaction hash. Check the settlement state on each match.
