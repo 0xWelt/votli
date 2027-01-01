@@ -354,3 +354,46 @@ def test_bad_list_selector(api: Wire, ref: str) -> None:
         run(DETAIL + ref, '')
     assert exc.value.code == 2
     assert not api.calls
+
+
+OPEN = TRADE + 'get-open-algo-orders' + SELECTOR
+
+
+def test_open_list_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    other = LIST | {'symbol': 'ETHUSDT'}
+    api.reply([other, LIST], [other])
+    assert run(OPEN + ' --limit 1', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['data'][0]['algoId'] == '0'
+    assert result['possiblyTruncated']
+    assert api.calls[0][1].split('?')[0].endswith('/api/v3/openOrderList')
+    assert set(api.params()) == {'timestamp', 'signature'}
+    assert run(OPEN, '') == 0
+    assert json.loads(capsys.readouterr().out)['data'] == []
+
+
+def test_open_list_consistency(api: Wire) -> None:
+    api.login()
+    done = LIST | {'listStatusType': 'ALL_DONE', 'listOrderStatus': 'ALL_DONE', 'orderListId': 1}
+    api.reply([LIST, done], [LIST, LIST], [{}])
+    for _ in range(3):
+        assert run(OPEN + ' --limit 1', '') == 1
+    assert len(api.calls) == 3
+
+
+def test_open_lists_python(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    api.login()
+    api.reply([LIST | {'listStatusType': 'UPDATED'}])
+
+    async def check() -> None:
+        async with create_exchange(V, product='spot') as session:
+            result = await session.trade.get_open_algo_orders(
+                symbol=fx.SYMBOLS[V], algo_type='order_list'
+            )
+            assert result.final['algoType'] == 'order_list'
+            assert result.final['possiblyTruncated'] is False
+
+    asyncio.run(check())

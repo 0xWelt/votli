@@ -11,7 +11,7 @@ Use `--venue binance --product spot` for the spot REST API. Verify `quoteOrderQt
 
 Query [account trades](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints) in windows up to 24 hours. Never combine `fromId` with time bounds. Split full pages by time and keep each commission asset.
 
-Read a [spot order list](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#get-order-list) with `--algo-type order_list`. The list ID can be zero. Query by `orderListId` or `origClientOrderId` using the list client ID. Check each member’s order and fills separately.
+Read a [spot order list](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#get-order-list) with `--algo-type order_list`. The list ID can be zero. Query by `orderListId` or `origClientOrderId` using the list client ID. Check each member’s order and fills separately. For `openOrderList`, select the symbol locally before limiting results.
 
 ## USDT perpetuals
 

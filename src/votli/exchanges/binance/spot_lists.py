@@ -266,3 +266,10 @@ def record(item: Row) -> Row:
         'transactionTime': epoch_ms(item.get('transactionTime')),
         'orders': orders,
     }
+
+
+def for_symbol(items: list[Row], symbol: str) -> list[Row]:
+    data = [record(item) for item in items if text(item.get('symbol')) == symbol]
+    if len({entry['algoId'] for entry in data}) != len(data):
+        raise ValueError('Duplicate Binance order list')
+    return data

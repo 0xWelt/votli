@@ -69,6 +69,7 @@ SPOT_ACCOUNT = Endpoint(ACCOUNT, 'spot_account', '/api/v3/account')
 SPOT_ORDER = Endpoint(TRADE, 'spot_order', '/api/v3/order')
 SPOT_ORDER_LIST = Endpoint(TRADE, 'spot_order_list', '/api/v3/orderList')
 SPOT_OPEN = Endpoint(TRADE, 'spot_open', '/api/v3/openOrders')
+SPOT_OPEN_LISTS = Endpoint(TRADE, 'spot_open_lists', '/api/v3/openOrderList')
 SPOT_HISTORY = Endpoint(TRADE, 'spot_history', '/api/v3/allOrders')
 SPOT_FILLS = Endpoint(TRADE, 'spot_fills', '/api/v3/myTrades')
 SPOT_PLACE = Endpoint(TRADE, 'spot_place', '/api/v3/order', 'POST')
@@ -301,6 +302,7 @@ READS = (
     SPOT_ORDER,
     SPOT_ORDER_LIST,
     SPOT_OPEN,
+    SPOT_OPEN_LISTS,
     SPOT_FILLS,
     SPOT_HISTORY,
     FUNDING,
