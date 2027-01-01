@@ -239,6 +239,9 @@ def test_no_reply(api: Wire, capsys: pytest.CaptureFixture[str], reply: object) 
     assert 'SENSITIVE' not in out.out + out.err
     data = json.loads(out.out)
     assert data['replyRequired'] is True
+    assert data['error']['nextAction'] == 'owner_review'
+    assert '停止所有请求' in data['error']['message']
+    assert '查单' not in data['error']['message']
     assert data.get('lookup') is None
 
 

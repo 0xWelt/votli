@@ -119,13 +119,20 @@ def test_other_instruments(wire: Mock, symbol: str) -> None:
     wire.credentials.assert_not_called()
 
 
+@pytest.mark.parametrize('bad', ['0', '1e3'])
+def test_invalid_quantity(wire: Mock, bad: str) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run(LONG.replace('0.001', bad), '--check')
+    assert exc.value.code == 2
+    wire.connect.assert_not_called()
+    wire.credentials.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ('field', 'bad'),
     [
-        ('0.001', '0'),
         ('0.001', '0.0009'),
         ('0.001', '0.0011'),
-        ('0.001', '1e3'),
         ('100', 'NaN'),
         ('110', 'Infinity'),
         ('90', '0'),

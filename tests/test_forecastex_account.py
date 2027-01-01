@@ -178,7 +178,10 @@ def test_incomplete(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     api.reply(STATUS, INFO, DETAIL, UNDER, [{'conid': 409, '6509': 'N'}])
     assert run(QUOTE, '') == 6
     assert len(api.calls) == 5
-    capsys.readouterr()
+    result = json.loads(capsys.readouterr().out)
+    assert result['error']['nextAction'] == 'inspect_read'
+    assert '提交' not in result['error']['message']
+    assert '查单' not in result['error']['message']
     api.reply(STATUS, INFO, DETAIL, UNDER, [], [SNAP | {'31': 'C0.84'}])
     assert run(QUOTE, '') == 0
     data = json.loads(capsys.readouterr().out)

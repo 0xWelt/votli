@@ -16,7 +16,7 @@ If `replyRequired` is true, stop immediately for owner review. Even a read can i
 | 3 | `unsupported`. Report `error.capability` when present. An unsupported write is `not_sent`. |
 | 4 | `rejected`. The exchange rejected the request. |
 | 5 | `partial`. Match and reconcile every leg independently. |
-| 6 | `unknown`. Stop for any pending broker prompt. Otherwise check exchange records before acting. |
+| 6 | `unknown`. Follow `error.nextAction`. For `owner_review`, stop all requests. For `inspect_read`, report incomplete data. For `reconcile`, verify the prior write with read-only evidence. Never replay it. |
 | 130 | `interrupted`. Check for live activity before continuing. |
 
 ## Verify the outcome
