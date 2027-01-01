@@ -215,7 +215,11 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
         if caps.batch_account:
             label += f'，仅限 {caps.batch_account} 账户'
     elif model is m.CancelOrder:
-        label += f'，至多 {caps.cancel_limit} 笔'
+        label += (
+            f'，至多 {caps.cancel_limit} 笔'
+            if caps.cancel_limit is not None
+            else '，未公布数量上限'
+        )
     return label
 
 

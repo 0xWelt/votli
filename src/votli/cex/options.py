@@ -158,7 +158,7 @@ class NativeLimits(TypedDict, total=False):
     partial_amend: bool
     amend_batch_limit: int
     batch_limit: int
-    cancel_limit: int
+    cancel_limit: int | None
     cancel_all_kinds: tuple[m.CancelKind, ...]
 
 
