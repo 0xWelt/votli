@@ -3,7 +3,8 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.hyperliquid import outcomes
+from votli.dex.hyperliquid import outcome_orders as orders
+from votli.dex.hyperliquid import outcomes, trade
 from votli.dex.hyperliquid.client import NETWORK
 from votli.exchange import Module, Operation, Registry
 from votli.prediction import base
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from votli.cex.common import Row
+    from votli.native import Send
     from votli.transport import Network
 
 
@@ -25,6 +27,19 @@ class Features(m.Features):
     book_limit: int = 20
     network: str = 'mainnet'
     native_unit: str = 'base'
+    account_scope: str = 'address'
+    signature: str = 'external_l1'
+    fill_window: int = 2000
+    unit_required_for_quantity: bool = True
+    time_in_force: tuple[str, ...] = ('gtc', 'ioc', 'alo')
+    limit_order: bool = True
+    market_order: bool = False
+    reduce_only: bool = False
+    order_client_lookup: bool = True
+    size_decimals: int = 0
+
+    def visible(self, model: type[m.Request], field: str) -> bool:
+        return self.supports(model) and field != 'reduce_only'
 
 
 class Market(Module['HyperliquidOutcomes']):
@@ -45,16 +60,28 @@ class Market(Module['HyperliquidOutcomes']):
 
 class Account(Module):
     _registry = OPERATIONS
+    get_balance = Operation(orders.GetBalance)
+    get_positions = Operation(orders.GetPositions)
 
 
 class Trade(Module):
     _registry = OPERATIONS
+    get_order = Operation(orders.GetOrder)
+    get_open_orders = Operation(orders.GetOpenOrders)
+    get_fills = Operation(orders.GetFills)
+    place_order = Operation(orders.PlaceOrder)
+    cancel_order = Operation(orders.CancelOrder)
+
+
+ACTIONS = frozenset(v for group in OPERATIONS.values() for v in group.values())
 
 
 class HyperliquidOutcomes(base.Prediction):
     name = 'hyperliquid'
     operations = OPERATIONS
-    capabilities = Features(operations=frozenset(OPERATIONS['market'].values()))
+    capabilities = Features(
+        operations=ACTIONS, public_reads=frozenset(v for v in ACTIONS if not issubclass(v, m.Write))
+    )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
@@ -66,5 +93,20 @@ class HyperliquidOutcomes(base.Prediction):
     def network(cls) -> Network:
         return NETWORK
 
+    async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, (orders.PlaceOrder, orders.CancelOrder)):
+            return await orders.prepare(req)
+        return await super()._prepare(req)
+
+    async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, (orders.PlaceOrder, orders.CancelOrder)):
+            native = req.model_copy(update={'symbol': plan['coin']})
+            return await trade.authorize(native, plan)
+        return await super()._authorize(req, plan)
+
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, (orders.GetBalance, orders.GetPositions)):
+            return await orders.inventory(req)
+        if isinstance(req, (orders.GetOrder, orders.GetOpenOrders, orders.GetFills)):
+            return await orders.reconcile(req)
         return await outcomes.read(req)
