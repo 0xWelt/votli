@@ -15,6 +15,7 @@ class DerivativeCapabilities(OrderFeatures):
     """Contract, margin, position and settlement policies."""
 
     native_unit: m.QuantityUnit
+    tier_margin_mode: bool = Field(default=False, exclude_if=lambda v: not v)
     order_history_window_days: int = Field(default=0, ge=0)
     fill_history_window_days: int = Field(default=0, ge=0)
     fill_history_retention_months: int | None = Field(default=None, gt=0)
@@ -106,6 +107,7 @@ class DerivativeCapabilities(OrderFeatures):
         if not super().visible(model, name):
             return False
         flags: dict[tuple[type[m.Request], str], bool] = {
+            (dm.GetPositionTiers, 'margin_mode'): self.tier_margin_mode,
             (m.GetOrderHistory, 'start_time'): bool(self.order_history_window_days),
             (m.GetFillHistory, 'start_time'): bool(self.fill_history_window_days),
             (m.GetFillHistory, 'end_time'): bool(self.fill_history_window_days),
@@ -188,7 +190,8 @@ class DerivativeCapabilities(OrderFeatures):
 
     def required(self, model: type[m.Request], name: str) -> bool:
         return (
-            (name == 'order_price_type' and self.max_size_scope == name)
+            (model is dm.GetPositionTiers and name == 'margin_mode' and self.tier_margin_mode)
+            or (name == 'order_price_type' and self.max_size_scope == name)
             or (name == 'self_trade_prevention' and bool(self.batch_stp_modes))
             or (
                 model is dm.PlaceBatchOrders
@@ -211,6 +214,12 @@ class DerivativeCapabilities(OrderFeatures):
         )
 
     def _check_scope(self, request: m.Request) -> None:
+        if isinstance(request, dm.GetPositionTiers):
+            if self.tier_margin_mode and request.margin_mode is None:
+                raise ValueError('Select cross or isolated margin for position tiers')
+            require_feature(
+                self.tier_margin_mode or request.margin_mode is None, 'tier_margin_mode'
+            )
         if isinstance(request, m.GetFillHistory) and request.window():
             require_feature(self.fill_history_window_days > 0, 'fill_history_window')
             now = time.time_ns() // 1_000_000

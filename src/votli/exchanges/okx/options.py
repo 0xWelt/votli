@@ -225,7 +225,9 @@ class OKXOptions(options.Options):
         order_history_retention_days=7,
         order_client_input=True,
         unit=m.QuantityUnit.CONTRACT,
+        tier_margin_mode=True,
         extra=(
+            dm.GetPositionTiers,
             m.GetPermissions,
             m.GetFeeRates,
             m.GetFillHistory,
@@ -257,6 +259,7 @@ class OKXOptions(options.Options):
     _book = staticmethod(market.book)
     _trades = staticmethod(market.trades)
     _interest = staticmethod(market.interest)
+    _tiers = staticmethod(market.tiers)
     _candles = staticmethod(market.candles)
     _reference = staticmethod(market.reference)
     _fees = staticmethod(fees)

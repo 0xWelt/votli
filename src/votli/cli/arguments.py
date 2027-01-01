@@ -31,6 +31,7 @@ COMMANDS = {
     'place_trailing_stop': '原生追踪止损，只用于平仓。回撤比例与价差二选一',
     'get_max_order_size': '查询交易所按当前账户状态估算的最大开仓量',
     'get_fee_rates': '按产品查询账户原生费率与返佣方向，不预估实际手续费',
+    'get_position_tiers': '查询公开风险档位，核对范围、计量单位和保证金要求',
     'get_open_interest': '查合约未平仓量，保留交易所原始统计口径和时间',
     'get_recent_trades': '市场公开成交，保留主动方和原生数量，默认 20 笔',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',

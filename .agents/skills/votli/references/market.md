@@ -16,6 +16,7 @@ Preserve the native symbol’s case and punctuation. Quote symbols containing pa
 | `market get-order-book` | Check supported depths and price basis. Some event books contain bids for two different outcomes. Stop on a crossed or incomplete book. |
 | `market get-recent-trades` | Public trades are newest first. `takerSide` identifies the aggressor. Public prints cannot confirm a private fill. |
 | `market get-candles` | Select `--interval` and `--limit` from `candleIntervals` and `candleLimit`. Check `missingIntervals` and `includesOpenCandle`. `intervalElapsed` only compares timestamps. Trust `closed` when explicitly supplied. |
+| `market get-position-tiers` | Check `scope`, `tierUnit` and the requested margin mode. Public tiers do not establish account eligibility, current leverage or remaining order capacity. |
 | `market get-open-interest` | Compare `quantityUnit`, `scope` and `interval` before comparing totals. Native scope may leave counting conventions unspecified. |
 | `market get-funding-rate` | Check `kind` and `sourceField` for the current or latest rate. `nextFundingTime` identifies a scheduled event. |
 | `market get-funding-rate-history` | Use `fundingHistoryLimit`. Settled rates are signed decimal fractions. Verify account payments separately. |
