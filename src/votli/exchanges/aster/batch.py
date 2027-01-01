@@ -61,7 +61,7 @@ async def prepare(req: PlaceBatchOrders) -> Row:
     if len(set(clients)) != len(clients):
         raise ValueError('Duplicate client order ID')
     if req.check or req.submit:
-        spec = await market.instrument(req.symbol, cash=False)
+        spec = await market.instrument(req.symbol, product='usdt_perpetual')
         for leg, order in zip(legs, orders, strict=True):
             trade.validate(spec, leg, order)
     return {

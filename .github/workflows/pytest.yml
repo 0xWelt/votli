@@ -151,7 +151,9 @@ jobs:
             vt --venue kraken --product spot capabilities | jq -e '.ok and .venues.kraken.commands.trade["place-order"].supported'
             vt --venue kraken --product spot trade place-order --symbol XBTUSD --side buy --unit quote --quantity 20 --order-type market | \
               jq -e '.ok and .status == "preview" and .product == "spot" and .venue == "kraken" and .quantityUnit == "quote"'
-            vt --product usdc_perpetual capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "dydx", "hyperliquid", "kucoin", "mexc"])'
+            vt --product usdc_perpetual capabilities | jq -e '.ok and (.venues | keys == ["aster", "binance", "bitget", "bybit", "dydx", "hyperliquid", "kucoin", "mexc"]) and
+              .venues.aster.commands.market["get-mark-price"].supported and
+              (.venues.aster.commands.trade["place-order"].supported | not)'
             vt --product prediction capabilities | jq -e '
               .ok and (.accountChecked == false) and (.instrumentChecked == false) and
               (.venues | keys == ["forecastex", "hyperliquid", "kalshi", "limitless", "opinion", "polymarket"]) and

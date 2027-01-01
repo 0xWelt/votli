@@ -128,9 +128,9 @@ def parameters(req: Request, leg: trade.PlaceOrder | None) -> Row:
 
 
 async def validate(req: Request, leg: trade.PlaceOrder | None, data: Row) -> Row:
-    listings, _, _ = await market.universe(cash=False)
+    listings, _, _ = await market.universe(product='usdt_perpetual')
     raw = one([item for item in listings if item.get('symbol') == req.symbol])
-    spec = market.parse(raw, cash=False)
+    spec = market.parse(raw, product='usdt_perpetual')
     if data['type'] not in spec.order_types:
         raise UnsupportedError('Unavailable trigger order type', capability='order_type')
     if leg:

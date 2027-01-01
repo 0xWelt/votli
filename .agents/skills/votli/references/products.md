@@ -13,7 +13,7 @@ Before sizing, check the native `--symbol`, base, quote, settlement and trading 
 | `spot` | An unleveraged cash pair. Check spendable balances and pending orders. Omit derivative flags. Check `attachedProtection` and native exit support separately. |
 | `prediction` | Match the [event, contract and outcome](prediction.md) before interpreting quantities or prices. |
 | `swap` | Use [on-chain swaps](swaps.md). Verify the chain, addresses, raw token amounts and routing before acting. |
-| `usdt_perpetual`, `usdc_perpetual` | Confirm the settlement currency and contract multiplier for the requested exposure. |
+| `usdt_perpetual`, `usdc_perpetual` | Check quote and settlement currencies separately. Check the native unit and multiplier. A public listing alone does not establish trading support. |
 | `coin_perpetual` | Verify the settlement coin and the contract face value. |
 | `usdt_futures`, `coin_futures` | Check the exact delivery series and `expires_at` in UTC milliseconds. Never roll a date or substitute a perpetual. |
 | `option` | Match `underlying`, `expires_at`, `strike_price`, `strike_currency` and `option_type`. Quote `--price` in `premium_currency` and check `price_bands` at that premium. Buying a put to open is a long position. |

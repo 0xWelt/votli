@@ -55,9 +55,9 @@ Request = AmendOrder | AmendBatchOrders
 
 
 async def bounds(symbol: str, changes: list[Row]) -> Row:
-    listings, _, _ = await market.universe(cash=False)
+    listings, _, _ = await market.universe(product='usdt_perpetual')
     item = one([i for i in listings if i.get('symbol') == symbol])
-    spec = market.parse(item, cash=False)
+    spec = market.parse(item, product='usdt_perpetual')
     if 'LIMIT' not in spec.order_types:
         raise ValueError('Inactive limit book')
     for change in changes:

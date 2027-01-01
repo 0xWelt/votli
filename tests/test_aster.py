@@ -207,3 +207,72 @@ def test_aster_funding_window(
     assert api.params()['endTime'] == [str(TIME + 19)]
     result = json.loads(capsys.readouterr().out)
     assert result['remainingWindows'] == [{'startMs': TIME + 2, 'endMs': TIME + 20}]
+
+
+def test_usdc_public_market(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = connect(monkeypatch, cash=False)
+    quote = 'BTCUSDC'
+    valid = product() | {'quoteAsset': 'USDC', 'marginAsset': 'USDC', 'symbol': quote}
+    listing = {
+        'symbols': [
+            valid,
+            product(),
+            product(cash=True),
+            valid | {'contractType': 'FUTURES'},
+            valid | {'marginAsset': 'USDT'},
+            valid | {'quoteAsset': 'USDT'},
+            valid | {'status': 'SETTLING'},
+        ]
+    }
+    api.reply(
+        listing,
+        listing,
+        listing,
+        {'symbol': quote, 'markPrice': '21', 'time': TIME},
+        listing,
+        listing,
+    )
+
+    async def get() -> market.Instrument:
+        async with create_exchange('aster', product='usdc_perpetual') as exchange:
+            return await exchange.market.get_instrument(quote)
+
+    spec = asyncio.run(get())
+    assert spec.product == 'usdc_perpetual'
+    assert spec.settle == spec.quote == 'USDC'
+    assert spec.base == 'BTC'
+    assert spec.quantity_unit == 'base'
+    prefix_usdc = PERP + '--product usdc_perpetual '
+    assert run(prefix_usdc + 'market get-instruments', '') == 0
+    page = json.loads(capsys.readouterr().out)
+    assert page['data'] == [spec.model_dump(mode='json')]
+    assert page['exclusionReasons'] == {'product': 5, 'unavailable': 1}
+    assert run(prefix_usdc + 'market get-mark-price --symbol BTCUSDC', '') == 0
+    assert json.loads(capsys.readouterr().out)['data'][0]['price'] == '21'
+    assert api.params()['symbol'] == [quote]
+    assert run(prefix_usdc + 'market get-ticker' + ASSET, '') == 1
+    assert run(PERP + 'market get-instrument --symbol BTCUSDC', '') == 1
+    assert len(api.calls) == 6
+    assert all(
+        method == 'GET'
+        and url.startswith(endpoint(False))
+        and headers == {'Accept': 'application/json'}
+        and not body
+        for method, url, headers, body in api.calls
+    )
+
+
+def test_usdc_has_no_signed_operations(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = connect(monkeypatch, cash=False)
+    selected = PERP + '--product usdc_perpetual '
+    assert run(selected + 'capabilities', '') == 0
+    info = json.loads(capsys.readouterr().out)['venues']['aster']
+    assert 'signature' not in info
+    assert 'positionSideRequired' not in info
+    assert run(selected + 'account get-positions', '') == 3
+    assert run(selected + 'trade place-order') == 3
+    assert not api.calls
