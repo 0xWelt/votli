@@ -248,7 +248,7 @@ class PositionedWrite(Write, Symbol):
 
 class ClosePosition(PositionedWrite):
     position_side: Literal['long', 'short']
-    margin_mode: Literal['cross', 'isolated']
+    margin_mode: Literal['cross', 'isolated', 'native']
 
 
 class GetPositionMode(Request):

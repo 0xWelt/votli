@@ -161,6 +161,7 @@ class NativeLimits(TypedDict, total=False):
     batch_limit: int
     cancel_limit: int | None
     cancel_all_kinds: tuple[m.CancelKind, ...]
+    close_position_method: Literal['close-order']
 
 
 def capabilities(
