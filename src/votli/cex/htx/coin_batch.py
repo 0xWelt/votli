@@ -69,6 +69,7 @@ class SwapCancel(CancelAll):
         section = {'ordinary': '', 'trigger': 'trigger_', 'tp-sl': 'tpsl_'}[self.kind]
         self.prefix = '/swap-api/v1/swap_' + section
         self.observed: set[str] = set()
+        self.target: Row = {'contract_code': self.symbol}
 
     async def pending(self) -> tuple[list[str], bool]:
         raw = await self.api.request(
@@ -89,7 +90,7 @@ class SwapCancel(CancelAll):
         return ids, total > len(ids)
 
     async def send(self) -> str:
-        raw = await self.api.request(self.prefix + 'cancelall', {'contract_code': self.symbol})
+        raw = await self.api.request(self.prefix + 'cancelall', self.target)
         data = row(envelope(*raw, v5=False).get('data'))
         receipts = cancellations(data)
         if not self.observed.issubset(receipts) or any(
