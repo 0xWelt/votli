@@ -26,6 +26,7 @@ from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from unittest.mock import Mock
 
 POS = {
@@ -114,6 +115,92 @@ def test_python_client_lookup(api: Wire) -> None:
             assert res.final['nativeStatus'] == 'filled'
 
     asyncio.run(read())
+
+
+def test_order_history(api: Wire, capsys: pytest.CaptureFixture[str], wire: Mock) -> None:
+    target = {
+        'order': ORDER | {'isTrigger': True},
+        'status': 'triggered',
+        'statusTimestamp': 1777777777888,
+    }
+    api.reply(SPOT, [{'order': {'coin': 'BTC'}}, target, {'order': {'coin': '#12'}}])
+    assert run(CASH + 'trade get-order-history --symbol @107' + ARG, '') == 0
+    data = json.loads(capsys.readouterr().out)
+    assert api.body() == {'type': 'historicalOrders', 'user': USER}
+    assert (data['instId'], data['assetId'], data['address']) == ('@107', 10107, USER)
+    assert data['source'] == 'historicalOrders'
+    assert data['accountCount'] == 3
+    assert data['count'] == 1
+    assert not data['possiblyTruncated']
+    (item,) = data['data']
+    assert (item['orderId'], item['clientId'], item['nativeStatus']) == (
+        '9384',
+        CLIENT,
+        'triggered',
+    )
+    assert item['isTrigger']
+    assert item['statusTimestamp'] == 1777777777888
+    wire.credentials.assert_not_called()
+
+
+def test_perpetual_order_archive(api: Wire, tmp_path: Path) -> None:
+    api.reply(
+        META,
+        [{'order': ORDER | {'coin': 'BTC'}, 'status': 'open', 'statusTimestamp': 1777777777888}],
+    )
+
+    async def read() -> dict[str, object]:
+        async with create_exchange('hyperliquid', product='usdc_perpetual') as session:
+            res = await session.trade.get_order_history(
+                symbol='BTC', address=USER, export_dir=str(tmp_path)
+            )
+            return res.final
+
+    result = asyncio.run(read())
+    assert 'data' not in result
+    (file,) = tmp_path.glob('vt-*.json')
+    assert result['file'] == str(file)
+    saved = json.loads(file.read_text())
+    assert (saved['product'], saved['assetId'], saved['kind']) == ('usdc_perpetual', 0, 'orders')
+    assert saved['data'][0]['nativeStatus'] == 'open'
+
+
+@pytest.mark.parametrize('count', [0, 2000])
+def test_order_window_precedes_coin_filter(
+    api: Wire, capsys: pytest.CaptureFixture[str], count: int
+) -> None:
+    api.reply(META, [{'order': {'coin': '@107', 'oid': oid}} for oid in range(count)])
+    assert run(PERP + 'trade get-order-history --symbol BTC' + ARG, '') == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['data'] == []
+    assert data['accountWindow'] == 2000
+    assert data['possiblyTruncated'] == (count == 2000)
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'user': '0x' + '3' * 40},
+        {'order': ORDER | {'asset': 0}},
+        {'status': None},
+        {'statusTimestamp': 1777777777776},
+        {'order': {}},
+    ],
+)
+def test_invalid_order_archive(api: Wire, change: dict[str, object]) -> None:
+    item = {'order': ORDER, 'status': 'filled', 'statusTimestamp': 1777777777888}
+    api.reply(SPOT, [item | change])
+    assert run(CASH + 'trade get-order-history --symbol @107' + ARG, '') == 1
+
+
+def test_order_history_rejects_wrong_market_and_repeats(api: Wire) -> None:
+    api.reply(META, SPOT, [STATE['order']] * 2, SPOT, [STATE['order']] * 2001)
+    command = 'trade get-order-history --symbol @107' + ARG
+    assert run(PERP + command, '') == 1
+    assert len(api.calls) == 1
+    assert run(CASH + command, '') == 1
+    assert run(CASH + command, '') == 1
+    assert len(api.calls) == 5
 
 
 def test_order_lists_and_fills(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
