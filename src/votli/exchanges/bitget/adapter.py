@@ -35,6 +35,7 @@ class Bitget(Derivative):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        order_client_input=True,
         position_mode_scope='product',
         position_mode_reference=True,
         margin_mode_scope='symbol',

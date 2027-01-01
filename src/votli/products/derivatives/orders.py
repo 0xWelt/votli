@@ -125,6 +125,7 @@ def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
             )
             for v in req.order
         ]
+    client = req.client_id if isinstance(req, dm.PlaceOrder) else None
     algo = isinstance(req, dm.PlaceAlgoOrder)
     if algo and (
         (req.tp is None and req.sl is None)
@@ -141,7 +142,7 @@ def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
             tp=amount(req.tp) if req.tp is not None else None,
             sl=amount(req.sl) if req.sl is not None else None,
             order_id=req.algo_id if isinstance(req, dm.AmendAlgoOrder) else None,
-            client_id=None if isinstance(req, dm.AmendAlgoOrder) else new_id(),
+            client_id=None if isinstance(req, dm.AmendAlgoOrder) else client or new_id(),
         )
     ]
 

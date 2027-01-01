@@ -7,6 +7,7 @@ import pytest
 
 from votli.auth import profiles
 
+from tests.fixtures.client_refs import check_reference, reference
 from tests.fixtures.kucoin import (
     MARGIN,
     MODE,
@@ -526,3 +527,11 @@ def test_cash_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) ->
     assert run(result['lookup'].removeprefix('vt '), '') == 0
     assert '/client-order/ref-01' in api.calls[-1][1]
     assert len(api.calls) == 3
+
+
+def test_derivative_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    api.reply(*map(good, [SPEC, SPEC, MODE, MARGIN]), TimeoutError())
+    assert run(ENTRY + ' --leverage 3' + ' --client-id ' + reference('kucoin')) == 6
+    check_reference(api, json.loads(capsys.readouterr().out))
+    assert not api.queue

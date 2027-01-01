@@ -33,6 +33,7 @@ class MEXC(Derivative):
     cancellation = NativeCancel
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
+        order_client_input=True,
         operations=frozenset(
             {
                 m.GetInstrument,

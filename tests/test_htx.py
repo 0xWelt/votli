@@ -7,6 +7,7 @@ import pytest
 
 from votli.exchanges.htx.trade import HTXOrders
 
+from tests.fixtures.client_refs import check_reference, reference
 from tests.fixtures.htx import (
     ACCOUNT,
     BAR,
@@ -329,3 +330,19 @@ def test_cash_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) ->
     assert len(api.calls) == 5
     with pytest.raises(SystemExit):
         run(CASH + ' --client-id ' + ref + 'x')
+
+
+def test_derivative_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    api.reply(ok([SPEC]), TICK, ok([BAR]), v5(MODE), TimeoutError())
+    assert run(ENTRY + ' --client-id ' + reference('htx')) == 6
+    check_reference(api, json.loads(capsys.readouterr().out))
+    assert not api.queue
+
+
+@pytest.mark.parametrize('bad', ['01234', '9223372036854775808', 'x1'])
+def test_client_id_must_round_trip_as_int64(api: Wire, bad: str) -> None:
+    with pytest.raises(SystemExit) as result:
+        run(ENTRY + ' --client-id ' + bad)
+    assert result.value.code == 2
+    assert not api.calls

@@ -9,6 +9,7 @@ from votli.core.values import Row, number, positive
 from votli.exchanges.binance import client as api
 from votli.exchanges.binance import market, read, request
 from votli.exchanges.binance.intent import CAUTION, native_number, targets
+from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
 from votli.products.derivatives.positions import net_size
 from votli.products.receipts import identify, remaining
@@ -18,7 +19,6 @@ if TYPE_CHECKING:
     from decimal import Decimal
 
     from votli.exchanges.binance.client import BinanceAuth
-    from votli.products.derivatives import models as dm
 
 
 async def verify_mode(
@@ -221,6 +221,8 @@ async def prepare(
     symbol = args.symbol
     action = args.action
     seed = str(items[0].get('clOrdId') or items[0].get('algoClOrdId', ''))
+    if isinstance(args, dm.PlaceOrder) and args.client_id is not None and seed != args.client_id:
+        raise ValueError('Unexpected Binance client ID')
     if identify(targets(args), seed) != items:
         raise ValueError('Binance 预览与交易参数不符')
     (await verify_mode(auth, symbol, items[0].get('tdMode'), one_way=args.one_way))

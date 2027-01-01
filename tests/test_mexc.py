@@ -13,6 +13,7 @@ import pytest
 from votli.exchanges.mexc import read
 from votli.exchanges.mexc.client import decode
 
+from tests.fixtures.client_refs import check_reference, reference
 from tests.fixtures.mexc import CASH, LEVEL, MS, ORDER, POS, SO, SPEC, SPOT, SYM, TICK, F, S, good
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -772,3 +773,11 @@ def test_cash_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) ->
     assert run(result['lookup'].removeprefix('vt '), '') == 0
     assert api.params()['origClientOrderId'] == ['ref-01']
     assert len(api.calls) == 3
+
+
+def test_derivative_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    api.reply(good(SPEC), good(TICK), good(1), good([LEVEL]), TimeoutError())
+    assert run(ENTRY + ' --client-id ' + reference('mexc')) == 6
+    check_reference(api, json.loads(capsys.readouterr().out))
+    assert not api.queue

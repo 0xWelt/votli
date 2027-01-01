@@ -122,7 +122,8 @@ def targets(args: dm.WriteRequest) -> list[Row]:
 
 
 def identified(args: dm.WriteRequest) -> list[Row]:
-    return identify(targets(args), uuid4().hex)
+    client = args.client_id if isinstance(args, dm.PlaceOrder) else None
+    return identify(targets(args), client or uuid4().hex)
 
 
 def preview(args: dm.WriteRequest, items: list[Row], terms: Row) -> Row:

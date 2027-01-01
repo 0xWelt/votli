@@ -14,7 +14,7 @@ For `cosmos_direct`, match the trading address, subaccount, CLOB pair, client ID
 
 Use `trade place-order` for one order. Check command help for the order type, price bound and signing requirements. Some native immediate orders require a price, while others have no bound. Verify `limitOrder` or `marketOrder`, the exact side and native size. An entry without protection parameters is unprotected. State this in the preview. Never omit requested protection.
 
-When `orderClientInput` is true, pass a fresh `--client-id` to name a single parent order, or omit it for automatic generation. Check the exact ID in the preview and receipt. Check `clientIdNotice` when present. A repeated ID may return an older order. A lookup can outlive the venue’s uniqueness guarantee. Never resubmit an uncertain order based on a reused ID.
+When `orderClientInput` is true, pass a fresh `--client-id` to name a single parent order, or omit it for automatic generation. Check the exact ID in the preview and receipt. Keep the product and full contract symbol with the ID, including expiry for dated orders. Check `clientIdNotice` when present. A repeated ID may return an older order. A lookup can outlive the venue’s uniqueness guarantee. Never resubmit an uncertain order based on a reused ID.
 
 Check how the selected route combines `--time-in-force` and `--post-only`. Use only supported combinations. GTC stays open until filled or cancelled. IOC cancels any unfilled remainder. FOK requires a full fill or expires. A crossing post-only order can be cancelled or rejected.
 

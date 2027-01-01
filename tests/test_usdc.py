@@ -13,6 +13,7 @@ from tests.fixtures import bybit as by
 from tests.fixtures import kucoin as ku
 from tests.fixtures import mexc as mx
 from tests.fixtures.binance import product
+from tests.fixtures.client_refs import check_reference, reference
 from tests.fixtures.usdc import HOSTS, P, prefix
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -126,7 +127,10 @@ def test_private_reads(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
         assert api.params()['productType'] == ['USDC-FUTURES']
 
 
-def test_timeout_keeps_product(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize('custom', [True, False])
+def test_timeout_keeps_product(
+    api: Wire, capsys: pytest.CaptureFixture[str], *, custom: bool
+) -> None:
     venue = api.venue
     symbol = SYMBOLS[venue]
     qty = '1 --unit contract' if venue in CONTRACT else '0.005 --unit base'
@@ -136,6 +140,8 @@ def test_timeout_keeps_product(api: Wire, capsys: pytest.CaptureFixture[str]) ->
     )
     if venue == 'kucoin':
         cmd += ' --leverage 2'
+    if custom:
+        cmd += ' --client-id ' + reference(venue)
     assert run(cmd, '') == 0
     assert not api.calls
     capsys.readouterr()
@@ -172,6 +178,8 @@ def test_timeout_keeps_product(api: Wire, capsys: pytest.CaptureFixture[str]) ->
     assert run(cmd) == 6
     assert [i[0] for i in api.calls if i[0] != 'GET'] == ['POST']
     result = json.loads(capsys.readouterr().out)
+    if custom:
+        check_reference(api, result)
     assert result['product'] == 'usdc_perpetual'
     assert result['status'] == 'unknown'
     assert f'vt --venue {venue} --product usdc_perpetual trade get-order --symbol {symbol}' in str(

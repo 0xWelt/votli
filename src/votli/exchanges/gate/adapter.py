@@ -34,6 +34,7 @@ class Gate(Derivative):
     amend_batch = GateOrders
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
+        order_client_input=True,
         position_mode_scope='product',
         position_mode_reference=False,
         margin_mode_scope='symbol',
@@ -224,6 +225,7 @@ class GateFutures(Gate):
     normalize_symbol = staticmethod(market.delivery_symbol)
     _fees = staticmethod(delivery_fees)
     capabilities = DerivativeCapabilities(
+        order_client_input=True,
         position_history_kind='position_close',
         native_unit=m.QuantityUnit.CONTRACT,
         operations=frozenset(

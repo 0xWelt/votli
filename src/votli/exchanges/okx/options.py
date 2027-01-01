@@ -219,6 +219,7 @@ class OKXOptions(options.Options):
     name = 'okx'
     network_scope = api.NETWORK
     capabilities = options.capabilities(
+        order_client_input=True,
         unit=m.QuantityUnit.CONTRACT,
         extra=(
             m.GetPermissions,

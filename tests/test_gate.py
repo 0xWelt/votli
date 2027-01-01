@@ -7,6 +7,7 @@ import pytest
 
 from votli.core import transport
 
+from tests.fixtures.client_refs import check_reference, reference
 from tests.fixtures.gate import (
     ACCOUNT,
     AMEND,
@@ -568,3 +569,10 @@ def test_gate_strategy_pagination(history_api: Wire, capsys: pytest.CaptureFixtu
     assert history_api.params(1)['offset'] == ['100']
     assert history_api.params(3)['page_num'] == ['2']
     assert not history_api.queue
+
+
+def test_derivative_client_reference(ready: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    ready.reply(SHORT, TimeoutError())
+    assert run(OPEN + ' --client-id ' + reference('gate')) == 6
+    check_reference(ready, json.loads(capsys.readouterr().out))
+    assert not ready.queue
