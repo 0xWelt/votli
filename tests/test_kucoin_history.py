@@ -147,17 +147,6 @@ def test_unstable_archive(api: Wire, reply: object) -> None:
     assert not list(Path().glob('vt-*.json'))
 
 
-@pytest.mark.parametrize(
-    ('product', 'symbol'),
-    [('coin_futures', 'XBTMZ99')],
-)
-def test_no_implicit_history(api: Wire, product: str, symbol: str) -> None:
-    assert (
-        run(f'--venue kucoin --product {product} trade get-fill-history --symbol {symbol}', '') == 3
-    )
-    assert not api.calls
-
-
 BILLS = f'--venue kucoin account get-bills --symbol {SYM}'
 BILL = {
     'currency': 'USDT',
@@ -453,14 +442,19 @@ def test_unexpected_completed_order(api: Wire, change: dict[str, object]) -> Non
     assert not list(Path('.').glob('vt-*.json'))
 
 
-def test_xbt_archives(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
-    identity = {'symbol': 'XBTUSDM', 'settleCurrency': 'XBT'}
+@pytest.mark.parametrize(
+    ('product', 'symbol'), [('coin_perpetual', 'XBTUSDM'), ('coin_futures', 'XBTMZ99')]
+)
+def test_xbt_archives(
+    product: str, symbol: str, api: Wire, capsys: pytest.CaptureFixture[str]
+) -> None:
+    identity = {'symbol': symbol, 'settleCurrency': 'XBT'}
     api.reply(
         page(fill(10) | identity),
         page(CLOSED | identity, pageSize=read.POSITION_PAGE),
         page(FINAL | identity),
         page(TRIGGERED | identity),
-        ledger(BILL | {'currency': 'XBT', 'remark': 'XBTUSDM'}),
+        ledger(BILL | {'currency': 'XBT', 'remark': symbol}),
         *(ledger() for _ in range(6)),
     )
     for cmd in (
@@ -470,10 +464,19 @@ def test_xbt_archives(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
         'trade get-algo-order-history',
         'account get-bills',
     ):
-        assert run('--venue kucoin --product coin_perpetual ' + cmd + ' --symbol XBTUSDM', '') == 0
+        assert run(f'--venue kucoin --product {product} {cmd} --symbol {symbol}', '') == 0
         result = json.loads(capsys.readouterr().out)
         assert result['count'] == 1
         assert result['settle'] == 'XBT'
         assert result['quantityUnit'] == 'contract'
     assert api.params()['currency'] == ['XBT']
     assert not api.queue
+
+
+def test_wrong_delivery_series(api: Wire) -> None:
+    api.reply(page(fill(1) | {'symbol': 'XBTMH99', 'settleCurrency': 'XBT'}))
+    assert (
+        run('--venue kucoin --product coin_futures trade get-fill-history --symbol XBTMZ99', '')
+        == 1
+    )
+    assert len(api.calls) == 1
