@@ -17,7 +17,7 @@ Unit = Literal['base', 'quote']
 
 
 class GetBalance(m.Request):
-    asset: str | None = Field(default=None, pattern=r'^[A-Za-z0-9\u3400-\u9fff]{1,32}$')
+    asset: m.AssetFilter | None = None
 
 
 class GetBills(m.Request):

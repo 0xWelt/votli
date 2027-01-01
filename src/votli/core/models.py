@@ -72,9 +72,14 @@ class Symbol(Request):
     symbol: str
 
 
+type AssetFilter = Annotated[
+    str, Field(max_length=32, pattern=r'^[A-Za-z0-9\u3400-\u9fff]+(\([A-Za-z0-9]+\))?$')
+]
+
+
 class GetInstruments(Request):
-    base: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9\u3400-\u9fff]{1,32}$')
-    search: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9._\u3400-\u9fff-]{1,64}$')
+    base: AssetFilter | None = None
+    search: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9._()\u3400-\u9fff-]{1,64}$')
 
 
 class GetInstrument(Symbol):

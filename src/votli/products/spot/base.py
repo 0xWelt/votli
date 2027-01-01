@@ -4,6 +4,7 @@ import asyncio
 import re
 from abc import abstractmethod
 from dataclasses import dataclass
+from shlex import quote as shell_quote
 from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 from uuid import uuid4
 
@@ -208,6 +209,7 @@ class Spot(Exchange, BookReads):
     separator: ClassVar[str] = ''
     fill_warning: ClassVar[str] = ''
     batch_read_delay: ClassVar[float] = 0.0
+    base_asset = staticmethod(s.asset)
     validate_id = staticmethod(order_id)
     validate_algo_id = staticmethod(identifier)
     validate_client = staticmethod(identifier)
@@ -228,7 +230,7 @@ class Spot(Exchange, BookReads):
     @classmethod
     def pair(cls, raw: Row, symbol: str, base: str, quote: str) -> Pair:
         name = cls.normalize(text(raw.get(symbol)))
-        lhs = s.asset(raw.get(base))
+        lhs = cls.base_asset(raw.get(base))
         rhs = s.asset(raw.get(quote))
         if name != (lhs + cls.separator + rhs).upper() or lhs.upper() == rhs.upper():
             raise ValueError('Spot pair identity mismatch')
@@ -289,6 +291,8 @@ class Spot(Exchange, BookReads):
     async def cancel(self, symbol: str, oid: str) -> Ack: ...
 
     def validate(self, req: m.Request) -> None:
+        if isinstance(req, s.GetBalance) and req.asset is not None:
+            self.base_asset(req.asset)
         if isinstance(req, m.Symbol):
             self.normalize(req.symbol)
         if isinstance(req, (s.GetOpenAlgoOrders, s.GetAlgoOrder, s.CancelAlgoOrder)):
@@ -355,7 +359,7 @@ class Spot(Exchange, BookReads):
             return archive
         if isinstance(req, s.GetBalance):
             balances = await self.balance(req.asset)
-            assets = [s.asset(i.get('asset')) for i in balances]
+            assets = [self.base_asset(i.get('asset')) for i in balances]
             if len(set(assets)) != len(assets) or (
                 req.asset and any(i.upper() != req.asset.upper() for i in assets)
             ):
@@ -520,7 +524,7 @@ class Spot(Exchange, BookReads):
     def replacement_report(self, req: s.AmendOrder, ack: Ack, client: str | None) -> int:
         if ack.status != 'accepted' or not ack.order_id or ack.order_id == req.order_id:
             ack = Ack()
-        prefix = f'vt --venue {self.name} --product spot trade get-order --symbol {req.symbol} '
+        prefix = f'vt --venue {self.name} --product spot trade get-order --symbol {shell_quote(req.symbol)} '
         lookup = prefix + (
             f'--order-id {ack.order_id}' if ack.order_id else f'--client-id {client}'
         )
@@ -649,7 +653,7 @@ class Spot(Exchange, BookReads):
         if isinstance(req, s.AmendOrder) and ack.status == 'accepted' and ack.order_id != oid:
             ack = Ack()
         oid = ack.order_id or oid
-        lookup = f'vt --venue {self.name} --product spot trade get-order --symbol {req.symbol} '
+        lookup = f'vt --venue {self.name} --product spot trade get-order --symbol {shell_quote(req.symbol)} '
         lookup += f'--order-id {oid}' if oid else f'--client-id {client}'
         emit(
             instId=req.symbol,
@@ -662,7 +666,7 @@ class Spot(Exchange, BookReads):
                     'groupId': ack.group_id,
                     'groupOrderIds': ack.member_ids,
                     'groupLookups': [
-                        f'vt --venue {self.name} --product spot trade get-order --symbol {req.symbol} --order-id {member}'
+                        f'vt --venue {self.name} --product spot trade get-order --symbol {shell_quote(req.symbol)} --order-id {member}'
                         for member in ack.member_ids
                     ],
                 }

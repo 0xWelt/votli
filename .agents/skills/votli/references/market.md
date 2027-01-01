@@ -1,6 +1,6 @@
 # Market data
 
-Preserve the native symbol’s case and punctuation. If the venue uses numeric identifiers, verify the order asset, pair index and token IDs separately. Some markets constrain price by both significant figures and decimal places. Oracle, mark and midpoint values cannot establish a last execution price. Keep indicative funding separate from settled history.
+Preserve the native symbol’s case and punctuation. Quote symbols containing parentheses in the shell, for example `--symbol 'GOLD(XAUT)USDT'`. If the venue uses numeric identifiers, verify the order asset, pair index and token IDs separately. Some markets constrain price by both significant figures and decimal places. Oracle, mark and midpoint values cannot establish a last execution price. Keep indicative funding separate from settled history.
 
 ## Resolve the instrument
 

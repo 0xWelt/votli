@@ -1,6 +1,7 @@
 """Native MEXC V3 cash orders and receipt checks."""
 
 import json
+import re
 
 from votli.core import models as m
 from votli.core.rest import fields, identifier, row, rows, text
@@ -26,6 +27,9 @@ STATES = {
 }
 
 
+WRAPPED_ASSET = r'[A-Z0-9]+\([A-Z0-9]+\)'
+
+
 class MEXCSpot(Spot):
     name = 'mexc'
     network_scope = NETWORK
@@ -45,6 +49,21 @@ class MEXCSpot(Spot):
         tif=('gtc',),
     )
     api: Client
+
+    @staticmethod
+    def base_asset(value: object) -> str:
+        code = text(value)
+        if len(code) <= 32 and re.fullmatch(WRAPPED_ASSET, code):
+            return code
+        return s.asset(code)
+
+    @classmethod
+    def normalize(cls, value: str) -> str:
+        if '(' not in value:
+            return super().normalize(value)
+        if value.find(')') >= 32 or not re.fullmatch(WRAPPED_ASSET + '[A-Z0-9]{1,32}', value):
+            raise ValueError('Invalid MEXC spot pair')
+        return value
 
     def authorize(self) -> None:
         self.api = Client()
