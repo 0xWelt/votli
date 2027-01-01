@@ -226,7 +226,6 @@ class Capabilities(m.Capabilities):
     recent_limit: int = 50
     amend_reduction_only: bool = False
     attached_time_in_force: tuple[m.TimeInForce, ...] = ()
-    attached_limit_required: bool = False
     buy_bracket: bool = False
     oco_buy_limit_required: bool = False
     bracket_stop_limit: bool = False

@@ -310,13 +310,14 @@ def leverage_sides(caps: m.Capabilities) -> tuple[str, ...]:
 
 def common_hint(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
-    if (
-        isinstance(caps, s.Capabilities)
-        and (
-            (model is s.PlaceOrder and caps.attached_limit_required)
-            or (model is s.PlaceAlgoOrder and caps.exit_order_types == ('limit',))
+    if name in ('tp_limit', 'sl_limit') and (
+        (model in (m.PlaceOrder, s.PlaceOrder) and caps.attached_limit_required)
+        or (model is m.PlaceAlgoOrder and caps.position_limit_required)
+        or (
+            isinstance(caps, s.Capabilities)
+            and model is s.PlaceAlgoOrder
+            and caps.exit_order_types == ('limit',)
         )
-        and name in ('tp_limit', 'sl_limit')
     ):
         hint = '指定相应触发价时必填，仅支持触发后限价'
     if name == 'base' and caps.catalog_base_required:
@@ -369,6 +370,8 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             'unit',
         ): '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities',
     }.get((model, name), hint)
+    if name in ('tp_type', 'sl_type') and model is m.PlaceOrder and caps.shared_attached_trigger:
+        return '止盈止损共用同一触发依据，双保护的两项须一致'
     if model is m.PlaceTrailingStop and name == 'trigger_type':
         hint = (
             '跟踪参考价。native 表示由交易所决定'
@@ -439,11 +442,14 @@ def specific_choices(model: type[m.Request], name: str, caps: m.Capabilities) ->
             return caps.exit_trigger_types
         if model in (m.PlaceOrder, s.PlaceOrder):
             return caps.attached_trigger_types
+        if issubclass(model, m.PlaceAlgoOrder):
+            return caps.position_trigger_types
     if isinstance(caps, s.Capabilities) and name == 'unit' and model is s.PlaceOrder:
         return tuple(
             dict.fromkeys((*caps.limit_units, *caps.market_buy_units, *caps.market_sell_units))
         )
     return {
+        (m.PlaceBatchAlgoOrders, 'trigger_type'): caps.position_trigger_types,
         (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
         (m.SetLeverage, 'margin_mode'): caps.leverage_write_modes,
         (m.SetLeverage, 'position_side'): leverage_sides(caps),
