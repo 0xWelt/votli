@@ -174,10 +174,10 @@ async def single(req: GetOrder, spec: market.Instrument) -> Row:
     return {'data': [result], 'orderId': oid}
 
 
-def fill(req: GetFills, entry: Row) -> Row:
+def fill(req: Subaccount, entry: Row, *, symbol: str) -> Row:
     check_scope(entry, req)
     if (
-        entry.get('market') != req.symbol
+        entry.get('market') != symbol
         or entry.get('marketType') != 'PERPETUAL'
         or entry.get('side') not in ('BUY', 'SELL')
     ):
@@ -204,7 +204,7 @@ async def orders(req: GetOpenOrders | GetOrder | GetFills) -> Row:
         key = 'orderId'
     else:
         body = row(await get('fills', params | {'market': req.symbol, 'marketType': 'PERPETUAL'}))
-        data = [fill(req, item) for item in rows(body.get('fills'))]
+        data = [fill(req, item, symbol=req.symbol) for item in rows(body.get('fills'))]
         key = 'tradeId'
     if len(data) > req.limit or len({v[key] for v in data}) != len(data):
         raise ValueError('Duplicate or excess Indexer rows')
