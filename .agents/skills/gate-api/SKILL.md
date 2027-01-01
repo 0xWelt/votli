@@ -11,6 +11,8 @@ Use `--venue gate --product spot` for regular pairs like `BTC_USDT` in the spot 
 
 Request [perpetual tiers](https://raw.githubusercontent.com/gateio/gateapi-python/master/docs/FuturesApi.md#list_futures_risk_limit_tiers) or [delivery tiers](https://raw.githubusercontent.com/gateio/gateapi-python/master/docs/DeliveryApi.md#list_delivery_risk_limit_tiers) by exact contract. The risk limit is a position value. Keep the maintenance deduction absent when omitted.
 
+For [contract statistics](https://www.gate.com/docs/developers/apiv4/en/futures/), use `lsr_account` for holders and `top_lsr_account` or `top_lsr_size` for the top trader population. Keep taker ratios separate.
+
 ## Perpetuals
 
 Keep native Han characters in USDT contract names. Encode the contract as a path segment. Follow the [Gate signature rules](https://www.gate.com/docs/developers/apiv4/en/#api-signature-string-generation) for the unescaped query string in its original order.

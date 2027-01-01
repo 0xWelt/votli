@@ -10,6 +10,7 @@ from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.exchanges.gate.client import BTC_PREFIX, DELIVERY, PREFIX, get, prefix
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import ratios
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
 from votli.products.market.catalog import CatalogExclusionError
@@ -265,6 +266,34 @@ async def trades(req: m.GetRecentTrades) -> Row:
     return report(req, result)
 
 
+async def stats(symbol: str, period: str, limit: int) -> list[Row]:
+    query: Row = {'contract': symbol, 'interval': period, 'limit': limit}
+    items = rows(await get(Call(prefix(symbol) + 'contract_stats', query)))
+    if len(items) > limit or any(v.get('contract', symbol) != symbol for v in items):
+        raise ValueError('Mismatched Gate contract statistics')
+    return items
+
+
+RATIO_FIELDS = {
+    'accounts': 'lsr_account',
+    'top-accounts': 'top_lsr_account',
+    'top-positions': 'top_lsr_size',
+}
+
+
+async def long_short(spec: dm.Instrument, sample: str, period: str, limit: int) -> Row:
+    items = await stats(spec.symbol, period, limit)
+    data = [ratios.point(str(v.get('time')) + '000', v.get(RATIO_FIELDS[sample])) for v in items]
+    return ratios.report(
+        spec,
+        sample,
+        period,
+        data,
+        source=prefix(spec.symbol) + 'contract_stats',
+        cohort='position_holders' if sample == 'accounts' else 'venue_top_traders',
+    )
+
+
 async def interest(symbol: str) -> Row:
     if prefix(symbol) == DELIVERY:
         product = row(await get(Call(DELIVERY + 'contracts/' + quote_path(symbol, safe=''))))
@@ -272,16 +301,7 @@ async def interest(symbol: str) -> Row:
         return observation(
             symbol, product.get('name'), product.get('position_size'), None, scope='long_positions'
         )
-    item = one(
-        rows(
-            await get(
-                Call(
-                    prefix(symbol) + 'contract_stats',
-                    {'contract': symbol, 'interval': '5m', 'limit': 1},
-                )
-            )
-        )
-    )
+    item = one(await stats(symbol, '5m', 1))
     return observation(
         symbol,
         item.get('contract', symbol),

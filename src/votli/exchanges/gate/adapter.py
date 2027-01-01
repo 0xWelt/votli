@@ -36,6 +36,9 @@ class Gate(Derivative):
     amend_batch = GateOrders
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
+        long_short_samples=tuple(market.RATIO_FIELDS),
+        long_short_periods=('5m', '1m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d'),
+        long_short_limit=2000,
         fill_history_window_days=7,
         order_history_window_days=7,
         order_client_input=True,
@@ -63,6 +66,7 @@ class Gate(Derivative):
                 m.GetCandles,
                 m.GetOpenInterest,
                 dm.GetPositionTiers,
+                dm.GetLongShortRatio,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -129,6 +133,7 @@ class Gate(Derivative):
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _tiers = staticmethod(market.tiers)
+    _long_short = staticmethod(market.long_short)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
@@ -191,6 +196,7 @@ class GateInverse(Gate):
         multi_cancel=True,
         extra=(
             dm.GetPositionTiers,
+            dm.GetLongShortRatio,
             dm.AmendOrder,
             dm.PlaceBatchOrders,
             dm.AmendBatchOrders,
