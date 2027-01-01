@@ -122,11 +122,48 @@ class OptionOrders(options.OptionOrders):
             payload={'category': 'option'} | payload,
         )
 
+    async def snapshots(self) -> list[Row]:
+        items = []
+        for leg in self.items:
+            item = await read.detail(self.api, self.symbol, algo=False, order_id=leg.order_id)
+            done = number(item.get('cumExecQty'))
+            if (
+                item.get('orderStatus') != ('PartiallyFilled' if done else 'New')
+                or item.get('orderType') != 'Limit'
+                or item.get('placeType') != 'price'
+                or item.get('side') not in ('Buy', 'Sell')
+                or item.get('positionIdx', 0) != 0
+                or item.get('category', 'option') != 'option'
+                or item.get('settleCoin', 'USDT') != 'USDT'
+                or type(item.get('reduceOnly')) is not bool
+                or positive(item.get('leavesQty')) + done != positive(item.get('qty'))
+            ):
+                raise ValueError('Expected a live Bybit premium order with consistent fills')
+            options.amended(
+                self.spec,
+                leg,
+                quantity=item['qty'],
+                filled=item['cumExecQty'],
+                price=item.get('price'),
+            )
+            snapshot = fields(item, read.ORDER)
+            snapshot.pop('orderIv', None)
+            items.append(snapshot)
+        return items
+
     async def prepare(self) -> None:
         req = self.req
         self.api = Client()
         if (await permissions(self.api))['canTrade'] is not True:
             raise ValueError('Bybit OptionsTrade permission unavailable')
+        if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
+            current = await self.snapshots()
+            if self.spec != await instrument(self.symbol) or current != await self.snapshots():
+                raise ValueError('Bybit option terms or order changed')
+            self.call = self.request(
+                'amend', [trade.amendment(self.symbol, leg) for leg in self.items]
+            )
+            return
         if isinstance(req, m.CancelOrder):
             for oid in req.order_ids:
                 item = await read.detail(self.api, self.symbol, algo=False, order_id=oid)
@@ -164,11 +201,16 @@ class BybitOptions(options.Options):
             m.GetFillHistory,
             m.GetBills,
             m.PlaceBatchOrders,
+            m.AmendOrder,
+            m.AmendBatchOrders,
         ),
         batch_limit=5,
+        partial_amend=True,
+        amend_batch_limit=5,
         cancel_limit=5,
         position_history_kind='position_history',
     )
+    amend_batch = OptionOrders
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)
     _instrument = staticmethod(instrument)
