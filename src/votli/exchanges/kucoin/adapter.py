@@ -33,6 +33,7 @@ class KuCoin(Derivative):
     cancellation = NativeCancel
     closing = NativeClose
     capabilities = DerivativeCapabilities(
+        order_client_input=True,
         operations=frozenset(
             {
                 m.GetInstrument,

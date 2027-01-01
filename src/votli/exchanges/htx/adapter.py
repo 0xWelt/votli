@@ -30,6 +30,7 @@ class HTX(Derivative):
     trigger = NativeTrigger
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
+        order_client_input=True,
         operations=frozenset(
             {
                 m.GetInstrument,

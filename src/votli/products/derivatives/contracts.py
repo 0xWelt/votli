@@ -86,6 +86,7 @@ def native_contract(
     return DerivativeCapabilities(
         operations=enabled,
         order_client_lookup=source.order_client_lookup,
+        order_client_input=source.order_client_input,
         native_unit=m.QuantityUnit.CONTRACT if inverse else source.native_unit,
         explicit_unit=source.explicit_unit,
         balance_asset_required=inverse,

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -12,6 +13,7 @@ from tests.fixtures import bybit as by
 from tests.fixtures import htx as ht
 from tests.fixtures import inverse as cm
 from tests.fixtures import kucoin as ku
+from tests.fixtures.client_refs import check_reference, reference
 from tests.fixtures.delivery import (
     ACCOUNT,
     BINANCE_COIN,
@@ -37,6 +39,10 @@ from tests.fixtures.delivery import (
     venue,
 )
 from tests.helpers import run
+
+
+if TYPE_CHECKING:
+    from tests.rest_helpers import Wire
 
 
 def order(symbol: str) -> str:
@@ -95,15 +101,7 @@ def test_reject_wrong_expiry_and_state(symbol: str, monkeypatch: pytest.MonkeyPa
     assert len(api.calls) == 3
 
 
-@pytest.mark.parametrize('symbol', list(DATA))
-def test_submit_timeout(
-    symbol: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    api = intercepted(monkeypatch, symbol)
-    cmd = order(symbol)
-    assert run(cmd, '') == 0
-    assert not api.calls
-    capsys.readouterr()
+def setup_timeout(api: Wire, symbol: str) -> None:
     api.login()
     data = envelope(symbol, DATA[symbol])
     api.reply(data)
@@ -142,9 +140,30 @@ def test_submit_timeout(
     if symbol == GATE:
         api.reply([GATE_TICK], ACCOUNT, POSITION)
     api.reply(TimeoutError())
+
+
+@pytest.mark.parametrize('symbol', list(DATA))
+@pytest.mark.parametrize('custom', [True, False])
+def test_submit_timeout(
+    symbol: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    custom: bool,
+) -> None:
+    api = intercepted(monkeypatch, symbol)
+    cmd = order(symbol)
+    if custom:
+        cmd += ' --client-id ' + reference(venue(symbol))
+    assert run(cmd, '') == 0
+    assert not api.calls
+    capsys.readouterr()
+    setup_timeout(api, symbol)
     assert run(cmd) == 6
     assert not api.queue
     result = json.loads(capsys.readouterr().out)
+    if custom:
+        check_reference(api, result)
     assert result['status'] == 'unknown'
     assert (
         f'vt --venue {venue(symbol)} --product {family(symbol)} trade get-order --symbol {symbol}'

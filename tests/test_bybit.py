@@ -29,6 +29,7 @@ from tests.fixtures.bybit import (
     page,
     reply,
 )
+from tests.fixtures.client_refs import check_reference, reference
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -517,3 +518,11 @@ def test_refuse_inconsistent_order_timeline(timeline: Wire, pages: list[Row]) ->
     timeline.reply(*pages)
     assert run(PREFIX + 'trade get-order-history --symbol BTCUSDT --export-dir .', '') == 1
     assert not list(Path('.').glob('vt-*.json'))
+
+
+def test_derivative_client_reference(ready: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    account(ready)
+    ready.reply(TimeoutError())
+    assert run(OPEN + ' --client-id ' + reference('bybit')) == 6
+    check_reference(ready, json.loads(capsys.readouterr().out))
+    assert not ready.queue

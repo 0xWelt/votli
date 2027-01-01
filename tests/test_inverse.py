@@ -13,6 +13,7 @@ from tests.fixtures import gate as ga
 from tests.fixtures import htx as ht
 from tests.fixtures import kucoin as ku
 from tests.fixtures import mexc as mx
+from tests.fixtures.client_refs import check_reference, reference
 from tests.fixtures.inverse import (
     BN,
     BPOS,
@@ -89,9 +90,12 @@ def test_invalid_spec(api: Wire) -> None:
     assert run(prefix(api.venue) + 'market get-instrument --symbol ' + SYMBOLS[api.venue], '') != 0
 
 
-def test_timeout(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize('custom', [True, False])
+def test_timeout(api: Wire, capsys: pytest.CaptureFixture[str], *, custom: bool) -> None:
     v = api.venue
     cmd = order(v)
+    if custom:
+        cmd += ' --client-id ' + reference(v)
     assert run(cmd, '') == 0
     assert not api.calls
     capsys.readouterr()
@@ -128,6 +132,8 @@ def test_timeout(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(cmd) == 6
     assert not api.queue
     result = json.loads(capsys.readouterr().out)
+    if custom:
+        check_reference(api, result)
     assert result['status'] == 'unknown'
     assert f'vt --venue {v} --product coin_perpetual trade get-order --symbol {SYMBOLS[v]}' in str(
         result

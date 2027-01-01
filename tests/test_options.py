@@ -12,6 +12,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives import options
 
 from tests.fixtures import options as option_data
+from tests.fixtures.client_refs import check_reference, reference
 from tests.fixtures.options import (
     BINANCE,
     BN,
@@ -98,6 +99,8 @@ def test_offline_intent_and_unsupported(api: Wire, capsys: pytest.CaptureFixture
     assert data['strikePrice'] == '50000'
     assert data['nativeOrder']
     assert data['product'] == 'option'
+    if v == 'gate':
+        assert run(cmd + ' --client-id t-noLookup', '') == 3
     assert run(cmd.replace('one-way', 'hedge'), '') == 3
     assert run(prefix(v) + 'market get-funding-rate --symbol ' + SYMBOLS[v], '') == 3
     assert run(cmd + ' --sl 0.01', '') == 3
@@ -216,7 +219,10 @@ def test_unknown_without_retry(
         if timeout
         else ack(api, clOrdId='other', clientOrderId='other', orderLinkId='other', text='other')
     )
-    assert run(order(v)) == 6
+    cmd = order(v)
+    if timeout and v != 'gate':
+        cmd += ' --client-id ' + reference(v)
+    assert run(cmd) == 6
     data = json.loads(capsys.readouterr().out)
     ref = data['results'][0]
     assert ref['status'] == 'unknown'
@@ -226,6 +232,8 @@ def test_unknown_without_retry(
         assert 'get-fills' in ref['fillsLookup']
         assert ref['clOrdId'] == GID
         assert run(prefix(v) + 'trade get-order --symbol ' + GA + ' --client-id ' + GID, '') == 3
+    elif timeout:
+        check_reference(api, data)
     else:
         assert '--client-id ' + SID in ref['lookup']
     assert [c[0] for c in api.calls if c[0] != 'GET'] == ['POST']

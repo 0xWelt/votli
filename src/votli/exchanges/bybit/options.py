@@ -230,6 +230,7 @@ class BybitOptions(options.Options):
     name = 'bybit'
     network_scope = NETWORK
     capabilities = options.capabilities(
+        order_client_input=True,
         unit=m.QuantityUnit.BASE,
         market_order=True,
         attached_protection=True,

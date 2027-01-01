@@ -23,6 +23,7 @@ from tests.fixtures.bitget import (
     TICKER,
     reply,
 )
+from tests.fixtures.client_refs import check_reference, reference
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -410,3 +411,10 @@ def test_abort_bad_archive(timeline: Wire, items: list[Row]) -> None:
     timeline.reply(reply({'entrustedList': items, 'endId': 'wrong'}))
     assert run(PREFIX + 'trade get-order-history --symbol BTCUSDT --export-dir .', '') == 1
     assert not list(Path('.').glob('vt-*.json'))
+
+
+def test_derivative_client_reference(ready: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    ready.reply(TimeoutError())
+    assert run(OPEN + ' --client-id ' + reference('bitget')) == 6
+    check_reference(ready, json.loads(capsys.readouterr().out))
+    assert not ready.queue

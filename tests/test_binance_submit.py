@@ -600,3 +600,19 @@ def test_native_stop_limit(
     assert result['protectionVerified'] is False
     assert exchange.calls[-1][2]['type'] == 'STOP'
     assert exchange.calls[-1][2]['price'] == '100100'
+
+
+def test_caller_order_id(
+    exchange: Exchange, wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wire.credentials.side_effect = FAKES[:2] * 2
+    ref = 'X_1.i:2/3'
+    exchange.respond(INFO, CONFIG, MARGIN, INFO, TimeoutError())
+    result = submit(exchange, capsys, LIMIT + ' --client-id ' + ref, 6)
+    assert exchange.calls[-1][2]['newClientOrderId'] == ref
+    assert (
+        result['lookup'] == f'vt --venue binance trade get-order --symbol BTCUSDT --client-id {ref}'
+    )
+    exchange.respond(ACK | {'clientOrderId': ref})
+    assert run(str(result['lookup']).removeprefix('vt '), '') == 0
+    assert exchange.calls[-1][2]['origClientOrderId'] == ref
