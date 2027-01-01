@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.hyperliquid import market
+from votli.dex.hyperliquid import market, read
 from votli.dex.hyperliquid.client import NETWORK
 from votli.exchange import Module, Operation, Registry
 from votli.native import Native
@@ -21,6 +21,8 @@ OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 class Features(m.Features):
     network: str = 'mainnet'
+    account_scope: str = 'address'
+    fill_window: int = 2000
     native_unit: str = 'base'
     book_limit: int = 20
 
@@ -43,15 +45,33 @@ class Market(Module['Hyperliquid']):
 
 class Account(Module):
     _registry = OPERATIONS
+    get_balance = Operation(read.GetBalance)
+    get_positions = Operation(read.GetPositions)
 
 
 class Trade(Module):
     _registry = OPERATIONS
+    get_order = Operation(read.GetOrder)
+    get_open_orders = Operation(read.GetOpenOrders)
+    get_fills = Operation(read.GetFills)
 
 
 SHARED = frozenset(
-    {m.GetInstrument, market.GetInstruments, m.GetOrderBook, m.GetTicker, m.GetMarkPrice}
+    {
+        m.GetInstrument,
+        market.GetInstruments,
+        m.GetOrderBook,
+        m.GetTicker,
+        m.GetMarkPrice,
+        read.GetBalance,
+        read.GetOrder,
+        read.GetOpenOrders,
+        read.GetFills,
+    }
 )
+
+
+PERP = SHARED | {market.GetFundingRate, m.GetOpenInterest, read.GetPositions}
 
 
 class Hyperliquid(Native):
@@ -59,7 +79,7 @@ class Hyperliquid(Native):
     name = 'hyperliquid'
     product = 'usdc_perpetual'
     operations = OPERATIONS
-    capabilities = Features(operations=SHARED | {market.GetFundingRate, m.GetOpenInterest})
+    capabilities = Features(operations=PERP, public_reads=PERP)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
@@ -104,9 +124,14 @@ class Hyperliquid(Native):
             if field not in data:
                 raise ValueError('Missing native market field')
             return {'instId': req.symbol, field: data[field]}
-        raise ValueError('Unknown market read')
+        if isinstance(
+            req,
+            (read.GetBalance, read.GetPositions, read.GetOrder, read.GetOpenOrders, read.GetFills),
+        ):
+            return await read.read(req, cash=self.cash)
+        raise ValueError('Unknown Hyperliquid read')
 
 
 class HyperliquidSpot(Hyperliquid):
     product = 'spot'
-    capabilities = Features(operations=SHARED)
+    capabilities = Features(operations=SHARED, public_reads=SHARED)

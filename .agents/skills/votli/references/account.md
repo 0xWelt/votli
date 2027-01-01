@@ -10,6 +10,8 @@ If the CLI moves, run `vt skill install` to refresh the directory link, then rel
 
 ## Authorized reads
 
+If a command asks for an address, confirm the trading account or subaccount. An API signer may have a different address. Public accessibility does not grant permission to share a person's account data. Keep spot balances and margin summaries separate. Never add them together without establishing how the account is funded.
+
 | Command | What to verify |
 | --- | --- |
 | `account get-permissions` | Check authentication and reported permissions separately from product eligibility. |
