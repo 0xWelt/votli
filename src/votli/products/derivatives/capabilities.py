@@ -15,6 +15,9 @@ class DerivativeCapabilities(OrderFeatures):
     """Contract, margin, position and settlement policies."""
 
     native_unit: m.QuantityUnit
+    long_short_samples: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    long_short_periods: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    long_short_limit: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
     tier_margin_mode: bool = Field(default=False, exclude_if=lambda v: not v)
     order_history_window_days: int = Field(default=0, ge=0)
     fill_history_window_days: int = Field(default=0, ge=0)
@@ -177,6 +180,8 @@ class DerivativeCapabilities(OrderFeatures):
         ):
             return self.order_margin_modes
         return {
+            (dm.GetLongShortRatio, 'period'): self.long_short_periods,
+            (dm.GetLongShortRatio, 'sample'): self.long_short_samples,
             (dm.PlaceBatchAlgoOrders, 'trigger_type'): self.position_trigger_types,
             (dm.PlaceBatchOrders, 'self_trade_prevention'): self.batch_stp_modes,
             (dm.SetLeverage, 'margin_mode'): self.leverage_write_modes,
@@ -214,6 +219,18 @@ class DerivativeCapabilities(OrderFeatures):
         )
 
     def _check_scope(self, request: m.Request) -> None:
+        if isinstance(request, dm.GetLongShortRatio):
+            require_feature(request.limit <= self.long_short_limit, 'long_short_limit')
+            require_feature(
+                bool(self.long_short_samples)
+                and (request.sample is None or request.sample in self.long_short_samples),
+                'long_short_samples',
+            )
+            require_feature(
+                bool(self.long_short_periods)
+                and (request.period is None or request.period in self.long_short_periods),
+                'long_short_periods',
+            )
         if isinstance(request, dm.GetPositionTiers):
             if self.tier_margin_mode and request.margin_mode is None:
                 raise ValueError('Select cross or isolated margin for position tiers')

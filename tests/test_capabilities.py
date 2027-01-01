@@ -131,6 +131,7 @@ MISSING = {
         'get_max_order_size',
         'place_ladder',
         'get_leverage_brackets',
+        'get_long_short_ratio',
     },
     'bitget': {
         'get_algo_order_history',
@@ -139,6 +140,7 @@ MISSING = {
         'place_ladder',
         'get_position_tiers',
         'get_leverage_brackets',
+        'get_long_short_ratio',
     },
     'okx': {
         'place_batch_algo_orders',
@@ -154,8 +156,14 @@ MISSING = {
         'amend_algo_order',
         'place_ladder',
         'get_position_tiers',
+        'get_long_short_ratio',
     },
-    'bybit': {'get_max_order_size', 'place_ladder', 'get_leverage_brackets'},
+    'bybit': {
+        'get_max_order_size',
+        'place_ladder',
+        'get_leverage_brackets',
+        'get_long_short_ratio',
+    },
 }
 
 

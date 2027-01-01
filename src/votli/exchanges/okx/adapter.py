@@ -381,6 +381,9 @@ class OKX(Derivative):
         order_history_retention_days=7,
         order_client_input=True,
         position_mode_scope='account',
+        long_short_samples=tuple(market.RATIO_PATHS),
+        long_short_periods=market.RATIO_PERIODS,
+        long_short_limit=100,
         tier_margin_mode=True,
         position_mode_reference=False,
         margin_mode_scope='order',
@@ -404,6 +407,7 @@ class OKX(Derivative):
                 m.GetCandles,
                 m.GetOpenInterest,
                 dm.GetPositionTiers,
+                dm.GetLongShortRatio,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -481,6 +485,7 @@ class OKX(Derivative):
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _tiers = staticmethod(market.tiers)
+    _long_short = staticmethod(market.long_short)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
@@ -556,6 +561,7 @@ class OKX(Derivative):
 
 
 INVERSE_MANAGEMENT = (
+    dm.GetLongShortRatio,
     dm.GetPositionTiers,
     m.GetBills,
     dm.GetPositionHistory,

@@ -40,6 +40,7 @@ class Market(Module['Derivative']):
     get_candles = Operation(m.GetCandles)
     get_open_interest = Operation(m.GetOpenInterest)
     get_position_tiers = Operation(dm.GetPositionTiers)
+    get_long_short_ratio = Operation(dm.GetLongShortRatio)
     get_mark_price = Operation(m.GetMarkPrice)
     get_index_price = Operation(m.GetIndexPrice)
 
@@ -149,6 +150,10 @@ class Derivative(Exchange, BookReads):
         raise NotImplementedError
 
     @staticmethod
+    async def _long_short(spec: dm.Instrument, sample: str, period: str, limit: int) -> Row:
+        raise NotImplementedError
+
+    @staticmethod
     async def _tiers(req: dm.GetPositionTiers, spec: dm.Instrument) -> Row:
         raise NotImplementedError
 
@@ -229,22 +234,37 @@ class Derivative(Exchange, BookReads):
             elif client is not None:
                 self.validate_client_id(client)
 
+    async def _statistics(
+        self,
+        request: m.GetOpenInterest | dm.GetPositionTiers | dm.GetLongShortRatio,
+        spec: dm.Instrument,
+    ) -> Row:
+        if isinstance(request, dm.GetPositionTiers):
+            return await self._tiers(request, spec) | {'instId': spec.symbol}
+        if isinstance(request, dm.GetLongShortRatio):
+            caps = self.capabilities
+            return await self._long_short(
+                spec,
+                request.sample or caps.long_short_samples[0],
+                request.period or caps.long_short_periods[0],
+                request.limit,
+            )
+        return {
+            'action': request.operation,
+            'instId': request.symbol,
+            'baseUnit': spec.base,
+            'quoteUnit': spec.quote,
+            'data': [await self._interest(request.symbol)],
+        }
+
     async def _market_read(self, request: dm.MarketRead) -> Row:
         from votli.products.market.candles import fetch
         from votli.products.market.funding import report
         from votli.products.market.prices import reference_price
 
         spec = await self._instrument(request.symbol)
-        if isinstance(request, m.GetOpenInterest):
-            return {
-                'action': request.operation,
-                'instId': request.symbol,
-                'baseUnit': spec.base,
-                'quoteUnit': spec.quote,
-                'data': [await self._interest(request.symbol)],
-            }
-        if isinstance(request, dm.GetPositionTiers):
-            return await self._tiers(request, spec) | {'instId': spec.symbol}
+        if isinstance(request, (m.GetOpenInterest, dm.GetPositionTiers, dm.GetLongShortRatio)):
+            return await self._statistics(request, spec)
         if isinstance(request, (m.GetRecentTrades, m.GetOrderBook)):
             report_data = await (
                 self._trades(request)
@@ -381,6 +401,7 @@ class Derivative(Exchange, BookReads):
                 m.GetPermissions,
                 m.GetFeeRates,
                 dm.GetLeverageBrackets,
+                dm.GetLongShortRatio,
                 dm.SettingRequest,
                 m.CancelAllOrders,
             ),
