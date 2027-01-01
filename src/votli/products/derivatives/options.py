@@ -6,12 +6,15 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 
+from pydantic import Field
+
+from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.exchange import Operation, Registry
 from votli.core.rest import decimal_string, rows, text
-from votli.core.values import Row, number, positive
+from votli.core.values import Row, epoch_ms, number, positive
 from votli.products.derivatives import base
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
@@ -247,6 +250,42 @@ def metric(value: object) -> str | None:
     return raw
 
 
+class GetGreeks(m.Request):
+    """Read account sensitivities aggregated by the venue for one asset or all assets."""
+
+    asset: str | None = Field(default=None, pattern=r'^[A-Z0-9]{1,32}$')
+
+
+def account_greeks(
+    items: list[Row],
+    asset: str | None,
+    *,
+    currency: str,
+    fields: tuple[str, ...],
+    stamp: str | None = None,
+) -> list[Row]:
+    seen: set[str] = set()
+    result: list[Row] = []
+    for item in items:
+        coin = text(item.get(currency))
+        if (
+            not re.fullmatch('[A-Z0-9]{1,32}', coin)
+            or (asset and coin != asset)
+            or coin in seen
+            or not any(key in item for key in fields)
+        ):
+            raise ValueError('Invalid account Greek record')
+        seen.add(coin)
+        result.append(
+            {
+                'asset': coin,
+                'timestamp': epoch_ms(item.get(stamp)) if stamp else None,
+                **{key: metric(item.get(key)) for key in fields},
+            }
+        )
+    return result
+
+
 class GetOptionSummary(m.Symbol):
     """Inspect one contract's Greeks, volatility and forward price."""
 
@@ -261,6 +300,7 @@ class Market(base.Market):
 
 class Account(base.Account):
     _registry = OPERATIONS
+    get_greeks = Operation(GetGreeks)
 
 
 class Trade(base.Trade):
@@ -287,7 +327,21 @@ class Options(Derivative):
     async def _summary(_spec: dm.OptionInstrument, /) -> Row:
         raise UnsupportedError('get_option_summary')
 
+    @staticmethod
+    async def _greeks(_asset: str | None, /) -> Row:
+        raise UnsupportedError('get_greeks')
+
     async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, GetGreeks):
+            require_terminal()
+            emit(
+                venue=self.name,
+                action=request.operation,
+                scope='account_asset',
+                asset=request.asset,
+                **await self._greeks(request.asset),
+            )
+            return 0
         if isinstance(request, GetOptionSummary):
             spec = await self._instrument(request.symbol)
             emit(
@@ -307,6 +361,8 @@ class Options(Derivative):
 
     def _order_context(self, request: m.Request, event: Row) -> None:
         super()._order_context(request, event)
+        if isinstance(request, GetGreeks):
+            event.pop('quantityUnit', None)
         if isinstance(request, m.Symbol):
             code = series(self.name, request.symbol)
             event.update(code.description())

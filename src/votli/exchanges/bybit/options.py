@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
-from votli.core.rest import Call, fields, identifier, one, row, text
+from votli.core.rest import Call, fields, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.exchanges.bybit import market, read, trade
 from votli.exchanges.bybit.cancel import NativeCancel
@@ -242,6 +242,7 @@ class BybitOptions(options.Options):
         depth=25,
         recent=100,
         extra=(
+            options.GetGreeks,
             m.GetPermissions,
             m.GetFeeRates,
             m.GetOrderHistory,
@@ -271,6 +272,20 @@ class BybitOptions(options.Options):
     _interest = staticmethod(interest)
     _reference = staticmethod(market.reference)
     _fees = staticmethod(fees)
+
+    @staticmethod
+    async def _greeks(asset: str | None) -> Row:
+        query = {'baseCoin': asset} if asset else {}
+        reply = await Client().get('asset/coin-greeks', **query)
+        return {
+            'source': '/v5/asset/coin-greeks',
+            'data': options.account_greeks(
+                rows(reply.get('list')),
+                asset,
+                currency='baseCoin',
+                fields=('totalDelta', 'totalGamma', 'totalVega', 'totalTheta'),
+            ),
+        }
 
     @staticmethod
     async def _permissions() -> int:

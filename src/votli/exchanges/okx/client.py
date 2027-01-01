@@ -35,6 +35,7 @@ TICKER = '/api/v5/market/ticker'
 POSITIONS = '/api/v5/account/positions'
 ADJUST_MARGIN = '/api/v5/account/position/margin-balance'
 MAX_SIZE = '/api/v5/account/max-size'
+GREEKS = '/api/v5/account/greeks'
 FEES = '/api/v5/account/trade-fee'
 BALANCE = '/api/v5/account/balance'
 PENDING = '/api/v5/trade/orders-pending'
@@ -187,6 +188,7 @@ async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
             POSITIONS,
             MAX_SIZE,
             FEES,
+            GREEKS,
             BALANCE,
             PENDING,
             FILLS,
