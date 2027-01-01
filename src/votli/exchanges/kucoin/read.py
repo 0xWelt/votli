@@ -2,8 +2,6 @@
 
 import time
 from asyncio import sleep
-from calendar import monthrange
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
@@ -184,19 +182,6 @@ async def fill_history(api: Client, req: m.GetFillHistory, settle: str) -> Row:
 
 
 POSITION_PAGE = 200
-
-
-def check_retention(req: dm.GetPositionHistory) -> None:
-    if window := req.window():
-        ms = time.time_ns() // 1_000_000
-        now = datetime.fromtimestamp(ms // 1000, UTC)
-        # Subtract three calendar months, clipping month-end dates such as May 31.
-        year, month = divmod(now.year * 12 + (now.month - 1) - 3, 12)
-        first = now.replace(
-            year=year, month=month + 1, day=min(now.day, monthrange(year, month + 1)[1])
-        )
-        if window[0] < int(first.timestamp()) * 1000 + ms % 1000:
-            raise ValueError('KuCoin position history retains at most three months')
 
 
 def closed_position(item: Row, symbol: str, lo: int, hi: int, settle: str) -> Row:

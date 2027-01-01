@@ -1,5 +1,7 @@
 """Shared command contracts. Preserve native decimal spelling until adapter validation."""
 
+from calendar import monthrange
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal
@@ -178,8 +180,19 @@ class WindowedArchive(Archive):
             if retention and start < now - retention * 86_400_000:
                 raise ValueError(f'Select a window within the last {retention} days')
 
+    def check_months(self, now_ms: int, months: int) -> None:
+        if not (bounds := self.window()):
+            return
+        now = datetime.fromtimestamp(now_ms // 1000, UTC)
+        year, month = divmod(now.year * 12 + now.month - 1 - months, 12)
+        first = now.replace(
+            year=year, month=month + 1, day=min(now.day, monthrange(year, month + 1)[1])
+        )
+        if bounds[0] < int(first.timestamp()) * 1000 + now_ms % 1000:
+            raise ValueError(f'History retains at most {months} calendar months')
 
-class GetFillHistory(Archive):
+
+class GetFillHistory(WindowedArchive):
     kind = 'fills'
 
 

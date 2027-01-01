@@ -34,6 +34,7 @@ class Gate(Derivative):
     amend_batch = GateOrders
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
+        fill_history_window_days=7,
         order_history_window_days=7,
         order_client_input=True,
         position_mode_scope='product',

@@ -11,7 +11,7 @@ from votli.exchanges.bitget.client import Client, currency, get
 from votli.products import order_history
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.positions import bounds
-from votli.products.history import history_records
+from votli.products.history import fill_window, history_records
 
 
 if TYPE_CHECKING:
@@ -218,6 +218,8 @@ async def history(api: Client, req: m.Archive) -> Row:
             result.extend(fill(i) if group == 'fillList' else fields(i, CLOSED) for i in entries)
         if len(entries) < 100:
             identity = {'fillList': 'tradeId', 'list': 'positionId', 'bills': 'billId'}[group]
+            if isinstance(req, m.GetFillHistory) and (window := req.window()):
+                return fill_window(result, 'tradeId', path, window, 'cTime')
             return {'windowDays': 7} | history_records(result, identity, path, start, end)
         cursor = identifier(text(data.get('endId')))
         if cursor in cursors:
