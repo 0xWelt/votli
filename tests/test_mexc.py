@@ -704,3 +704,30 @@ def test_strategy_state_conflict(timeline: Wire) -> None:
         run('--venue mexc trade get-algo-order-history --symbol BTC_USDT --export-dir .', '') == 1
     )
     assert not list(Path('.').glob('vt-*.json'))
+
+
+def test_mexc_inverse_archives(timeline: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    scope = {'symbol': 'BTC_USD', 'settleCoin': 'BTC'}
+    timeline.reply(
+        good([FILL | scope]),
+        good([PAST | scope]),
+        good([PAST_ORDER | scope]),
+        good([PAST_ORDER | scope | {'id': 55, 'state': 3}]),
+        *(good([]) for _ in range(6)),
+    )
+    for cmd in (
+        'trade get-fill-history',
+        'account get-position-history',
+        'trade get-order-history',
+        'trade get-algo-order-history',
+    ):
+        assert run('--venue mexc --product coin_perpetual ' + cmd + ' --symbol BTC_USD', '') == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report['count'] == 1
+        assert report['settle'] == 'BTC'
+        assert report['quantityUnit'] == 'contract'
+        if 'algo' in cmd:
+            assert report['data'][0]['orderLookups'] == [
+                'vt --venue mexc --product coin_perpetual trade get-order --symbol BTC_USD --order-id 81'
+            ]
+    assert not timeline.queue

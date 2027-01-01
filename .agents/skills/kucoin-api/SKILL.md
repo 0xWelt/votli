@@ -51,3 +51,5 @@ For [cash stops](https://www.kucoin.com/docs-new/rest/spot-trading/orders/add-st
 Use the selected contract settlement for [positions](https://www.kucoin.com/docs-new/rest/futures-trading/positions/get-positions-history), [fills](https://www.kucoin.com/docs-new/rest/futures-trading/orders/get-trade-history) and [ledger](https://www.kucoin.com/docs-new/rest/account-info/account-funding/get-account-ledgers-futures). Keep feeCurrency independent and never infer missing symbol attribution from a remark.
 
 [Completed futures orders](https://www.kucoin.com/docs-new/rest/futures-trading/orders/get-order-list) include triggered stops. Split by stopTriggered. The [stop endpoint](https://www.kucoin.com/docs-new/rest/futures-trading/orders/get-stop-order-list) lists untriggered orders. A completed stop archive cannot establish the outcome of all canceled stops.
+
+On inverse futures the settlement currency is the native base code (e.g. XBT). Preserve it when filtering a ledger remark or reading a closed position.

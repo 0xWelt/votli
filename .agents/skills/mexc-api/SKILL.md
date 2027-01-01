@@ -38,3 +38,5 @@ Sign the encoded [spot batch](https://www.mexc.com/api-docs/spot-v3/spot-account
 Preserve the contract code and settlement coin across [trade history](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-historical-order-deal-details) and closed positions. Fee currency is a separate field.
 
 [Order history](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-all-historical-orders) and [trigger](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-plan-order-list), [TP/SL](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-take-profitstop-loss-order-list) and [trailing](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/query-trailing-orders) families have independent IDs and state codes. The generated order on a TP/SL plan is placeOrderId. Its orderId can be the parent.
+
+The base asset settles inverse contracts. Keep the USD contract value separate from the settlement coin when querying strategy children.
