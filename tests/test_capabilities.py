@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 from pydantic.alias_generators import to_camel
 
-from votli import OKX, VENUES, UnsupportedError, envfile, transport
+from votli import OKX, PRODUCTS, VENUES, UnsupportedError, envfile, transport
 from votli import models as m
 from votli.cex.base import OPERATIONS
 
@@ -173,6 +173,8 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
         'accountChecked': False,
         'instrumentChecked': False,
     }
+    assert venues.keys() == PRODUCTS['usdt_perpetual'].keys()
+    venues = {k: v for k, v in venues.items() if v['kind'] == 'cex'}
     assert venues.keys() == VENUES.keys()
     for name, adapter in VENUES.items():
         entry = venues[name]
