@@ -879,3 +879,64 @@ def test_same_current_twice(
     assert not out['data'][0]['closed']
     assert out['missingIntervals'] == 0
     assert not out['remainingWindows']
+
+
+@pytest.mark.parametrize(
+    ('flags', 'expect'),
+    [
+        (['query-open-trades', 'query-funds'], False),
+        (['query-open-trades', 'query-funds', 'modify-trades'], True),
+    ],
+)
+def test_key_permissions(
+    api: Wire, capsys: pytest.CaptureFixture[str], flags: list[str], expect: bool
+) -> None:
+    login()
+    api.reply(
+        good(
+            {
+                'api_key': 'offline-key',
+                'api_key_name': 'private-label',
+                'ip_allowlist': ['private-address'],
+                'iban': 'private-iban',
+                'permissions': [*flags, 'private-unknown'],
+            }
+        )
+    )
+    assert run(P + 'account get-permissions', '') == 0
+    streams = capsys.readouterr()
+    assert 'private-' not in streams.out + streams.err
+    assert 'offline-key' not in streams.out + streams.err
+    result = json.loads(streams.out)
+    expected_flags = {
+        'authenticated': True,
+        'scope': 'api_key',
+        'tradeScope': 'spot_and_margin',
+        'productEligibilityVerified': False,
+        'canTrade': expect,
+        'canReadOpenOrders': True,
+        'canReadFunds': True,
+        'canWithdraw': False,
+    }
+    assert expected_flags.items() <= result.items()
+    assert 'canCancel' not in result
+    assert len(api.calls) == 1
+    verify(api)
+    assert api.calls[0][1] == 'https://api.kraken.com/0/private/GetApiKeyInfo'
+    assert set(json.loads(api.calls[0][3])) == {'nonce'}
+
+
+def test_missing_key_permissions(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    login()
+    api.reply(good({'api_key': 'offline-key'}))
+    assert run(P + 'account get-permissions', '') == 0
+    assert json.loads(capsys.readouterr().out)['canTrade'] is None
+
+
+@pytest.mark.parametrize(
+    'data', [{'api_key': 'other-key'}, {'permissions': 'modify-trades'}, {'permissions': [False]}]
+)
+def test_invalid_key_metadata(api: Wire, data: dict[str, object]) -> None:
+    login()
+    api.reply(good(data))
+    assert run(P + 'account get-permissions', '') == 1
