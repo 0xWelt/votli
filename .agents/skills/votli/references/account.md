@@ -18,7 +18,7 @@ If a command asks for an address, confirm the trading account or subaccount. An 
 | `account get-balance` | Distinguish available funds from equity. Select `--asset` when `balanceAssetRequired` is true. |
 | `account get-positions` | Match symbol, side, mode, margin and available size. Account for pending closes and active protection. |
 | `account get-max-order-size` | Read `maxSizeScope` and supply the requested price, leverage, margin mode or side. For `order_price_type` supply `--order-price-type` from `maxSizePriceTypes`. A single-order ceiling does not establish available capacity. |
-| `account get-fee-rates` | Interpret decimal rates using `scope` and `positiveMeans`. Instrument `public_fee_rates` are published fractions and can differ from personal rates. Verify actual charges in fills or bills. |
+| `account get-fee-rates` | Interpret decimal rates using `scope` and `positiveMeans`. An `account_product` schedule can omit market-specific adjustments. Instrument `public_fee_rates` are published fractions and can differ from personal rates. Verify actual charges in fills or bills. |
 | `account get-bills` | Use `--asset` for spot bills and `--symbol` for contracts. Check the returned scope and settlement status. An asset ledger can span markets. Preserve native signs and fee currencies. Keep fees, funding, realized results and adjustments separate. When `symbolCoverageVerified` is false, the matching records cannot establish total PnL. |
 | `account get-position-history` | Compare `positionHistoryKind` with `historyKind`. Updates, closes and realized PnL describe different events. Never reconstruct position cycles from fills. |
 

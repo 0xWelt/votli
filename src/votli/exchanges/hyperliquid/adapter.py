@@ -68,6 +68,7 @@ class Market(Module['Hyperliquid']):
 class Account(Module):
     _registry = OPERATIONS
     get_balance = Operation(read.GetBalance)
+    get_fee_rates = Operation(read.GetFeeRates)
     get_positions = Operation(read.GetPositions)
 
 
@@ -91,6 +92,7 @@ SHARED = frozenset(
         m.GetCandles,
         m.GetMarkPrice,
         read.GetBalance,
+        read.GetFeeRates,
         read.GetOrder,
         history.GetOrderHistory,
         history.GetFillHistory,
@@ -161,7 +163,14 @@ class Hyperliquid(Native):
             return await history.fills(req, cash=self.cash)
         if isinstance(
             req,
-            (read.GetBalance, read.GetPositions, read.GetOrder, read.GetOpenOrders, read.GetFills),
+            (
+                read.GetBalance,
+                read.GetFeeRates,
+                read.GetPositions,
+                read.GetOrder,
+                read.GetOpenOrders,
+                read.GetFills,
+            ),
         ):
             return await read.read(req, cash=self.cash)
         return await self._market(req)

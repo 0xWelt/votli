@@ -357,3 +357,57 @@ def test_wrong_address_stops_offline(
     assert exc.value.code == 2
     assert address not in capsys.readouterr().out
     assert not api.calls
+
+
+FEES = {
+    'userAddRate': '-0.0000010',
+    'userCrossRate': '0.000315',
+    'userSpotAddRate': '0.00028',
+    'userSpotCrossRate': '0.00049',
+    'feeSchedule': {'add': '0.10'},
+    'activeReferralDiscount': '0.4567',
+    'dailyUserVlm': [{'userCross': 'unrelated'}],
+}
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'maker', 'taker'), [(PERP, '-0.0000010', '0.000315'), (CASH, '0.00028', '0.00049')]
+)
+def test_user_fees(
+    api: Wire, capsys: pytest.CaptureFixture[str], cmd: str, maker: str, taker: str
+) -> None:
+    api.reply(FEES)
+    assert run(cmd + 'account get-fee-rates' + ARG, '') == 0
+    raw = capsys.readouterr().out
+    assert all(secret not in raw for secret in (USER, 'unrelated', '0.4567', 'feeSchedule'))
+    result = json.loads(raw)
+    assert result['data'] == [{'maker': maker, 'taker': taker}]
+    assert result['scope'] == 'account_product'
+    assert result['rateUnit'] == 'fraction'
+    assert result['positiveMeans'] == 'charge'
+    assert 'instId' not in result
+    assert api.body() == {'type': 'userFees', 'user': USER}
+    assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize('bad', [None, '', '--0.1', 'NaN', 0.01, True])
+def test_incomplete_fee_schedule(api: Wire, bad: object) -> None:
+    api.reply(FEES | {'userSpotCrossRate': bad})
+    assert run(CASH + 'account get-fee-rates' + ARG, '') == 1
+
+
+def test_fees_require_address(api: Wire) -> None:
+    for arg in ['', ' --address 0x12', ARG + ' --symbol BTC']:
+        with pytest.raises(SystemExit):
+            run(PERP + 'account get-fee-rates' + arg, '')
+    assert not api.calls
+
+
+def test_fee_python(api: Wire) -> None:
+    async def read() -> None:
+        async with create_exchange('hyperliquid', product='spot') as exchange:
+            reply = await exchange.account.get_fee_rates(address=USER)
+            assert reply.final['source'] == 'userFees'
+
+    api.reply(FEES)
+    asyncio.run(read())

@@ -10,6 +10,7 @@ from votli.core.rest import fields, row, rows, text
 from votli.core.values import Row, epoch_ms, number, positive
 from votli.exchanges.hyperliquid.client import info
 from votli.exchanges.hyperliquid.market import instruments, resolve, uint
+from votli.products.fees import rates, schedule
 
 
 Address = Annotated[
@@ -24,6 +25,12 @@ ClientId = Annotated[str, Field(pattern=r'^0x[0-9a-fA-F]{32}$')]
 
 class GetBalance(m.Request):
     """Spot token balances or the perpetual margin summary for an explicit address."""
+
+    address: Address
+
+
+class GetFeeRates(m.Request):
+    """User rates for this product before any market-specific adjustments."""
 
     address: Address
 
@@ -222,8 +229,17 @@ async def fills(req: GetFills) -> Row:
 
 
 async def read(
-    req: GetBalance | GetPositions | GetOrder | GetOpenOrders | GetFills, *, cash: bool
+    req: GetBalance | GetFeeRates | GetPositions | GetOrder | GetOpenOrders | GetFills,
+    *,
+    cash: bool,
 ) -> Row:
+    if isinstance(req, GetFeeRates):
+        reply = row(await info('userFees', user=req.address))
+        maker, taker = (
+            ('userSpotAddRate', 'userSpotCrossRate') if cash else ('userAddRate', 'userCrossRate')
+        )
+        fees = rates(text(reply.get(maker)), text(reply.get(taker)))
+        return schedule(None, [fees], scope='account_product', source='userFees')
     if isinstance(req, GetBalance):
         return balances(
             row(
