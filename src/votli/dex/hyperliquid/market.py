@@ -160,9 +160,15 @@ async def book(req: m.GetOrderBook, *, cash: bool) -> Row:
     spec = resolve(await instruments(cash=cash), req.symbol)
     if spec.delisted:
         raise ValueError('Market is delisted')
-    data = row(await info('l2Book', coin=spec.symbol))
+    return await depth(req, spec.asset_id)
+
+
+async def depth(req: m.GetOrderBook, asset_id: int) -> Row:
+    if req.limit > 20:
+        raise ValueError('Book depth exceeds 20')
+    data = row(await info('l2Book', coin=req.symbol))
     levels = data.get('levels')
-    if data.get('coin') != spec.symbol or not isinstance(levels, list) or len(levels) != 2:
+    if data.get('coin') != req.symbol or not isinstance(levels, list) or len(levels) != 2:
         raise ValueError('Wrong or incomplete native book')
     sides = []
     for values in levels:
@@ -171,6 +177,6 @@ async def book(req: m.GetOrderBook, *, cash: bool) -> Row:
             raise ValueError('Book exceeds native depth')
         sides.append([[x.get('px'), x.get('sz')] for x in levels_side[: req.limit]])
     return snapshot(req, sides[0], sides[1], data.get('time')) | {
-        'assetId': spec.asset_id,
+        'assetId': asset_id,
         'quantityUnit': 'base',
     }

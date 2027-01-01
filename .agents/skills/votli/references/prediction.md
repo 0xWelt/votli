@@ -14,3 +14,5 @@ Before trading, verify the direction, unit, price bound, expiry and native time 
 Use `account get-settlements` to check actual payouts and fees for the requested subaccount. Preserve price, currency, quantity and exchange partition. Use the correct source for older records.
 
 When `priceBasis` is YES, both the bid and the ask use a YES price. Do not insert a NO bid as an ask. Distinguish immediate fills, remaining resting size and any unfilled size that did not rest. Reconcile by native order ID or find the client ID in the correct market and subaccount history.
+
+If the venue uses a binary side index, pass the exact market number as `--symbol` and the selected side index as `--outcome`. Check both labels and the parent question including the fallback. Keep the order direction separate.
