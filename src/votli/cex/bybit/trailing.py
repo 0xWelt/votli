@@ -35,7 +35,7 @@ class NativeTrailing(Trailing):
             self.payload['activePrice'] = amount(req.activation_price)
 
     async def check(self) -> str:
-        spec = await self.exchange._instrument(self.symbol)
+        spec = await self.instrument()
         tick = await market.ticker(self.symbol)
         return self.validate_prices(spec.price_tick, tick['lastPrice'])
 

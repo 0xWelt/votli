@@ -5,6 +5,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from votli.cex.expiry import active
 from votli.cex.orders import Ack
 from votli.cex.products import venue_prefix
 from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit, require_terminal
@@ -75,8 +76,10 @@ class Close(ABC):
             raise UnsupportedError(
                 'Position exceeds single native full close limit', capability='close_position_limit'
             )
-        emit(**plan, status='preview', observedQuantity=format(before, 'f'))
         require_terminal()
+        if spec.expires_at is not None:
+            active(spec.expires_at)
+        emit(**plan, status='preview', observedQuantity=format(before, 'f'))
         remaining = None
         ack = Ack()
         try:

@@ -68,3 +68,5 @@ For USDC [execution history](https://bybit-exchange.github.io/docs/v5/order/exec
 Keep the full native symbol on [linear and inverse batches](https://bybit-exchange.github.io/docs/v5/order/batch-place), [batch amendments](https://bybit-exchange.github.io/docs/v5/order/batch-amend) and [cancellations](https://bybit-exchange.github.io/docs/v5/order/cancel-all). Check the live position index. A [trading stop](https://bybit-exchange.github.io/docs/v5/position/trading-stop) belongs to the selected position.
 
 For [inverse execution history](https://bybit-exchange.github.io/docs/v5/order/execution) and [account changes](https://bybit-exchange.github.io/docs/v5/account/transaction-log), use the base coin for settlement and the inverse category. Keep contract counts separate from the USD quote.
+
+Keep the expiry suffix on USDT delivery requests and lookups. Verify the series is still tradable after slow preflight reads. Use the exact symbol for [V5 cancellation](https://bybit-exchange.github.io/docs/v5/order/cancel-all).

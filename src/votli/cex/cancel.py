@@ -4,6 +4,7 @@ import asyncio
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+from votli.cex.expiry import active
 from votli.cex.products import trade_prefix
 from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
 
@@ -55,7 +56,7 @@ async def cancel_all(venue: Derivative | Spot, req: m.CancelAllOrders) -> int:
         'productChecked': req.submit or req.check,
     }
     if req.submit or req.check:
-        await venue.market.get_instrument(req.symbol)
+        spec = await venue.market.get_instrument(req.symbol)
     if not req.submit:
         emit(**plan, status='preview')
         return 0
@@ -66,6 +67,8 @@ async def cancel_all(venue: Derivative | Spot, req: m.CancelAllOrders) -> int:
         emit(**plan, status='unchanged', before=before, scopeEmpty=True)
         return 0
     require_terminal()
+    if (deadline := getattr(spec, 'expires_at', None)) is not None:
+        active(deadline)
     emit(**plan, status='preview', before=before)
     status = 'unknown'
     after: Row | None = None
