@@ -80,11 +80,7 @@ def full_groups(orders: list[Row], limit: int) -> list[str]:
 
 async def detail(symbol: str, auth: okx.Auth, **by: str) -> Row:
     row = okx.one(await okx.get(okx.ALGO, auth, **by))
-    if (
-        row.get('instId') != symbol
-        or row.get('instType', instrument_type(symbol)) != instrument_type(symbol)
-        or any(row.get(k) != v for k, v in by.items())
-    ):
+    if not queries.matches(row, symbol) or any(row.get(k) != v for k, v in by.items()):
         raise ValueError('策略标识或合约不匹配')
     return summary(row)
 

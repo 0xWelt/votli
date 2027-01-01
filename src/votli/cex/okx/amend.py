@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex.expiry import active
 from votli.cex.okx import client as api
 from votli.cex.okx import plans, queries
 from votli.cex.orders import Ack, Orders
@@ -23,6 +24,8 @@ class NativeAmend(Orders[m.AmendBatchOrders]):
         from votli.cex.okx.adapter import product
 
         self.terms = await product(self.symbol, 'amend')
+        if self.product == 'coin_futures':
+            self.expires_at = active(self.terms.get('expTime'))
         self.changes = [plans.amendment(change, self.terms) for change in self.req.changes()]
         return self.terms
 

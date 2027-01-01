@@ -4,9 +4,10 @@ import time
 from typing import TYPE_CHECKING
 
 from votli.cex.common import positive
+from votli.cex.expiry import active
 from votli.cex.okx import algos, queries
 from votli.cex.okx import client as api
-from votli.cex.okx.order import check_size, product_terms
+from votli.cex.okx.order import check_size, instrument_type, product_terms
 from votli.cex.orders import Ack, amount
 from votli.cex.trailing import Trailing
 
@@ -40,8 +41,14 @@ class NativeTrailing(Trailing):
             self.payload['callbackSpread'] = amount(req.callback_distance)
 
     async def check(self) -> str:
-        product = api.one(await api.get(api.INSTRUMENTS, instType='SWAP', instId=self.symbol))
+        product = api.one(
+            await api.get(
+                api.INSTRUMENTS, instType=instrument_type(self.symbol), instId=self.symbol
+            )
+        )
         terms = product_terms(self.symbol, product, action='close')
+        if instrument_type(self.symbol) == 'FUTURES':
+            self.expires_at = active(terms.get('expTime'))
         check_size(self.req.quantity, terms, market=True, protected=True)
         quote = api.one(await queries.scoped(api.TICKER, self.symbol))
         if abs(time.time_ns() // 1_000_000 - positive(quote.get('ts'))) > 10000:

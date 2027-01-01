@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from votli.cex.okx import client as okx
 from votli.cex.okx import order_history, queries
+from votli.cex.okx.order import instrument_type
 
 
 if TYPE_CHECKING:
@@ -40,7 +41,7 @@ async def fetch(
         return await order_history.orders(symbol, auth)
     path, key, fields = STREAMS[kind]
     data: list[Row] = []
-    params = {'instType': 'SWAP', 'limit': '100'}
+    params = {'instType': instrument_type(symbol), 'limit': '100'}
     if window:
         params['after'] = str(window[1])
     seen: set[str] = set()

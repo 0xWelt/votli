@@ -7,7 +7,7 @@ from votli.cex import order_history
 from votli.cex.common import number, positive
 from votli.cex.okx import algos, queries
 from votli.cex.okx import client as api
-from votli.cex.okx.order import product_name
+from votli.cex.okx.order import instrument_type, product_name
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import text
 from votli.cex.runtime import order_id
@@ -21,12 +21,12 @@ PAGE = 100
 MAX_PAGES = 256
 
 
-def ordinary(raw: Row) -> Row:
+def ordinary(raw: Row, symbol: str) -> Row:
     result = queries.summary(raw, 'detail') | queries.pick(raw, 'cTime fillTime tradeId algoId')
     if raw.get('ordType') == 'rpi':
         result['ordType'] = 'rpi'
     if (
-        raw.get('instType') != 'SWAP'
+        raw.get('instType') != instrument_type(symbol)
         or result.get('tdMode') not in ('isolated', 'cross')
         or result.get('state') not in ('canceled', 'mmp_canceled', 'filled')
         or result.get('side') not in ('buy', 'sell')
@@ -44,7 +44,7 @@ def ordinary(raw: Row) -> Row:
 async def orders(symbol: str, auth: api.Auth) -> Row:
     window = order_history.recent()
     params = {
-        'instType': 'SWAP',
+        'instType': instrument_type(symbol),
         'begin': str(window[0]),
         'end': str(window[1] - 1),
         'limit': str(PAGE),
@@ -55,7 +55,7 @@ async def orders(symbol: str, auth: api.Auth) -> Row:
         if len(page) > PAGE:
             raise ValueError('Oversized OKX order history page')
         for raw in page:
-            item = ordinary(raw)
+            item = ordinary(raw, symbol)
             oid = order_id(str(item.get('ordId')))
             if 'after' in params and int(oid) >= int(params['after']):
                 raise ValueError('Non-decreasing OKX order history cursor')
@@ -117,7 +117,12 @@ async def strategies(symbol: str, auth: api.Auth) -> Row:
     for group in algos.GROUPS:
         for state in STATES:
             allowed = (state, 'partially_failed') if state == 'order_failed' else (state,)
-            params = {'instType': 'SWAP', 'ordType': group, 'state': state, 'limit': str(PAGE)}
+            params = {
+                'instType': instrument_type(symbol),
+                'ordType': group,
+                'state': state,
+                'limit': str(PAGE),
+            }
             while True:
                 if requests >= MAX_PAGES:
                     raise ValueError('OKX strategy pagination limit exceeded')
@@ -130,7 +135,7 @@ async def strategies(symbol: str, auth: api.Auth) -> Row:
                 for raw in page:
                     oid = order_id(text(raw.get('algoId')))
                     if (
-                        raw.get('instType') != 'SWAP'
+                        raw.get('instType') != instrument_type(symbol)
                         or raw.get('ordType') not in group.split(',')
                         or raw.get('state') not in allowed
                         or oid in seen

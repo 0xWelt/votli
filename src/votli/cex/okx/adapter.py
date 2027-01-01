@@ -596,10 +596,22 @@ class OKXInverse(OKX):
     )
 
 
+class DeliveryAmend(NativeAmend):
+    product = 'coin_futures'
+
+
 class OKXFutures(OKXInverse):
+    amend_batch = DeliveryAmend
     product = 'coin_futures'
     normalize_symbol = staticmethod(delivery_symbol)
-    capabilities = native_contract(OKX.capabilities, inverse=True, funding=False)
+    capabilities = native_contract(
+        OKX.capabilities,
+        inverse=True,
+        funding=False,
+        extra=INVERSE_MANAGEMENT,
+        multi_cancel=True,
+        ratios=True,
+    )
 
     @staticmethod
     async def _instruments() -> list[Row]:
