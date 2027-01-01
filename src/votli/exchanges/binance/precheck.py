@@ -25,6 +25,7 @@ def simulated(data: Row, order: Row) -> None:
         or number(data.get('executedQty')) != 0
         or positive(data.get('origQty')) != positive(order['quantity'])
         or ('price' in order and positive(data.get('price')) != positive(order['price']))
+        or data.get('priceMatch', 'NONE') != order.get('priceMatch', 'NONE')
         or ('timeInForce' in order and data.get('timeInForce') != order['timeInForce'])
         or ('goodTillDate' in order and str(data.get('goodTillDate')) != order['goodTillDate'])
         or (order.get('reduceOnly') == 'true' and data.get('reduceOnly') is not True)

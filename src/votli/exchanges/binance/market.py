@@ -213,6 +213,8 @@ def check_item(item: Row, terms: Row, action: str, mark: object = None) -> None:
         raise UnsupportedError('当前方向受交易所开仓限制')
     size = item.get('newSz', item.get('sz'))
     px = item.get('newPx', item.get('px'))
+    if 'priceMatch' in item:
+        px = terms['priceMatchReference']
     if size is not None:
         check_quantity(size, terms, market=market)
     for value in (px, item.get('tpTriggerPx'), item.get('slTriggerPx')):
@@ -247,14 +249,30 @@ async def trigger_reference(symbol: str, item: Row) -> Row:
     return {'triggerReference': current, 'quoteTime': data['time']}
 
 
+async def match_reference(symbol: str, item: Row) -> Row:
+    mode, _, level = str(item['priceMatch']).partition('_')
+    depth = int(level or '1')
+    use_asks = (mode == 'OPPONENT') == (item['side'] == 'buy')
+    data = await book(m.GetOrderBook(symbol=symbol, limit=max(5, depth)))
+    stamp = milliseconds(data.get('timestamp'))
+    if 'warning' in data or abs(time.time_ns() // 1_000_000 - stamp) > 10_000:
+        raise ValueError('Binance 盘口异常或过期')
+    levels = api.rows(data['asks' if use_asks else 'bids'])
+    if len(levels) < depth:
+        raise ValueError('Binance 指定档位深度不足')
+    return {'priceMatchReference': levels[depth - 1]['price'], 'bookTime': stamp}
+
+
 async def check(symbol: str, action: str, items: list[Row]) -> Row:
     terms = rules((await product(symbol)), action)
     if action in ('cancel', 'cancel-algo'):
         return terms
+    if 'priceMatch' in items[0]:
+        terms.update(await match_reference(symbol, items[0]))
     if action == 'protect':
         terms.update(await trigger_reference(symbol, items[0]))
     elif (action == 'open' and items[0]['ordType'] == 'market') or (
-        'multiplierUp' in terms and any('px' in i for i in items)
+        'multiplierUp' in terms and any('px' in i or 'priceMatch' in i for i in items)
     ):
         data = await quote(symbol, api.MARK)
         positive(data.get('markPrice'))

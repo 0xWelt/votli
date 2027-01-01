@@ -210,7 +210,10 @@ async def changing(
 
 def stable(terms: Row) -> Row:
     return {
-        k: v for k, v in terms.items() if k not in ('triggerReference', 'markPrice', 'quoteTime')
+        k: v
+        for k, v in terms.items()
+        if k
+        not in ('triggerReference', 'markPrice', 'quoteTime', 'priceMatchReference', 'bookTime')
     }
 
 

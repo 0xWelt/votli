@@ -50,6 +50,9 @@ class DerivativeCapabilities(OrderFeatures):
     trailing_scope: Literal['quantity', 'position'] | None = None
     trailing_callbacks: tuple[Literal['pct', 'distance'], ...] = ()
     trailing_trigger_types: tuple[dm.TrailingBasis, ...] = ()
+    limit_price_matches: tuple[dm.LimitPriceMatch, ...] = Field(
+        default=(), exclude_if=lambda v: not v
+    )
     trailing_price_matches: tuple[dm.PriceMatch, ...] = ()
     trailing_filter: bool = False
     trailing_activation_required: bool = False
@@ -124,6 +127,7 @@ class DerivativeCapabilities(OrderFeatures):
             (m.GetBalance, 'asset'): self.balance_asset_required,
             (dm.PlaceBatchOrders, 'self_trade_prevention'): bool(self.batch_stp_modes),
             (dm.PlaceOrder, 'reduce_only'): self.reduce_only,
+            (dm.PlaceOrder, 'price_match'): bool(self.limit_price_matches),
             (dm.PlaceOrder, 'good_till_date'): 'gtd' in self.time_in_force,
             (dm.PlaceOrder, 'protect_full_position'): self.attached_full_position,
         }
@@ -193,6 +197,7 @@ class DerivativeCapabilities(OrderFeatures):
             (dm.PlaceTriggerOrder, 'order_type'): self.trigger_order_types,
             (dm.PlaceTriggerOrder, 'trigger_type'): self.trigger_price_types,
             (dm.PlaceTriggerOrder, 'validity_hours'): self.trigger_validity_hours,
+            (dm.PlaceOrder, 'price_match'): self.limit_price_matches,
             (dm.PlaceTrailingStop, 'price_match'): self.trailing_price_matches,
             (dm.PlaceTrailingStop, 'trigger_type'): self.trailing_trigger_types,
         }.get((model, name), super().choices(model, name))
@@ -500,6 +505,8 @@ class DerivativeCapabilities(OrderFeatures):
             require_feature(self.market_order, 'market_order')
         else:
             require_feature(self.limit_order, 'limit_order')
+        if request.price_match is not None:
+            require_feature(request.price_match in self.limit_price_matches, 'limit_price_matches')
         if request.protect_full_position:
             require_feature(self.attached_full_position, 'attached_full_position')
             if request.tp is None and request.sl is None:

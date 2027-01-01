@@ -36,20 +36,23 @@ def native_number(value: object) -> str:
 def ordinary(
     args: dm.PlaceBatchOrders | dm.PlaceOrder, size: m.Amount, price: m.Amount | None
 ) -> Row:
+    match = args.price_match if isinstance(args, dm.PlaceOrder) else None
     item: Row = {
         'instId': args.symbol,
         'tdMode': args.margin_mode,
         'posSide': 'net' if args.one_way else args.position_side,
         'side': args.side,
         'sz': native_number(size),
-        'ordType': 'market' if price is None else 'limit',
+        'ordType': 'market' if price is None and match is None else 'limit',
     }
     if args.one_way and args.action == 'close':
         item['reduceOnly'] = True
     if price is not None:
-        item.update(
-            px=native_number(price), timeInForce='GTX' if args.post_only else args.tif.upper()
-        )
+        item['px'] = native_number(price)
+    elif match is not None:
+        item['priceMatch'] = match.upper()
+    if item['ordType'] == 'limit':
+        item['timeInForce'] = 'GTX' if args.post_only else args.tif.upper()
         if isinstance(args, dm.PlaceOrder) and args.good_till_date is not None:
             check_deadline(args.good_till_date)
             item['goodTillDate'] = args.good_till_date
@@ -132,6 +135,8 @@ def identified(args: dm.WriteRequest) -> list[Row]:
 
 def preview(args: dm.WriteRequest, items: list[Row], terms: Row) -> Row:
     warning = CAUTION[args.action] + '受理不代表成交或变更生效，市价可能滑点。'
+    if 'priceMatch' in items[0]:
+        warning += '交易所按接单时的盘口定价，预览档位价格仅供参考。'
     if not terms:
         warning += '离线未查产品、行情或账户。'
     elif isinstance(args, dm.AmendOrder):

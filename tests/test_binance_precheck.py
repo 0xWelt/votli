@@ -168,3 +168,19 @@ def test_gtd_precheck(api: Wire, capsys: pytest.CaptureFixture[str], product: st
     assert run(cmd, TEST) == 0
     check(api, json.loads(capsys.readouterr().out), '/fapi/v1/order/test')
     assert api.params()['goodTillDate'] == [str(end)]
+
+
+@pytest.mark.parametrize('matched', [True, False])
+def test_match_test(api: Wire, matched: bool) -> None:
+    api.reply(
+        INFO,
+        bn.depth(),
+        CONFIG,
+        bn.MARGIN,
+        INFO,
+        bn.depth(),
+        bn.ORDER | {'priceMatch': 'QUEUE' if matched else 'NONE'},
+    )
+    assert run(LIMIT.replace('--price 95000', '--price-match queue'), TEST) == (0 if matched else 1)
+    assert api.params()['priceMatch'] == ['QUEUE']
+    assert 'price' not in api.params()

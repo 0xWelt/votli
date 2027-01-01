@@ -234,8 +234,21 @@ class PlaceTriggerOrder(Single):
         )
 
 
+LimitPriceMatch = Literal[
+    'opponent',
+    'opponent_5',
+    'opponent_10',
+    'opponent_20',
+    'queue',
+    'queue_5',
+    'queue_10',
+    'queue_20',
+]
+
+
 class PlaceOrder(Single, m.Precheck, m.ClientReference, m.LimitPolicy, m.FixedProtection):
     protect_full_position: bool = False
+    price_match: LimitPriceMatch | None = None
     good_till_date: int | None = Field(
         default=None,
         gt=0,
@@ -258,7 +271,9 @@ class PlaceOrder(Single, m.Precheck, m.ClientReference, m.LimitPolicy, m.FixedPr
             raise ValueError('Reduce-only requires a closing side')
         if (self.post_only or self.time_in_force) and self.order_type != 'limit':
             raise ValueError('Execution policy requires a limit order')
-        if (self.order_type == 'limit') != (self.price is not None):
+        if self.price is not None and self.price_match is not None:
+            raise ValueError('Use one of price and price-match')
+        if (self.order_type == 'limit') != (self.price is not None or self.price_match is not None):
             raise ValueError('Only limit orders require a price')
         protected = any(
             v is not None
