@@ -62,6 +62,8 @@ class KuCoin(Derivative):
                 m.GetOrder,
                 m.GetFills,
                 m.GetFillHistory,
+                m.GetOrderHistory,
+                m.GetAlgoOrderHistory,
                 m.GetBills,
                 m.GetPositionHistory,
                 m.PlaceOrder,
@@ -162,7 +164,10 @@ class KuCoin(Derivative):
                 if isinstance(args, m.GetBalance) and args.asset
                 else cls.quote_currency,
             )
-        emit(venue='kucoin', action=args.operation, instId=getattr(args, 'symbol', None), **data)
+        emit(
+            venue='kucoin',
+            **({'action': args.operation, 'instId': getattr(args, 'symbol', None)} | data),
+        )
         return 0
 
     @staticmethod
@@ -179,7 +184,14 @@ class KuCoinUSDC(KuCoin):
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
     capabilities = native_contract(
-        KuCoin.capabilities, extra=(m.GetFillHistory, m.GetPositionHistory, m.GetBills)
+        KuCoin.capabilities,
+        extra=(
+            m.GetFillHistory,
+            m.GetPositionHistory,
+            m.GetBills,
+            m.GetOrderHistory,
+            m.GetAlgoOrderHistory,
+        ),
     )
 
     @staticmethod

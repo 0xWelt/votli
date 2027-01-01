@@ -70,6 +70,7 @@ class Bitget(Derivative):
                 m.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
+                m.GetOrderHistory,
                 m.PlaceOrder,
                 m.ClosePosition,
                 m.PlaceTrailingStop,
@@ -155,7 +156,10 @@ class Bitget(Derivative):
             result = {'data': [await market.ticker(args.symbol)]}
         else:
             result = await read.query(Client(cls.settlement), args)
-        emit(venue='bitget', action=args.action, instId=getattr(args, 'symbol', None), **result)
+        emit(
+            venue='bitget',
+            **({'action': args.action, 'instId': getattr(args, 'symbol', None)} | result),
+        )
         return 0
 
     @staticmethod
@@ -172,7 +176,8 @@ class BitgetUSDC(Bitget):
     product = 'usdc_perpetual'
     settlement = 'USDC'
     capabilities = native_contract(
-        Bitget.capabilities, extra=(m.GetFillHistory, m.GetBills, m.GetPositionHistory)
+        Bitget.capabilities,
+        extra=(m.GetFillHistory, m.GetBills, m.GetPositionHistory, m.GetOrderHistory),
     )
 
     @staticmethod
