@@ -1,9 +1,13 @@
 """Registered trading venues. Product selection never opens a connection."""
 
+from dataclasses import dataclass
 from inspect import isabstract
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, overload
 
+from pydantic.alias_generators import to_snake
+
+from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.binance.adapter import Binance, BinanceFutures, BinanceUSDC
 from votli.cex.binance.coin import BinanceCoinFutures, BinanceInverse
@@ -40,11 +44,33 @@ if TYPE_CHECKING:
     from votli.exchange import ExchangeKind
 
 
+@dataclass(frozen=True)
+class Action:
+    module: str
+    write: bool
+
+
+def _index(adapter: type[Exchange], actions: dict[str, Action]) -> None:
+    bound = set()
+    for module, operations in adapter.operations.items():
+        if module not in ('market', 'account', 'trade'):
+            raise ValueError(f'Unknown exchange module: {module}')
+        for name, model in operations.items():
+            action = Action(module, issubclass(model, m.Write))
+            if name != to_snake(model.__name__) or actions.setdefault(name, action) != action:
+                raise ValueError(f'Conflicting exchange action: {name}')
+            bound.add(model)
+    if not adapter.capabilities.operations.issubset(bound):
+        raise ValueError(f'Unbound capability for {adapter.name}/{adapter.product}')
+
+
 class ExchangeRegistry:
     """One native entry for each (venue, product). Never resolve by display name."""
 
     def __init__(self, *adapters: type[Exchange]) -> None:
         products: dict[str, dict[str, type[Exchange]]] = {}
+        actions: dict[str, Action] = {}
+        families: dict[ExchangeKind, set[str]] = {}
         for adapter in adapters:
             if not issubclass(adapter, Exchange) or isabstract(adapter):
                 raise TypeError('Only concrete exchanges can be registered')
@@ -52,10 +78,20 @@ class ExchangeRegistry:
             if adapter.name in by_name:
                 raise ValueError(f'Duplicate exchange route: {adapter.name}/{adapter.product}')
             by_name[adapter.name] = adapter
+            _index(adapter, actions)
+            family = families.setdefault(adapter.kind, set())
+            for group in adapter.operations.values():
+                family.update(group)
+        self.actions = MappingProxyType(actions)
+        self.families = MappingProxyType({k: frozenset(v) for k, v in families.items()})
         self.products: Mapping[str, Mapping[str, type[Exchange]]] = MappingProxyType(
             {k: MappingProxyType(group) for k, group in products.items()}
         )
         self.venues = tuple(dict.fromkeys(a.name for a in adapters))
+
+    def action(self, module: str, verb: str) -> Action | None:
+        action = self.actions.get(verb.replace('-', '_'))
+        return action if action and action.module == module and '_' not in verb else None
 
     def resolve(self, name: str, product: str) -> type[Exchange]:
         try:
