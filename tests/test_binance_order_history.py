@@ -348,29 +348,41 @@ def dapi(monkeypatch: pytest.MonkeyPatch) -> Wire:
         ('account get-bills', 'income', BILL | {'time': END, 'asset': 'BTC'}),
     ],
 )
+@pytest.mark.parametrize(
+    ('product', 'symbol'), [('coin_perpetual', INVERSE), ('coin_futures', 'BTCUSD_991225')]
+)
 def test_coin_contract_archives(
-    dapi: Wire, cmd: str, path: str, item: dict[str, object], capsys: pytest.CaptureFixture[str]
+    product: str,
+    symbol: str,
+    dapi: Wire,
+    cmd: str,
+    path: str,
+    item: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    dapi.reply(*([[] for _ in range(12)] if path == 'userTrades' else []), [item | CM_SCOPE])
-    assert run(COIN + cmd + ' --symbol ' + INVERSE, '') == 0
+    dapi.reply(
+        *([[] for _ in range(12)] if path == 'userTrades' else []),
+        [item | CM_SCOPE | {'symbol': symbol}],
+    )
+    assert run(f'--venue binance --product {product} {cmd} --symbol {symbol}', '') == 0
     result = json.loads(capsys.readouterr().out)
     assert result['count'] == 1
     assert result['settle'] == 'BTC'
     assert result['quantityUnit'] == 'contract'
-    assert result['product'] == 'coin_perpetual'
+    assert result['product'] == product
     assert not dapi.queue
     for i, (method, url, _, _) in enumerate(dapi.calls):
         assert method == 'GET'
         assert urlsplit(url).path == '/dapi/v1/' + path
         params = dapi.params(i)
-        assert params['symbol'] == [INVERSE]
+        assert params['symbol'] == [symbol]
         assert 'pair' not in params
         assert params['limit'] == ['100' if path == 'allOrders' else '1000']
         if path != 'income':
             assert int(params['endTime'][0]) - int(params['startTime'][0]) < 604800000
     if path == 'allAlgoOrders':
         assert result['data'][0]['orderLookups'] == [
-            'vt --venue binance --product coin_perpetual trade get-order --symbol BTCUSD_PERP --order-id 679'
+            f'vt --venue binance --product {product} trade get-order --symbol {symbol} --order-id 679'
         ]
     if path == 'userTrades':
         assert result['data'][0]['commissionAsset'] == 'BNB'
