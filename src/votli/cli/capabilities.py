@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from pydantic.alias_generators import to_camel
 
-from votli import PRODUCTS
+from votli import PRODUCTS, REGISTRY
 from votli import models as m
 from votli.cex.base import OPERATIONS
 from votli.cex.runtime import emit
@@ -103,6 +103,7 @@ def capabilities(venue: str | None, product: str = 'usdt_perpetual') -> None:
         instrumentChecked=False,
         venues={
             name: describe(adapter.capabilities)
+            | {'kind': adapter.kind, 'products': REGISTRY.routes(name)}
             for name, adapter in PRODUCTS[product].items()
             if venue is None or name == venue
         },

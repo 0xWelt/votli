@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from votli import ALL_VENUES, CEX, PRODUCTS, envfile
+from votli import ALL_VENUES, PRODUCTS, Exchange, envfile
 from votli import models as m
 from votli.cex.base import OPERATIONS
 from votli.cex.runtime import (
@@ -48,7 +48,7 @@ def global_options(argv: list[str]) -> tuple[dict[str, str], list[str]]:
     return options, argv
 
 
-def select(argv: list[str], response: Response) -> tuple[CEX, list[str]]:
+def select(argv: list[str], response: Response) -> tuple[Exchange, list[str]]:
     options, argv = global_options(argv)
     name = options.get('--venue', DEFAULT_VENUE)
     product = options.get('--product', 'usdt_perpetual')
@@ -148,7 +148,7 @@ def authentication(response: Response, action: str) -> int:
     return 0
 
 
-async def invoke(venue: CEX, request: m.Request) -> int:
+async def invoke(venue: Exchange, request: m.Request) -> int:
     async with venue:
         return (await venue.execute(request)).code
 
