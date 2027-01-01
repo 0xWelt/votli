@@ -27,10 +27,7 @@ class GetOrderHistory(m.Archive):
     address: Address
 
 
-class GetFillHistory(m.Archive):
-    """Unaggregated fills within an explicit UTC window and the last 10,000 account fills."""
-
-    kind = 'fills'
+class AccountWindow(m.Request):
     address: Address
     start_time: int = Field(description='Inclusive UTC milliseconds')
     end_time: int = Field(description='Exclusive UTC milliseconds')
@@ -38,8 +35,14 @@ class GetFillHistory(m.Archive):
     @model_validator(mode='after')
     def window(self) -> Self:
         if epoch_ms(self.start_time) >= epoch_ms(self.end_time):
-            raise ValueError('Specify a non-empty fill window')
+            raise ValueError('Specify a non-empty account history window')
         return self
+
+
+class GetFillHistory(m.Archive, AccountWindow):
+    """Unaggregated fills within an explicit UTC window and the last 10,000 account fills."""
+
+    kind = 'fills'
 
 
 async def orders(req: GetOrderHistory, *, cash: bool) -> Row:

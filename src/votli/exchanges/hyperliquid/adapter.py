@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.capabilities import require_feature
 from votli.core.exchange import Module, Operation, Registry
-from votli.exchanges.hyperliquid import bars, history, market, read, trade
+from votli.exchanges.hyperliquid import bars, history, ledger, market, read, trade
 from votli.exchanges.hyperliquid.client import NETWORK
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -70,6 +70,7 @@ class Account(Module):
     get_balance = Operation(read.GetBalance)
     get_fee_rates = Operation(read.GetFeeRates)
     get_positions = Operation(read.GetPositions)
+    get_funding_payments = Operation(ledger.GetFundingPayments)
 
 
 class Trade(Module):
@@ -108,6 +109,7 @@ PERP = SHARED | {
     m.GetFundingRateHistory,
     m.GetOpenInterest,
     read.GetPositions,
+    ledger.GetFundingPayments,
 }
 
 
@@ -157,6 +159,8 @@ class Hyperliquid(Native):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, ledger.GetFundingPayments):
+            return await ledger.funding(req)
         if isinstance(req, history.GetOrderHistory):
             return await history.orders(req, cash=self.cash)
         if isinstance(req, history.GetFillHistory):
