@@ -760,3 +760,15 @@ def test_mexc_inverse_archives(timeline: Wire, capsys: pytest.CaptureFixture[str
                 'vt --venue mexc --product coin_perpetual trade get-order --symbol BTC_USD --order-id 81'
             ]
     assert not timeline.queue
+
+
+def test_cash_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    api.reply(CASH, TimeoutError(), SO | {'clientOrderId': 'ref-01'})
+    assert run(SPOT_ORDER + ' --client-id ref-01') == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['clOrdId'] == 'ref-01'
+    assert api.params()['newClientOrderId'] == ['ref-01']
+    assert run(result['lookup'].removeprefix('vt '), '') == 0
+    assert api.params()['origClientOrderId'] == ['ref-01']
+    assert len(api.calls) == 3

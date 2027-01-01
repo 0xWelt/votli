@@ -687,7 +687,7 @@ class Spot(Exchange, BookReads):
             ack = Ack()
         oid = ack.order_id or oid
         lookup = f'vt --venue {self.name} --product spot trade get-order --symbol {shell_quote(req.symbol)} '
-        lookup += f'--order-id {oid}' if oid else f'--client-id {client}'
+        lookup += f'--order-id {oid}' if oid else f'--client-id {shell_quote(text(client))}'
         emit(
             instId=req.symbol,
             ordId=oid,

@@ -311,3 +311,21 @@ def test_cash_exit_constraints(api: Wire, capsys: pytest.CaptureFixture[str]) ->
     result = json.loads(capsys.readouterr().out)
     assert '--client-id' in result['lookup']
     assert sum(method == 'POST' for method, *_ in api.calls) == 1
+
+
+def test_cash_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.huobi.pro'
+    api.login()
+    ref = 'T' * 64
+    api.reply(
+        ok([PAIR]), ok([ACCOUNT]), TimeoutError(), ok([ACCOUNT]), ok(SO | {'client-order-id': ref})
+    )
+    assert run(CASH + ' --client-id ' + ref) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['clOrdId'] == ref
+    assert api.body()['client-order-id'] == ref
+    assert run(result['lookup'].removeprefix('vt '), '') == 0
+    assert api.params()['clientOrderId'] == [ref]
+    assert len(api.calls) == 5
+    with pytest.raises(SystemExit):
+        run(CASH + ' --client-id ' + ref + 'x')

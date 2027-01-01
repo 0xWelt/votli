@@ -36,6 +36,7 @@ class CoinbaseSpot(Spot):
     separator = '-'
     validate_id = staticmethod(identifier)
     capabilities = supported(
+        order_client_input=True,
         buy_bracket=True,
         exits=('limit',),
         bracket_sides=('sell',),
@@ -121,6 +122,14 @@ class CoinbaseSpot(Spot):
 
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]:
         return await read.orders(self.api, req)
+
+    def prepare_order(self, req: s.PlaceOrder | s.PlaceAlgoOrder, client: str, plan: Row) -> Row:
+        payload = super().prepare_order(req, client, plan)
+        if isinstance(req, s.PlaceOrder) and req.client_id is not None:
+            plan['clientIdNotice'] = (
+                'Coinbase can return an existing order for a reused client ID. Check its terms before attributing fills.'
+            )
+        return payload
 
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
         data: Row = {

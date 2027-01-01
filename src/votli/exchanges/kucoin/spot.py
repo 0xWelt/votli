@@ -55,6 +55,7 @@ class KuCoinSpot(Spot):
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)
     capabilities = supported(
+        order_client_input=True,
         exits=('market', 'limit'),
         bracket_sides=('buy', 'sell'),
         bracket_stop_limit=True,
