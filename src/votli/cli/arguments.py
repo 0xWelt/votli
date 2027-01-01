@@ -131,7 +131,7 @@ HELP = {
     'end_time': '不含终点的 UTC 毫秒时间戳，与 --start-time 一起提供',
     'export_dir': '历史记录仅导出到私有目录',
 }
-MULTI = {'--bracket', '--tp-pct', '--tp-quantities', '--order', '--order-ids'}
+MULTI = {'--bracket', '--tp-pct', '--tp-quantities', '--order', '--order-ids', '--client-ids'}
 
 
 def normalize(args: list[str]) -> list[str]:
@@ -375,9 +375,10 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
 def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Features) -> None:
 
     def parse(**values: object) -> m.Request:
-        ids = values.get('order_ids')
-        if isinstance(ids, str):
-            values['order_ids'] = tuple(ids.split(' '))
+        for key in ('order_ids', 'client_ids'):
+            ids = values.get(key)
+            if isinstance(ids, str):
+                values[key] = tuple(ids.split(' '))
         if isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
             for key in ('tp_pct', 'tp_quantities', 'bracket'):
                 raw = values.get(key)
@@ -404,7 +405,9 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
                     name,
                     Parameter.KEYWORD_ONLY,
                     default=binding,
-                    annotation={'order_ids': str, 'order': list[str]}.get(name, field.annotation),
+                    annotation={'order_ids': str, 'client_ids': str, 'order': list[str]}.get(
+                        name, field.annotation
+                    ),
                 )
             )
             continue

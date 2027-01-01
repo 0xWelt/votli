@@ -50,11 +50,14 @@ class GetOrder(m.Symbol):
 
     @model_validator(mode='after')
     def reference(self) -> Self:
+        self.check_reference()
+        return self
+
+    def check_reference(self) -> None:
         if (self.order_id is None) == (self.client_id is None):
             raise ValueError('Specify exactly one native order reference')
         if self.order_id and int(self.order_id) >= 1 << 64:
             raise ValueError('Order ID exceeds uint64')
-        return self
 
     @property
     def oid(self) -> int | str:
