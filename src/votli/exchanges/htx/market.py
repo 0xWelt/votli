@@ -180,13 +180,18 @@ async def interest(symbol: str) -> Row:
 
 async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
     symbol = req.symbol
-    limit = req.limit if isinstance(req, m.GetFundingRateHistory) else None
     path = '/v5/market/funding_rate'
-    reply = (
-        await public(path, contract_code=symbol)
-        if limit is None
-        else await public(path + '_history', contract_code=symbol, limit=limit)
-    )
+    params: Row = {'contract_code': symbol}
+    if isinstance(req, m.GetFundingRateHistory):
+        path += '_history'
+        params['limit'] = req.limit
+        if window := req.window():
+            # HTX accepts milliseconds but truncates the lower filter to whole seconds.
+            start = (window[0] + 999) // 1000 * 1000
+            if start >= window[1]:
+                return []
+            params.update(start_time=start, end_time=window[1] - 1)
+    reply = await public(path, spot=False, **params)
     items = rows(reply.get('data'))
     if any(i.get('contract_code') != symbol for i in items):
         raise ValueError('Funding symbol mismatch')
@@ -195,7 +200,7 @@ async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
             i.get('funding_rate'),
             i.get('funding_time'),
             'funding_rate',
-            kind='latest' if limit is None else 'settled',
+            kind='latest' if isinstance(req, m.GetFundingRate) else 'settled',
         )
         for i in items
     ]

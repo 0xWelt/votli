@@ -5,7 +5,7 @@ description: Check HTX spot, USDT-M V5 futures, market data and Signature V2 fie
 
 # HTX REST
 
-[Contract K-lines](https://huobiapi.github.io/docs/usdt_swap/v1/en/) use second bounds and a two-year page span. Daily, weekly and monthly samples start at midnight UTC+8. The spot endpoint returned recent data even with these bounds.
+[Contract K-lines](https://huobiapi.github.io/docs/usdt_swap/v1/en/) use second bounds and a two-year page span. Daily, weekly and monthly samples start at midnight UTC+8. The spot endpoint returned recent data even with these bounds. The V5 funding history endpoint accepts milliseconds but truncates start times to seconds. Round the lower bound up to avoid repeating the previous settlement.
 
 Preserve Han characters in the native USDT swap code. Match both the base symbol and the complete contract_code, including the hyphen.
 

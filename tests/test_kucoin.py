@@ -563,3 +563,20 @@ def test_weekly_grid(api: Wire, capsys: pytest.CaptureFixture[str], *, cash: boo
     assert api.params()['endAt' if cash else 'to'] == [
         str(following // 1000 if cash else following - 1)
     ]
+
+
+def test_funding_period_before_slice(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    cmd = (
+        F
+        + f'market get-funding-rate-history --symbol {SYM} --start-time {MS} --end-time {MS + 40} --limit 1'
+    )
+    item = {'symbol': SYM, 'fundingRate': '0.001', 'timepoint': MS + 39}
+    api.reply(good(SPEC), good([item, item | {'timepoint': MS}]))
+    assert run(cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert api.params()['from'] == [str(MS)]
+    assert api.params()['to'] == [str(MS + 39)]
+    assert result['remainingWindows'] == [{'startMs': MS, 'endMs': MS + 39}]
+    for bad in [MS - 1, MS + 39, MS + 40]:
+        api.reply(good(SPEC), good([item, item | {'timepoint': bad}]))
+        assert run(cmd, '') == 1

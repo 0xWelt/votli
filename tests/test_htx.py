@@ -388,3 +388,20 @@ def test_no_spot_window(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(cmd, '') == 3
     assert json.loads(capsys.readouterr().out)['error']['capability'] == 'candle_window'
     assert not api.calls
+
+
+def test_v5_settlement_seconds(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    start = 1704067200000
+    cmd = P + f'market get-funding-rate-history --symbol {SYM} --start-time {start + 1}'
+    api.reply(
+        ok([SPEC]),
+        v5([{'contract_code': SYM, 'funding_rate': '0.01', 'funding_time': start + 1000}]),
+    )
+    assert run(cmd + f' --end-time {start + 1001}', '') == 0
+    assert api.params()['start_time'] == [str(start + 1000)]
+    assert api.params()['end_time'] == [str(start + 1000)]
+    assert json.loads(capsys.readouterr().out)['count'] == 1
+    api.reply(ok([SPEC]))
+    assert run(cmd + f' --end-time {start + 999}', '') == 0
+    assert json.loads(capsys.readouterr().out)['count'] == 0
+    assert len(api.calls) == 3
