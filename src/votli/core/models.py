@@ -92,6 +92,18 @@ class GetFundingRate(Symbol):
     pass
 
 
+class TimeBounds(Model):
+    start_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
+    end_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
+
+    def window(self) -> tuple[int, int] | None:
+        if self.start_time is None and self.end_time is None:
+            return None
+        if self.start_time is None or self.end_time is None or self.start_time >= self.end_time:
+            raise ValueError('Provide increasing start-time and end-time in milliseconds')
+        return self.start_time, self.end_time
+
+
 class GetFundingRateHistory(Symbol):
     limit: int = Field(default=20, ge=1)
 
@@ -104,7 +116,7 @@ class GetOrderBook(Symbol):
     limit: int = Field(default=5, ge=1)
 
 
-class GetCandles(Symbol):
+class GetCandles(Symbol, TimeBounds):
     interval: str = '1h'
     limit: int = Field(default=100, ge=1)
 
@@ -161,17 +173,7 @@ class Archive(Symbol):
     export_dir: str | None = None
 
 
-class WindowedArchive(Archive):
-    start_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
-    end_time: int | None = Field(default=None, ge=1_000_000_000_000, lt=10_000_000_000_000)
-
-    def window(self) -> tuple[int, int] | None:
-        if self.start_time is None and self.end_time is None:
-            return None
-        if self.start_time is None or self.end_time is None or self.start_time >= self.end_time:
-            raise ValueError('Provide increasing start-time and end-time in milliseconds')
-        return self.start_time, self.end_time
-
+class WindowedArchive(Archive, TimeBounds):
     def check_window(self, now: int, days: int, retention: int | None = None) -> None:
         if bounds := self.window():
             start, end = bounds

@@ -118,7 +118,7 @@ class KuCoinSpot(Spot):
         return {'lastPrice': text(data.get('price')), **fields(data, 'bestBid bestAsk time')}
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
-        return await market.candles(req.symbol, req.interval, req.limit, spot=True)
+        return await market.candles(req, spot=True)
 
     async def _book(self, req: m.GetOrderBook) -> Row:
         return await market.book(req, spot=True)

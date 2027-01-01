@@ -243,6 +243,7 @@ class OKXOptions(options.Options):
         native_margin=False,
         reduce_only=False,
         balance_asset=True,
+        candle_window=True,
         intervals=tuple(market.INTERVALS),
         candle_limit=300,
         depth=400,

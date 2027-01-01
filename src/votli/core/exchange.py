@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, ClassVar, Self, overload
 
 from votli.core import models as m
 from votli.core import transport
-from votli.core.capabilities import Features
+from votli.core.capabilities import Features, require_feature
 from votli.core.errors import InvalidRequestError, UnsupportedError
 from votli.core.events import capture
 
@@ -77,6 +77,11 @@ class Exchange(ABC):
         if isinstance(request, m.Write) and request.submit and request.check:
             raise InvalidRequestError('Choose --check or --submit')
         try:
+            if isinstance(request, m.GetCandles) and (span := request.window()):
+                require_feature(self.capabilities.candle_window, 'candle_window')
+                days = self.capabilities.candle_window_days
+                if days and span[1] - span[0] > days * 86_400_000:
+                    raise ValueError(f'Candle window exceeds {days} days')
             request = self._validate_request(request)
         except UnsupportedError:
             raise

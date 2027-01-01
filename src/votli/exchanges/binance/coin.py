@@ -36,6 +36,7 @@ from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active, expiry
 from votli.products.market.funding import entry
 from votli.products.market.interest import observation
+from votli.products.market.windows import inclusive
 from votli.products.receipts import Ack
 
 
@@ -135,11 +136,17 @@ async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
     return item.get('indexPrice' if index else 'markPrice'), item.get('time')
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     return base_turnover(
         arrays(
             await api.get(
-                api.CM_BARS, symbol=symbol, interval=market.INTERVALS[interval], limit=limit
+                api.CM_BARS,
+                None,
+                symbol=symbol,
+                interval=market.INTERVALS[interval],
+                limit=limit,
+                **inclusive(req, 'start_time', 'end_time'),
             ),
             quote_at=7,
         )
@@ -632,6 +639,7 @@ class BinanceInverse(Derivative):
     product = 'coin_perpetual'
     capabilities = native_contract(
         Binance.capabilities,
+        candle_window_days=200,
         inverse=True,
         multi_cancel=True,
         extra=INVERSE_MANAGEMENT,
@@ -720,6 +728,7 @@ class BinanceCoinFutures(BinanceInverse):
     product = 'coin_futures'
     capabilities = native_contract(
         Binance.capabilities,
+        candle_window_days=200,
         inverse=True,
         funding=False,
         extra=INVERSE_MANAGEMENT,

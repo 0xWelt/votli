@@ -14,6 +14,7 @@ from votli.products.market.expiry import calendar, expiry
 from votli.products.market.funding import entry
 from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
+from votli.products.market.windows import inclusive
 
 
 if TYPE_CHECKING:
@@ -278,9 +279,17 @@ INTERVALS = {
 }
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     return arrays(
-        await api.get(api.CANDLES, symbol=symbol, interval=INTERVALS[interval], limit=limit),
+        await api.get(
+            api.CANDLES,
+            None,
+            symbol=symbol,
+            interval=INTERVALS[interval],
+            limit=limit,
+            **inclusive(req, 'start_time', 'end_time'),
+        ),
         quote_at=7,
     )
 

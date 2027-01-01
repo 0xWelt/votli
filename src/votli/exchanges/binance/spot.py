@@ -14,6 +14,7 @@ from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import STATES, client_id
 from votli.products.market.candles import arrays
 from votli.products.market.catalog import CatalogExclusionError
+from votli.products.market.windows import inclusive
 from votli.products.receipts import Ack, order_id
 from votli.products.spot import models as s
 from votli.products.spot import records
@@ -56,6 +57,7 @@ class BinanceSpot(Spot):
         attached='market-or-limit',
         recent_trades_limit=1000,
         book_limit=5000,
+        candle_window=True,
         intervals=market.INTERVALS,
         limit=1000,
         fill_history=True,
@@ -139,9 +141,11 @@ class BinanceSpot(Spot):
         return arrays(
             await api.get(
                 api.SPOT_BARS,
+                None,
                 symbol=req.symbol,
                 interval=market.INTERVALS[req.interval],
                 limit=req.limit,
+                **inclusive(req, 'start_time', 'end_time'),
             ),
             quote_at=7,
         )

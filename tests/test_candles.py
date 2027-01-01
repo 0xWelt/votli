@@ -1,6 +1,10 @@
+import asyncio
 import json
 
 import pytest
+
+from votli import UnsupportedError, create_exchange
+from votli.core import models as m
 
 from tests.fixtures import bitget, bybit
 from tests.fixtures.public import SYMBOLS, public
@@ -83,3 +87,112 @@ def test_inconsistent_bars(bad: object, monkeypatch: pytest.MonkeyPatch) -> None
     api = public(monkeypatch, 'binance')
     api.reply(bad)
     assert run('--venue binance market get-candles --symbol BTCUSDT', '') == 1
+
+
+HOUR = 3_600_000
+END = START + 4 * HOUR
+BOUNDS = f' --start-time {START} --end-time {END}'
+
+
+@pytest.mark.parametrize(
+    ('venue', 'low', 'high', 'first'),
+    [
+        ('binance', 'startTime', 'endTime', 0),
+        ('bybit', 'start', 'end', 2),
+        ('okx', 'before', 'after', 2),
+    ],
+)
+def test_opposite_pages(
+    venue: str,
+    low: str,
+    high: str,
+    first: int,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    symbol = SYMBOLS[venue]
+    cmd = f'--venue {venue} market get-candles --symbol {symbol} --limit 2'
+    seen = []
+    window = BOUNDS
+    for offset in [first, 2 - first]:
+        api = public(monkeypatch, venue)
+        items = [raw(venue, START + (offset + i) * HOUR) for i in (1, 0)]
+        api.reply(
+            {
+                'binance': items,
+                'bybit': bybit.reply({'category': 'linear', 'symbol': symbol, 'list': items}),
+                'okx': {'code': '0', 'data': items},
+            }[venue]
+        )
+        assert run(cmd + window, '') == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result['count'] == 2
+        assert result['missingIntervals'] == 0
+        assert api.params()[low] == [str(result['startMs'] - int(venue == 'okx'))]
+        assert api.params()[high] == [str(result['endMs'] - int(venue != 'okx'))]
+        if venue == 'okx':
+            assert '/market/history-candles?' in api.calls[-1][1]
+            assert result['includesOpenCandle']
+        seen.extend(i['openTime'] for i in result['data'])
+        assert result['possiblyTruncated'] == (offset == first)
+        if offset == first:
+            (bounds,) = result['remainingWindows']
+            window = f' --start-time {bounds["startMs"]} --end-time {bounds["endMs"]}'
+        else:
+            assert not result['remainingWindows']
+    assert sorted(seen) == [START + i * HOUR for i in range(4)]
+
+
+def test_unconfirmed_and_gap(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('time.time_ns', lambda: (END - 1) * 1_000_000)
+    api = public(monkeypatch, 'binance')
+    api.reply([raw('binance', START), raw('binance', END - HOUR)])
+    assert run('--venue binance market get-candles --symbol BTCUSDT' + BOUNDS, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['missingIntervals'] == 2
+    assert result['includesOpenCandle']
+    assert [item['intervalElapsed'] for item in result['data']] == [True, False]
+    assert all(item['closed'] is None for item in result['data'])
+    assert not result['remainingWindows']
+
+
+@pytest.mark.parametrize('bad', [START - 1, END, START + 1, START])
+def test_invalid_opening(bad: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    api = public(monkeypatch, 'binance')
+    api.reply([raw('binance', START), raw('binance', bad)])
+    assert run('--venue binance market get-candles --symbol BTCUSDT' + BOUNDS, '') == 1
+
+
+@pytest.mark.parametrize(
+    'window',
+    [
+        f' --start-time {START}',
+        f' --end-time {END}',
+        f' --start-time {START} --end-time {START}',
+        f' --start-time {START // 1000} --end-time {END}',
+        f' --start-time {START} --end-time {START + 201 * 86400000}',
+    ],
+)
+def test_bad_period(window: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    api = public(monkeypatch, 'binance')
+    with pytest.raises(SystemExit) as err:
+        run(
+            '--venue binance --product coin_perpetual market get-candles --symbol BTCUSD_PERP'
+            + window,
+            '',
+        )
+    assert err.value.code == 2
+    assert not api.calls
+
+
+def test_recent_only_does_not_drop_python_bounds() -> None:
+    async def check() -> None:
+        async with create_exchange('kraken', product='spot') as ex:
+            assert not ex.capabilities.visible(m.GetCandles, 'start_time')
+            assert not ex.capabilities.describe()['candle_window']
+            with pytest.raises(UnsupportedError):
+                await ex.market.get_candles(symbol='XBTUSD', start_time=START, end_time=END)
+
+    asyncio.run(check())

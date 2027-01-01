@@ -1,9 +1,12 @@
 """Native candles only. Preserve the exchange's volume unit and explicit finality."""
 
 import re
+import time
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from votli.core.values import Row, epoch_ms, positive
+from votli.products.market import windows
 
 
 if TYPE_CHECKING:
@@ -47,12 +50,32 @@ def arrays(data: object, *, quote_at: int = 6, confirm: bool = False) -> list[Ro
 def series(req: m.GetCandles, data: list[Row]) -> Row:
     if len(data) > req.limit or len({v['openTime'] for v in data}) != len(data):
         raise ValueError('Too many or duplicate candles')
+    data.sort(key=lambda r: epoch_ms(r['openTime']))
+    details: Row = {}
+    if req.window():
+        width = (
+            int(req.interval[:-1])
+            * {'m': 60_000, 'h': 3_600_000, 'd': 86_400_000, 'w': 604_800_000}[req.interval[-1]]
+        )
+        times = [epoch_ms(i['openTime']) for i in data]
+        details = windows.page(req, times, limit=req.limit, width=width)
+        gaps = [b - a for a, b in pairwise(times)]
+        if any(gap % width for gap in gaps):
+            raise ValueError('Inconsistent native candle spacing')
+        now = time.time_ns() // 1_000_000
+        for item, stamp in zip(data, times, strict=True):
+            item['intervalElapsed'] = stamp + width <= now
+        details['includesOpenCandle'] = any(
+            not i['intervalElapsed'] or i['closed'] is False for i in data
+        )
+        details['missingIntervals'] = sum(gap // width - 1 for gap in gaps)
     return {
+        **details,
         'action': req.operation,
         'instId': req.symbol,
         'interval': req.interval,
         'quoteUnit': 'USDT',
-        'data': sorted(data, key=lambda r: str(r['openTime'])),
+        'data': data,
     }
 
 

@@ -152,6 +152,7 @@ def net(value: object) -> Decimal:
 
 
 class NativeLimits(TypedDict, total=False):
+    candle_window: bool
     order_client_input: bool
     order_history_window_days: int
     fill_history_window_days: int

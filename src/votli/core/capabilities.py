@@ -20,8 +20,14 @@ class Features(m.Model):
     operations: frozenset[type[m.Request]] = Field(default_factory=frozenset, exclude=True)
     public_reads: frozenset[type[m.Request]] | None = Field(default=None, exclude=True)
 
+    candle_window: bool = False
+    candle_window_days: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
+
     def describe(self) -> dict[str, object]:
-        return self.model_dump(mode='json')
+        result = self.model_dump(mode='json')
+        if not self.supports(m.GetCandles):
+            result.pop('candle_window', None)
+        return result
 
     def supports(self, model: type[m.Request]) -> bool:
         return model in self.operations
@@ -35,7 +41,9 @@ class Features(m.Model):
         self.require(model)
         return model.execution
 
-    def visible(self, model: type[m.Request], _field: str, /) -> bool:
+    def visible(self, model: type[m.Request], name: str, /) -> bool:
+        if model is m.GetCandles and name in ('start_time', 'end_time'):
+            return self.candle_window and self.supports(model)
         return self.supports(model)
 
     def public(self, module: str, model: type[m.Request] | None) -> bool:
@@ -89,7 +97,7 @@ class OrderFeatures(Features):
         return False
 
     def visible(self, model: type[m.Request], name: str) -> bool:
-        if not self.supports(model):
+        if not super().visible(model, name):
             return False
         if issubclass(model, m.ClientReference) and name == 'client_id':
             return self.order_client_input
