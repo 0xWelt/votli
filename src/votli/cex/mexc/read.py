@@ -94,6 +94,8 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
         return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
     if isinstance(req, (m.GetOpenAlgoOrders, m.GetAlgoOrder)):
         return await strategies(api, req)
+    if isinstance(req, (m.GetFillHistory, m.GetPositionHistory)):
+        return {'settle': settle} | await archive(api, req, settle)
     return await activity(api, req)
 
 
@@ -165,7 +167,7 @@ def position_record(item: Row) -> Row:
     return result
 
 
-async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory) -> Row:
+async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory, settle: str) -> Row:
     start, end = bounds(req, time_ns() // 1_000_000)
     if isinstance(req, m.GetPositionHistory):
         path, size, reference, stamp = POSITION_PATH, POSITION_PAGE, 'positionId', 'updateTime'
@@ -192,6 +194,7 @@ async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory) -> 
             key = order_id(str(entry.get(reference)))
             if (
                 entry.get('symbol') != req.symbol
+                or entry.get('settleCoin', settle) != settle
                 or key in records
                 or not start <= epoch_ms(entry.get(stamp)) <= end
             ):
@@ -250,8 +253,6 @@ async def activity(api: Client, req: m.ReadRequest) -> Row:
             'possiblyTruncated': len(found) > limit,
             'warning': 'Ordinary orders only. Check conditional orders separately.',
         }
-    if isinstance(req, (m.GetFillHistory, m.GetPositionHistory)):
-        return await archive(api, req)
     if isinstance(req, m.GetFills):
         limit = recent_limit(req.limit, 1000)
         raw = await api.read(FILL_PATH, symbol=req.symbol, page_num=1, page_size=limit)

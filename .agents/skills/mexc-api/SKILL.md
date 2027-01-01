@@ -34,3 +34,5 @@ Filter [spot orders](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/al
 Sign the encoded [spot batch](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/batch-orders) on one pair. Check each newClientOrderId against success and failure rows.
 
 [Symbol cancellation](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/cancel-all-open-orders-on-a-symbol) includes OCO. Supply one exact symbol and verify the post-cancellation open list.
+
+Preserve the contract code and settlement coin across [trade history](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-historical-order-deal-details) and closed positions. Fee currency is a separate field.

@@ -162,7 +162,9 @@ class USDCOrders(MEXCOrders):
 class MEXCUSDC(MEXC):
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
-    capabilities = native_contract(MEXC.capabilities)
+    capabilities = native_contract(
+        MEXC.capabilities, extra=(m.GetFillHistory, m.GetPositionHistory)
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:

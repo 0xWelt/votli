@@ -135,7 +135,7 @@ def numbered(reply: Row, page: int, size: int, expected: int | None) -> tuple[li
     return items, count
 
 
-async def fill_history(api: Client, req: m.GetFillHistory) -> Row:
+async def fill_history(api: Client, req: m.GetFillHistory, settle: str) -> Row:
     path = '/api/v1/fills'
     start, end = bounds(req, time.time_ns() // 1_000_000)
     data: list[Row] = []
@@ -159,7 +159,7 @@ async def fill_history(api: Client, req: m.GetFillHistory) -> Row:
                 trade in seen
                 or item.get('symbol') != req.symbol
                 or item.get('side') not in ('buy', 'sell')
-                or item.get('settleCurrency', 'USDT') != 'USDT'
+                or item.get('settleCurrency', settle) != settle
                 or not start <= epoch_ms(item.get('createdAt')) <= end
             ):
                 raise ValueError('Unexpected KuCoin fill')
@@ -197,11 +197,11 @@ def check_retention(req: m.GetPositionHistory) -> None:
             raise ValueError('KuCoin position history retains at most three months')
 
 
-def closed_position(item: Row, symbol: str, lo: int, hi: int) -> Row:
+def closed_position(item: Row, symbol: str, lo: int, hi: int, settle: str) -> Row:
     closed = epoch_ms(item.get('closeTime'))
     if (
         item.get('symbol') != symbol
-        or item.get('settleCurrency') != 'USDT'
+        or item.get('settleCurrency') != settle
         or not lo <= closed <= hi
         or epoch_ms(item.get('openTime')) > closed
     ):
@@ -219,7 +219,7 @@ def closed_position(item: Row, symbol: str, lo: int, hi: int) -> Row:
     return result
 
 
-async def position_history(api: Client, req: m.GetPositionHistory) -> Row:
+async def position_history(api: Client, req: m.GetPositionHistory, settle: str) -> Row:
     path = '/api/v1/history-positions'
     start, end = bounds(req, time.time_ns() // 1_000_000)
     width = 7 * 86_400_000
@@ -249,7 +249,7 @@ async def position_history(api: Client, req: m.GetPositionHistory) -> Row:
                 key = identifier(text(item.get('closeId')))
                 if key in data:
                     raise ValueError('Duplicate KuCoin close ID')
-                data[key] = closed_position(item, req.symbol, lo, hi)
+                data[key] = closed_position(item, req.symbol, lo, hi, settle)
             page += 1
     return {
         'source': path,
@@ -260,7 +260,7 @@ async def position_history(api: Client, req: m.GetPositionHistory) -> Row:
     }
 
 
-async def bills(api: Client, req: m.GetBills) -> Row:
+async def bills(api: Client, req: m.GetBills, settle: str) -> Row:
     path = '/api/v1/transaction-history'
     start, end = bounds(req, time.time_ns() // 1_000_000)
     day = 86_400_000
@@ -270,7 +270,7 @@ async def bills(api: Client, req: m.GetBills) -> Row:
     for hi in range(end, start - 1, -day):
         lo = max(start, hi - day + 1)
         params: Row = {
-            'currency': 'USDT',
+            'currency': settle,
             'startAt': lo,
             'endAt': hi,
             'forward': 'false',
@@ -296,7 +296,7 @@ async def bills(api: Client, req: m.GetBills) -> Row:
                     or offset < 0
                     or offset in seen
                     or (cursor is not None and offset >= cursor)
-                    or item.get('currency') != 'USDT'
+                    or item.get('currency') != settle
                     or not lo <= epoch_ms(item.get('time')) <= hi
                 ):
                     raise ValueError('Inconsistent KuCoin ledger entry')
@@ -327,23 +327,23 @@ async def bills(api: Client, req: m.GetBills) -> Row:
         'endMs': end + 1,
         'count': len(data),
         'data': sorted(data, key=lambda entry: epoch_ms(entry['time']), reverse=True),
-        'warning': '仅列出 USDT 流水中备注与合约代码完全相同的记录。备注不保证归属，不能据此计算完整盈亏。Pending 尚未结算。',
+        'warning': f'仅列出 {settle} 流水中备注与合约代码完全相同的记录。备注不保证归属，不能据此计算完整盈亏。Pending 尚未结算。',
     }
 
 
-async def archive(api: Client, req: m.Archive) -> Row:
+async def archive(api: Client, req: m.Archive, settle: str) -> Row:
     if isinstance(req, m.GetPositionHistory):
-        return await position_history(api, req)
+        return await position_history(api, req, settle)
     if isinstance(req, m.GetBills):
-        return await bills(api, req)
+        return await bills(api, req, settle)
     if isinstance(req, m.GetFillHistory):
-        return await fill_history(api, req)
+        return await fill_history(api, req, settle)
     raise UnsupportedError(req.operation)
 
 
 async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
     if isinstance(req, m.Archive):
-        return await archive(api, req)
+        return {'settle': settle} | await archive(api, req, settle)
     if isinstance(req, m.GetBalance):
         item = row(await api.get('/api/v1/account-overview', currency=settle))
         if item.get('currency') != settle:

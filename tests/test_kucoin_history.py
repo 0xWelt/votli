@@ -149,7 +149,7 @@ def test_unstable_archive(api: Wire, reply: object) -> None:
 
 @pytest.mark.parametrize(
     ('product', 'symbol'),
-    [('usdc_perpetual', 'XBTUSDCM'), ('coin_perpetual', 'XBTUSDM'), ('coin_futures', 'XBTMZ99')],
+    [('coin_perpetual', 'XBTUSDM'), ('coin_futures', 'XBTMZ99')],
 )
 def test_no_implicit_history(api: Wire, product: str, symbol: str) -> None:
     assert (
@@ -334,3 +334,44 @@ def test_position_calendar_month(monkeypatch: pytest.MonkeyPatch, api: Wire) -> 
     api.reply(page(pageSize=200))
     assert run(POSITIONS + f' --start-time {earliest} --end-time {earliest + 1000}', '') == 0
     assert api.params(0)['from'] == [str(earliest)]
+
+
+USDC = '--product usdc_perpetual --venue kucoin '
+
+
+def test_usdc_contract_pages(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    sym = 'XBTUSDCM'
+    identity = {'symbol': sym, 'settleCurrency': 'USDC'}
+    api.reply(
+        page(fill(7) | identity),
+        page(CLOSED | identity, pageSize=read.POSITION_PAGE),
+        ledger(BILL | {'currency': 'USDC', 'remark': sym}),
+        *(ledger() for _ in range(6)),
+    )
+    for command in ('trade get-fill-history', 'account get-position-history', 'account get-bills'):
+        assert run(USDC + command + ' --symbol ' + sym, '') == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report['settle'] == 'USDC'
+        assert report['quantityUnit'] == 'contract'
+        assert report['count'] == 1
+        if command.endswith('bills'):
+            assert report['symbolCoverageVerified'] is False
+            assert 'USDC' in report['warning']
+            assert api.params()['currency'] == ['USDC']
+        else:
+            assert report['data'][0]['settleCurrency'] == 'USDC'
+            assert api.params()['symbol'] == [sym]
+        if command.endswith('fill-history'):
+            assert report['data'][0]['feeCurrency'] == 'USDT'
+
+
+def test_wrong_usdc_settlement(api: Wire) -> None:
+    sym = 'XBTUSDCM'
+    api.reply(
+        page(fill(8) | {'symbol': sym, 'settleCurrency': 'USDT'}),
+        page(CLOSED | {'symbol': sym}, pageSize=read.POSITION_PAGE),
+        ledger(BILL | {'remark': sym}),
+    )
+    for command in ('trade get-fill-history', 'account get-position-history', 'account get-bills'):
+        assert run(USDC + command + ' --symbol ' + sym + ' --export-dir .', '') == 1
+    assert not list(Path('.').glob('vt-*.json'))
