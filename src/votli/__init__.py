@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from votli.cex.spot.base import Spot
 
 
-__version__ = '0.1.1'
+__version__ = '0.2.0'
 __all__ = [
     'CEX',
     'HTX',
