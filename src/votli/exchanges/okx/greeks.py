@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from votli.core.rest import one
+from votli.core.rest import one, signed_metric
 from votli.core.values import Row, epoch_ms
 from votli.exchanges.okx import client as api
 from votli.products.derivatives import options
@@ -36,11 +36,11 @@ async def summary(spec: dm.OptionInstrument) -> Row:
         or item.get('instFamily', series.family) != series.family
     ):
         raise ValueError('Unexpected option summary')
-    metrics = {key: options.metric(item.get(key)) for name in GREEKS for key in (name, name + 'BS')}
+    metrics = {key: signed_metric(item.get(key)) for name in GREEKS for key in (name, name + 'BS')}
     if not any(value is not None for value in metrics.values()):
         raise ValueError('Missing option sensitivities')
     for key in ('markVol', 'bidVol', 'askVol', 'volLv', 'fwdPx', 'lever'):
-        metrics[key] = options.metric(item.get(key))
+        metrics[key] = signed_metric(item.get(key))
     return {
         'scope': 'instrument',
         'source': api.OPTION_SUMMARY,

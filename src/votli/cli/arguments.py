@@ -104,6 +104,7 @@ HELP = {
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
     'check': '仅核验公开规格和行情',
+    'precheck': '明确请求交易所签名预检，不提交委托。与 --check 和 --submit 互斥',
     'asset': '选择账户资产，如 BTC',
     'unit': '原生数量单位，详见 vt capabilities',
     'side': 'buy 买入，sell 卖出',
@@ -156,6 +157,7 @@ def normalize(args: list[str]) -> list[str]:
                 '--cancel-on-pause',
                 '--submit',
                 '--check',
+                '--precheck',
                 '--ordinary-only',
                 '--help',
             }:

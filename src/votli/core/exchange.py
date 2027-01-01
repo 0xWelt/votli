@@ -74,8 +74,15 @@ class Exchange(ABC):
         self.capabilities.require(type(request))
         # model_copy and model_construct can bypass Pydantic field validation.
         request = type(request).model_validate(request)
-        if isinstance(request, m.Write) and request.submit and request.check:
-            raise InvalidRequestError('Choose --check or --submit')
+        if isinstance(request, m.Write):
+            if (
+                isinstance(request, m.Precheck)
+                and request.precheck
+                and (request.submit or request.check)
+            ):
+                raise InvalidRequestError('Use --precheck alone without --check or --submit')
+            if request.submit and request.check:
+                raise InvalidRequestError('Choose --check or --submit')
         try:
             if isinstance(request, m.GetFundingRateHistory) and request.window():
                 require_feature(self.capabilities.funding_history_window, 'funding_history_window')

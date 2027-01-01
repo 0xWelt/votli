@@ -40,6 +40,16 @@ def text(value: object) -> str:
     return value
 
 
+def signed_metric(value: object) -> str | None:
+    """Preserve signed measurements beyond the precision of an order price."""
+    if value is None or value == '':
+        return None
+    raw = text(value)
+    if not re.fullmatch(r'-?[0-9]{1,40}(?:[.][0-9]{1,64})?', raw):
+        raise ValueError('Invalid signed metric')
+    return raw
+
+
 def identifier(value: str) -> str:
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,36}', value):
         raise ValueError('Invalid order reference')

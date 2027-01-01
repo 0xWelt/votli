@@ -322,7 +322,23 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
 
         return discover(self._parse_instrument, request, await self._instruments())
 
+    @staticmethod
+    async def _precheck(_request: dm.PlaceOrder, /) -> Row:
+        raise UnsupportedError('order_precheck')
+
     async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, dm.PlaceOrder) and request.precheck:
+            require_terminal()
+            emit(
+                venue=self.name,
+                action=request.operation,
+                instId=request.symbol,
+                status='prechecked',
+                submitted=False,
+                precheckKind=self.capabilities.order_precheck,
+                **await self._precheck(request),
+            )
+            return 0
         if isinstance(request, m.GetInstrument):
             spec = await self._instrument(request.symbol)
             emit(**spec.model_dump(mode='json'))

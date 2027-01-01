@@ -234,7 +234,7 @@ class PlaceTriggerOrder(Single):
         )
 
 
-class PlaceOrder(Single, m.ClientReference, m.LimitPolicy, m.FixedProtection):
+class PlaceOrder(Single, m.Precheck, m.ClientReference, m.LimitPolicy, m.FixedProtection):
     protect_full_position: bool = False
     leverage: m.Amount | None = None
     reduce_only: bool = False

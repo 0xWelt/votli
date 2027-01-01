@@ -1,0 +1,209 @@
+"""OKX estimates are private and never enter a submission path."""
+
+import asyncio
+import json
+import sys
+from typing import TYPE_CHECKING
+
+import pytest
+
+from votli import OKX
+from votli.core.errors import InvalidRequestError
+
+from tests.fixtures import delivery, inverse
+from tests.fixtures.okx import page
+from tests.helpers import ID, LONG, PRODUCT, run
+from tests.rest_helpers import Wire
+
+
+if TYPE_CHECKING:
+    from votli.core.values import Row
+
+
+CONFIG = {'acctLv': '3', 'posMode': 'long_short_mode'}
+METRICS = {'imr': '5', 'imrChg': '2', 'mmr': '1', 'mmrChg': '-0.25'}
+DISTANCE = '-57693.044376796888536773622035980224609375'
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    client = Wire(monkeypatch, 'okx', 'openapi.okx.com')
+    client.login()
+    return client
+
+
+@pytest.mark.parametrize(
+    ('product', 'terms'),
+    [
+        ('usdt_perpetual', PRODUCT),
+        ('coin_perpetual', inverse.OK),
+        ('coin_futures', delivery.DATA[delivery.OKX]),
+    ],
+)
+def test_fixed_precheck(
+    api: Wire, capsys: pytest.CaptureFixture[str], product: str, terms: Row
+) -> None:
+    api.reply(
+        page(terms),
+        page(CONFIG),
+        page(METRICS | {'liqPxDiff': DISTANCE, 'posBal': '', 'junk': 'private'}),
+    )
+    cmd = f'--venue okx --product {product} trade place-order --symbol {terms["instId"]} --quantity 1 --unit contract --order-type limit --time-in-force ioc --price 100 --margin-mode cross --side buy --position-side long --tp 110 --sl 90 --tp-type mark --sl-limit 89'
+    assert run(cmd, '--precheck') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'prechecked'
+    assert result['submitted'] is False
+    assert result['precheckKind'] == 'margin_change'
+    assert result['quantityUnit'] == 'contract'
+    assert result['estimate']['mmrChg'] == '-0.25'
+    assert result['estimate']['liqPxDiff'] == DISTANCE
+    assert result['estimate']['posBal'] is None
+    assert 'private' not in str(result)
+    assert result['notEvaluated'] == ['stpMode']
+    assert result['protectionVerified'] is False
+    assert [m for m, *_ in api.calls] == ['GET', 'GET', 'POST']
+    assert api.calls[-1][1] == 'https://openapi.okx.com/api/v5/trade/order-precheck'
+    assert api.calls[-1][2]['OK-ACCESS-SIGN']
+    assert (
+        result['order']
+        == api.body()
+        == {
+            'instId': terms['instId'],
+            'ordType': 'ioc',
+            'side': 'buy',
+            'posSide': 'long',
+            'tdMode': 'cross',
+            'sz': '1',
+            'px': '100',
+            'attachAlgoOrds': [
+                {
+                    'tpTriggerPx': '110',
+                    'tpTriggerPxType': 'mark',
+                    'tpOrdPx': '-1',
+                    'slTriggerPx': '90',
+                    'slTriggerPxType': 'last',
+                    'slOrdPx': '89',
+                }
+            ],
+        }
+    )
+
+
+def test_modes_and_public_check(
+    api: Wire, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert run(LONG, '') == 0
+    assert not api.calls
+    api.reply(page(PRODUCT))
+    assert run(LONG, '--check') == 0
+    assert len(api.calls) == 1
+    assert 'OK-ACCESS-KEY' not in api.calls[0][2]
+    for flag in ('--submit', '--check'):
+        with pytest.raises(SystemExit) as error:
+            run(LONG, '--precheck ' + flag)
+        assert error.value.code == 2
+    assert run(LONG, '--precheck --client-id a1') == 3
+    assert (
+        run(
+            LONG.split('--order-type')[0] + '--order-type market --tp-pct 5 --trigger-type last',
+            '--precheck',
+        )
+        == 3
+    )
+    assert (
+        run(
+            '--venue gate trade place-order --symbol BTC_USDT --position-side long --side buy --order-type limit --quantity 1 --unit contract --price 100 --margin-mode cross',
+            '--precheck',
+        )
+        == 3
+    )
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    assert run(LONG, '--precheck') == 1
+    assert len(api.calls) == 1
+    assert 'prechecked' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('level', ['1', '2', '4', None])
+def test_account_gate(api: Wire, level: str | None) -> None:
+    api.reply(page(PRODUCT), page(CONFIG | {'acctLv': level}))
+    assert run(LONG, '--precheck') == 3
+    assert len(api.calls) == 2
+
+
+@pytest.mark.parametrize(
+    'reply',
+    [
+        page(),
+        page(METRICS, METRICS),
+        page(METRICS | {'imr': ''}),
+        page(METRICS | {'mmrChg': 'nan'}),
+        page(METRICS | {'ordId': '123'}),
+        page(METRICS | {'instId': 'another'}),
+        {'code': '51008', 'msg': 'private', 'data': [METRICS]},
+        TimeoutError(),
+    ],
+)
+def test_bad_estimate_is_never_replayed(
+    api: Wire, capsys: pytest.CaptureFixture[str], reply: object
+) -> None:
+    api.reply(page(PRODUCT), page(CONFIG), reply)
+    assert run(LONG, '--precheck') == 1
+    out = capsys.readouterr().out
+    assert 'private' not in out
+    assert 'prechecked' not in out
+    assert len(api.calls) == 3
+    assert api.calls[-1][1].endswith('/order-precheck')
+
+
+def test_portfolio_python(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    api.reply(page(PRODUCT), page({'acctLv': '4', 'posMode': 'net_mode'}), page(), page(METRICS))
+
+    async def invoke() -> None:
+        async with OKX() as ex:
+            with pytest.raises(InvalidRequestError):
+                await ex.trade.place_order(
+                    symbol=ID,
+                    side='buy',
+                    position_side='long',
+                    margin_mode='cross',
+                    order_type='market',
+                    quantity='1',
+                    precheck=True,
+                    submit=True,
+                )
+            result = await ex.trade.place_order(
+                symbol=ID,
+                side='buy',
+                position_side='long',
+                margin_mode='cross',
+                position_mode='one-way',
+                order_type='market',
+                quantity='1',
+                precheck=True,
+            )
+            assert result.final['status'] == 'prechecked'
+            assert result.final['accountLevel'] == '4'
+
+    asyncio.run(invoke())
+    assert api.body()['posSide'] == 'net'
+    assert len(api.calls) == 4
+
+
+@pytest.mark.parametrize('level', ['3', '4'])
+def test_net_close_never_drops_reduce_only(api: Wire, level: str) -> None:
+    api.reply(page(PRODUCT), page({'acctLv': level, 'posMode': 'net_mode'}))
+    if level == '3':
+        api.reply(
+            page({'instId': ID, 'mgnMode': 'cross', 'posSide': 'net', 'pos': '1'}),
+            page(),
+            page(METRICS),
+        )
+    cmd = f'trade place-order --symbol {ID} --position-mode one-way --position-side long --side sell --quantity 1 --unit contract --order-type market --margin-mode cross --reduce-only'
+    assert run(cmd, '--precheck') == (0 if level == '3' else 3)
+    if level == '3':
+        assert api.body()['reduceOnly'] is True
+    else:
+        assert len(api.calls) == 2
+    assert not api.queue
