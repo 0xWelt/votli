@@ -19,6 +19,8 @@ Use the trading address as `user`. Read the user’s add and cross rates from `u
 
 Use `historicalOrders` with the trading address. Its 2,000-order cap applies across products before filtering by native coin. Preserve open and trigger states. Use `userFillsByTime` for an explicit window. The native bounds are inclusive. Each response can stop at 500 blocks or 2,000 fills, with only 10,000 recent account fills retained. Keep the last timestamp in the next query. Never advance past a saturated millisecond.
 
+Use `grouping=na` for ordinary limit batches on one asset. Respect the native field order, price precision and nonce. A resting result can still require fill reconciliation. [Batch weights](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits) depend on length.
+
 For a spot or perpetual cancellation batch use either numeric order IDs or client IDs. Check each `orderStatus` before signing one action. The exchange can report a [single rejection for a whole batch](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/error-responses). A truncated success vector is ambiguous.
 
 For [orders and cancellations](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/exchange-endpoint), verify the exact MessagePack field order, mainnet [L1 signature](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/signing), [nonce](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/nonces-and-api-wallets), optional expiry and user role. The trading user can sign directly or use an existing delegated agent. Keep vault and subaccount mutations out of this flow. A native IOC limit is price-bounded. Never invent a market order by choosing a slippage limit.
