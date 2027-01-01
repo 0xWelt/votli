@@ -18,6 +18,7 @@ class Response:
 class Network:
     hosts: frozenset[str]
     account: str | None = None
+    min_interval: float = 0.05
 
 
 class Pool:
@@ -37,7 +38,7 @@ class Pool:
         async with self.gate:
             loop = asyncio.get_running_loop()
             await asyncio.sleep(max(0.0, self.next_start - loop.time()))
-            self.next_start = loop.time() + 0.05
+            self.next_start = loop.time() + self.network.min_interval
 
 
 _pool: ContextVar[Pool] = ContextVar('pool')

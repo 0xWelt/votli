@@ -26,3 +26,5 @@ When capabilities expose `publicRpc`, balance and allowance checks disclose the 
 Read the native time-in-force terms in the preview. Some immediate orders have no price bound. Confirm that exact risk and any self-trade cancellations. A delayed, unconfirmed or failed settlement requires reconciliation. Never change wallet mode or trading permissions.
 
 For a trading Safe, verify both the owner and funding address. Confirm external approvals before signing. A zero signed fee field does not establish zero execution fees. If there is no client ID lookup, compare the market order history and fills. Never guess between similar orders.
+
+Broker sessions can require authentication even for discovery. For an SSO bearer, only the owner supplies the existing session credential at login. Check access before any lookup. When each outcome has its own contract ID, use the selected ID as `--symbol`. Confirm the side and question. `market get-contract-rules` gives the source and expected times. `market get-trading-schedule` gives regular hours in exchange time. Neither proves a final outcome.

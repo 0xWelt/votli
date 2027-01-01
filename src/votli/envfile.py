@@ -79,6 +79,7 @@ FIELDS = {
     'kraken': ('api_key', 'secret_key'),
     'uniswap': ('api_key',),
     'opinion': ('api_key',),
+    'forecastex': ('ibkr_sso_bearer',),
     'limitless': ('token_id', 'secret_key'),
     'kalshi': ('api_key', 'secret_key'),
     'polymarket': ('api_key', 'secret_key', 'passphrase'),
