@@ -46,6 +46,7 @@ class Features(BaseFeatures):
     limit_order: bool = True
     cancel_on_pause: bool = True
     cancel_limit: int | None = None
+    batch_limit: int | None = None
     batch_limit_by_account: bool = True
 
 
@@ -81,6 +82,7 @@ class Account(Module):
 class Trade(Module):
     _registry = OPERATIONS
     place_order = Operation(trade.PlaceOrder)
+    place_batch_orders = Operation(batch.PlaceBatchOrders)
     amend_order = Operation(trade.AmendOrder)
     cancel_order = Operation(trade.CancelOrder)
     get_order = Operation(read.GetOrder)
@@ -109,6 +111,8 @@ class Kalshi(prediction.Prediction):
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, trade.CancelOrder) and req.order_ids:
             return await batch.prepare_cancel(req)
+        if isinstance(req, batch.PlaceBatchOrders):
+            return await batch.prepare(req)
         if isinstance(req, (trade.PlaceOrder, trade.AmendOrder, trade.CancelOrder)):
             return await trade.prepare(req)
         return await super()._prepare(req)
@@ -116,6 +120,8 @@ class Kalshi(prediction.Prediction):
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
         if isinstance(req, trade.CancelOrder) and req.order_ids:
             return await batch.cancel(req, plan)
+        if isinstance(req, batch.PlaceBatchOrders):
+            return await batch.place(req, plan)
         if isinstance(req, (trade.PlaceOrder, trade.AmendOrder, trade.CancelOrder)):
             return await trade.authorize(req, plan)
         return await super()._authorize(req, plan)
