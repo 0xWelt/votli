@@ -393,7 +393,20 @@ def test_htx_swap_reads(monkeypatch: pytest.MonkeyPatch) -> None:
         ht.ok([item]),
         ht.ok([item]),
         ht.ok({'orders': [item]}),
-        ht.ok({'orders': [item]}),
+        ht.ok(
+            {
+                'orders': [
+                    item
+                    | {
+                        'status': 2,
+                        'order_id_str': '12',
+                        'created_at': MS,
+                        'trigger_price': 23000,
+                        'tpsl_order_type': 'tp',
+                    }
+                ]
+            }
+        ),
         ht.v5([item]),
     )
     for cmd in (
