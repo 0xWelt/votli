@@ -59,3 +59,35 @@ async def order(api: Client, req: s.PlaceOrder, payload: Row) -> Row:
         'isMax': data['is_max'],
         'warnings': [w if w in WARNINGS else 'UNKNOWN' for w in warnings],
     }
+
+
+async def edit(api: Client, req: s.AmendOrder, current: Row, payload: Row) -> Row:
+    positive(current.get('limit_price'))
+    if type(current.get('post_only', False)) is not bool:
+        raise ValueError('Invalid maker policy')
+    path = 'orders/edit_preview'
+    data = success(*await api.post(path, payload))
+    if (
+        data.get('errors') != []
+        or data.get('errs')
+        or 'success' in data
+        or 'success_response' in data
+        or data.get('order_id', req.order_id) != req.order_id
+        or data.get('product_id', req.symbol) != req.symbol
+    ):
+        raise RejectedError('Coinbase edit preview failed')
+    values = amounts(data)
+    values['average_filled_price'] = signed_metric(data.get('average_filled_price'))
+    if values['base_size'] is not None and positive(values['base_size']) != positive(req.quantity):
+        raise ValueError('Inconsistent Coinbase edit preview size')
+    return {
+        'source': PATH + path,
+        'ordId': req.order_id,
+        'change': payload,
+        'quantityUnit': 'base',
+        'current': {
+            k: current.get(k)
+            for k in ('side', 'state', 'sz', 'accFillSz', 'limit_price', 'post_only')
+        },
+        'estimate': values,
+    }

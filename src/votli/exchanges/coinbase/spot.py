@@ -41,6 +41,7 @@ class CoinbaseSpot(Spot):
     capabilities = supported(
         permissions='portfolio',
         order_precheck='order_preview',
+        amend_precheck='edit_preview',
         order_client_input=True,
         buy_bracket=True,
         exits=('limit',),
@@ -244,6 +245,9 @@ class CoinbaseSpot(Spot):
 
     def amendment(self, req: s.AmendOrder, _current: Row | None) -> Row:
         return {'order_id': req.order_id, 'price': text(req.price), 'size': text(req.quantity)}
+
+    async def _amend_precheck(self, request: s.AmendOrder, current: Row) -> Row:
+        return await preview.edit(self.api, request, current, self.amendment(request, current))
 
     async def amend(self, req: s.AmendOrder, payload: Row) -> Ack:
         status, reply = await self.api.post('orders/edit', payload)

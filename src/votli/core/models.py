@@ -253,6 +253,7 @@ type OrderPrecheck = Literal['margin_change', 'margin_rates', 'order_preview']
 class Precheck(Model):
     """Explicit signed estimate. Never combined with public checks or live writes."""
 
+    precheck_feature: ClassVar[Literal['order_precheck', 'amend_precheck']] = 'order_precheck'
     precheck: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
