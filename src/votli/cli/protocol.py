@@ -3,8 +3,9 @@
 import json
 import sys
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Never
 
+from votli.core.errors import InvalidRequestError
 from votli.core.events import Exit, receipt_exit
 
 
@@ -19,6 +20,14 @@ MESSAGES = {
 }
 
 
+DEFAULT_VENUE = 'okx'
+LOCAL_ACTIONS = ('capabilities', 'status', 'login', 'logout', 'skill')
+
+
+def fail(message: str = '参数无效。') -> Never:
+    raise InvalidRequestError(message)
+
+
 def output(fields: dict[str, object]) -> None:
     sys.stdout.write(json.dumps(fields, ensure_ascii=False, allow_nan=False, indent=2) + '\n')
     sys.stdout.flush()
@@ -31,6 +40,7 @@ class Response:
     venue: str | None = None
     action: str | None = None
     product: str = 'usdt_perpetual'
+    write: bool = False
     submitting: bool = False
     capability: str | None = None
     events: list[Row] = field(default_factory=list)

@@ -158,6 +158,8 @@ def test_registration_must_match_native_identity(monkeypatch: pytest.MonkeyPatch
 def test_discovery_and_factory(capsys: pytest.CaptureFixture[str]) -> None:
     assert REGISTRY.venues == ALL_VENUES
     assert tuple(PRODUCTS) == installed.PRODUCT_NAMES
+    for product, group in PRODUCTS.items():
+        assert installed.venues_for(product) == tuple(group)
     for name in ALL_VENUES:
         assert installed.routes(name) == REGISTRY.routes(name)
         assert run(f'--venue {name} capabilities', '') == 0

@@ -104,6 +104,10 @@ def routes(name: str) -> tuple[str, ...]:
     return tuple(product for product in PRODUCT_NAMES if (name, product) in _TARGETS)
 
 
+def venues_for(product: str) -> tuple[str, ...]:
+    return tuple(name for name, key in _TARGETS if key == product)
+
+
 @cache
 def adapter_for(name: str, product: str) -> type[Exchange]:
     try:

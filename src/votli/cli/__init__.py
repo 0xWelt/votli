@@ -5,23 +5,18 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from votli import ALL_VENUES, PRODUCTS, REGISTRY, Exchange
-from votli.auth import profiles
-from votli.auth.terminal import hidden_input, require_terminal
-from votli.cli.arguments import arguments, fail
-from votli.cli.capabilities import DEFAULT_VENUE, capabilities
-from votli.cli.protocol import Response
-from votli.cli.skill import manage
-from votli.core import models as m
+from votli import ALL_VENUES, __version__
+from votli.cli.protocol import DEFAULT_VENUE, LOCAL_ACTIONS, Response, fail
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
 from votli.core.events import Exit, capture, emit
+from votli.registry import PRODUCT_NAMES, adapter_for, catalog, routes, venues_for
 
 
 if TYPE_CHECKING:
     from types import SimpleNamespace
 
-
-LOGIN_VENUES = tuple(name for name in ALL_VENUES if name in profiles.FIELDS)
+    from votli.core import models as m
+    from votli.core.exchange import Exchange
 
 
 def global_options(argv: list[str]) -> tuple[dict[str, str], list[str]]:
@@ -37,46 +32,73 @@ def global_options(argv: list[str]) -> tuple[dict[str, str], list[str]]:
     if '--product' in options and argv and argv[0] in ('login', 'logout', 'status', 'skill'):
         fail('Credentials and skills are not product-specific')
     if (
-        options.get('--product', 'usdt_perpetual') not in PRODUCTS
+        options.get('--product', 'usdt_perpetual') not in PRODUCT_NAMES
         or options.get('--venue', DEFAULT_VENUE) not in ALL_VENUES
     ):
         fail('Invalid venue or product')
     return options, argv
 
 
-def select(argv: list[str], response: Response) -> tuple[Exchange, list[str]]:
+def identify_operation(
+    name: str, product: str, argv: list[str], response: Response, *, available: bool
+) -> None:
+    if len(argv) < 2 or argv[0] not in ('market', 'account', 'trade'):
+        return
+    module, verb = argv[:2]
+    if '_' in verb or verb.startswith('-'):
+        return
+    operation = verb.replace('-', '_')
+    if available:
+        adapter = adapter_for(name, product)
+        model = adapter.operations.get(module, {}).get(operation)
+        if model is not None:
+            from votli.core.models import Write
+
+            response.action = operation
+            response.write = issubclass(model, Write)
+            if argv[2:] not in (['-h'], ['--help']):
+                adapter.capabilities.require(model)
+            return
+
+    # Only a missing binding needs the union to distinguish unsupported from misspelled.
+    if action := catalog().action(module, verb):
+        response.action = operation
+        response.write = action.write
+        if available:
+            raise UnsupportedError('Unavailable for the selected product', capability=operation)
+
+
+def select(argv: list[str], response: Response) -> tuple[str, str, list[str]]:
     options, argv = global_options(argv)
     name = options.get('--venue', DEFAULT_VENUE)
     product = options.get('--product', 'usdt_perpetual')
     explicit = '--venue' in options
     response.product = product
     response.venue = name
-    if argv and argv[0] in ('capabilities', 'status', 'login', 'logout', 'skill'):
+    if argv and argv[0] in LOCAL_ACTIONS:
         response.action = argv[0]
         if argv[0] == 'skill' or not explicit:
             response.venue = None
-    if len(argv) >= 2 and REGISTRY.action(argv[0], argv[1]):
-        response.action = argv[1].replace('-', '_')
-    adapter = PRODUCTS[product].get(name)
-    if adapter is None:
-        local_action = response.action in ('login', 'logout', 'status', 'skill') or argv in (
+
+    choices = routes(name)
+    available = product in choices
+    identify_operation(name, product, argv, response, available=available)
+    if not available:
+        metadata = response.action in LOCAL_ACTIONS or argv in (
             ['--version'],
             ['--skill-path'],
             ['-h'],
             ['--help'],
         )
-        metadata = local_action or response.action == 'capabilities'
         if metadata and '--product' not in options:
-            # Only local commands may use another registry for their parser.
-            product = next(key for key, venues in PRODUCTS.items() if name in venues)
-            adapter = PRODUCTS[product][name]
+            product = choices[0]
             if response.action == 'capabilities':
                 response.product = product
         elif metadata and not explicit:
-            adapter = next(iter(PRODUCTS[product].values()))
+            name = venues_for(product)[0]
         else:
             raise UnsupportedError('Unavailable product for this venue', capability='product')
-    return adapter(sink=response.record), argv
+    return name, product, argv
 
 
 def skill_path() -> Path:
@@ -89,60 +111,6 @@ def skill_path() -> Path:
     return directory
 
 
-def choose_venue(action: str) -> str:
-    sys.stderr.write(f'选择交易所 ({action})\n')
-    choices = {}
-    for index, name in enumerate(LOGIN_VENUES, 1):
-        label = {'okx': 'OKX', 'kucoin': 'KuCoin', 'mexc': 'MEXC', 'htx': 'HTX'}.get(
-            name, name.title()
-        )
-        sys.stderr.write(f'  {index}. {label}\n')
-        choices[str(index)] = name
-        choices[name] = name
-    sys.stderr.write('输入编号或名称，回车取消 > ')
-    sys.stderr.flush()
-    choice = input().strip().lower()
-    if not choice:
-        raise ValueError('已取消，未更改配置')
-    if choice not in choices:
-        fail('无效的交易所选择，未更改配置')
-    return choices[choice]
-
-
-def authentication(response: Response, action: str) -> int:
-    venue = response.venue
-    if venue is not None and venue not in LOGIN_VENUES:
-        raise UnsupportedError('No local credential profile', capability='credentials')
-    if action == 'status':
-        configured = profiles.configured()
-        if venue is None:
-            emit(
-                action=action,
-                venues={
-                    name: 'configured' if name in configured else 'not_configured'
-                    for name in LOGIN_VENUES
-                },
-                verified=False,
-            )
-            return 0
-        status = 'configured' if venue in configured else 'not_configured'
-    else:
-        require_terminal()
-        if venue is None:
-            venue = choose_venue(action)
-            response.venue = venue
-        if action == 'logout':
-            status = 'removed' if profiles.logout(venue) else 'not_configured'
-        else:
-            sys.stderr.write('将在 ~/.votli/config.toml 明文保存并更新所选交易所凭据（0600）。\n')
-            if venue == 'coinbase':
-                sys.stderr.write('使用 CDP 的 ECDSA 密钥，将 PEM 换行写作字面量 \\n。\n')
-            profiles.save(venue, lambda: profiles.prompt(venue, venue))
-            status = 'saved'
-    emit(action=action, venue=venue, status=status, verified=False)
-    return 0
-
-
 async def invoke(venue: Exchange, request: m.Request) -> int:
     async with venue:
         return (await venue.execute(request)).code
@@ -150,12 +118,16 @@ async def invoke(venue: Exchange, request: m.Request) -> int:
 
 def local(args: SimpleNamespace, response: Response) -> int:
     if args.action in ('login', 'logout', 'status'):
+        from votli.cli.credentials import authentication
+
         return authentication(response, args.action)
     if args.action == 'capabilities':
+        from votli.cli.capabilities import capabilities
+
         capabilities(response.venue, response.product)
-    elif args.action == 'skill_path':
-        sys.stdout.write(str(skill_path()) + '\n')
     elif args.action == 'skill':
+        from votli.cli.skill import manage
+
         installing = args.operation == 'install'
         destination, changed = manage(skill_path() if installing else None)
         status = 'installed' if installing else 'uninstalled'
@@ -172,29 +144,37 @@ def local(args: SimpleNamespace, response: Response) -> int:
 def main() -> int:
     response = Response()
     try:
-        venue, argv = select(sys.argv[1:], response)
-        args = arguments(venue, argv)
+        name, product, argv = select(sys.argv[1:], response)
+        if argv == ['--version']:
+            sys.stdout.write(f'Votli {__version__}\n')
+            raise SystemExit(0)
+        if argv == ['--skill-path']:
+            response.venue = None
+            response.action = 'skill_path'
+            sys.stdout.write(str(skill_path()) + '\n')
+            return 0
+
+        from votli.cli.arguments import arguments
+        from votli.core import models as m
+
+        args = arguments(name, product, argv)
         if isinstance(args, m.Request):
+            venue = adapter_for(name, product)(sink=response.record)
             response.action = args.operation
+            response.write = isinstance(args, m.Write)
             response.submitting = isinstance(args, m.Write) and args.submit
             code = asyncio.run(invoke(venue, args))
         else:
             response.action = f'skill.{args.operation}' if args.action == 'skill' else args.action
-            if args.action == 'skill_path':
-                response.venue = None
             with capture.set(response.record):
                 code = local(args, response)
-            if args.action == 'skill_path':
-                return code
     except InvalidRequestError as exc:
         raise SystemExit(response.finish(Exit.INVALID_ARGUMENTS, str(exc))) from None
     except UnsupportedError as exc:
-        action = REGISTRY.actions.get(response.action or '')
-        write = action is not None and action.write
         response.capability = exc.capability or response.action
         message = f'不支持：{exc}'
         response.result.update(
-            status='not_sent' if write else 'unsupported',
+            status='not_sent' if response.write else 'unsupported',
             supported=False,
             warning=message,
         )

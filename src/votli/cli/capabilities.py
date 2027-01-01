@@ -5,15 +5,13 @@ from typing import TYPE_CHECKING
 from pydantic.alias_generators import to_camel
 
 from votli import PRODUCTS, REGISTRY
+from votli.cli.protocol import DEFAULT_VENUE
 from votli.core.events import emit
 
 
 if TYPE_CHECKING:
     from votli.core.exchange import Exchange
     from votli.core.values import Row
-
-
-DEFAULT_VENUE = 'okx'
 
 
 def describe(adapter: type[Exchange]) -> Row:

@@ -306,7 +306,9 @@ def test_specific_amendment_flags(venue: str, operation: str, capability: str) -
     from votli.cli.arguments import arguments
 
     adapter = PERPETUAL_ADAPTERS[venue]()
-    request = arguments(adapter, ('trade ' + operation + ' --symbol BTCUSDT').split())
+    request = arguments(
+        adapter.name, adapter.product, ('trade ' + operation + ' --symbol BTCUSDT').split()
+    )
     assert isinstance(request, m.Request)
     with pytest.raises(UnsupportedError) as exc:
         asyncio.run(adapter.execute(request))
