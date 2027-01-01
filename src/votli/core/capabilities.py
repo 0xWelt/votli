@@ -20,11 +20,14 @@ class Features(m.Model):
     operations: frozenset[type[m.Request]] = Field(default_factory=frozenset, exclude=True)
     public_reads: frozenset[type[m.Request]] | None = Field(default=None, exclude=True)
 
+    funding_history_window: bool = Field(default=False, exclude=True)
     candle_window: bool = False
     candle_window_days: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
 
     def describe(self) -> dict[str, object]:
         result = self.model_dump(mode='json')
+        if self.supports(m.GetFundingRateHistory):
+            result['funding_history_window'] = self.funding_history_window
         if not self.supports(m.GetCandles):
             result.pop('candle_window', None)
         return result
@@ -42,8 +45,11 @@ class Features(m.Model):
         return model.execution
 
     def visible(self, model: type[m.Request], name: str, /) -> bool:
-        if model is m.GetCandles and name in ('start_time', 'end_time'):
-            return self.candle_window and self.supports(model)
+        if name in ('start_time', 'end_time'):
+            if model is m.GetCandles:
+                return self.candle_window and self.supports(model)
+            if model is m.GetFundingRateHistory:
+                return self.funding_history_window and self.supports(model)
         return self.supports(model)
 
     def public(self, module: str, model: type[m.Request] | None) -> bool:

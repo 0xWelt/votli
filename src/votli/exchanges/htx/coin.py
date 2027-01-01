@@ -128,7 +128,9 @@ async def interest(symbol: str) -> Row:
     )
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    limit = req.limit if isinstance(req, m.GetFundingRateHistory) else None
     if limit is None:
         latest = row((await public(SWAP + 'funding_rate', contract_code=symbol)).get('data'))
         data = scoped([latest], symbol)

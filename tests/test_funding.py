@@ -86,3 +86,76 @@ def test_sorted_history(
     assert [r['rate'] for r in json.loads(capsys.readouterr().out)['data']] == ['0.01', '0']
     assert run(cmd + ' --limit 101', '') == 3
     assert len(api.calls) == 2
+
+
+@pytest.mark.parametrize('venue', ['binance', 'bybit', 'okx'])
+def test_settlement_window(
+    venue: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    symbol = SYMBOLS[venue]
+    wire = public(monkeypatch, venue)
+    times = [MS + 5432, MS + 1]
+    common: list[dict[str, object]] = [
+        {'symbol': symbol, 'fundingRate': '0.001', 'fundingTime': t} for t in times
+    ]
+    wire.reply(
+        {
+            'okx': {
+                'code': '0',
+                'data': [
+                    i | {'instId': symbol, 'instType': 'SWAP', 'realizedRate': '-0.0123'}
+                    for i in common
+                ],
+            },
+            'binance': common,
+            'bybit': bybit.page(
+                *(i | {'fundingRateTimestamp': str(i['fundingTime'])} for i in common)
+            ),
+        }[venue]
+    )
+    cmd = f'--venue {venue} market get-funding-rate-history --symbol {symbol} --limit 2'
+    assert run(cmd + f' --start-time {MS} --end-time {MS + 7000}', '') == 0
+    params = wire.params()
+    if venue == 'okx':
+        assert params['before'] == [str(MS - 1)]
+        assert params['after'] == [str(MS + 7000)]
+    else:
+        assert params['startTime'] == [str(MS)]
+        assert params['endTime'] == [str(MS + 6999)]
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 2
+    assert result['possiblyTruncated']
+    assert [row['fundingTime'] for row in result['data']] == times[::-1]
+    assert result['data'][0]['rate'] == ('-0.0123' if venue == 'okx' else '0.001')
+    assert result['remainingWindows'] == [
+        {'startMs': MS, 'endMs': MS + 1},
+        {'startMs': MS + 5433, 'endMs': MS + 7000},
+    ]
+
+
+@pytest.mark.parametrize('times', [[MS - 1], [MS + 100], [MS, MS], [], [MS], [MS + 99]])
+def test_funding_edges(
+    times: list[int], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wire = public(monkeypatch, 'binance')
+    wire.reply([{'symbol': 'BTCUSDT', 'fundingRate': '0', 'fundingTime': t} for t in times])
+    ok = times in ([], [MS], [MS + 99])
+    cmd = f'--venue binance market get-funding-rate-history --symbol BTCUSDT --start-time {MS} --end-time {MS + 100}'
+    assert run(cmd, '') == (0 if ok else 1)
+    if ok:
+        assert not json.loads(capsys.readouterr().out)['possiblyTruncated']
+
+
+@pytest.mark.parametrize(
+    'args',
+    [
+        f'get-funding-rate --start-time {MS} --end-time {MS + 1}',
+        f'get-funding-rate-history --start-time {MS}',
+    ],
+)
+def test_no_silent_funding_fallback(args: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    wire = public(monkeypatch, 'bybit')
+    with pytest.raises(SystemExit) as error:
+        run(f'--venue bybit market {args} --symbol BTCUSDT', '')
+    assert error.value.code == 2
+    assert not wire.calls

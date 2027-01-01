@@ -444,6 +444,7 @@ class OKX(Derivative):
         ),
         position_history_kind='updates',
         candle_window=True,
+        funding_history_window=True,
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=400,
         max_size_scope='margin_mode',

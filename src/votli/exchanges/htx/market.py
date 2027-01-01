@@ -178,7 +178,9 @@ async def interest(symbol: str) -> Row:
     )
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    limit = req.limit if isinstance(req, m.GetFundingRateHistory) else None
     path = '/v5/market/funding_rate'
     reply = (
         await public(path, contract_code=symbol)

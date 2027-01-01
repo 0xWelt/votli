@@ -2,8 +2,8 @@
 
 import re
 import time
-from typing import TYPE_CHECKING
 
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.values import Row, number, positive
 from votli.exchanges.binance import client as api
@@ -15,10 +15,6 @@ from votli.products.market.funding import entry
 from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 from votli.products.market.windows import inclusive
-
-
-if TYPE_CHECKING:
-    from votli.core import models as m
 
 
 CATEGORIES = {
@@ -294,15 +290,25 @@ async def candles(req: m.GetCandles) -> list[Row]:
     )
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
-    if limit is None:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    if isinstance(req, m.GetFundingRate):
         i = api.row(await api.get(api.MARK, symbol=symbol), symbol)
         return [
             entry(
                 i.get('lastFundingRate'), i.get('nextFundingTime'), 'lastFundingRate', kind='latest'
             )
         ]
-    data = api.rows(await api.get(api.FUNDING, symbol=symbol, limit=limit), symbol)
+    data = api.rows(
+        await api.get(
+            api.FUNDING,
+            None,
+            symbol=symbol,
+            limit=req.limit,
+            **inclusive(req, 'start_time', 'end_time'),
+        ),
+        symbol,
+    )
     return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in data]
 
 

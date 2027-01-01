@@ -104,7 +104,7 @@ class TimeBounds(Model):
         return self.start_time, self.end_time
 
 
-class GetFundingRateHistory(Symbol):
+class GetFundingRateHistory(Symbol, TimeBounds):
     limit: int = Field(default=20, ge=1)
 
 

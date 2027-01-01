@@ -133,7 +133,9 @@ async def interest(symbol: str) -> Row:
     return observation(symbol, data['symbol'], data.get('openInterest'), None)
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    limit = req.limit if isinstance(req, m.GetFundingRateHistory) else None
     if limit is None:
         item = row(await public(f'/api/v1/funding-rate/{symbol}/current'))
         if not re.fullmatch(r'\.' + re.escape(symbol) + r'FPI\d+H', text(item.get('symbol'))):

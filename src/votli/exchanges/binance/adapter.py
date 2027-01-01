@@ -201,6 +201,7 @@ class Binance(Derivative):
             }
         ),
         candle_window=True,
+        funding_history_window=True,
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=1000,
         amend_batch_limit=5,

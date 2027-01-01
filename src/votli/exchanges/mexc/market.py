@@ -118,7 +118,9 @@ async def interest(symbol: str) -> Row:
     return observation(symbol, symbol, tick['openInterest'], tick['timestamp'])
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    limit = req.limit if isinstance(req, m.GetFundingRateHistory) else None
     if limit is None:
         item = row(await public(CONTRACT + 'funding_rate/' + symbol))
         if item.get('symbol') != symbol:

@@ -193,7 +193,9 @@ async def candles(req: m.GetCandles) -> list[Row]:
     ]
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    limit = req.limit if isinstance(req, m.GetFundingRateHistory) else None
     if limit is None:
         i = row(await get(Call(prefix(symbol) + 'contracts/' + quote_path(symbol, safe=''))))
         if i.get('name') != symbol:

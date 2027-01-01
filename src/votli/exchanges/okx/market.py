@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
+from votli.core import models as m
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.order import instrument_type
 from votli.products.market.book import snapshot
@@ -13,7 +14,6 @@ from votli.products.market.prints import report, trade
 
 
 if TYPE_CHECKING:
-    from votli.core import models as m
     from votli.core.values import Row
 
 
@@ -56,15 +56,20 @@ async def candles(req: m.GetCandles) -> list[Row]:
     return arrays(data.get('data'), quote_at=7, confirm=True)
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
-    if limit is None:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    if isinstance(req, m.GetFundingRate):
         item = api.one(await api.get(api.FUNDING, instId=symbol))
         data = [item]
     else:
-        data = await api.get(api.FUNDING_HISTORY, instId=symbol, limit=str(limit))
+        window = req.window()
+        bounds = {'before': str(window[0] - 1), 'after': str(window[1])} if window else {}
+        data = await api.get(
+            api.FUNDING_HISTORY, None, instId=symbol, limit=str(req.limit), **bounds
+        )
     if any(i.get('instId') != symbol or i.get('instType') != 'SWAP' for i in data):
         raise ValueError('Unexpected OKX funding contract')
-    if limit is None:
+    if isinstance(req, m.GetFundingRate):
         return [
             entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate', kind='current')
             for i in data

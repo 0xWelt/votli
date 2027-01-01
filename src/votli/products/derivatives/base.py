@@ -135,7 +135,7 @@ class Derivative(Exchange, BookReads):
         raise NotImplementedError
 
     @staticmethod
-    async def _funding(symbol: str, limit: int | None) -> list[Row]:
+    async def _funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
         raise NotImplementedError
 
     @staticmethod
@@ -238,8 +238,7 @@ class Derivative(Exchange, BookReads):
         if isinstance(request, m.GetOrderBook):
             return await self._book(request) | {'baseUnit': spec.base, 'quoteUnit': spec.quote}
         if isinstance(request, (m.GetFundingRate, m.GetFundingRateHistory)):
-            limit = request.limit if isinstance(request, m.GetFundingRateHistory) else None
-            return report(request, await self._funding(request.symbol, limit))
+            return report(request, await self._funding(request))
         if isinstance(request, m.GetCandles):
             return series(request, await self._candles(request)) | {
                 'quoteUnit': spec.quote,

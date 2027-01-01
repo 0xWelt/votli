@@ -96,6 +96,7 @@ class Bybit(Derivative):
         algo_client_lookup=True,
         position_history_kind='closed_pnl',
         candle_window=True,
+        funding_history_window=True,
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=200,
         # V5 accepts 20 batch rows but allows only 10 active conditionals per symbol.
