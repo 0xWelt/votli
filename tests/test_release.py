@@ -188,3 +188,47 @@ def test_incomplete_upload_never_creates_a_release(index: Mock, commands: Mock) 
     with pytest.raises(RuntimeError, match='not confirmed'):
         release.publish('finalize', COMMIT, VERSION)
     commands.assert_not_called()
+
+
+TAG_ROW = f'{COMMIT}\trefs/tags/{TAG}'
+RELEASE_INFO = json.dumps({'draft': False, 'prerelease': False, 'target_commitish': COMMIT})
+
+
+def test_eventual_visibility_after_creation(index: Mock, commands: Mock) -> None:
+    index.return_value = registry(*HASHES)
+    commands.side_effect = ['', '', 'created', TAG_ROW, '', '', RELEASE_INFO, TAG_ROW, RELEASE_INFO]
+    release.publish('finalize', COMMIT, VERSION)
+    assert sum(c.args[:3] == ('gh', 'release', 'create') for c in commands.call_args_list) == 1
+    assert commands.call_count == 9
+
+
+def test_lag_never_repeats_writes(index: Mock, commands: Mock) -> None:
+    index.return_value = registry(*HASHES)
+    with pytest.raises(RuntimeError, match='Could not confirm'):
+        release.publish('finalize', COMMIT, VERSION)
+    assert sum(c.args[:3] == ('gh', 'release', 'create') for c in commands.call_args_list) == 1
+    assert index.call_count == 1
+    assert not Path('pending').exists()
+
+
+def test_missing_tag_before_publish_is_a_conflict(index: Mock, commands: Mock) -> None:
+    commands.side_effect = ['', RELEASE_INFO]
+    with pytest.raises(RuntimeError, match='Conflicting'):
+        release.publish('check', COMMIT, VERSION)
+    index.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'reply',
+    [
+        [f'{BASE}\trefs/tags/{TAG}'],
+        ['', RELEASE_INFO.replace(COMMIT, BASE)],
+        [TAG_ROW, RELEASE_INFO.replace('false', 'true')],
+    ],
+)
+def test_lag_cannot_mask_conflicts(index: Mock, commands: Mock, reply: list[str]) -> None:
+    index.return_value = registry(*HASHES)
+    commands.side_effect = ['', '', 'created', *reply]
+    with pytest.raises(RuntimeError, match=r'Conflicting|does not point'):
+        release.publish('finalize', COMMIT, VERSION)
+    assert commands.call_count == 3 + len(reply)
