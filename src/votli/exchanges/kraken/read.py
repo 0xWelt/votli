@@ -27,6 +27,14 @@ STATES = {
 }
 
 
+def client_id(value: str) -> str:
+    if value and value.isascii() and value.isprintable() and len(value) <= 18:
+        return value
+    if re.fullmatch(r'[A-Fa-f0-9]{32}|[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}', value):
+        return value
+    raise ValueError('Expected a Kraken UUID or up to 18 printable ASCII characters')
+
+
 def txid(value: str) -> str:
     # CancelOrder also accepts a numeric group reference. Never pass one here.
     if not re.fullmatch(r'[A-Z0-9]{6}-[A-Z0-9]{5}-[A-Z0-9]{6}', value):

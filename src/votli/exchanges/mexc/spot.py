@@ -37,6 +37,7 @@ class MEXCSpot(Spot):
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)
     capabilities = supported(
+        order_client_input=True,
         fill_history=True,
         order_history=True,
         cancel_all_kinds=('all',),

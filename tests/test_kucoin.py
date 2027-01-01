@@ -513,3 +513,16 @@ def test_kucoin_oco_reconcile(api: Wire, capsys: pytest.CaptureFixture[str]) -> 
         )
         assert run(CANCEL_GROUP) == 1
     assert all(c[0] == 'GET' for c in api.calls)
+
+
+def test_cash_client_reference(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.kucoin.com'
+    api.login()
+    api.reply(good(SPOT), TimeoutError(), good(SO | {'clientOid': 'ref-01'}))
+    assert run(CASH + ' --client-id ref-01') == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['clOrdId'] == 'ref-01'
+    assert api.body()['clientOid'] == 'ref-01'
+    assert run(result['lookup'].removeprefix('vt '), '') == 0
+    assert '/client-order/ref-01' in api.calls[-1][1]
+    assert len(api.calls) == 3

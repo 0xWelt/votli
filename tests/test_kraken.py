@@ -5,6 +5,7 @@ import base64
 import hashlib
 import hmac
 import json
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -807,3 +808,27 @@ def test_changed_group_stops(api: Wire, capsys: pytest.CaptureFixture[str], repl
     assert 'get-open-orders' in outcome['lookup']
     assert len(outcome['events'][0]['current']['groupLookups']) == 2
     assert len(api.calls) == 3
+
+
+@pytest.mark.parametrize(
+    'ref', ['ref-01', 'A' * 32, '6d1b345e-2821-40e2-ad83-4ecb18a06876', "desk'one"]
+)
+def test_cash_client_reference(api: Wire, capsys: pytest.CaptureFixture[str], ref: str) -> None:
+    login()
+    api.reply(SPEC, TimeoutError(), SPEC, good({'open': {OID: ORDER | {'cl_ord_id': ref}}}))
+    assert run(BUY + ' --client-id ' + ref) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['clOrdId'] == ref
+    assert api.body()['cl_ord_id'] == ref
+    assert shlex.split(result['lookup'])[-1] == ref
+    assert run(' '.join(shlex.split(result['lookup'])[1:]), '') == 0
+    assert api.body()['cl_ord_id'] == ref
+    assert len(api.calls) == 4
+    verify(api)
+
+
+@pytest.mark.parametrize('value', ['G' * 19, 'G' * 32, 'a' * 35, '非ASCII'])
+def test_invalid_spot_reference(api: Wire, value: str) -> None:
+    with pytest.raises(SystemExit):
+        run(BUY + ' --client-id ' + value)
+    assert not api.calls

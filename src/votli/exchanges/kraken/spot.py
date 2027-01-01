@@ -46,8 +46,10 @@ class KrakenSpot(Spot):
     name = 'kraken'
     network_scope = NETWORK
     validate_id = staticmethod(read.txid)
+    validate_client = staticmethod(read.client_id)
     validate_algo_id = staticmethod(read.txid)
     capabilities = supported(
+        order_client_input=True,
         exits=('market', 'limit'),
         oco=True,
         algo_types=('oco', 'oto', 'bracket'),

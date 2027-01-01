@@ -103,7 +103,15 @@ async def history_page(
 class HTXSpot(Spot):
     name = 'htx'
     network_scope = SPOT_NETWORK
+
+    @staticmethod
+    def validate_client(value: str) -> str:
+        if not value or len(value) > 64 or not value.isprintable():
+            raise ValueError('Invalid HTX cash client ID')
+        return value
+
     capabilities = supported(
+        order_client_input=True,
         exits=('limit',),
         fill_history=True,
         order_history=True,

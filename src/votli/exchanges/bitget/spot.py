@@ -69,6 +69,7 @@ class BitgetSpot(Spot):
     batch_read_delay = 0.11
     _fees = staticmethod(fees)
     capabilities = supported(
+        order_client_input=True,
         exits=('market', 'limit'),
         algo_types=('plan',),
         algo_client=True,

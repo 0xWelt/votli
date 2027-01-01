@@ -643,3 +643,21 @@ def test_stop_limits_require_prices(api: Wire) -> None:
     assert run(EXIT + 'sell --bracket 110.01 90') == 1
     assert run(EXIT + 'sell --bracket 97 90') == 1
     assert len(api.calls) == 3
+
+
+def test_cash_client_reference(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ref = 'ref-01'
+    api.reply(
+        SPEC, TimeoutError(), {'orders': [ORDER | {'client_order_id': ref}], 'has_next': False}
+    )
+    assert run(BUY + ' --client-id ' + ref) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['clOrdId'] == ref
+    assert 'existing' in result['events'][0]['clientIdNotice']
+    assert api.body()['client_order_id'] == ref
+    assert run(result['lookup'].removeprefix('vt '), '') == 0
+    assert json.loads(capsys.readouterr().out)['data'][0]['clOrdId'] == ref
+    assert len(api.calls) == 3
+    verify(api, key)

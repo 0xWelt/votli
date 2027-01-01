@@ -43,6 +43,7 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
+        order_client_input=True,
         batch_protection=True,
         exits=('market', 'limit'),
         oco=True,

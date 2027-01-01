@@ -19,14 +19,14 @@ if TYPE_CHECKING:
     from unittest.mock import Mock
 
 
-@pytest.mark.parametrize('venue', ['binance', 'bybit'])
+@pytest.mark.parametrize('venue', ['binance', 'bybit', 'okx', 'gate', 'bitget'])
 @pytest.mark.parametrize('outcome', ['accepted', 'timeout', 'mismatch'])
 def test_spot_references(
     venue: str, outcome: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     api = Wire(monkeypatch, venue, fx.ORIGINS[venue])
     api.login()
-    ref = 'Trading_1-test'
+    ref = {'gate': 't-Trading_1-test', 'okx': 'Trading1'}.get(venue, 'Trading_1-test')
     cmd = fx.place(venue) + ' --client-id ' + ref
     api.reply(
         fx.product(venue),
@@ -40,7 +40,10 @@ def test_spot_references(
     if venue == 'binance':
         assert api.params()['newClientOrderId'] == [ref]
     else:
-        assert api.body()['orderLinkId'] == ref
+        key = {'bybit': 'orderLinkId', 'bitget': 'clientOid', 'okx': 'clOrdId', 'gate': 'text'}[
+            venue
+        ]
+        assert api.body()[key] == ref
     api.reply(fx.listing(venue, fx.record(venue, client=ref), detail=True))
     assert run(result['lookup'].removeprefix('vt '), '') == 0
     assert json.loads(capsys.readouterr().out)['data'][0]['clOrdId'] == ref
@@ -85,6 +88,9 @@ def test_identical_prefixes_keep_distinct_protection(capsys: pytest.CaptureFixtu
     [
         (LONG, 'a' * 33),
         (LONG, 'with-dash'),
+        (fx.place('okx'), 'a' * 33),
+        (fx.place('gate'), 't-' + 'b' * 29),
+        (fx.place('gate'), 'unprefixed'),
         (fx.place('binance'), 'b' * 37),
         (fx.place('bybit'), 'unsafe:format'),
     ],
