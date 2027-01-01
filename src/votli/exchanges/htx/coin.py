@@ -593,6 +593,7 @@ class HTXInverse(HTX):
         trailing_price_matches=('optimal_5', 'optimal_10', 'optimal_20'),
         trailing_activation_required=True,
         trailing_filter=True,
+        candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
         book_limit=100,
