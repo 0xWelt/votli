@@ -62,3 +62,5 @@ Use [tpslOrder](https://bybit-exchange.github.io/docs/v5/order/create-order) for
 In [batch placement](https://bybit-exchange.github.io/docs/v5/order/batch-place), specify each child execution type and any limit price on its parent. Check all row-level codes.
 
 For USDC [execution history](https://bybit-exchange.github.io/docs/v5/order/execution) and [closed PnL](https://bybit-exchange.github.io/docs/v5/position/close-pnl), scope the linear symbol exactly. Filter [transactions](https://bybit-exchange.github.io/docs/v5/account/transaction-log) by currency and category before reporting the symbol.
+
+[Order history](https://bybit-exchange.github.io/docs/v5/order/order-list) uses two status scopes. Preserve partial fills with the default query. Fetch Cancelled, Rejected and Deactivated separately within 24 hours, with a combined 10,000-order cap. A triggered StopOrder needs independent execution evidence.

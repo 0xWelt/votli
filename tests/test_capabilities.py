@@ -139,7 +139,7 @@ MISSING = {
         'amend_algo_order',
         'place_ladder',
     },
-    'bybit': {'get_order_history', 'get_algo_order_history', 'get_max_order_size', 'place_ladder'},
+    'bybit': {'get_max_order_size', 'place_ladder'},
 }
 
 

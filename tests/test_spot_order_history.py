@@ -143,10 +143,16 @@ def test_bybit_cash_cursor(
 ) -> None:
     api = private(monkeypatch, 'bybit')
     data = fx.record('bybit') | {'createdTime': str(START), 'note': 'sensitive'}
-    api.reply(bybit(data | {'isLeverage': '1'}, cursor='a%2Bb%3D'), bybit(data))
+    api.reply(
+        bybit(data | {'isLeverage': '1'}, cursor='a%2Bb%3D'),
+        bybit(data),
+        bybit(data | {'orderId': '456', 'orderStatus': 'Cancelled', 'createdTime': str(END - 1)}),
+    )
     assert run(command('bybit'), '') == 0
     report = json.loads(capsys.readouterr().out)
-    assert report['excluded'] == report['count'] == 1
+    assert report['excluded'] == 1
+    assert report['count'] == 2
+    assert report['data'][0]['state'] == 'canceled'
     assert report['windowField'] == 'createdTime'
     assert 'sensitive' not in str(report)
     assert api.params(1)['cursor'] == ['a+b=']

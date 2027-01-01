@@ -69,6 +69,8 @@ class Bybit(Derivative):
                 m.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
+                m.GetOrderHistory,
+                m.GetAlgoOrderHistory,
                 m.PlaceOrder,
                 m.ClosePosition,
                 m.PlaceTrailingStop,
@@ -170,7 +172,10 @@ class Bybit(Derivative):
                 if isinstance(args, m.GetBalance) and args.asset
                 else cls.quote_currency,
             )
-        emit(venue='bybit', action=args.action, instId=getattr(args, 'symbol', None), **result)
+        emit(
+            venue='bybit',
+            **({'action': args.action, 'instId': getattr(args, 'symbol', None)} | result),
+        )
         return 0
 
     @staticmethod
@@ -196,7 +201,14 @@ class BybitUSDC(Bybit):
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
     capabilities = native_contract(
-        Bybit.capabilities, extra=(m.GetFillHistory, m.GetBills, m.GetPositionHistory)
+        Bybit.capabilities,
+        extra=(
+            m.GetFillHistory,
+            m.GetBills,
+            m.GetPositionHistory,
+            m.GetOrderHistory,
+            m.GetAlgoOrderHistory,
+        ),
     )
 
     @staticmethod
