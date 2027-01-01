@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from tests.fixtures import binance, delivery
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -69,3 +70,72 @@ def test_restrictions(api: Wire, product: str) -> None:
     for value in ['true', 0, None]:
         api.reply({'dualSidePosition': value})
         assert run(cmd + 'get-position-mode', '') == 1
+
+
+CONTRACTS = {
+    'usdc_perpetual': binance.product('BTCUSDC', quoteAsset='USDC', marginAsset='USDC'),
+    'usdt_futures': delivery.DATA[delivery.BINANCE_USDT],
+}
+
+
+def margin_cmd(product: str) -> str:
+    return prefix(product) + 'get-margin-mode --symbol ' + str(CONTRACTS[product]['symbol'])
+
+
+@pytest.mark.parametrize('product', LINEAR)
+@pytest.mark.parametrize(('native', 'value'), [('CROSSED', 'cross'), ('ISOLATED', 'isolated')])
+def test_symbol_margin(
+    api: Wire, product: str, capsys: pytest.CaptureFixture[str], native: str, value: str
+) -> None:
+    spec = CONTRACTS[product]
+    symbol = spec['symbol']
+    api.reply(
+        {'symbols': [spec]},
+        [{'symbol': symbol, 'marginType': native, 'leverage': 15, 'private': 'not-shared'}],
+    )
+    assert run(margin_cmd(product), '') == 0
+    raw = capsys.readouterr().out
+    assert 'not-shared' not in raw
+    result = json.loads(raw)
+    assert result['scope'] == 'symbol'
+    assert result['symbol'] == symbol
+    assert result['product'] == product
+    assert result['data'] == [
+        {'marginMode': value, 'source': '/fapi/v1/symbolConfig', 'settle': spec['marginAsset']}
+    ]
+    public, signed = api.calls
+    assert '/fapi/v1/exchangeInfo' in public[1]
+    assert 'X-MBX-APIKEY' not in public[2]
+    assert '/fapi/v1/symbolConfig?' in signed[1]
+    assert signed[2]['X-MBX-APIKEY']
+    assert api.params()['symbol'] == [symbol]
+    assert 'pair' not in api.params()
+
+
+@pytest.mark.parametrize('product', LINEAR)
+def test_invalid_margin(api: Wire, product: str) -> None:
+    spec = CONTRACTS[product]
+    item = {'symbol': spec['symbol'], 'marginType': 'CROSSED'}
+    for invalid in (
+        [],
+        [item, item],
+        [item | {'symbol': 'BTCUSDT'}],
+        [item | {'marginAsset': 'OTHER'}],
+    ):
+        api.reply({'symbols': [spec]}, invalid)
+        assert run(margin_cmd(product), '') == 1
+    api.reply({'symbols': [spec]}, [item | {'marginType': ''}])
+    assert run(margin_cmd(product), '') == 3
+    assert not api.queue
+
+
+def test_margin_no_writes(api: Wire, product: str) -> None:
+    if product in LINEAR:
+        cmd = (
+            margin_cmd(product).replace('get-margin-mode', 'set-margin-mode')
+            + ' --margin-mode cross'
+        )
+    else:
+        cmd = prefix(product) + 'get-margin-mode --symbol BTCUSD_PERP'
+    assert run(cmd, '') == 3
+    assert not api.calls
