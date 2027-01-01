@@ -2,6 +2,8 @@
   <img src="logo.jpg" alt="" width="64" height="64" valign="middle" /> Votli
 </h1>
 
+<p align="center"><strong>为 AI Agent 打造的交易框架。</strong></p>
+
 <p align="center">
   <a href="https://github.com/0xWelt/votli/stargazers"><img src="https://img.shields.io/github/stars/0xWelt/votli?style=flat" alt="GitHub Stars" /></a>
   <a href="https://github.com/0xWelt/votli/actions/workflows/lint.yml"><img src="https://github.com/0xWelt/votli/actions/workflows/lint.yml/badge.svg?branch=main" alt="Lint" /></a>
@@ -14,6 +16,8 @@
 
 ## 支持的交易所
 
+### 中心化交易所（CEX）
+
 <p>
   <a href="https://www.okx.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.okx.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> OKX</kbd></a> &nbsp;
   <a href="https://www.binance.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.binance.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Binance</kbd></a> &nbsp;
@@ -24,13 +28,24 @@
   <a href="https://www.kucoin.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kucoin.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> KuCoin</kbd></a> &nbsp;
   <a href="https://www.htx.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.htx.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> HTX</kbd></a> &nbsp;
   <a href="https://www.coinbase.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.coinbase.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Coinbase</kbd></a> &nbsp;
-  <a href="https://www.kraken.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kraken.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Kraken</kbd></a> &nbsp;
+  <a href="https://www.kraken.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kraken.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Kraken</kbd></a>
+</p>
+
+### 去中心化交易所（DEX）
+
+<p>
   <a href="https://hyperliquid.xyz/"><kbd><img src="https://www.google.com/s2/favicons?domain=hyperliquid.xyz&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Hyperliquid</kbd></a> &nbsp;
   <a href="https://www.asterdex.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.asterdex.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Aster</kbd></a> &nbsp;
   <a href="https://dydx.trade/"><kbd><img src="https://www.google.com/s2/favicons?domain=dydx.trade&amp;sz=64" alt="" width="16" height="16" valign="middle" /> dYdX</kbd></a> &nbsp;
-  <a href="https://app.uniswap.org/"><kbd><img src="https://www.google.com/s2/favicons?domain=app.uniswap.org&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Uniswap</kbd></a> &nbsp;
+  <a href="https://app.uniswap.org/"><kbd><img src="https://www.google.com/s2/favicons?domain=app.uniswap.org&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Uniswap</kbd></a>
+</p>
+
+### 预测市场
+
+<p>
   <a href="https://polymarket.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=polymarket.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Polymarket</kbd></a> &nbsp;
   <a href="https://kalshi.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=kalshi.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Kalshi</kbd></a> &nbsp;
+  <a href="https://hyperliquid.gitbook.io/hyperliquid-docs/hyperliquid-improvement-proposals-hips/hip-4-outcome-markets"><kbd><img src="https://www.google.com/s2/favicons?domain=hyperliquid.xyz&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Hyperliquid Outcomes</kbd></a> &nbsp;
   <a href="https://limitless.exchange/"><kbd><img src="https://www.google.com/s2/favicons?domain=limitless.exchange&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Limitless</kbd></a> &nbsp;
   <a href="https://opinion.trade/"><kbd><img src="https://www.google.com/s2/favicons?domain=opinion.trade&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Opinion</kbd></a> &nbsp;
   <a href="https://forecastex.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=forecastex.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> ForecastEx</kbd></a>
