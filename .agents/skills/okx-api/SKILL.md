@@ -65,3 +65,5 @@ For [spot batches](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post
 Use `instType=FUTURES` for inverse delivery, including archives, trigger references and amendments. Keep the underlying family, settlement asset and expiry consistent. Use the exact dated instrument when checking generated orders. [OKX trade API](https://www.okx.com/docs-v5/en/#order-book-trading-trade).
 
 [Option history](https://www.okx.com/docs-v5/en/#order-book-trading-trade-get-order-history-last-7-days) requires the full series. Preserve the original price basis (`px`, `pxUsd`, or `pxVol`) alongside the premium. The position archive reports updates and may include several rows for a single position.
+
+[Option batches](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) use one exact series with separate client IDs. Validate each premium against its own tick band. Batch cancellation checks each native order ID against the same option before sending.

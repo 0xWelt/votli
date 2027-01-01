@@ -319,7 +319,7 @@ class GateOptions(options.Options):
         unit=m.QuantityUnit.CONTRACT,
         client_lookup=False,
         extra=(m.GetPermissions, m.GetOrderHistory, m.GetFillHistory),
-        position_history='position_close',
+        position_history_kind='position_close',
         market_order=True,
         intervals=tuple(INTERVALS),
         candle_limit=1000,
