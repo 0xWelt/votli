@@ -3,10 +3,10 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.aster import client, market, read
+from votli.dex.aster import client, market, read, trade
 from votli.dex.aster.auth import Auth
 from votli.exchange import Module, Operation, Registry
-from votli.native import Native
+from votli.native import Native, Send
 from votli.transport import Network
 
 
@@ -25,11 +25,25 @@ class Features(m.Features):
     nonce_unit: str = 'microsecond'
     account_scope: str = 'user_and_signer'
     order_client_lookup: bool = True
+    unit_required_for_quantity: bool = True
+    market_order: bool = True
+    limit_order: bool = True
+    market_buy_units: tuple[str, ...] = ('base',)
+    market_sell_units: tuple[str, ...] = ('base',)
+    time_in_force: tuple[str, ...] = ('gtc', 'ioc', 'gtx', 'hidden')
+    position_sides: tuple[str, ...] = ('long', 'short', 'both')
+    reduce_only_one_way: bool = True
+
     native_unit: str = 'base'
     book_depths: tuple[int, ...] = market.DEPTHS
     candle_intervals: tuple[str, ...] = market.INTERVALS
     candle_limit: int = 1500
     recent_trades_limit: int = 1000
+
+    def visible(self, model: type[m.Request], field: str) -> bool:
+        if not self.position_sides and field in ('position_side', 'reduce_only'):
+            return False
+        return super().visible(model, field)
 
 
 class Market(Module['Aster']):
@@ -63,6 +77,8 @@ class Trade(Module):
     get_order = Operation(read.GetOrder)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
+    place_order = Operation(trade.PlaceOrder)
+    cancel_order = Operation(trade.CancelOrder)
 
 
 CASH = frozenset(
@@ -77,6 +93,8 @@ CASH = frozenset(
         read.GetOrder,
         read.GetOpenOrders,
         read.GetFills,
+        trade.PlaceOrder,
+        trade.CancelOrder,
     }
 )
 PERP = CASH | {
@@ -110,6 +128,16 @@ class Aster(Native):
     def network(cls) -> Network:
         return Network(frozenset({client.host(cash=cls.product == 'spot')}))
 
+    async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
+            return await trade.prepare(req, cash=self.cash)
+        return await super()._prepare(req)
+
+    async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
+            return trade.authorize(req, plan, cash=self.cash)
+        return await super()._authorize(req, plan)
+
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, Auth):
             return await read.read(req, cash=self.cash)
@@ -137,4 +165,9 @@ class Aster(Native):
 
 class AsterSpot(Aster):
     product = 'spot'
-    capabilities = Features(operations=CASH)
+    capabilities = Features(
+        operations=CASH,
+        position_sides=(),
+        reduce_only_one_way=False,
+        market_buy_units=('base', 'quote'),
+    )

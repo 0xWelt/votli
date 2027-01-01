@@ -40,3 +40,5 @@ Each change needs explicit approval. Check open quantities and fills immediately
 | `trade close-position` | Confirm a whole-position market exit, side, modes and `closePositionMethod`. Omit size, unit and protection. Never substitute a full exit for a partial one. |
 
 Verify each order, fills, remaining exposure and active protection. `scopeEmpty` and `positionFlat` describe observations only. Neither establishes what happened to a particular order.
+
+For `external_eip712`, the owner checks the displayed production endpoint, signer and exact typed message. Keep the trading user distinct from the authorized signer, preserve nonce units, and never reuse a signature across reads or writes. Use `positionSides` and the market unit lists from discovery. Verify a returned client ID and reconcile by the original ID after a timeout.
