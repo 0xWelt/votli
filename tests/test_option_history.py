@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from votli.cex.binance import option_history as ehistory
+from votli.cex.gate import dated_history as ghistory
 
 from tests import test_bybit as by
 from tests import test_options as o
@@ -303,3 +304,92 @@ def test_option_history_mismatch(eapi: Wire, change: dict[str, object]) -> None:
     eapi.reply([BN_ORDER | change])
     assert run(BN_CMD + 'trade get-order-history --symbol ' + o.BN + ' --export-dir .', '') == 1
     assert not list(Path.cwd().glob('vt-*.json'))
+
+
+TIME = MS // 1000 - 2
+GA_ORDER = {
+    'id': 123,
+    'contract': o.GA,
+    'status': 'finished',
+    'create_time': TIME - 3,
+    'finish_time': TIME,
+    'size': 2,
+    'price': '5500',
+}
+GA_FILL = {
+    'id': 32,
+    'order_id': 123,
+    'contract': o.GA,
+    'size': 2,
+    'price': '5499',
+    'underlying_price': '52900',
+    'role': 'maker',
+    'create_time': TIME,
+}
+GA_CLOSED = {'time': TIME, 'contract': o.GA, 'side': 'long', 'pnl': '209', 'settle_size': '2'}
+
+
+@pytest.fixture
+def gate(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api = Wire(monkeypatch, 'gate', o.HOSTS['gate'])
+    api.login()
+    monkeypatch.setattr(ghistory.order_history, 'recent', lambda: (MS - 604800000, MS))
+    monkeypatch.setattr(ghistory, 'sleep', AsyncMock())
+    monkeypatch.setattr(ghistory, 'LIMIT', 2)
+    return api
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'path', 'entry'),
+    [
+        ('trade get-order-history', 'orders', GA_ORDER),
+        ('trade get-fill-history', 'my_trades', GA_FILL),
+        ('account get-position-history', 'position_close', GA_CLOSED),
+    ],
+)
+def test_gate_history(
+    gate: Wire, cmd: str, path: str, entry: dict[str, object], capsys: pytest.CaptureFixture[str]
+) -> None:
+    gate.reply([entry | {'private': 'omit'}])
+    assert run(o.prefix('gate') + cmd + ' --symbol ' + o.GA, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['source'] == '/api/v4/options/' + path
+    assert gate.calls[0][1].split('?')[0].endswith(result['source'])
+    assert result['count'] == 1
+    assert result['strikeCurrency'] == 'USDT'
+    assert 'omit' not in str(result)
+    assert gate.params()['underlying'] == ['BTC_USDT']
+    assert gate.params()['contract'] == [o.GA]
+    if entry == GA_CLOSED:
+        assert result['historyKind'] == 'position_close'
+        assert 'limit' not in gate.params()
+        assert result['data'][0]['settle_size'] == '2'
+    else:
+        assert int(gate.params()['from'][0]) == (MS - 604800000) // 1000
+        assert int(gate.params()['to'][0]) == (MS - 1) // 1000
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {'contract': o.GA[:-1] + 'P'},
+        {'underlying': 'ETH_USDT'},
+        {'settle': 'BTC'},
+        {'id': -1},
+        {'status': 'open'},
+    ],
+)
+def test_gate_scope(gate: Wire, bad: dict[str, object]) -> None:
+    gate.reply([GA_ORDER | bad])
+    assert run(o.prefix('gate') + 'trade get-order-history --symbol ' + o.GA, '') == 1
+
+
+def test_gate_option_pages(gate: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    head = [GA_FILL, GA_FILL | {'id': 33}]
+    gate.reply(head, [], head)
+    assert run(o.prefix('gate') + 'trade get-fill-history --symbol ' + o.GA, '') == 0
+    assert json.loads(capsys.readouterr().out)['count'] == 2
+    assert gate.params(1)['offset'] == ['2']
+    assert not gate.queue
+    assert run(o.prefix('gate') + 'account get-bills --symbol ' + o.GA, '') == 3
+    assert len(gate.calls) == 3

@@ -13,6 +13,7 @@ ORIGIN = 'https://api.gateio.ws'
 PREFIX = '/api/v4/futures/usdt/'
 BTC_PREFIX = '/api/v4/futures/btc/'
 DELIVERY = '/api/v4/delivery/usdt/'
+OPTIONS = '/api/v4/options/'
 DECIMAL = {'X-Gate-Size-Decimal': '1'}
 
 
@@ -46,6 +47,12 @@ class Client:
 
     async def get(self, path: str, **query: object) -> object:
         return await get(Call(self.prefix + path, query), self)
+
+
+class OptionClient(Client):
+    def __init__(self) -> None:
+        super().__init__()
+        self.prefix = OPTIONS
 
 
 async def get(call: Call, client: Client | None = None) -> object:

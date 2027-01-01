@@ -9,8 +9,9 @@ from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.fees import rate
-from votli.cex.gate import read, trade
-from votli.cex.gate.client import ORIGIN, Client, client_id, get
+from votli.cex.gate import dated_history, read, trade
+from votli.cex.gate.client import OPTIONS as PREFIX
+from votli.cex.gate.client import ORIGIN, OptionClient, client_id, get
 from votli.cex.interest import observation
 from votli.cex.orders import Ack
 from votli.cex.prints import report
@@ -19,7 +20,6 @@ from votli.cex.rest import Call, decimal_string, fields, one, recent_limit, row,
 from votli.cex.runtime import UnsupportedError, emit
 
 
-PREFIX = '/api/v4/options/'
 INTERVALS = {
     '1m': 60,
     '5m': 300,
@@ -192,9 +192,9 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
     ]
 
 
-async def positions(api: Client, symbol: str) -> list[Row]:
+async def positions(api: OptionClient, symbol: str) -> list[Row]:
     family = options.series('gate', symbol).family
-    items = rows(await get(Call(PREFIX + 'positions', {'underlying': family}), api))
+    items = rows(await api.get('positions', underlying=family))
     if any(
         options.series('gate', text(i.get('contract'))).family != family
         or i.get('underlying', family) != family
@@ -204,21 +204,21 @@ async def positions(api: Client, symbol: str) -> list[Row]:
     return [i for i in items if i['contract'] == symbol]
 
 
-async def detail(api: Client, symbol: str, oid: str) -> Row:
-    item = read.scoped(row(await get(Call(PREFIX + 'orders/' + oid), api)), symbol)
+async def detail(api: OptionClient, symbol: str, oid: str) -> Row:
+    item = read.scoped(row(await api.get('orders/' + oid)), symbol)
     if read.order_id(item) != oid:
         raise ValueError('Gate option ID mismatch')
     return item
 
 
-async def account(api: Client) -> Row:
-    item = row(await get(Call(PREFIX + 'accounts'), api))
+async def account(api: OptionClient) -> Row:
+    item = row(await api.get('accounts'))
     if item.get('currency') != 'USDT':
         raise ValueError('Unexpected Gate options currency')
     return item
 
 
-async def query(api: Client, req: m.ReadRequest) -> Row:
+async def query(api: OptionClient, req: m.ReadRequest) -> Row:
     if isinstance(req, m.GetBalance):
         item = await account(api)
         return {
@@ -245,7 +245,7 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
     if not fills:
         params['status'] = 'open'
     path = 'my_trades' if fills else 'orders'
-    items = [read.scoped(i, req.symbol) for i in rows(await get(Call(PREFIX + path, params), api))]
+    items = [read.scoped(i, req.symbol) for i in rows(await api.get(path, **params))]
     if len(items) > limit or (not fills and any(i.get('status') != 'open' for i in items)):
         raise ValueError('Unexpected Gate order page')
     return {
@@ -259,7 +259,7 @@ class OptionOrders(options.OptionOrders):
     instrument = staticmethod(instrument)
     client_lookup = False
     new_id = staticmethod(trade.GateOrders.new_id)
-    api: Client
+    api: OptionClient
     call: Call
 
     def payload(self, req: m.PlaceOrder) -> Row:
@@ -276,7 +276,7 @@ class OptionOrders(options.OptionOrders):
         }
 
     async def prepare(self) -> None:
-        self.api = Client()
+        self.api = OptionClient()
         req = self.req
         if isinstance(req, m.CancelOrder):
             oid = req.order_ids[0]
@@ -318,7 +318,8 @@ class GateOptions(options.Options):
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
         client_lookup=False,
-        extra=(m.GetPermissions,),
+        extra=(m.GetPermissions, m.GetOrderHistory, m.GetFillHistory),
+        position_history='position_close',
         market_order=True,
         intervals=tuple(INTERVALS),
         candle_limit=1000,
@@ -336,7 +337,7 @@ class GateOptions(options.Options):
 
     @staticmethod
     async def _permissions() -> int:
-        item = await account(Client())
+        item = await account(OptionClient())
         flags = {}
         for name in ('short_enabled', 'mmp_enabled', 'liq_triggered'):
             if name in item:
@@ -366,9 +367,14 @@ class GateOptions(options.Options):
                     )
                 ]
             }
+        elif isinstance(args, m.Archive):
+            result = await dated_history.fetch(OptionClient(), args)
         else:
-            result = await query(Client(), args)
-        emit(venue='gate', action=args.operation, instId=getattr(args, 'symbol', None), **result)
+            result = await query(OptionClient(), args)
+        emit(
+            venue='gate',
+            **({'action': args.operation, 'instId': getattr(args, 'symbol', None)} | result),
+        )
         return 0
 
     @staticmethod
