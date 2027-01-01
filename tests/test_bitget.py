@@ -198,7 +198,7 @@ POS: Row = ACCOUNT | {'symbol': SYMBOL, 'holdSide': 'short', 'available': '0.005
 
 @pytest.fixture
 def ready(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
-    from votli.cex.orders import Orders
+    from votli.products.derivatives.orders import Orders
 
     ids = iter(['cl1', 'cl2'])
     monkeypatch.setattr(Orders, 'new_id', staticmethod(lambda: next(ids)))
@@ -395,7 +395,7 @@ HISTORICAL: Row = ORDER | {
 @pytest.fixture
 def timeline(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
     api.login()
-    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (NOW - 604800000, NOW))
+    monkeypatch.setattr('votli.products.order_history.recent', lambda: (NOW - 604800000, NOW))
     return api
 
 

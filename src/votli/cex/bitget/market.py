@@ -3,7 +3,6 @@
 import re
 
 from votli.cex.bitget.client import PREFIX, get, product_type
-from votli.cex.interest import observation
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, fields, one, row, rows, text
@@ -12,6 +11,7 @@ from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 
 

@@ -135,7 +135,9 @@ def test_close(
     *,
     net: bool,
 ) -> None:
-    monkeypatch.setattr('votli.cex.close.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID))
+    monkeypatch.setattr(
+        'votli.products.derivatives.close.uuid4', lambda: SimpleNamespace(hex=CLIENT_ID)
+    )
     api = public(monkeypatch, v)
     api.login()
     api.reply(*config(v, net=net), position(v, net=net, qty='0' if case == 'empty' else '2'))

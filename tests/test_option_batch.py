@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from votli.cex.orders import Orders
+from votli.products.derivatives.orders import Orders
 
 from tests import test_options as o
 from tests.helpers import run

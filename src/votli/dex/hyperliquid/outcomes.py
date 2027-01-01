@@ -11,7 +11,7 @@ from votli.core.rest import fields, row, rows, text
 from votli.core.values import number, positive
 from votli.dex.hyperliquid import market
 from votli.dex.hyperliquid.client import info
-from votli.prediction import base
+from votli.products import prediction
 
 
 if TYPE_CHECKING:
@@ -46,13 +46,13 @@ class GetOrderBook(Side, m.GetOrderBook):
     """Top levels of a single side token on the native merged book."""
 
 
-class Token(base.Outcome):
+class Token(prediction.Outcome):
     coin: str
     token: str
     asset_id: int
 
 
-class Instrument(base.Instrument):
+class Instrument(prediction.Instrument):
     venue: str = 'hyperliquid'
     event_id: str | None
     outcomes: tuple[Token, Token]
@@ -232,12 +232,12 @@ async def resolution(symbol: str) -> Row:
 
 
 async def read(req: m.Request) -> Row:
-    if isinstance(req, base.GetResolution):
+    if isinstance(req, prediction.GetResolution):
         return await resolution(req.symbol)
     data = await catalog()
     if isinstance(req, GetEvents):
         return {'data': list(data.events.values())}
-    if isinstance(req, base.GetEvent):
+    if isinstance(req, prediction.GetEvent):
         if req.event_id not in data.events:
             raise ValueError('Unknown question')
         return data.events[req.event_id]

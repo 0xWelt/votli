@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 from votli.cex.binance import client as api
 from votli.cex.binance import market, read, request
 from votli.cex.binance.intent import CAUTION, native_number, targets
-from votli.cex.positions import net_size
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.values import Row, number, positive
 from votli.products.derivatives.models import side
+from votli.products.derivatives.positions import net_size
 from votli.products.receipts import identify, remaining
 
 

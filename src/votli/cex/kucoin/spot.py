@@ -6,13 +6,13 @@ from decimal import Decimal
 from votli.cex.kucoin import market
 from votli.cex.kucoin.client import SPOT_NETWORK, Client, public, rejection
 from votli.cex.kucoin.read import fees
-from votli.cex.spot import batch, records
-from votli.cex.spot import models as s
-from votli.cex.spot.base import Spot, supported
 from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.receipts import Ack, OrderRef
+from votli.products.spot import batch, records
+from votli.products.spot import models as s
+from votli.products.spot.base import Spot, supported
 
 
 ORDERS = '/api/v1/hf/orders'

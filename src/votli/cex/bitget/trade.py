@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 
 from votli.cex.bitget import market, read
 from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
-from votli.cex.orders import Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.orders import Leg, Orders
 from votli.products.receipts import Ack, OrderRef, order_id
 
 

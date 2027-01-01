@@ -9,8 +9,8 @@ from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, fields, row, rows, text
 from votli.core.values import number
-from votli.prediction import base
 from votli.prediction.limitless.client import address, get, milliseconds, slug, uint
+from votli.products import prediction
 from votli.products.market.book import levels, snapshot
 
 
@@ -46,7 +46,7 @@ class GetTimeline(m.Symbol):
     after: int = Field(default=4, ge=0, le=500)
 
 
-class Instrument(base.Instrument):
+class Instrument(prediction.Instrument):
     venue: str = 'limitless'
     market_id: int = Field(gt=0)
     condition_id: str = Field(pattern=r'^0x[0-9a-fA-F]{64}$')
@@ -101,7 +101,7 @@ def instrument(data: Row) -> Instrument:
             'symbol': slug(data.get('slug')),
             'question': text(data.get('title')),
             'outcomes': tuple(
-                base.Outcome(id=ids[i], label=name, price=quotes[i])
+                prediction.Outcome(id=ids[i], label=name, price=quotes[i])
                 for i, name in enumerate(('YES', 'NO'))
             ),
             'market_id': data.get('id'),
@@ -265,7 +265,7 @@ async def read(req: m.Request) -> Row:
         }
     if isinstance(req, GetTimeline):
         return await timeline(req)
-    if isinstance(req, base.GetEvent):
+    if isinstance(req, prediction.GetEvent):
         return event(await resolve(req.event_id))
     if isinstance(req, m.GetOrderBook):
         return await book(req)
@@ -273,10 +273,10 @@ async def read(req: m.Request) -> Row:
 
 
 async def details(req: m.Request) -> Row:
-    if isinstance(req, (base.GetResolution, m.GetInstrument, m.GetTicker)):
+    if isinstance(req, (prediction.GetResolution, m.GetInstrument, m.GetTicker)):
         raw = await resolve(req.symbol)
         info = instrument(raw)
-        if isinstance(req, base.GetResolution):
+        if isinstance(req, prediction.GetResolution):
             return resolution(raw, info)
         if isinstance(req, m.GetTicker):
             return {

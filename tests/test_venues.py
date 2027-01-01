@@ -320,7 +320,7 @@ def test_invalid_write_switches(
 
 @pytest.mark.parametrize('venue', list(PERPETUAL_ADAPTERS))
 def test_help_for_all_operations(venue: str, capsys: pytest.CaptureFixture[str]) -> None:
-    from votli.cex.base import OPERATIONS
+    from votli.products.derivatives.base import OPERATIONS
 
     for module, group in OPERATIONS.items():
         for action in group:

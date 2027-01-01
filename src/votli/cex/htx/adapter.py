@@ -3,18 +3,18 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli.cex.base import Derivative
 from votli.cex.htx import history, market, read
 from votli.cex.htx.actions import NativeCancel, NativeClose
 from votli.cex.htx.client import CONTRACT_NETWORK, Client
 from votli.cex.htx.settings import NativeSettings
 from votli.cex.htx.trade import HTXOrders
 from votli.cex.htx.trigger import NativeTrailing, NativeTrigger
-from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.events import emit
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.contracts import native_contract
 
 
 if TYPE_CHECKING:

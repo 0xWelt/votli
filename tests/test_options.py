@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli import PRODUCTS, create_exchange
-from votli.cex import options
 from votli.cex.gate.options import OptionOrders as GateOptions
-from votli.cex.orders import Orders
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import options
+from votli.products.derivatives.orders import Orders
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

@@ -3,7 +3,6 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli.cex.base import Derivative
 from votli.cex.bitget import market, read
 from votli.cex.bitget.cancel import NativeCancel
 from votli.cex.bitget.capacity import max_size
@@ -14,12 +13,13 @@ from votli.cex.bitget.settings import NativeSettings
 from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.bitget.trailing import NativeTrailing
 from votli.cex.bitget.trigger import NativeTrigger
-from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.events import emit
 from votli.core.rest import identifier
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.contracts import native_contract
 
 
 if TYPE_CHECKING:

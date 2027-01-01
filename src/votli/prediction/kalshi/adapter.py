@@ -6,8 +6,8 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.prediction import base
 from votli.prediction.kalshi import client, market, read, trade
+from votli.products import prediction
 
 
 if TYPE_CHECKING:
@@ -54,7 +54,7 @@ class Market(Module['Kalshi']):
             return market.instrument(await market.resolve(symbol))
 
     get_events = Operation(market.GetEvents)
-    get_event = Operation(base.GetEvent)
+    get_event = Operation(prediction.GetEvent)
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
@@ -84,7 +84,7 @@ class Trade(Module):
     get_fill_history = Operation(read.GetFillHistory)
 
 
-class Kalshi(base.Prediction):
+class Kalshi(prediction.Prediction):
     name = 'kalshi'
     network_scope = Network(frozenset({client.HOST, trade.HOST}), account=name)
     operations = OPERATIONS

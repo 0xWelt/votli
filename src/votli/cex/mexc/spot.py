@@ -5,15 +5,15 @@ import json
 from votli.cex.mexc import market
 from votli.cex.mexc.client import NETWORK, SPOT, Client, public
 from votli.cex.mexc.read import fees
-from votli.cex.spot import batch, records
-from votli.cex.spot import models as s
-from votli.cex.spot.base import Spot, supported
-from votli.cex.spot.cancel import canceled_orders
 from votli.core import models as m
 from votli.core.rest import fields, identifier, row, rows, text
 from votli.core.values import Row, positive
 from votli.products.market.candles import arrays
 from votli.products.receipts import Ack, OrderRef
+from votli.products.spot import batch, records
+from votli.products.spot import models as s
+from votli.products.spot.base import Spot, supported
+from votli.products.spot.cancel import canceled_orders
 
 
 INTERVALS = {k: k for k in ('1m', '5m', '15m', '30m', '4h', '1d', '1M')} | {'1h': '60m', '1w': '1W'}

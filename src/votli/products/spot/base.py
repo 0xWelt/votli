@@ -8,21 +8,21 @@ from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
-from votli.cex.cancel import cancel_all
-from votli.cex.catalog import discover
-from votli.cex.spot import algos, batch
-from votli.cex.spot import models as s
-from votli.cex.spot.cancel import CashCancel
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
 from votli.core.exchange import Exchange, Module, Operation
 from votli.core.rest import identifier, one, row, text
 from votli.core.values import Row, number, positive
+from votli.products.cancel import cancel_all
 from votli.products.history import export_history
 from votli.products.market import candles
 from votli.products.market.base import BookReads
+from votli.products.market.catalog import discover
 from votli.products.receipts import Ack, OrderRef, order_id
+from votli.products.spot import algos, batch
+from votli.products.spot import models as s
+from votli.products.spot.cancel import CashCancel
 
 
 if TYPE_CHECKING:

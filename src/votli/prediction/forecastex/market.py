@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Literal
 
 from votli.core import models as m
 from votli.core.rest import decimal_string, fields, row, rows, text
-from votli.prediction import base
 from votli.prediction.forecastex.client import VENUE, Session, identifier
+from votli.products import prediction
 
 
 if TYPE_CHECKING:
@@ -34,7 +34,7 @@ class GetTradingSchedule(m.Symbol):
     """Read recurring exchange hours in the supplied timezone."""
 
 
-class Instrument(base.Instrument):
+class Instrument(prediction.Instrument):
     venue: str = 'forecastex'
     event_id: str
     product_code: str
@@ -92,7 +92,7 @@ def side(data: Row) -> Literal['Y', 'N']:
     return 'Y' if value == 'Y' else 'N'
 
 
-async def contracts(session: Session, req: base.GetEvent | GetInstruments) -> Row:
+async def contracts(session: Session, req: prediction.GetEvent | GetInstruments) -> Row:
     key = identifier(req.event_id)
     if isinstance(req, GetInstruments) and req.expiration is not None:
         expiry(req.expiration)
@@ -148,7 +148,10 @@ async def resolve(session: Session, symbol: str) -> Instrument:
             'symbol': symbol,
             'event_id': key,
             'question': data.get('question'),
-            'outcomes': (base.Outcome(id=yes, label='YES'), base.Outcome(id=no, label='NO')),
+            'outcomes': (
+                prediction.Outcome(id=yes, label='YES'),
+                prediction.Outcome(id=no, label='NO'),
+            ),
             'side': name,
             'market_name': data.get('market_name'),
             'product_code': text(data.get('symbol')),
@@ -198,7 +201,7 @@ async def read(req: m.Request) -> Row:
     session = Session.load()
     if isinstance(req, GetEvents):
         return underliers(await session.forecast('category/tree'))
-    if isinstance(req, (base.GetEvent, GetInstruments)):
+    if isinstance(req, (prediction.GetEvent, GetInstruments)):
         return await contracts(session, req)
     if isinstance(req, m.GetInstrument):
         return (await resolve(session, req.symbol)).model_dump(mode='json')

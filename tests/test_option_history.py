@@ -20,7 +20,7 @@ from tests.rest_helpers import Wire
 def okx(monkeypatch: pytest.MonkeyPatch) -> Wire:
     api = Wire(monkeypatch, 'okx', o.HOSTS['okx'])
     api.login()
-    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (orders.START, orders.END))
+    monkeypatch.setattr('votli.products.order_history.recent', lambda: (orders.START, orders.END))
     return api
 
 

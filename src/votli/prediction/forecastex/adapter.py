@@ -6,8 +6,8 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.prediction import base
 from votli.prediction.forecastex import account, client, market, orders, quotes, rules, trade
+from votli.products import prediction
 
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ class Market(Module['ForecastEx']):
 
     get_ticker = Operation(m.GetTicker)
     get_events = Operation(market.GetEvents)
-    get_event = Operation(base.GetEvent)
+    get_event = Operation(prediction.GetEvent)
     get_instruments = Operation(market.GetInstruments)
     get_contract_rules = Operation(market.GetContractRules)
     get_trading_schedule = Operation(market.GetTradingSchedule)
@@ -83,7 +83,7 @@ class Trade(Module):
     get_fills = Operation(orders.GetFills)
 
 
-class ForecastEx(base.Prediction):
+class ForecastEx(prediction.Prediction):
     name = 'forecastex'
     network_scope = Network(
         frozenset({client.HOST}),

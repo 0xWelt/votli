@@ -6,11 +6,11 @@ from uuid import uuid4
 
 from votli.cex.gate import market, read
 from votli.cex.gate.client import DELIVERY, ORIGIN, Client, prefix
-from votli.cex.orders import Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, decimal_string, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.orders import Leg, Orders
 from votli.products.receipts import Ack
 
 

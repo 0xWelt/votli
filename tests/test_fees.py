@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-from votli.cex.fees import rate
+from votli.products.fees import rate
 
 from tests import spot_fixtures as fx
 from tests.helpers import run

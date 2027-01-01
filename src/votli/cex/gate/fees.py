@@ -2,9 +2,9 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.fees import rates, schedule
 from votli.cex.gate.client import Client, get
 from votli.core.rest import Call, row
+from votli.products.fees import rates, schedule
 
 
 if TYPE_CHECKING:

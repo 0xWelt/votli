@@ -2,18 +2,18 @@
 
 import re
 
-from votli.cex.expiry import calendar, expiry
 from votli.cex.htx.client import public
-from votli.cex.interest import observation
-from votli.cex.spot.models import precision
 from votli.core import models as m
 from votli.core.rest import decimal_string, one, row, rows, text
 from votli.core.values import Row, epoch_ms, positive
 from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
+from votli.products.market.expiry import calendar, expiry
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
+from votli.products.spot.models import precision
 
 
 CONTRACT = '/linear-swap-api/v1/swap_contract_info'

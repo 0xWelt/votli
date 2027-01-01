@@ -4,17 +4,10 @@ import re
 from asyncio import sleep
 from decimal import Decimal
 
-from votli.cex.expiry import calendar
-from votli.cex.fees import rates, schedule
 from votli.cex.htx import coin_algo, coin_batch, coin_history, market
 from votli.cex.htx.adapter import HTX
 from votli.cex.htx.client import DELIVERY, SWAP, Client, envelope, family, public
 from votli.cex.htx.trade import HTXOrders
-from votli.cex.interest import observation
-from votli.cex.orders import Leg, Orders
-from votli.cex.products import native_contract
-from votli.cex.trailing import Trailing
-from votli.cex.trigger import CheckedTrigger
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
@@ -22,7 +15,14 @@ from votli.core.rest import decimal_string, fields, one, recent_limit, row, rows
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.contracts import native_contract
+from votli.products.derivatives.orders import Leg, Orders
+from votli.products.derivatives.trailing import Trailing
+from votli.products.derivatives.trigger import CheckedTrigger
+from votli.products.fees import rates, schedule
+from votli.products.market.expiry import calendar
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.receipts import Ack
 
 

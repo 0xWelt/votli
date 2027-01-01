@@ -20,12 +20,12 @@ from votli.products.receipts import order_id
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.cancel import CancelAll
-    from votli.cex.close import Close
-    from votli.cex.settings import Settings
-    from votli.cex.trailing import Trailing
-    from votli.cex.trigger import Trigger
+    from votli.products.cancel import CancelAll
     from votli.products.derivatives.capabilities import DerivativeCapabilities
+    from votli.products.derivatives.close import Close
+    from votli.products.derivatives.settings import Settings
+    from votli.products.derivatives.trailing import Trailing
+    from votli.products.derivatives.trigger import Trigger
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
@@ -268,7 +268,7 @@ class Derivative(Exchange, BookReads):
         if isinstance(request, dm.ClosePosition):
             return await self.closing(request).run(self)
         if isinstance(request, m.CancelAllOrders):
-            from votli.cex.cancel import cancel_all
+            from votli.products.cancel import cancel_all
 
             return await cancel_all(self, request)
         if isinstance(request, dm.PlaceTrailingStop):
@@ -280,7 +280,7 @@ class Derivative(Exchange, BookReads):
         raise TypeError('Unsupported request')
 
     async def _catalog(self, request: m.GetInstruments) -> Row:
-        from votli.cex.catalog import discover
+        from votli.products.market.catalog import discover
 
         return discover(self._parse_instrument, request, await self._instruments())
 
@@ -290,7 +290,7 @@ class Derivative(Exchange, BookReads):
             emit(**spec.model_dump(mode='json'))
             return 0
         if isinstance(request, dm.SettingRequest):
-            from votli.cex.settings import setting
+            from votli.products.derivatives.settings import setting
 
             return await setting(self, request)
         if isinstance(request, m.GetInstruments):
@@ -363,7 +363,7 @@ class Derivative(Exchange, BookReads):
         self._order_context(request, event)
         if isinstance(request, m.Archive):
             if isinstance(request, dm.GetPositionHistory):
-                from votli.cex.positions import position_history
+                from votli.products.derivatives.positions import position_history
 
                 event = position_history(request, event, self.capabilities.position_history_kind)
             event = export_history(event, request.export_dir)

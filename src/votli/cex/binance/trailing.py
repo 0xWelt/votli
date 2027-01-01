@@ -6,11 +6,11 @@ from urllib.parse import parse_qsl
 
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, intent, market, preflight, receipt
-from votli.cex.expiry import active
-from votli.cex.orders import amount
-from votli.cex.trailing import Trailing
 from votli.core.errors import UnsupportedError
 from votli.core.values import Row, positive
+from votli.products.derivatives.orders import amount
+from votli.products.derivatives.trailing import Trailing
+from votli.products.market.expiry import active
 from votli.products.receipts import Ack
 
 

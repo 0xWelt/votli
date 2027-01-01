@@ -2,7 +2,7 @@ from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
 from votli.cex.binance import read, receipt
-from votli.cex.cancel import CancelAll
+from votli.products.cancel import CancelAll
 
 
 if TYPE_CHECKING:

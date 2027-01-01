@@ -10,11 +10,11 @@ import typer
 from typer.main import get_command
 
 from votli import ALL_VENUES, PRODUCTS, REGISTRY, __version__
-from votli.cex.spot import models as s
 from votli.core import models as m
 from votli.core.errors import InvalidRequestError, UnsupportedError
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.spot import models as s
 
 
 if TYPE_CHECKING:

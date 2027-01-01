@@ -3,17 +3,17 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli.cex.base import Derivative
 from votli.cex.kucoin import market, read
 from votli.cex.kucoin.actions import NativeCancel, NativeClose
 from votli.cex.kucoin.client import CONTRACT_NETWORK, Client
 from votli.cex.kucoin.settings import NativeSettings
 from votli.cex.kucoin.trade import KuCoinOrders, NativeBatchStops, NativeTrigger
-from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.events import emit
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.derivatives.contracts import native_contract
 from votli.products.receipts import client_id
 
 

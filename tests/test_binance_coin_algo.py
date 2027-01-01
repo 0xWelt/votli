@@ -55,7 +55,9 @@ REMOVE = P + 'cancel-algo-order' + S + ' --algo-id 456'
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     wire = Wire(monkeypatch, 'binance', inv.HOSTS['binance'])
     wire.login()
-    monkeypatch.setattr('votli.cex.trigger.uuid4', lambda: SimpleNamespace(hex='c-456'))
+    monkeypatch.setattr(
+        'votli.products.derivatives.trigger.uuid4', lambda: SimpleNamespace(hex='c-456')
+    )
     return wire
 
 

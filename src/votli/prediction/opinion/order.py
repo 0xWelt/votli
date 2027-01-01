@@ -12,10 +12,10 @@ from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import one, rows
 from votli.core.values import positive
-from votli.prediction import base
 from votli.prediction.opinion import market
 from votli.prediction.opinion.client import address, get, identifier, token
 from votli.prediction.opinion.read import CHAIN
+from votli.products import prediction
 
 
 if TYPE_CHECKING:
@@ -118,7 +118,7 @@ def typed(req: PlaceOrder, maker_amount: int, taker_amount: int) -> Row:
 
     return {
         'primaryType': 'Order',
-        'types': base.ctf_order_types(),
+        'types': prediction.ctf_order_types(),
         'domain': {
             'name': 'OPINION CTF Exchange',
             'version': '1',

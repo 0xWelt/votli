@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 import pytest
 
 from votli import Binance
-from votli.cex import order_history
 from votli.cex.binance import history
+from votli.products import order_history
 
 from tests.binance_fixtures import ALGO, BILL, FILL, ORDER, STAMP
 from tests.helpers import run

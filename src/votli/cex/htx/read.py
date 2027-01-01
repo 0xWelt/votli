@@ -2,15 +2,15 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.fees import rate, rates, schedule
 from votli.cex.htx.client import Client, envelope
 from votli.cex.htx.market import DELIVERY_TYPES
-from votli.cex.settings import mode
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, fields, one, recent_limit, row, rows, text
 from votli.core.values import number
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.settings import mode
+from votli.products.fees import rate, rates, schedule
 from votli.products.receipts import order_id
 
 

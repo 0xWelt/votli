@@ -2,10 +2,10 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.fees import rates, schedule
 from votli.cex.okx import client as api
 from votli.cex.okx.order import instrument_type
 from votli.core.rest import identifier, rows, text
+from votli.products.fees import rates, schedule
 
 
 if TYPE_CHECKING:

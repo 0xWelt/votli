@@ -6,8 +6,8 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.prediction import base
 from votli.prediction.limitless import approval, client, market, order, read, trade
+from votli.products import prediction
 
 
 if TYPE_CHECKING:
@@ -60,11 +60,11 @@ class Market(Module['Limitless']):
     resolve_series = Operation(market.ResolveSeries)
     get_timeline = Operation(market.GetTimeline)
     get_events = Operation(market.GetEvents)
-    get_event = Operation(base.GetEvent)
+    get_event = Operation(prediction.GetEvent)
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
-    get_resolution = Operation(base.GetResolution)
+    get_resolution = Operation(prediction.GetResolution)
 
 
 class Account(Module):
@@ -84,7 +84,7 @@ class Trade(Module):
     get_fills = Operation(read.GetFills)
 
 
-class Limitless(base.Prediction):
+class Limitless(prediction.Prediction):
     name = 'limitless'
     network_scope = Network(frozenset({client.HOST, approval.HOST}), account=name)
     operations = OPERATIONS

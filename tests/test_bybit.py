@@ -210,7 +210,7 @@ TRIGGER = EXISTING | {
 
 @pytest.fixture
 def ready(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
-    from votli.cex.orders import Orders
+    from votli.products.derivatives.orders import Orders
 
     ids = iter(['order1', 'order2'])
     monkeypatch.setattr(Orders, 'new_id', staticmethod(lambda: next(ids)))
@@ -506,7 +506,7 @@ PAST: Row = ORDER | {
 def timeline(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
     api.login()
     monkeypatch.setattr(
-        'votli.cex.order_history.recent', lambda: (BYBIT_END - 7 * 86_400_000, BYBIT_END)
+        'votli.products.order_history.recent', lambda: (BYBIT_END - 7 * 86_400_000, BYBIT_END)
     )
     return api
 

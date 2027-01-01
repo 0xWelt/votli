@@ -6,11 +6,11 @@ from inspect import signature
 import pytest
 
 from votli import PRODUCTS
-from votli.cex.spot import models as s
 from votli.cli.arguments import command
 from votli.core import models as m
 from votli.core.capabilities import OrderFeatures
 from votli.products.derivatives import models as dm
+from votli.products.spot import models as s
 
 from tests.helpers import run
 

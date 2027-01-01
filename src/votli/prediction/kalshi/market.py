@@ -8,8 +8,8 @@ from pydantic import Field
 from votli.core import models as m
 from votli.core.rest import fields, row, rows, text
 from votli.core.values import number, positive
-from votli.prediction import base
 from votli.prediction.kalshi.client import direction, get, page, ticker
+from votli.products import prediction
 from votli.products.market.book import levels
 
 
@@ -46,13 +46,13 @@ class GetRecentTrades(Page, m.Symbol):
     source: Literal['live', 'historical'] = 'live'
 
 
-class GetResolution(base.GetResolution):
+class GetResolution(prediction.GetResolution):
     """Keep determination, dispute and completed settlement separate."""
 
     source: Literal['live', 'historical'] = 'live'
 
 
-class Instrument(base.Instrument):
+class Instrument(prediction.Instrument):
     venue: str = 'kalshi'
     event_id: str
     exchange_index: int | None = Field(ge=0)
@@ -113,7 +113,10 @@ def instrument(item: Row) -> Instrument:
             'question': text(item.get('title') or item.get('yes_sub_title')),
             'state': item.get('status'),
             'price_ranges': ranges(item.get('price_ranges')),
-            'outcomes': (base.Outcome(id='yes', label='YES'), base.Outcome(id='no', label='NO')),
+            'outcomes': (
+                prediction.Outcome(id='yes', label='YES'),
+                prediction.Outcome(id='no', label='NO'),
+            ),
         }
     )
 
@@ -204,7 +207,7 @@ def trade(item: Row, symbol: str) -> Row:
 async def read(req: m.Request) -> Row:
     if isinstance(req, (GetEvents, GetInstruments)):
         return await catalog(req)
-    if isinstance(req, base.GetEvent):
+    if isinstance(req, prediction.GetEvent):
         data = await get('/events/' + ticker(req.event_id))
         result = event(row(data.get('event')))
         if result['eventId'] != req.event_id:

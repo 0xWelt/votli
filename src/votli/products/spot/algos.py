@@ -4,16 +4,16 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
-from votli.cex.spot import models as s
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.rest import one, rows, text
 from votli.products.receipts import Ack
+from votli.products.spot import models as s
 
 
 if TYPE_CHECKING:
-    from votli.cex.spot.base import Spot
     from votli.core.values import Row
+    from votli.products.spot.base import Spot
 
 
 def validate(venue: Spot, req: s.AlgoQuery | s.CancelAlgoOrder) -> None:

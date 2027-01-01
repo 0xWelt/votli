@@ -5,11 +5,11 @@ from asyncio import sleep
 from typing import TYPE_CHECKING
 
 from votli.cex.htx.read import ALGO, FILL, ORDER, scoped
-from votli.cex.order_history import lookups
 from votli.core import models as m
 from votli.core.rest import decimal_string, fields, text
 from votli.core.values import epoch_ms, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.order_history import lookups
 from votli.products.receipts import order_id
 
 

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from votli import create_exchange
-from votli.cex.spot import records
+from votli.products.spot import records
 
 from tests import spot_fixtures as fx
 from tests import test_htx as ht

@@ -3,12 +3,12 @@
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from votli.cex.interest import observation
 from votli.cex.okx import client as api
 from votli.cex.okx.order import instrument_type
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 
 

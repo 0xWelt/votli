@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli import PRODUCTS, create_exchange
-from votli.cex.expiry import expiry
+from votli.products.market.expiry import expiry
 
 from tests import test_bybit as by
 from tests import test_htx as ht
@@ -359,7 +359,7 @@ def test_gate_quantity_and_mode(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_delivery_expires_during_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
-    from votli.cex import expiry as times
+    from votli.products.market import expiry as times
 
     api = intercepted(monkeypatch, OKX)
     api.login()

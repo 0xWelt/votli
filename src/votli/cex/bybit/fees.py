@@ -3,8 +3,8 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bybit.client import Client, category
-from votli.cex.fees import rates, schedule
 from votli.core.rest import one, rows
+from votli.products.fees import rates, schedule
 
 
 if TYPE_CHECKING:

@@ -3,10 +3,10 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
-from votli.cex.positions import net_size
-from votli.cex.settings import Settings, isolated_state, leverage, margin, state
 from votli.core.rest import one
 from votli.core.values import positive
+from votli.products.derivatives.positions import net_size
+from votli.products.derivatives.settings import Settings, isolated_state, leverage, margin, state
 from votli.products.receipts import Ack
 
 

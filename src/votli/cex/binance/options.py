@@ -4,28 +4,28 @@ from typing import TYPE_CHECKING
 
 from pydantic.alias_generators import to_camel
 
-from votli.cex import options
 from votli.cex.binance import client as api
 from votli.cex.binance import market, option_history, receipt
 from votli.cex.binance.fields import client_id, flag, identifier
-from votli.cex.cancel import CancelAll
-from votli.cex.fees import rates, schedule
-from votli.cex.interest import observation
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import decimal_string, fields, one, recent_limit, text
 from votli.core.values import Row, number, positive
+from votli.products.cancel import CancelAll
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import options
+from votli.products.fees import rates, schedule
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:
     from votli.cex.binance.client import BinanceAuth
-    from votli.cex.orders import Leg
+    from votli.products.derivatives.orders import Leg
 
 
 ORDER = 'symbol orderId clientOrderId status price quantity executedQty avgPrice side type timeInForce reduceOnly postOnly createTime updateTime'

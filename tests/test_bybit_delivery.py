@@ -78,7 +78,7 @@ def test_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        'votli.cex.order_history.recent', lambda: (by.BYBIT_END - 604800000, by.BYBIT_END)
+        'votli.products.order_history.recent', lambda: (by.BYBIT_END - 604800000, by.BYBIT_END)
     )
     symbol = SYMBOLS[product]
     category, asset = ('linear', 'USDT') if product == d.LINEAR else ('inverse', 'BTC')
@@ -112,7 +112,8 @@ def test_expired_while_checking(
 ) -> None:
     cmd, steps = case(product, key)
     monkeypatch.setattr(
-        'votli.cex.expiry.time.time_ns', lambda: (d.DATE - int(bool(api.queue))) * 1000000
+        'votli.products.market.expiry.time.time_ns',
+        lambda: (d.DATE - int(bool(api.queue))) * 1000000,
     )
     api.reply(*steps)
     assert run(cmd) == 1

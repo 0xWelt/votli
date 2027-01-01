@@ -77,7 +77,7 @@ def test_archive(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        'votli.cex.order_history.recent', lambda: (by.BYBIT_END - 604800000, by.BYBIT_END)
+        'votli.products.order_history.recent', lambda: (by.BYBIT_END - 604800000, by.BYBIT_END)
     )
     api.reply(page(detail | {'symbol': 'BTCUSD', 'settleCoin': 'BTC'}))
     if 'order-history' in cmd:

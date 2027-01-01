@@ -11,9 +11,9 @@ from votli.auth.eip712 import Address
 from votli.core import models as m
 from votli.core.rest import text
 from votli.core.values import positive
-from votli.prediction.base import ctf_order_types
 from votli.prediction.limitless import approval, market
 from votli.prediction.limitless.client import address, milliseconds, slug, uint
+from votli.products.prediction import ctf_order_types
 
 
 if TYPE_CHECKING:

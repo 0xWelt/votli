@@ -3,12 +3,13 @@
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli.cex import options, order_history
 from votli.cex.binance import client as api
 from votli.cex.binance.fields import amount, identifier
 from votli.core import models as m
 from votli.core.rest import fields, text
 from votli.core.values import epoch_ms, number, positive
+from votli.products import order_history
+from votli.products.derivatives import options
 
 
 if TYPE_CHECKING:

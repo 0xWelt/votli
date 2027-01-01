@@ -11,8 +11,8 @@ from votli.products.receipts import Ack, order_id
 
 if TYPE_CHECKING:
     from votli.cex.mexc.client import Client
-    from votli.cex.orders import Leg
     from votli.core.values import Row
+    from votli.products.derivatives.orders import Leg
 
 PAGE = 100
 PATH = 'stoporder/list/orders'

@@ -11,9 +11,9 @@ from pydantic import ValidationError
 from pydantic.alias_generators import to_snake
 
 from votli import OKX, PRODUCTS, Binance, Exchange, UnsupportedError, create_exchange
-from votli.cex.base import OPERATIONS, Derivative
 from votli.core import models as m
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.base import OPERATIONS, Derivative
 
 from tests.binance_fixtures import product
 from tests.helpers import PERPETUAL_ADAPTERS, PRODUCT, reply, run, success

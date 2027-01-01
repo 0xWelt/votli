@@ -6,18 +6,18 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
-from votli.cex.expiry import active
-from votli.cex.orders import Orders, amount
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.rest import row
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.orders import Orders, amount
+from votli.products.market.expiry import active
 from votli.products.receipts import Ack, trade_prefix
 
 
 if TYPE_CHECKING:
-    from votli.cex.base import Derivative
+    from votli.products.derivatives.base import Derivative
 
 
 class Conditional[T: dm.PositionedWrite](ABC):

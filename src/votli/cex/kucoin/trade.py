@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 from votli.cex.kucoin import market, read
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import margin, mode
-from votli.cex.orders import Leg, Orders
-from votli.cex.trigger import CheckedTrigger
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, decimal_string, one, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+from votli.products.derivatives.orders import Leg, Orders
+from votli.products.derivatives.trigger import CheckedTrigger
 
 
 if TYPE_CHECKING:

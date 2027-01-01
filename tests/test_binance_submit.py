@@ -586,7 +586,7 @@ def test_reduce_only_requested(
 def test_native_stop_limit(
     exchange: Exchange, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], px: str
 ) -> None:
-    monkeypatch.setattr('votli.cex.trigger.uuid4', lambda: Mock(hex=CLIENT_ID))
+    monkeypatch.setattr('votli.products.derivatives.trigger.uuid4', lambda: Mock(hex=CLIENT_ID))
     info = {'symbols': [product(orderTypes=['LIMIT', 'STOP'])]}
     mark = quote(markPrice='90000')
     exchange.respond(

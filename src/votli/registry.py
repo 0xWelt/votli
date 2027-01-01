@@ -40,9 +40,9 @@ from votli.prediction.polymarket.adapter import Polymarket
 
 
 if TYPE_CHECKING:
-    from votli.cex.base import Derivative
-    from votli.cex.spot.base import Spot
     from votli.core.exchange import Exchange
+    from votli.products.derivatives.base import Derivative
+    from votli.products.spot.base import Spot
 
 
 REGISTRY = ExchangeRegistry(

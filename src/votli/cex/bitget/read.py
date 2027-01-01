@@ -4,13 +4,13 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli.cex import order_history
 from votli.cex.bitget.client import Client, currency, get
-from votli.cex.positions import bounds
 from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, one, recent_limit, row, rows, text
 from votli.core.values import number
+from votli.products import order_history
 from votli.products.derivatives import models as dm
+from votli.products.derivatives.positions import bounds
 from votli.products.history import history_records
 
 

@@ -4,16 +4,16 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
-from votli.cex.spot import models as s
 from votli.core.errors import RejectedError
 from votli.core.events import emit
 from votli.core.rest import text
 from votli.products.receipts import Ack, OrderRef, report_orders
+from votli.products.spot import models as s
 
 
 if TYPE_CHECKING:
-    from votli.cex.spot.base import Spot
     from votli.core.values import Row
+    from votli.products.spot.base import Spot
 
 
 REPLACEMENT = 'The venue cancels and replaces in one request. The old order can be canceled even if replacement fails. Verify both orders and cumulative fills. Do not retry automatically.'

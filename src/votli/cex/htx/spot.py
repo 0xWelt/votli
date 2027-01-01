@@ -1,15 +1,15 @@
 """HTX cash spot. Resolve the working spot account without exposing its ID."""
 
-from votli.cex.fees import rates, schedule
 from votli.cex.htx import market
 from votli.cex.htx.client import SPOT_NETWORK, Client, envelope, public
-from votli.cex.spot import batch, records
-from votli.cex.spot import models as s
-from votli.cex.spot.base import SingleWrite, Spot, supported
 from votli.core import models as m
 from votli.core.rest import decimal_string, one, row, rows, text
 from votli.core.values import Row, epoch_ms, number, positive
+from votli.products.fees import rates, schedule
 from votli.products.receipts import Ack, OrderRef, order_id
+from votli.products.spot import batch, records
+from votli.products.spot import models as s
+from votli.products.spot.base import SingleWrite, Spot, supported
 
 
 PATH = '/v1/order/orders/'

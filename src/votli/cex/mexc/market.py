@@ -3,7 +3,6 @@
 import re
 from typing import TYPE_CHECKING
 
-from votli.cex.interest import observation
 from votli.cex.mexc.client import CONTRACT, SPOT, public
 from votli.core import models as m
 from votli.core.rest import decimal_string, row, rows, text
@@ -12,6 +11,7 @@ from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import base_turnover, candle
 from votli.products.market.funding import entry
+from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
 
 

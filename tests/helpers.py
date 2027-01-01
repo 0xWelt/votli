@@ -6,8 +6,8 @@ from unittest.mock import Mock
 import pytest
 
 from votli import PRODUCTS, cli
-from votli.cex.base import Derivative
-from votli.cex.spot.base import Spot
+from votli.products.derivatives.base import Derivative
+from votli.products.spot.base import Spot
 
 
 if TYPE_CHECKING:

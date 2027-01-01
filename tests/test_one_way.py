@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli.cex.gate.trade import GateOrders
-from votli.cex.orders import Orders
+from votli.products.derivatives.orders import Orders
 
 from tests import test_bitget as bg
 from tests import test_bybit as by

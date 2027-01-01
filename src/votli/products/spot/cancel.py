@@ -2,16 +2,16 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.cancel import CancelAll
-from votli.cex.spot import records
 from votli.core.rest import rows
+from votli.products.cancel import CancelAll
+from votli.products.spot import records
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.spot.base import Spot
     from votli.core import models as m
+    from votli.products.spot.base import Spot
 
 
 class CashCancel(CancelAll):

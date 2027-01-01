@@ -14,7 +14,7 @@ from votli.products.receipts import Ack
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from votli.cex.base import Derivative
+    from votli.products.derivatives.base import Derivative
 
 
 def leverage(value: object) -> str:
