@@ -45,6 +45,7 @@ async def detail(
     symbol: str,
     *,
     strategy: bool = False,
+    inverse: bool = False,
     order_id: str | None = None,
     client_id: str | None = None,
 ) -> Row:
@@ -59,7 +60,12 @@ async def detail(
             client_id or ''
         )
         expected = 'algoClOrdId' if strategy else 'clOrdId'
-    result = await api.get(api.ALGO if strategy else api.ORDER, auth, **params)
+    endpoint = (
+        (api.CM_ALGO if strategy else api.CM_ORDER)
+        if inverse
+        else (api.ALGO if strategy else api.ORDER)
+    )
+    result = await api.get(endpoint, auth, **params)
     row = fields.order(api.row(result, symbol), strategy=strategy)
     if row[expected] != (order_id or client_id):
         raise ValueError('Binance 订单标识与查询不符')
