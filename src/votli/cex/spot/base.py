@@ -209,6 +209,7 @@ def supported(
 
 
 class Spot(CEX):
+    capabilities: s.Capabilities
     product = 'spot'
     operations = OPERATIONS
     separator: ClassVar[str] = ''
@@ -421,11 +422,7 @@ class Spot(CEX):
             raise ValueError(
                 'New total must exceed executed size. Cancellation is a separate action.'
             )
-        if (
-            isinstance(self.capabilities, s.Capabilities)
-            and self.capabilities.amend_reduction_only
-            and positive(total) >= positive(original)
-        ):
+        if self.capabilities.amend_reduction_only and positive(total) >= positive(original):
             raise ValueError('Amendment must reduce the order total')
         spec.validate_order(
             s.PlaceOrder(

@@ -45,7 +45,7 @@ _TERMS: dict[type[m.Request], tuple[str, ...]] = {
 
 
 def native_contract(
-    source: m.Capabilities,
+    source: m.DerivativeCapabilities,
     *,
     funding: bool = True,
     inverse: bool = False,
@@ -53,7 +53,7 @@ def native_contract(
     ratios: bool = False,
     extra: tuple[type[m.Request], ...] = (),
     margin_modes: tuple[str, ...] | None = None,
-) -> m.Capabilities:
+) -> m.DerivativeCapabilities:
     # Opt in to individual operations. Account settings and mass actions have broader scopes.
     operations: set[type[m.Request]] = {
         m.GetInstrument,
@@ -81,7 +81,7 @@ def native_contract(
         operations.update((m.GetFundingRate, m.GetFundingRateHistory))
     enabled = source.operations.intersection(operations)
     terms = {key for operation in enabled for key in _TERMS.get(operation, ())}
-    return m.Capabilities(
+    return m.DerivativeCapabilities(
         operations=enabled,
         order_client_lookup=source.order_client_lookup,
         native_unit=m.QuantityUnit.CONTRACT if inverse else source.native_unit,

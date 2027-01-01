@@ -29,7 +29,6 @@ OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 class CEX(Exchange):
     """Centralized exchanges with API-key authenticated account access."""
 
-    capabilities: m.Capabilities
     product = 'usdt_perpetual'
     operations = OPERATIONS
 
@@ -117,6 +116,7 @@ class NativeBatch(Protocol):
 
 
 class Derivative(CEX):
+    capabilities: m.DerivativeCapabilities
     algo_batch: ClassVar[Callable[[m.PlaceBatchAlgoOrders], NativeBatch]]
     amend_batch: ClassVar[Callable[[m.AmendBatchOrders], NativeBatch]]
     settings: ClassVar[type[Settings]]

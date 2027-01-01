@@ -383,6 +383,7 @@ TimeInForce = Literal['gtc', 'ioc', 'fok']
 
 
 class LimitPolicy(Model):
+    batch: ClassVar[bool] = False
     post_only: bool = False
     time_in_force: TimeInForce | None = None
 
@@ -557,6 +558,7 @@ SelfTradePrevention = Literal['none', 'cancel-both', 'cancel-maker', 'cancel-tak
 
 
 class PlaceBatchOrders(Directional, LimitPolicy):
+    batch: ClassVar[bool] = True
     leverage: Amount | None = None
     self_trade_prevention: SelfTradePrevention | None = None
     action: ClassVar = 'batch'
@@ -716,6 +718,9 @@ class Features(Model):
     operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
     public_reads: frozenset[type[Request]] | None = Field(default=None, exclude=True)
 
+    def describe(self) -> dict[str, object]:
+        return self.model_dump(mode='json')
+
     def supports(self, model: type[Request]) -> bool:
         return model in self.operations
 
@@ -735,15 +740,103 @@ class Features(Model):
         return model is not None and model in self.public_reads
 
 
-class Capabilities(Features):
-    """Native settings for centralized trading products."""
+class OrderFeatures(Features):
+    """Order book and execution policies shared by cash and derivative products."""
+
+    order_client_lookup: bool = True
+    recent_trades_limit: int = Field(default=0, ge=0)
+    book_limit: int = Field(default=0, ge=0)
+    book_depths: tuple[int, ...] = ()
+    candle_intervals: tuple[str, ...] = ()
+    candle_limit: int = Field(default=0, ge=0)
+    market_order: bool = False
+    limit_order: bool = False
+    time_in_force: tuple[TimeInForce, ...] = ()
+    post_only: bool = False
+    attached_protection: bool = False
+    attached_trigger_types: tuple[Literal['last', 'mark'], ...] = ()
+    attached_limit_protection: bool = False
+    attached_limit_required: bool = False
+    batch_protection: bool = False
+    oco: bool = False
+    partial_amend: bool = False
+    algo_client_lookup: bool = False
+    amend_replaces_order: bool = False
+    amend_batch_limit: int = Field(default=0, ge=0)
+    # Zero disables a batch. None means the endpoint has no published maximum.
+    batch_limit: int | None = Field(default=0, ge=0)
+    batch_time_in_force: tuple[TimeInForce, ...] = Field(
+        default_factory=lambda data: data['time_in_force'] if data['batch_limit'] != 0 else ()
+    )
+    cancel_all_limit: int | None = Field(default=None, gt=0)
+    cancel_all_kinds: tuple[CancelKind, ...] = ()
+    cancel_limit: int | None = Field(default=0, ge=0)
+
+    def required(self, _model: type[Request], _name: str, /) -> bool:
+        return False
+
+    def visible(self, model: type[Request], name: str) -> bool:
+        if not self.supports(model):
+            return False
+        if model is GetOrder and name == 'client_id':
+            return self.order_client_lookup
+        if name == 'algo_client_id':
+            return self.algo_client_lookup
+        return True
+
+    def attachment_field(self, name: str) -> bool:
+        if name in ('tp_type', 'sl_type'):
+            return bool(self.attached_trigger_types)
+        if name in ('tp_limit', 'sl_limit'):
+            return self.attached_limit_protection
+        return name not in ('tp', 'sl') or self.attached_protection
+
+    def choices(self, model: type[Request], name: str) -> tuple[object, ...]:
+        """Native choices for a single field. Validate the combination at execution."""
+        if model is CancelAllOrders and name == 'order_kind':
+            return self.cancel_all_kinds
+        if issubclass(model, LimitPolicy) and name == 'time_in_force':
+            return self.batch_time_in_force if model.batch else self.time_in_force
+        if name == 'order_type':
+            return tuple(
+                k
+                for k, enabled in [('market', self.market_order), ('limit', self.limit_order)]
+                if enabled
+            )
+        if name in ('tp_type', 'sl_type'):
+            return self.attached_trigger_types
+        return ()
+
+    def check(self, request: Request) -> None:
+        self.require(type(request))
+        if isinstance(request, GetOrder) and request.client_id is not None:
+            _need(self.order_client_lookup, 'order_client_lookup')
+        elif isinstance(request, GetRecentTrades):
+            _need(request.limit <= self.recent_trades_limit, 'recent_trades_limit')
+        elif isinstance(request, GetOrderBook):
+            _need(request.limit <= self.book_limit, 'book_limit')
+            _need(not self.book_depths or request.limit in self.book_depths, 'book_depths')
+        elif isinstance(request, GetCandles):
+            _need(request.interval in self.candle_intervals, 'candle_interval')
+            _need(request.limit <= self.candle_limit, 'candle_limit')
+        elif isinstance(request, CancelAllOrders):
+            _need(request.order_kind in self.cancel_all_kinds, 'cancel_all_kinds')
+        elif isinstance(request, LimitPolicy):
+            if request.post_only:
+                _need(self.post_only, 'post_only')
+            if request.time_in_force is not None:
+                choices = self.batch_time_in_force if request.batch else self.time_in_force
+                _need(request.time_in_force in choices, 'time_in_force')
+
+
+class DerivativeCapabilities(OrderFeatures):
+    """Contract, margin, position and settlement policies."""
 
     native_unit: QuantityUnit
     explicit_unit: bool = Field(default=False, exclude=True)
     order_margin_modes: tuple[str, ...] = ('cross', 'isolated')
     balance_asset_required: bool = False
     catalog_base_required: bool = False
-    order_client_lookup: bool = True
     entry_leverage_required: bool = False
     leverage_write_modes: tuple[Literal['cross', 'isolated'], ...] = Field(
         default_factory=lambda data: (
@@ -760,16 +853,9 @@ class Capabilities(Features):
     position_history_kind: (
         Literal['updates', 'closed_pnl', 'position_history', 'position_close'] | None
     ) = None
-    recent_trades_limit: int = Field(default=0, ge=0)
-    book_limit: int = Field(default=0, ge=0)
-    book_depths: tuple[int, ...] = ()
-    candle_intervals: tuple[str, ...] = ()
-    candle_limit: int = Field(default=0, ge=0)
     funding_history_limit: int = Field(default=0, ge=0)
     position_modes: tuple[Literal['hedge', 'one-way'], ...] = ()
     isolated_hedge_leverage: Literal['shared', 'per-side', 'both-or-side'] | None = None
-    market_order: bool = False
-    limit_order: bool = False
     trailing_scope: Literal['quantity', 'position'] | None = None
     trailing_callbacks: tuple[Literal['pct', 'distance'], ...] = ()
     trailing_trigger_types: tuple[TrailingBasis, ...] = ()
@@ -796,15 +882,9 @@ class Capabilities(Features):
     )
     reduce_only: bool = False
     hedge_reduce_only_via: Literal['position-side', 'trade-side', 'flag'] | None = None
-    time_in_force: tuple[TimeInForce, ...] = ()
-    post_only: bool = False
-    attached_protection: bool = False
     attached_full_position: bool = False
     attached_market_only: bool = False
     attached_default_trigger: Literal['last', 'mark'] | None = None
-    attached_trigger_types: tuple[Literal['last', 'mark'], ...] = ()
-    attached_limit_protection: bool = False
-    attached_limit_required: bool = False
     shared_attached_trigger: bool = False
     position_limit_required: bool = False
     position_trigger_types: tuple[Literal['last', 'mark'], ...] = Field(
@@ -814,39 +894,137 @@ class Capabilities(Features):
     )
     position_limit_protection: bool = False
     paired_protection: Literal['oco', 'partial'] | None = None
-    batch_protection: bool = False
     dynamic_protection: bool = False
     split_take_profit: bool = False
-    oco: bool = False
     amend_oco: bool = False
-    partial_amend: bool = False
     amend_unfilled_only: bool = False
-    algo_client_lookup: bool = False
     algo_lookup_types: tuple[AlgoType, ...] = ()
-    amend_replaces_order: bool = False
     algo_batch_limit: int = Field(default=0, ge=0)
-    amend_batch_limit: int = Field(default=0, ge=0)
-    # Zero disables a batch. None means the endpoint has no published maximum.
-    batch_limit: int | None = Field(default=0, ge=0)
-    batch_time_in_force: tuple[TimeInForce, ...] = Field(
-        default_factory=lambda data: data['time_in_force'] if data['batch_limit'] != 0 else ()
-    )
     batch_stp_modes: tuple[SelfTradePrevention, ...] = ()
     batch_account: Literal['market-maker'] | None = None
     close_position_method: (
         Literal['close-position', 'zero-quantity', 'auto-size', 'flash-close', 'close-order'] | None
     ) = None
-    cancel_all_limit: int | None = Field(default=None, gt=0)
-    cancel_all_kinds: tuple[CancelKind, ...] = ()
-    cancel_limit: int | None = Field(default=0, ge=0)
+
+    def describe(self) -> dict[str, object]:
+        fields = super().describe()
+        fields['unit_required_for_quantity'] = (
+            self.explicit_unit or self.native_unit.requires_explicit
+        )
+        default = PositionedWrite.model_fields['position_mode'].default
+        if default in self.position_modes and self.supports(PlaceOrder):
+            fields['default_position_mode'] = default
+        return fields
+
+    def visible(self, model: type[Request], name: str) -> bool:
+        if not super().visible(model, name):
+            return False
+        flags: dict[tuple[type[Request], str], bool] = {
+            (PlaceTriggerOrder, 'leverage'): self.entry_leverage_required,
+            (PlaceBatchOrders, 'leverage'): self.entry_leverage_required,
+            (PlaceTriggerOrder, 'validity_hours'): bool(self.trigger_validity_hours),
+            (GetAlgoOrder, 'algo_type'): bool(self.algo_lookup_types),
+            (CancelAlgoOrder, 'algo_type'): bool(self.algo_lookup_types),
+            (GetBalance, 'asset'): self.balance_asset_required,
+            (PlaceBatchOrders, 'self_trade_prevention'): bool(self.batch_stp_modes),
+            (PlaceOrder, 'reduce_only'): self.reduce_only,
+            (PlaceOrder, 'protect_full_position'): self.attached_full_position,
+        }
+        if (model, name) in flags:
+            return flags[model, name]
+        if model is PlaceTrailingStop:
+            return {
+                'full_position': self.trailing_scope == 'position',
+                'quantity': self.trailing_scope == 'quantity',
+                'unit': self.trailing_scope == 'quantity',
+                'callback_pct': 'pct' in self.trailing_callbacks,
+                'callback_distance': 'distance' in self.trailing_callbacks,
+                'trigger_type': len(self.trailing_trigger_types) > 1
+                or 'native' in self.trailing_trigger_types,
+                'price_match': bool(self.trailing_price_matches),
+            }.get(name, True)
+        if model is GetMaxOrderSize:
+            return (
+                name in ('symbol', self.max_size_scope)
+                or (name == 'price' and self.max_size_scope != 'order_price_type')
+                or (name == 'leverage' and self.max_size_scope in ('margin_mode', 'price_leverage'))
+            )
+        if name == 'trigger' and model in (GetOpenAlgoOrders, GetAlgoOrder):
+            return self.trigger_filter
+        return self._protection_field(model, name)
+
+    def _protection_field(self, model: type[Request], name: str) -> bool:
+        if name == 'trailing':
+            return self.trailing_filter
+        if model is PlaceOrder:
+            return {
+                'leverage': self.entry_leverage_required,
+                'tp_pct': self.dynamic_protection,
+                'sl_pct': self.dynamic_protection,
+                'trigger_type': self.dynamic_protection,
+                'tp_quantities': self.split_take_profit,
+            }.get(name, self.attachment_field(name))
+        if name in ('tp_limit', 'sl_limit'):
+            return model is PlaceAlgoOrder and self.position_limit_protection
+        return True
+
+    def leverage_sides(self) -> tuple[str, ...]:
+        if self.leverage_write_modes == ('cross',) or self.isolated_hedge_leverage == 'shared':
+            return ('both',)
+        return ('long', 'short', 'both')
+
+    def choices(self, model: type[Request], name: str) -> tuple[object, ...]:
+        if name == 'algo_type':
+            return self.algo_lookup_types
+        if name in ('tp_type', 'sl_type') and issubclass(model, PlaceAlgoOrder):
+            return self.position_trigger_types
+        if name == 'position_mode' and issubclass(model, PositionedWrite):
+            return self.position_modes
+        if name == 'margin_mode' and issubclass(
+            model, (Directional, ClosePosition, PlaceTrailingStop)
+        ):
+            return self.order_margin_modes
+        return {
+            (PlaceBatchAlgoOrders, 'trigger_type'): self.position_trigger_types,
+            (PlaceBatchOrders, 'self_trade_prevention'): self.batch_stp_modes,
+            (SetLeverage, 'margin_mode'): self.leverage_write_modes,
+            (SetLeverage, 'position_side'): self.leverage_sides(),
+            (PlaceTriggerOrder, 'order_type'): self.trigger_order_types,
+            (PlaceTriggerOrder, 'trigger_type'): self.trigger_price_types,
+            (PlaceTriggerOrder, 'validity_hours'): self.trigger_validity_hours,
+            (PlaceTrailingStop, 'price_match'): self.trailing_price_matches,
+            (PlaceTrailingStop, 'trigger_type'): self.trailing_trigger_types,
+        }.get((model, name), super().choices(model, name))
+
+    def required(self, model: type[Request], name: str) -> bool:
+        return (
+            (name == 'order_price_type' and self.max_size_scope == name)
+            or (name == 'self_trade_prevention' and bool(self.batch_stp_modes))
+            or (
+                model is PlaceBatchOrders
+                and name == 'leverage'
+                and self.entry_leverage_required
+                and self.supports(model)
+            )
+            or (
+                name == 'validity_hours'
+                and bool(self.trigger_validity_hours)
+                and self.supports(model)
+            )
+            or (
+                model is PlaceTrailingStop
+                and (
+                    (name == 'price_match' and bool(self.trailing_price_matches))
+                    or (name == 'trigger_type' and self.trailing_trigger_types == ('native',))
+                )
+            )
+        )
 
     def _check_scope(self, request: Request) -> None:
         if isinstance(request, (Directional, PlaceTrailingStop, ClosePosition)):
             _need(request.margin_mode in self.order_margin_modes, 'margin_mode')
         if isinstance(request, GetInstruments) and self.catalog_base_required and not request.base:
             raise ValueError('Select a base asset for the option chain')
-        if isinstance(request, GetOrder) and request.client_id is not None:
-            _need(self.order_client_lookup, 'order_client_lookup')
         if isinstance(request, GetBalance):
             if self.balance_asset_required and request.asset is None:
                 raise ValueError('Select the native settlement asset')
@@ -856,7 +1034,7 @@ class Capabilities(Features):
             self._check_algo_filter(request)
 
     def check(self, request: Request) -> None:
-        self.require(type(request))
+        super().check(request)
         self._check_scope(request)
         if isinstance(request, PlaceTriggerOrder):
             self._check_trigger(request)
@@ -868,12 +1046,10 @@ class Capabilities(Features):
             self._check_size_query(request)
         elif isinstance(request, SetLeverage):
             self._check_leverage(request)
-        elif isinstance(request, MarketRead):
-            self._check_market(request)
+        elif isinstance(request, GetFundingRateHistory):
+            _need(request.limit <= self.funding_history_limit, 'funding_history_limit')
         elif isinstance(request, (AmendBatchOrders, AmendOrder)):
             self._check_amend(request)
-        elif isinstance(request, CancelAllOrders):
-            _need(request.order_kind in self.cancel_all_kinds, 'cancel_all_kinds')
         elif isinstance(request, CancelOrder):
             _need(
                 self.cancel_limit is None or len(request.order_ids) <= self.cancel_limit,
@@ -974,18 +1150,6 @@ class Capabilities(Features):
             if request.position_side is None:
                 raise ValueError('Specify position side for this venue')
 
-    def _check_market(self, request: MarketRead) -> None:
-        if isinstance(request, GetFundingRateHistory):
-            _need(request.limit <= self.funding_history_limit, 'funding_history_limit')
-        elif isinstance(request, GetRecentTrades):
-            _need(request.limit <= self.recent_trades_limit, 'recent_trades_limit')
-        elif isinstance(request, GetOrderBook):
-            _need(request.limit <= self.book_limit, 'book_limit')
-            _need(not self.book_depths or request.limit in self.book_depths, 'book_depths')
-        elif isinstance(request, GetCandles):
-            _need(request.interval in self.candle_intervals, 'candle_interval')
-            _need(request.limit <= self.candle_limit, 'candle_limit')
-
     def _check_stops(self, req: PlaceAlgoOrder | PlaceBatchAlgoOrders) -> None:
         if isinstance(req, PlaceBatchAlgoOrders):
             _need(len(req.order) <= self.algo_batch_limit, 'algo_batch_limit')
@@ -1010,15 +1174,6 @@ class Capabilities(Features):
             )
 
     def _check_policy(self, request: LimitPolicy) -> None:
-        if request.post_only:
-            _need(self.post_only, 'post_only')
-        if request.time_in_force is not None:
-            policies = (
-                self.batch_time_in_force
-                if isinstance(request, PlaceBatchOrders)
-                else self.time_in_force
-            )
-            _need(request.time_in_force in policies, 'time_in_force')
         if isinstance(request, PlaceOrder):
             self._check_order(request)
         elif isinstance(request, PlaceBatchOrders):

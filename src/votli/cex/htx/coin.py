@@ -517,7 +517,7 @@ class HTXInverse(HTX):
     trailing = CoinTrail
     cancellation = coin_batch.SwapCancel
     product = 'coin_perpetual'
-    capabilities = m.Capabilities(
+    capabilities = m.DerivativeCapabilities(
         native_unit=m.QuantityUnit.CONTRACT,
         order_margin_modes=('native',),
         balance_asset_required=True,

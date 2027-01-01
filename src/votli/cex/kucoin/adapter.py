@@ -27,7 +27,7 @@ class KuCoin(Derivative):
     algo_batch = NativeBatchStops
     cancellation = NativeCancel
     closing = NativeClose
-    capabilities = m.Capabilities(
+    capabilities = m.DerivativeCapabilities(
         operations=frozenset(
             {
                 m.GetInstrument,

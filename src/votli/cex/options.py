@@ -181,7 +181,7 @@ def capabilities(
     recent: int = 100,
     tif: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok'),
     **limits: Unpack[NativeLimits],
-) -> m.Capabilities:
+) -> m.DerivativeCapabilities:
     operations: set[type[m.Request]] = {
         m.GetInstrument,
         m.GetInstruments,
@@ -203,7 +203,7 @@ def capabilities(
     if intervals:
         operations.add(m.GetCandles)
     limits.setdefault('cancel_limit', 1)
-    return m.Capabilities(
+    return m.DerivativeCapabilities(
         native_unit=unit,
         explicit_unit=explicit_unit,
         operations=frozenset(operations),

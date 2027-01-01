@@ -292,7 +292,7 @@ def test_trailing_unit_rules_follow_capabilities() -> None:
         for adapter in venues.values():
             caps = adapter.capabilities
             if (
-                not isinstance(caps, m.Capabilities)
+                not isinstance(caps, m.DerivativeCapabilities)
                 or not caps.supports(m.PlaceTrailingStop)
                 or caps.trailing_scope != 'quantity'
             ):
