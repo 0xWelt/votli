@@ -53,3 +53,5 @@ Use the selected contract settlement for [positions](https://www.kucoin.com/docs
 [Completed futures orders](https://www.kucoin.com/docs-new/rest/futures-trading/orders/get-order-list) include triggered stops. Split by stopTriggered. The [stop endpoint](https://www.kucoin.com/docs-new/rest/futures-trading/orders/get-stop-order-list) lists untriggered orders. A completed stop archive cannot establish the outcome of all canceled stops.
 
 On inverse futures the settlement currency is the native base code (e.g. XBT). Preserve it when filtering a ledger remark or reading a closed position.
+
+For dated inverse contracts carry the full maturity code through bulk order and trigger lookups. Use the base contract settlement for the ledger and validate the delivery month against both expiry and settlement time.

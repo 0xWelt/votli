@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from tests import test_delivery as d
 from tests import test_inverse as inv
 from tests import test_kucoin as ku
 from tests import test_kucoin_actions as ka
@@ -143,3 +144,48 @@ def test_cancel_requires_validated_usdc_contract(
             run(P + raw.replace(wrong, symbol))
         assert failure.value.code == 2
     assert not api.calls
+
+
+@pytest.mark.parametrize(('command', 'steps', 'route'), kucoin_cases())
+def test_kucoin_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    steps: list[object],
+    route: str,
+) -> None:
+    api = d.intercepted(monkeypatch, d.KUCOIN)
+    api.login()
+    cmd = '--product coin_futures ' + command.replace('XBTUSDTM', d.KUCOIN)
+    assert run(cmd, '') == 0
+    assert not api.calls
+    capsys.readouterr()
+    for item in steps:
+        if item == ku.SPEC:
+            api.reply(ku.good(d.DATA[d.KUCOIN]))
+        else:
+            api.reply(
+                ku.good(
+                    json.loads(
+                        json.dumps(item).replace('XBTUSDTM', d.KUCOIN).replace('USDT', 'USD')
+                    )
+                )
+            )
+    api.reply(TimeoutError())
+    assert run(cmd) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['product'] == 'coin_futures'
+    assert 'vt --venue kucoin --product coin_futures ' in str(result)
+    assert 'XBTUSDTM' not in str(api.calls)
+    assert sum(m != 'GET' for m, *_ in api.calls) == 1
+    assert urlsplit(api.calls[-1][1]).path.endswith('/' + route)
+    assert not api.queue
+
+
+def test_kucoin_delivery_strategy(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = d.intercepted(monkeypatch, d.KUCOIN)
+    api.login()
+    cmd = '--product coin_futures ' + ks.LOOKUP.replace('XBTUSDTM', d.KUCOIN)
+    api.reply(ku.good(ks.ALGO | {'symbol': d.KUCOIN}), ku.good(ks.ALGO | {'symbol': 'XBTUSDM'}))
+    assert run(cmd, '') == 0
+    assert run(cmd, '') == 1

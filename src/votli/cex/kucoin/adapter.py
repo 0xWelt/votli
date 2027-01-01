@@ -245,10 +245,18 @@ class CoinFuturesOrders(KuCoinOrders):
     instrument = staticmethod(partial(market.instrument, quote_currency='USD', dated=True))
 
 
+class CoinFuturesBatchStops(NativeBatchStops):
+    product = CoinFuturesOrders.product
+    instrument = staticmethod(CoinFuturesOrders.instrument)
+
+
 class KuCoinFutures(KuCoinInverse):
+    algo_batch = CoinFuturesBatchStops
     product = 'coin_futures'
     dated = True
-    capabilities = native_contract(KuCoin.capabilities, inverse=True, funding=False)
+    capabilities = native_contract(
+        KuCoin.capabilities, inverse=True, funding=False, extra=CONTRACT_MANAGEMENT
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
