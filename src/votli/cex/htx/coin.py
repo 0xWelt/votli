@@ -17,6 +17,8 @@ from votli.cex.orders import Ack, Leg, Orders
 from votli.cex.products import native_contract
 from votli.cex.rest import decimal_string, fields, one, recent_limit, row, rows, text
 from votli.cex.runtime import UnsupportedError, emit
+from votli.cex.trailing import Trailing
+from votli.cex.trigger import CheckedTrigger
 
 
 PREFIX = '/swap-api/v1/swap_'
@@ -248,6 +250,30 @@ async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
     raise UnsupportedError(req.operation)
 
 
+async def account_terms(
+    api: Client, symbol: str, side: str, close_size: m.Amount | None = None
+) -> int:
+    item = account(await signed(api, 'account_position_info', symbol), symbol)
+    leverage = positive(decimal_string(item.get('lever_rate')))
+    if leverage % 1:
+        raise ValueError('Invalid contract leverage')
+    if close_size is not None:
+        direction = 'buy' if side == 'long' else 'sell'
+        pos = one(
+            [i for i in select(item.get('positions'), symbol) if i.get('direction') == direction]
+        )
+        if number(decimal_string(pos.get('available'))) < positive(close_size):
+            raise ValueError('Insufficient HTX contracts')
+    return int(leverage)
+
+
+def contracts(value: object) -> int:
+    volume = positive(value)
+    if volume % 1:
+        raise ValueError('HTX coin volume is a whole number')
+    return int(volume)
+
+
 class CoinOrders(Orders):
     product = 'coin_perpetual'
     venue = 'htx'
@@ -259,9 +285,7 @@ class CoinOrders(Orders):
     data: Row
 
     def placement(self, req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
-        volume = positive(leg.quantity)
-        if volume % 1:
-            raise ValueError('HTX coin swap volume is a whole number')
+        volume = contracts(leg.quantity)
         kind = 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif
         data: Row = {
             'contract_code': self.symbol,
@@ -269,7 +293,7 @@ class CoinOrders(Orders):
             'offset': 'open' if isinstance(req, m.PlaceBatchOrders) else req.action,
             'client_order_id': int(text(leg.client_id)),
             'price': leg.price,
-            'volume': int(volume),
+            'volume': volume,
             'order_price_type': kind,
         }
         if isinstance(req, m.PlaceBatchOrders):
@@ -321,31 +345,22 @@ class CoinOrders(Orders):
             return
         if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
-        item = account(await signed(self.api, 'account_position_info', self.symbol), self.symbol)
-        leverage = positive(decimal_string(item.get('lever_rate')))
-        if leverage % 1:
-            raise ValueError('Invalid contract leverage')
+        leverage = await account_terms(
+            self.api,
+            self.symbol,
+            req.position_side,
+            req.quantity if isinstance(req, m.PlaceOrder) and req.action == 'close' else None,
+        )
         if isinstance(req, m.PlaceBatchOrders):
             self.path = family(self.symbol) + 'batchorder'
             self.data = {
                 'orders_data': [
-                    self.placement(req, leg) | {'lever_rate': int(leverage)} for leg in self.items
+                    self.placement(req, leg) | {'lever_rate': leverage} for leg in self.items
                 ]
             }
         else:
             self.path = family(self.symbol) + 'order'
-            self.data = self.placement(req, self.items[0]) | {'lever_rate': int(leverage)}
-        if isinstance(req, m.PlaceOrder) and req.action == 'close':
-            direction = 'buy' if req.position_side == 'long' else 'sell'
-            pos = one(
-                [
-                    i
-                    for i in select(item.get('positions'), self.symbol)
-                    if i.get('direction') == direction
-                ]
-            )
-            if number(decimal_string(pos.get('available'))) < positive(req.quantity):
-                raise ValueError('Insufficient HTX contracts')
+            self.data = self.placement(req, self.items[0]) | {'lever_rate': leverage}
         emit(venue=self.venue, action=req.operation, change=self.data, instId=self.symbol)
 
     async def send(self) -> list[Ack]:
@@ -366,7 +381,143 @@ class CoinOrders(Orders):
         return [Ack('accepted', oid)]
 
 
+class CoinStops(CoinOrders):
+    client_lookup = False
+
+    def __init__(self, req: m.PlaceAlgoOrder | m.CancelAlgoOrder):
+        super().__init__(req)
+        if isinstance(req, m.CancelAlgoOrder):
+            self.path = family(self.symbol) + coin_algo.kind(req) + '_cancel'
+            self.data = {**account_key(self.symbol), 'order_id': req.algo_id}
+            self.lookup_suffix = (
+                ' --trigger' if req.trigger else ' --trailing' if req.trailing else ''
+            )
+        else:
+            leg = self.items[0]
+            # Classic does not take a client strategy ID.
+            self.items = [Leg(quantity=leg.quantity, tp=leg.tp, sl=leg.sl)]
+            self.path = family(self.symbol) + 'tpsl_order'
+            self.name = 'tp' if req.tp else 'sl'
+            self.data = {
+                'contract_code': self.symbol,
+                'volume': contracts(req.quantity),
+                'direction': 'sell' if req.position_side == 'long' else 'buy',
+                self.name + '_trigger_price': req.tp or req.sl,
+                self.name + '_order_price': req.tp_limit or req.sl_limit,
+                self.name + '_order_price_type': 'limit',
+            }
+
+    def preview(self, terms: Row) -> Row:
+        plan = super().preview(terms)
+        plan.update(nativeOrder=self.data, scope=self.path)
+        return plan
+
+    async def prepare(self) -> None:
+        self.api = Client()
+        if isinstance(self.req, m.CancelAlgoOrder):
+            item = await coin_algo.detail(self.api, self.req)
+            if item['status'] != 2:
+                raise ValueError('Expected a pending HTX strategy')
+        elif isinstance(self.req, m.PlaceAlgoOrder):
+            await account_terms(self.api, self.symbol, self.req.position_side, self.req.quantity)
+        else:
+            raise UnsupportedError(self.req.operation)
+
+    async def send(self) -> list[Ack]:
+        status, raw = await self.api.request(self.path, self.data)
+        if status != 200 or raw.get('status') != 'ok' or 'err_code' in raw:
+            return []
+        data = row(raw.get('data'))
+        if isinstance(self.req, m.CancelAlgoOrder):
+            replies = coin_batch.cancellations(data)
+            return [replies[self.req.algo_id]] if set(replies) == {self.req.algo_id} else []
+        other = 'sl' if self.name == 'tp' else 'tp'
+        if data.get(other + '_order') is not None:
+            return []
+        leg = row(data.get(self.name + '_order'))
+        return [Ack('accepted', coin_batch.strict_id(leg))] if 'err_code' not in leg else []
+
+
+async def submit_strategy(api: Client, path: str, body: Row) -> Ack:
+    status, raw = await api.request(path, body)
+    if status != 200 or raw.get('status') != 'ok' or 'err_code' in raw:
+        return Ack()
+    data = row(raw.get('data'))
+    if data.get('contract_code', body['contract_code']) != body['contract_code']:
+        return Ack()
+    return Ack('accepted', coin_batch.strict_id(data))
+
+
+class CoinTrigger(CheckedTrigger[CoinOrders]):
+    lookup_suffix = ' --trigger'
+
+    def __init__(self, req: m.PlaceTriggerOrder):
+        super().__init__(req)
+        self.orders = CoinOrders(self.child)
+        self.client_id = None
+        self.payload = {
+            'contract_code': self.symbol,
+            'direction': req.side,
+            'offset': req.action,
+            'volume': contracts(req.quantity),
+            'trigger_type': 'ge' if self.up else 'le',
+            'trigger_price': self.trigger,
+            'order_price_type': 'limit',
+            'order_price': req.price,
+        }
+
+    async def prepare(self) -> None:
+        self.api = Client()
+        self.payload['lever_rate'] = await account_terms(
+            self.api,
+            self.symbol,
+            self.req.position_side,
+            self.req.quantity if self.req.action == 'close' else None,
+        )
+
+    async def send(self) -> Ack:
+        return await submit_strategy(self.api, family(self.symbol) + 'trigger_order', self.payload)
+
+
+class CoinTrail(Trailing):
+    lookup_suffix = ' --trailing'
+
+    def __init__(self, req: m.PlaceTrailingStop):
+        super().__init__(req)
+        self.client_id = None
+        pct = positive(req.callback_pct)
+        if pct < Decimal('0.1'):
+            raise ValueError('HTX Classic requires at least 0.1 percent')
+        self.payload = {
+            'contract_code': self.symbol,
+            'direction': req.close().side,
+            'offset': 'close',
+            'volume': contracts(req.quantity),
+            'order_price_type': req.price_match,
+            'callback_rate': format(pct / 100, 'f'),
+            'active_price': req.activation_price,
+        }
+
+    async def check(self) -> str:
+        spec = await self.exchange._instrument(self.symbol)
+        tick = await market.ticker(self.symbol)
+        # Classic optimal-N orders use the contract lot size.
+        Leg(quantity=str(self.req.quantity)).check_size(
+            spec, market=False, close=True, reference=positive(tick['lastPrice'])
+        )
+        return self.validate_prices(spec.price_tick, tick['lastPrice'], direction=True)
+
+    async def prepare(self) -> None:
+        self.api = Client()
+        await account_terms(self.api, self.symbol, self.req.position_side, self.req.quantity)
+
+    async def send(self) -> Ack:
+        return await submit_strategy(self.api, family(self.symbol) + 'track_order', self.payload)
+
+
 class HTXInverse(HTX):
+    trigger = CoinTrigger
+    trailing = CoinTrail
     cancellation = coin_batch.SwapCancel
     product = 'coin_perpetual'
     capabilities = m.Capabilities(
@@ -390,6 +541,10 @@ class HTXInverse(HTX):
                 m.GetOpenOrders,
                 m.GetOpenAlgoOrders,
                 m.GetAlgoOrder,
+                m.CancelAlgoOrder,
+                m.PlaceAlgoOrder,
+                m.PlaceTriggerOrder,
+                m.PlaceTrailingStop,
                 m.GetAlgoOrderHistory,
                 m.GetFills,
                 m.GetFillHistory,
@@ -416,7 +571,17 @@ class HTXInverse(HTX):
         cancel_limit=10,
         batch_limit=10,
         cancel_all_kinds=('ordinary', 'trigger', 'tp-sl'),
+        position_limit_protection=True,
         trigger_filter=True,
+        trigger_direction='explicit',
+        trigger_price_types=('last',),
+        trigger_order_types=('limit',),
+        trigger_close_modes=('hedge',),
+        trailing_scope='quantity',
+        trailing_callbacks=('pct',),
+        trailing_trigger_types=('native',),
+        trailing_price_matches=('optimal_5', 'optimal_10', 'optimal_20'),
+        trailing_activation_required=True,
         trailing_filter=True,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
@@ -441,6 +606,13 @@ class HTXInverse(HTX):
 
     def validate(self, request: m.Request) -> None:
         super().validate(request)
+        if isinstance(request, m.PlaceAlgoOrder) and (
+            not request.limit_only or 'mark' in (request.tp_type, request.sl_type)
+        ):
+            raise UnsupportedError(
+                'HTX Classic supports last-price limit protection only',
+                capability='position_limit_protection',
+            )
         if (
             isinstance(request, m.PlaceOrder)
             and (request.tp or request.sl)
@@ -472,6 +644,8 @@ class HTXInverse(HTX):
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
+        if isinstance(args, (m.PlaceAlgoOrder, m.CancelAlgoOrder)):
+            return await CoinStops(args).run()
         return await CoinOrders(args).run()
 
 

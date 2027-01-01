@@ -52,3 +52,5 @@ A [spot stop-limit](https://huobiapi.github.io/docs/spot/v1/en/#place-a-new-orde
 For Classic inverse strategies use the default TP/SL family, `--trigger` or `--trailing`. Detail checks pending orders then up to 90 days of terminal records. History covers terminal strategies created in seven days. Use the family and native strategy ID together. Reconcile linked ordinary orders separately.
 
 Coin swap batches carry up to ten plain limit orders, with individual client references and one-based receipt indexes. Cancel up to ten ordinary IDs or select one contract-wide scope (ordinary, trigger or TP/SL). Recheck active orders after a cancellation.
+
+For inverse swaps, specify native margin and whole contracts. Classic accepts a single limit TP or SL, a last-price trigger with a limit child, or an activated trailing close with explicit optimal depth and a percent callback. A missing receipt requires inspecting the matching pending family and terminal history. Never infer a client strategy ID. [HTX request definitions](https://github.com/HuobiRDCenter/huobi_java_contract/tree/main/src/main/java/com/huobi/api/request/coin_swap/trade).

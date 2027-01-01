@@ -485,7 +485,7 @@ PriceMatch = Literal['optimal_5', 'optimal_10', 'optimal_20']
 
 class PlaceTrailingStop(PositionedWrite):
     position_side: Literal['long', 'short']
-    margin_mode: Literal['cross', 'isolated']
+    margin_mode: Literal['cross', 'isolated', 'native']
     full_position: bool = False
     quantity: Amount | None = None
     unit: Literal['contract', 'base'] | None = None
@@ -794,7 +794,7 @@ class Capabilities(Model):
             raise UnsupportedError(feature, capability=feature)
 
     def _check_scope(self, request: Request) -> None:
-        if isinstance(request, Directional):
+        if isinstance(request, (Directional, PlaceTrailingStop)):
             _need(request.margin_mode in self.order_margin_modes, 'margin_mode')
         if isinstance(request, GetInstruments) and self.catalog_base_required and not request.base:
             raise ValueError('Select a base asset for the option chain')
