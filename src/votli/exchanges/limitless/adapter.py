@@ -84,6 +84,7 @@ class Trade(Module):
     cancel_order = Operation(order.CancelOrder)
     get_order = Operation(read.GetOrder)
     get_open_orders = Operation(read.GetOpenOrders)
+    get_order_history = Operation(read.GetOrderHistory)
     get_fills = Operation(read.GetFills)
 
 
@@ -127,6 +128,7 @@ class Limitless(prediction.Prediction):
                 read.GetOrder,
                 read.GetFills,
                 read.GetOpenOrders,
+                read.GetOrderHistory,
                 read.GetPositions,
             ),
         ):

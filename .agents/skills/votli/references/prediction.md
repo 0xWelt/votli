@@ -25,6 +25,8 @@ Set `--product prediction`. Check capabilities and help before each operation. V
 
 For `trade get-fill-history` with `--signer` and `--maker`, match the funding wallet to the condition. Use paired UTC millisecond bounds aligned to seconds for older matches. Multiple orders can share a transaction hash. Check the settlement state on each match.
 
+For `trade get-order-history` with `--statuses`, repeat the flag to narrow the states. A full page with `possiblyTruncated` and no cursor cannot establish complete history.
+
 Use the native order ID or a unique client reference. Compare order history and fills on the same market and subaccount. Never guess between similar orders or repeat a submission. Separate maker and taker fills, resting size, unfilled cancellations and broker netting. Verify both positions.
 
 Use `market get-resolution` for adjudication and `account get-settlements` for actual payout and fees. Match currency, account and partition. A proposal, closed book, or price of one cannot prove payout. A zero signed fee field cannot prove zero fees.

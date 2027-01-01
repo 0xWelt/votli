@@ -1,17 +1,17 @@
 """Profile-scoped Limitless account and execution reads."""
 
 import re
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import Field, model_validator
 
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
-from votli.core.values import number
+from votli.core.values import number, positive
 from votli.exchanges.limitless import market
 from votli.exchanges.limitless.auth import Session
-from votli.exchanges.limitless.client import uint
+from votli.exchanges.limitless.client import milliseconds, uint
 
 
 if TYPE_CHECKING:
@@ -30,6 +30,21 @@ class GetOpenOrders(m.Symbol):
     """Newest live orders for one exact market instance."""
 
     limit: int = Field(default=100, ge=1, le=200)
+
+
+class GetOrderHistory(m.Symbol, m.Exportable):
+    """Newest orders for an exact market slug. The venue provides no pagination."""
+
+    statuses: list[Literal['live', 'matched', 'canceled', 'unmatched']] | None = Field(
+        default=None, description='Repeat for multiple states. Omit to select all four states.'
+    )
+    limit: int = Field(default=200, ge=1, le=200)
+
+    @model_validator(mode='after')
+    def distinct(self) -> Self:
+        if self.statuses is not None and len(set(self.statuses)) != len(self.statuses):
+            raise ValueError('Repeated order status')
+        return self
 
 
 class GetFills(m.Symbol):
@@ -146,32 +161,52 @@ async def lookup(session: Session, req: GetOrder, spec: market.Instrument, profi
     )
 
 
-async def active(
-    session: Session, req: GetOpenOrders, spec: market.Instrument, profile: Row
+async def user_orders(
+    session: Session, req: GetOpenOrders | GetOrderHistory, spec: market.Instrument, profile: Row
 ) -> Row:
-    orders = rows(
-        await session.read(
-            Call(
-                '/markets/' + spec.symbol + '/user-orders', {'statuses': 'LIVE', 'limit': req.limit}
-            )
-        )
-    )
+    if isinstance(req, GetOpenOrders):
+        statuses = ('LIVE',)
+    elif req.statuses:
+        statuses = tuple(s.upper() for s in req.statuses)
+    else:
+        statuses = ('LIVE', 'MATCHED', 'CANCELED', 'UNMATCHED')
+    query = tuple(('statuses', status) for status in statuses) + (('limit', str(req.limit)),)
+    path = '/markets/' + spec.symbol + '/user-orders'
+    orders = rows(await session.read(Call(path, query)))
     result = []
+    previous = None
     for raw in orders:
+        created = milliseconds(raw.get('createdAt'))
         if (
-            raw.get('status') != 'LIVE'
+            raw.get('status') not in statuses
+            or raw.get('type') not in ('GTC', 'FAK', 'FOK')
             or raw.get('side') not in ('BUY', 'SELL')
-            or number(raw.get('remainingSize')) > number(raw.get('originalSize'))
+            or number(raw.get('remainingSize')) > positive(raw.get('originalSize'))
+            or number(raw.get('price')) > 1
+            or (previous is not None and created > previous)
         ):
-            raise ValueError('Invalid open order')
+            raise ValueError('Invalid Limitless order list')
+        previous = created
         result.append(
             terms(raw, spec, profile)
-            | fields(raw, 'type side price originalSize remainingSize createdAt clientOrderId')
+            | fields(
+                raw, 'type status side price originalSize remainingSize createdAt clientOrderId'
+            )
             | {'outcome': spec.select(text(raw.get('token'))).id}
         )
     if len(result) > req.limit or len({v['orderId'] for v in result}) != len(result):
-        raise ValueError('Invalid open order list')
-    return {'data': result, 'possiblyTruncated': len(result) == req.limit}
+        raise ValueError('Invalid Limitless order count')
+    return {
+        'data': result,
+        'count': len(result),
+        'possiblyTruncated': len(result) == req.limit,
+        'source': path,
+        'scope': 'newest_orders',
+        'statuses': list(statuses),
+        'limit': req.limit,
+        'quantityUnit': 'raw',
+        'decimals': 6,
+    }
 
 
 async def fills(session: Session, req: GetFills, spec: market.Instrument) -> Row:
@@ -224,7 +259,7 @@ async def read(req: m.Request) -> Row:
                 else {}
             ),
         }
-    if isinstance(req, (GetOrder, GetOpenOrders, GetFills, GetPositions)):
+    if isinstance(req, (GetOrder, GetOpenOrders, GetOrderHistory, GetFills, GetPositions)):
         spec = market.instrument(await market.resolve(req.symbol))
         if isinstance(req, GetFills):
             result = await fills(session, req, spec)
@@ -236,7 +271,7 @@ async def read(req: m.Request) -> Row:
             result = (
                 await lookup(session, req, spec, profile)
                 if isinstance(req, GetOrder)
-                else await active(session, req, spec, profile)
+                else await user_orders(session, req, spec, profile)
             )
         return result | {'instId': spec.symbol}
     raise ValueError('Unknown Limitless account query')

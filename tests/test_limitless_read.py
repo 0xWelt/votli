@@ -29,12 +29,16 @@ from tests.helpers import run
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 
 OPEN_ORDER = ORDER | {
     'type': 'GTC',
+    'price': '0.5',
+    'createdAt': '2026-12-29T11:00:00Z',
     'token': YES,
     'side': 'BUY',
     'originalSize': '10000000',
@@ -171,4 +175,100 @@ def test_refuse(monkeypatch: pytest.MonkeyPatch) -> None:
     login(api)
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
     assert run(OPEN, '') != 0
+    assert not api.calls
+
+
+ARCHIVE = PREFIX + 'trade get-order-history' + KEY
+CANCELED = OPEN_ORDER | {
+    'status': 'CANCELED',
+    'createdAt': '2026-12-28T23:45:00Z',
+    'id': 'ff' + OID[2:],
+    'type': 'FAK',
+    'clientOrderId': 'batch-2',
+    'token': NO,
+    'side': 'SELL',
+    'remainingSize': '125000.5',
+}
+
+
+def test_user_order_archive(api: Wire, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    api.reply(DATA, PROFILE, [OPEN_ORDER, CANCELED])
+    assert run(ARCHIVE + ' --limit 2 --export-dir ' + str(tmp_path), '') == 0
+    verify(api)
+    assert api.calls[-1][1].startswith(
+        'https://api.limitless.exchange/markets/' + SYMBOL + '/user-orders?'
+    )
+    assert api.params() == {
+        'statuses': ['LIVE', 'MATCHED', 'CANCELED', 'UNMATCHED'],
+        'limit': ['2'],
+    }
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 2
+    assert report['possiblyTruncated']
+    assert report['instId'] == SYMBOL
+    assert report['decimals'] == 6
+    assert report['quantityUnit'] == 'raw'
+    assert 'data' not in report
+    (file,) = tmp_path.glob('vt-*.json')
+    raw = file.read_text()
+    assert 'private' not in raw
+    assert 'ownerId' not in raw
+    assert 'signature' not in raw
+    items = json.loads(raw)['data']
+    assert [v['status'] for v in items] == ['LIVE', 'CANCELED']
+    assert items[1]['orderId'] == CANCELED['id']
+    assert items[1]['clientOrderId'] == 'batch-2'
+    assert items[1]['remainingSize'] == '125000.5'
+    assert items[1]['outcome'] == NO
+
+
+@pytest.mark.parametrize('status', ['MATCHED', 'UNMATCHED'])
+def test_filtered_orders(api: Wire, capsys: pytest.CaptureFixture[str], status: str) -> None:
+    api.reply(DATA, PROFILE, [OPEN_ORDER | {'status': status}])
+    assert run(ARCHIVE + ' --statuses matched --statuses unmatched', '') == 0
+    verify(api)
+    assert api.params() == {'statuses': ['MATCHED', 'UNMATCHED'], 'limit': ['200']}
+    report = json.loads(capsys.readouterr().out)
+    assert not report['possiblyTruncated']
+    assert report['data'][0]['status'] == status
+
+
+def test_empty_orders(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(DATA, PROFILE, [])
+    assert run(ARCHIVE, '') == 0
+    assert json.loads(capsys.readouterr().out)['data'] == []
+
+
+@pytest.mark.parametrize(
+    'orders',
+    [
+        [CANCELED],
+        [OPEN_ORDER, OPEN_ORDER],
+        [OPEN_ORDER, OPEN_ORDER | {'id': CANCELED['id'], 'createdAt': '2026-12-30T00:00:00Z'}],
+        *[
+            [OPEN_ORDER | patch]
+            for patch in (
+                {'type': 'DAY'},
+                {'marketId': '1'},
+                {'id': 'bad'},
+                {'ownerId': -1},
+                {'side': 0},
+                {'price': '1.2'},
+                {'token': '77777'},
+                {'createdAt': 'bad'},
+                {'remainingSize': '10000001'},
+                {'originalSize': '-1'},
+            )
+        ],
+    ],
+)
+def test_reject_mismatched_orders(api: Wire, orders: list[Row]) -> None:
+    api.reply(DATA, PROFILE, orders)
+    assert run(ARCHIVE + ' --statuses live', '') == 1
+
+
+@pytest.mark.parametrize('flags', ['--limit 201', '--limit 0', '--statuses live --statuses live'])
+def test_reject_invalid_filters(api: Wire, flags: str) -> None:
+    with pytest.raises(SystemExit):
+        run(ARCHIVE + ' ' + flags, '')
     assert not api.calls
