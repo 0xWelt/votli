@@ -1,13 +1,27 @@
 """Exercise aiohttp through request construction, stopping before the socket."""
 
 import asyncio
-from unittest.mock import AsyncMock
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
+from unittest.mock import AsyncMock, Mock
 
 import aiohttp
 import pytest
 
-from votli import ALL_VENUES
-from votli.transport import send, session
+from votli import ALL_VENUES, REGISTRY, create_exchange, envfile
+from votli.transport import Network, Pool, bind, send
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
+
+@asynccontextmanager
+async def session(name: str) -> AsyncGenerator[None]:
+    product = next(iter(REGISTRY.routes(name)))
+    async with create_exchange(name, product=product) as exchange:
+        with exchange.scope():
+            yield
 
 
 @pytest.mark.parametrize('method', ['GET', 'POST', 'PUT', 'DELETE'])
@@ -30,13 +44,22 @@ def test_single_attempt(method: str, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    'origin', ['http://openapi.okx.com', 'https://api.binance.com', 'https://openapi.okx.com:444']
+    'origin',
+    [
+        'http://openapi.okx.com',
+        'https://api.binance.com',
+        'https://openapi.okx.com:444',
+        'https://user@openapi.okx.com/',
+        'https://openapi.okx.com/#frag',
+    ],
 )
 def test_origin(origin: str) -> None:
     async def check() -> None:
         async with session('okx'):
             with pytest.raises(ValueError, match='origin'):
                 await send('GET', origin, {})
+            with pytest.raises(ValueError, match='origin'):
+                await send('GET', 'https://openapi.okx.com/', {'Host': 'other.test'})
 
     asyncio.run(check())
 
@@ -71,3 +94,42 @@ def test_reject_cross_venue_hosts(venue: str, monkeypatch: pytest.MonkeyPatch) -
 
     asyncio.run(check())
     connect.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ('product', 'expected'),
+    [
+        ('spot', None),
+        ('usdt_perpetual', 'fapi'),
+        ('usdc_perpetual', 'fapi'),
+        ('coin_perpetual', 'dapi'),
+        ('coin_futures', 'dapi'),
+        ('usdt_futures', 'fapi'),
+        ('option', 'eapi'),
+    ],
+)
+def test_product_origins(product: str, expected: str | None) -> None:
+    hosts = create_exchange('binance', product=product).network().hosts
+    assert hosts == {'api.binance.com'} | ({expected + '.binance.com'} if expected else set())
+
+
+def test_account_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = Mock(side_effect=AssertionError('Credentials must not be loaded'))
+    monkeypatch.setattr(envfile, 'directory', opened)
+
+    async def check() -> None:
+        async with session('okx'):
+            with pytest.raises(ValueError, match='account scope'):
+                envfile.load_binance()
+            async with session('binance'):
+                with pytest.raises(ValueError, match='account scope'):
+                    envfile.load()
+            with pytest.raises(ValueError, match='account scope'):
+                envfile.selected('kucoin')
+        pool = Pool(Network(frozenset({'example.test'})))
+        async with pool.session:
+            with bind(pool), pytest.raises(ValueError, match='account scope'):
+                envfile.load()
+
+    asyncio.run(check())
+    opened.assert_not_called()

@@ -1,17 +1,11 @@
 """One pool per exchange session. Never replay a signed request."""
 
 import asyncio
-from contextlib import asynccontextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import aiohttp
 from yarl import URL
-
-
-if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
 
 
 @dataclass(frozen=True, repr=False)
@@ -20,9 +14,15 @@ class Response:
     content: bytes
 
 
+@dataclass(frozen=True)
+class Network:
+    hosts: frozenset[str]
+    account: str | None = None
+
+
 class Pool:
-    def __init__(self, venue: str):
-        self.venue = venue
+    def __init__(self, network: Network):
+        self.network = network
         self.session = aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(limit=8, limit_per_host=8),
             trust_env=False,
@@ -47,30 +47,25 @@ def bind(pool: Pool) -> Token[Pool]:
     return _pool.set(pool)
 
 
-@asynccontextmanager
-async def session(venue: str) -> AsyncGenerator[None]:
-    pool = Pool(venue)
-    async with pool.session:
-        with _pool.set(pool):
-            yield
+def require_account(venue: str) -> None:
+    # Configuration management runs outside an exchange session.
+    pool = _pool.get(None)
+    if pool and (pool.network.account != venue or pool.session.closed):
+        raise ValueError('Invalid account scope')
 
 
 async def send(method: str, url: str, headers: dict[str, str], body: bytes = b'') -> Response:
     pool = _pool.get()
     target = URL(url, encoded=True)
-    hosts = {
-        'okx': {'openapi.okx.com'},
-        'binance': {'api.binance.com', 'fapi.binance.com', 'dapi.binance.com', 'eapi.binance.com'},
-        'bybit': {'api.bybit.com'},
-        'gate': {'api.gateio.ws'},
-        'bitget': {'api.bitget.com'},
-        'mexc': {'api.mexc.com'},
-        'kucoin': {'api-futures.kucoin.com', 'api.kucoin.com'},
-        'htx': {'api.hbdm.com', 'api.huobi.pro'},
-        'coinbase': {'api.coinbase.com'},
-        'kraken': {'api.kraken.com'},
-    }
-    if target.scheme != 'https' or target.host not in hosts[pool.venue] or target.port != 443:
+    if (
+        target.scheme != 'https'
+        or target.host not in pool.network.hosts
+        or target.port != 443
+        or target.raw_user is not None
+        or target.raw_password is not None
+        or target.raw_fragment
+        or any(key.lower() == 'host' for key in headers)
+    ):
         raise ValueError('Invalid venue origin')
     used = False
 

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from votli import models as m
 from votli.cex.common import Row, export_history, positive, side
+from votli.cex.network import network
 from votli.cex.runtime import UnsupportedError, capture, order_id, require_terminal
 from votli.exchange import Exchange, InvalidRequestError, Module, Operation, Registry
 
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     from votli.cex.settings import Settings
     from votli.cex.trailing import Trailing
     from votli.cex.trigger import Trigger
+    from votli.transport import Network
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
@@ -31,6 +33,10 @@ class CEX(Exchange):
     kind = 'cex'
     product = 'usdt_perpetual'
     operations = OPERATIONS
+
+    @classmethod
+    def network(cls) -> Network:
+        return network(cls.name, cls.product)
 
     @staticmethod
     async def _fees(symbol: str, *, spot: bool) -> Row:

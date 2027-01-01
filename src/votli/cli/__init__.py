@@ -27,6 +27,9 @@ if TYPE_CHECKING:
     from types import SimpleNamespace
 
 
+LOGIN_VENUES = tuple(name for name in ALL_VENUES if name in envfile.FIELDS)
+
+
 def global_options(argv: list[str]) -> tuple[dict[str, str], list[str]]:
     options: dict[str, str] = {}
     while argv and argv[0].partition('=')[0] in ('--venue', '--product'):
@@ -95,7 +98,7 @@ def skill_path() -> Path:
 def choose_venue(action: str) -> str:
     sys.stderr.write(f'选择交易所 ({action})\n')
     choices = {}
-    for index, name in enumerate(ALL_VENUES, 1):
+    for index, name in enumerate(LOGIN_VENUES, 1):
         label = {'okx': 'OKX', 'kucoin': 'KuCoin', 'mexc': 'MEXC', 'htx': 'HTX'}.get(
             name, name.title()
         )
@@ -114,6 +117,8 @@ def choose_venue(action: str) -> str:
 
 def authentication(response: Response, action: str) -> int:
     venue = response.venue
+    if venue is not None and venue not in LOGIN_VENUES:
+        raise UnsupportedError('No local credential profile', capability='credentials')
     if action == 'status':
         configured = envfile.configured()
         if venue is None:
@@ -121,7 +126,7 @@ def authentication(response: Response, action: str) -> int:
                 action=action,
                 venues={
                     name: 'configured' if name in configured else 'not_configured'
-                    for name in ALL_VENUES
+                    for name in LOGIN_VENUES
                 },
                 verified=False,
             )
