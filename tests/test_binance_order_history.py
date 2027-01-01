@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -295,3 +296,106 @@ def test_usdc_scope_failure(binance: Wire, change: dict[str, str]) -> None:
     binance.reply([ACTIVE | change])
     assert run(cmd + 'BTCUSDC', '') == 1
     assert not list(Path('.').glob('vt-*.json'))
+
+
+COIN = '--venue binance --product coin_perpetual '
+INVERSE = 'BTCUSD_PERP'
+CM_SCOPE = {'symbol': INVERSE, 'pair': 'BTCUSD', 'quoteAsset': 'USD', 'marginAsset': 'BTC'}
+
+
+@pytest.fixture
+def dapi(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api = Wire(monkeypatch, 'binance', 'dapi.binance.com')
+    api.login()
+    monkeypatch.setattr(order_history.time, 'time_ns', lambda: END * 1_000_000)
+    monkeypatch.setattr(history, 'sleep', AsyncMock())
+    return api
+
+
+@pytest.mark.parametrize(
+    ('cmd', 'path', 'item'),
+    [
+        ('trade get-order-history', 'allOrders', ACTIVE | {'origQty': '20'}),
+        (
+            'trade get-algo-order-history',
+            'allAlgoOrders',
+            CONDITION
+            | {
+                'quantity': '2',
+                'algoStatus': 'TRIGGERED',
+                'actualOrderId': '679',
+                'triggerTime': STAMP,
+            },
+        ),
+        (
+            'trade get-fill-history',
+            'userTrades',
+            FILL | {'time': END, 'commissionAsset': 'BNB', 'qty': '5'},
+        ),
+        ('account get-bills', 'income', BILL | {'time': END, 'asset': 'BTC'}),
+    ],
+)
+def test_coin_contract_archives(
+    dapi: Wire, cmd: str, path: str, item: dict[str, object], capsys: pytest.CaptureFixture[str]
+) -> None:
+    dapi.reply(*([[] for _ in range(12)] if path == 'userTrades' else []), [item | CM_SCOPE])
+    assert run(COIN + cmd + ' --symbol ' + INVERSE, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 1
+    assert result['settle'] == 'BTC'
+    assert result['quantityUnit'] == 'contract'
+    assert result['product'] == 'coin_perpetual'
+    assert not dapi.queue
+    for i, (method, url, _, _) in enumerate(dapi.calls):
+        assert method == 'GET'
+        assert urlsplit(url).path == '/dapi/v1/' + path
+        params = dapi.params(i)
+        assert params['symbol'] == [INVERSE]
+        assert 'pair' not in params
+        assert params['limit'] == ['100' if path == 'allOrders' else '1000']
+        if path != 'income':
+            assert int(params['endTime'][0]) - int(params['startTime'][0]) < 604800000
+    if path == 'allAlgoOrders':
+        assert result['data'][0]['orderLookups'] == [
+            'vt --venue binance --product coin_perpetual trade get-order --symbol BTCUSD_PERP --order-id 679'
+        ]
+    if path == 'userTrades':
+        assert result['data'][0]['commissionAsset'] == 'BNB'
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {'symbol': 'BTCUSD_270326'},
+        {'pair': 'ETHUSD'},
+        {'marginAsset': 'USDT'},
+        {'quoteAsset': 'BTC'},
+    ],
+)
+def test_wrong_coin_series(dapi: Wire, bad: dict[str, object]) -> None:
+    dapi.reply([ACTIVE | CM_SCOPE | bad])
+    assert run(COIN + 'trade get-order-history --symbol BTCUSD_PERP --export-dir .', '') == 1
+    assert not list(Path('.').glob('vt-*.json'))
+
+
+def test_coin_algo_detail(dapi: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    dapi.reply(ALGO | CM_SCOPE, ALGO | {'symbol': 'BTCUSD_270326'})
+    cmd = COIN + 'trade get-algo-order --symbol BTCUSD_PERP --algo-id 456'
+    assert run(cmd, '') == 0
+    assert dapi.params()['algoId'] == ['456']
+    assert urlsplit(dapi.calls[0][1]).path == '/dapi/v1/algoOrder'
+    assert json.loads(capsys.readouterr().out)['data'][0]['algoId'] == '456'
+    assert run(cmd, '') == 1
+
+
+def test_full_coin_window_splits_at_one_hundred(
+    dapi: Wire, capsys: pytest.CaptureFixture[str]
+) -> None:
+    full = [
+        ACTIVE | CM_SCOPE | {'orderId': i + 1, 'time': START if i < 50 else STAMP}
+        for i in range(100)
+    ]
+    dapi.reply(full, full[:50], full[50:])
+    assert run(COIN + 'trade get-order-history --symbol BTCUSD_PERP', '') == 0
+    assert json.loads(capsys.readouterr().out)['count'] == 100
+    assert int(dapi.params(1)['endTime'][0]) + 1 == int(dapi.params(2)['startTime'][0])

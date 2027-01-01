@@ -86,16 +86,19 @@ def combine(left: Records, right: Records) -> Records:
 
 
 async def fetch(auth: BinanceAuth, symbol: str, kind: str, *, product: str, settle: str) -> Row:
+    inverse = product in ('coin_perpetual', 'coin_futures')
     endpoints = {
-        'orders': api.ORDERS,
-        'algo_orders': api.ALGO_HISTORY,
-        'fills': api.FILLS,
-        'bills': api.INCOME,
+        'orders': api.CM_ORDERS if inverse else api.ORDERS,
+        'algo_orders': api.CM_ALGO_HISTORY if inverse else api.ALGO_HISTORY,
+        'fills': api.CM_FILLS if inverse else api.FILLS,
+        'bills': api.CM_INCOME if inverse else api.INCOME,
     }
     if kind not in endpoints:
         raise UnsupportedError('Binance 没有等价历史仓位接口，不根据成交重建')
     calls = 0
     endpoint = endpoints[kind]
+    limit = min(PAGE, 100) if endpoint == api.CM_ORDERS else PAGE
+    quote = 'USD' if inverse else settle
 
     async def window(lo: int, hi: int) -> Records:
         nonlocal calls
@@ -105,19 +108,21 @@ async def fetch(auth: BinanceAuth, symbol: str, kind: str, *, product: str, sett
             await sleep(1 if kind == 'bills' else 0.25)
         calls += 1
         raw = api.rows(
-            (await api.get(endpoint, auth, symbol=symbol, start_time=lo, end_time=hi, limit=PAGE)),
+            (await api.get(endpoint, auth, symbol=symbol, start_time=lo, end_time=hi, limit=limit)),
             symbol,
         )
         # Commission currency may differ from contract settlement.
         if any(
-            i.get('marginAsset', settle) != settle or i.get('quoteAsset', settle) != settle
+            i.get('marginAsset', settle) != settle
+            or i.get('quoteAsset', quote) != quote
+            or (inverse and i.get('pair', symbol.partition('_')[0]) != symbol.partition('_')[0])
             for i in raw
         ):
             raise ValueError('Binance history contract mismatch')
         seen = indexed(raw, kind, lo, hi, product)
-        if len(seen) < PAGE:
+        if len(seen) < limit:
             return seen
-        if len(seen) > PAGE or hi == lo:
+        if len(seen) > limit or hi == lo:
             raise ValueError('Binance 历史单毫秒已满或接口超限，无法确认完整性')
         mid = (lo + hi) // 2
         full = combine((await window(lo, mid)), (await window(mid + 1, hi)))

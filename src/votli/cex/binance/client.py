@@ -108,6 +108,10 @@ CM_FILLS = Endpoint(TRADE, 'cm_fills', '/dapi/v1/userTrades')
 CM_ORDER = Endpoint(TRADE, 'cm_order', '/dapi/v1/order')
 CM_PENDING = Endpoint(TRADE, 'cm_pending', '/dapi/v1/openOrders')
 CM_ALGOS = Endpoint(TRADE, 'cm_algos', '/dapi/v1/openAlgoOrders')
+CM_ALGO = Endpoint(TRADE, 'cm_algo', '/dapi/v1/algoOrder')
+CM_ORDERS = Endpoint(TRADE, 'cm_orders', '/dapi/v1/allOrders')
+CM_ALGO_HISTORY = Endpoint(TRADE, 'cm_algo_history', '/dapi/v1/allAlgoOrders')
+CM_INCOME = Endpoint(ACCOUNT, 'cm_income', '/dapi/v1/income')
 CM_PLACE = Endpoint(TRADE, 'cm_place', '/dapi/v1/order', 'POST')
 CM_CANCEL = Endpoint(TRADE, 'cm_cancel', '/dapi/v1/order', 'DELETE')
 OPT_INFO = Endpoint(MARKET, 'opt_info', '/eapi/v1/exchangeInfo')
@@ -229,6 +233,10 @@ READS = (
     CM_ORDER,
     CM_PENDING,
     CM_ALGOS,
+    CM_ALGO,
+    CM_ORDERS,
+    CM_ALGO_HISTORY,
+    CM_INCOME,
     OPEN_INTEREST,
     PUBLIC_TRADES,
     SPOT_TRADES,

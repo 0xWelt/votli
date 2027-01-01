@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.binance import client as api
-from votli.cex.binance import fields, market, receipt
+from votli.cex.binance import fields, history, market, read, receipt
 from votli.cex.binance.adapter import Binance
 from votli.cex.binance.fees import fees
 from votli.cex.candles import arrays, base_turnover
@@ -186,9 +186,21 @@ async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
                 for i in data
             ]
         }
-    if isinstance(req, m.GetOrder):
-        item = await detail(auth, req.symbol, req.order_id, req.client_id)
-        return {'data': [fields.order(item)]}
+    if isinstance(req, (m.GetOrder, m.GetAlgoOrder)):
+        if isinstance(req, m.GetAlgoOrder):
+            item = await read.detail(
+                auth,
+                req.symbol,
+                strategy=True,
+                inverse=True,
+                order_id=req.algo_id,
+                client_id=req.algo_client_id,
+            )
+        else:
+            item = await read.detail(
+                auth, req.symbol, inverse=True, order_id=req.order_id, client_id=req.client_id
+            )
+        return {'data': [item]}
     if isinstance(req, m.GetFills):
         limit = recent_limit(req.limit, 1000)
         items = api.rows(
@@ -350,7 +362,17 @@ class BinanceInverse(Derivative):
     validate_client_id = staticmethod(fields.client_id)
     _fees = staticmethod(fees)
     product = 'coin_perpetual'
-    capabilities = native_contract(Binance.capabilities, inverse=True)
+    capabilities = native_contract(
+        Binance.capabilities,
+        inverse=True,
+        extra=(
+            m.GetBills,
+            m.GetFillHistory,
+            m.GetOrderHistory,
+            m.GetAlgoOrderHistory,
+            m.GetAlgoOrder,
+        ),
+    )
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
@@ -387,6 +409,16 @@ class BinanceInverse(Derivative):
 
     @classmethod
     async def _read(cls, args: m.ReadRequest) -> int:
+        if isinstance(args, m.Archive):
+            settle = args.symbol.partition('_')[0][:-3]
+            result = await history.fetch(
+                credentials(), args.symbol, args.kind, product=cls.product, settle=settle
+            )
+            emit(
+                venue=cls.name,
+                **({'action': args.action, 'instId': args.symbol, 'settle': settle} | result),
+            )
+            return 0
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             result = {'data': [await ticker(args.symbol)]}
