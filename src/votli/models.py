@@ -762,6 +762,14 @@ class Capabilities(Model):
     attached_default_trigger: Literal['last', 'mark'] | None = None
     attached_trigger_types: tuple[Literal['last', 'mark'], ...] = ()
     attached_limit_protection: bool = False
+    attached_limit_required: bool = False
+    shared_attached_trigger: bool = False
+    position_limit_required: bool = False
+    position_trigger_types: tuple[Literal['last', 'mark'], ...] = Field(
+        default_factory=lambda data: (
+            ('last', 'mark') if PlaceAlgoOrder in data.get('operations', ()) else ()
+        )
+    )
     position_limit_protection: bool = False
     paired_protection: Literal['oco', 'partial'] | None = None
     batch_protection: bool = False
@@ -953,6 +961,10 @@ class Capabilities(Model):
             self._check_protection(req)
 
     def _check_protection(self, request: PlaceAlgoOrder) -> None:
+        _need(not self.position_limit_required or request.limit_only, 'position_limit_required')
+        for source in (request.tp_type, request.sl_type):
+            if source:
+                _need(source in self.position_trigger_types, 'position_trigger_types')
         if request.tp is not None and request.sl is not None:
             _need(self.oco, 'oco')
             if isinstance(request, AmendAlgoOrder):
@@ -1003,6 +1015,25 @@ class Capabilities(Model):
         elif request.leverage is not None:
             _need(False, 'entry_leverage')
 
+    def _check_attachment(self, request: PlaceOrder) -> None:
+        _need(self.attached_protection, 'attached_protection')
+        _need(
+            request.protect_full_position == self.attached_full_position, 'attached_full_position'
+        )
+        _need(
+            not self.attached_market_only or request.order_type == 'market', 'attached_market_only'
+        )
+        if self.shared_attached_trigger and request.tp and request.sl:
+            _need(
+                (request.tp_type or 'last') == (request.sl_type or 'last'),
+                'shared_attached_trigger',
+            )
+        for source in (request.tp_type, request.sl_type):
+            if source:
+                _need(source in self.attached_trigger_types, 'attached_trigger_types')
+        _need(not self.attached_limit_required or request.limit_only, 'attached_limit_required')
+        _need(not request.has_limits or self.attached_limit_protection, 'attached_limit_protection')
+
     def _check_order(self, request: PlaceOrder) -> None:
         self._entry_leverage(request)
         if request.reduce_only:
@@ -1019,20 +1050,7 @@ class Capabilities(Model):
             if request.tp is None and request.sl is None:
                 raise ValueError('Whole-position protection requires a TP or SL')
         if request.tp is not None or request.sl is not None:
-            _need(self.attached_protection, 'attached_protection')
-            _need(
-                request.protect_full_position == self.attached_full_position,
-                'attached_full_position',
-            )
-            _need(
-                not self.attached_market_only or request.order_type == 'market',
-                'attached_market_only',
-            )
-            for src in (request.tp_type, request.sl_type):
-                if src:
-                    _need(src in self.attached_trigger_types, 'attached_trigger_types')
-            if request.has_limits:
-                _need(self.attached_limit_protection, 'attached_limit_protection')
+            self._check_attachment(request)
         if any(
             v is not None
             for v in (

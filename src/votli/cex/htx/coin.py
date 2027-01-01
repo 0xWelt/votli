@@ -565,6 +565,9 @@ class HTXInverse(HTX):
         post_only=True,
         attached_protection=True,
         attached_limit_protection=True,
+        attached_limit_required=True,
+        position_limit_required=True,
+        position_trigger_types=('last',),
         cancel_limit=10,
         batch_limit=10,
         cancel_all_kinds=('ordinary', 'trigger', 'tp-sl'),
@@ -600,25 +603,6 @@ class HTXInverse(HTX):
     _fees = staticmethod(fees)
     _funding = staticmethod(funding)
     _interest = staticmethod(interest)
-
-    def validate(self, request: m.Request) -> None:
-        super().validate(request)
-        if isinstance(request, m.PlaceAlgoOrder) and (
-            not request.limit_only or 'mark' in (request.tp_type, request.sl_type)
-        ):
-            raise UnsupportedError(
-                'HTX Classic supports last-price limit protection only',
-                capability='position_limit_protection',
-            )
-        if (
-            isinstance(request, m.PlaceOrder)
-            and (request.tp or request.sl)
-            and not request.limit_only
-        ):
-            raise UnsupportedError(
-                'HTX coin protection requires explicit limit prices',
-                capability='attached_limit_protection',
-            )
 
     @classmethod
     async def _read(cls, args: m.ReadRequest) -> int:

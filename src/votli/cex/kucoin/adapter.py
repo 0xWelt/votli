@@ -11,7 +11,7 @@ from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import NativeSettings
 from votli.cex.kucoin.trade import KuCoinOrders, NativeBatchStops, NativeTrigger
 from votli.cex.products import native_contract
-from votli.cex.runtime import UnsupportedError, client_id, emit
+from votli.cex.runtime import client_id, emit
 
 
 if TYPE_CHECKING:
@@ -93,6 +93,7 @@ class KuCoin(Derivative):
         trigger_direction='explicit',
         position_limit_protection=True,
         attached_trigger_types=('last', 'mark'),
+        shared_attached_trigger=True,
         cancel_limit=1,
         cancel_all_kinds=('ordinary', 'algo'),
         close_position_method='close-order',
@@ -110,16 +111,6 @@ class KuCoin(Derivative):
         super().validate(request)
         if isinstance(request, m.GetPositionHistory) and self.capabilities.position_history_kind:
             read.check_retention(request)
-        if (
-            isinstance(request, m.PlaceOrder)
-            and request.tp
-            and request.sl
-            and (request.tp_type or 'last') != (request.sl_type or 'last')
-        ):
-            raise UnsupportedError(
-                'KuCoin uses one trigger source for both prices',
-                capability='attached_trigger_types',
-            )
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:

@@ -65,6 +65,9 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
                 assert ('reduce_only' in flags) == metadata['reduceOnly']
                 assert ('protect_full_position' in flags) == metadata['attachedFullPosition']
                 assert ('tp_type' in flags) == bool(metadata['attachedTriggerTypes'])
+            if issubclass(model, m.PlaceAlgoOrder):
+                assert params['tp_type'].metavar == choices(*metadata['positionTriggerTypes'])
+                assert params['sl_type'].metavar == choices(*metadata['positionTriggerTypes'])
             if model is m.GetOrder:
                 assert ('client_id' in flags) == metadata['orderClientLookup']
             if model in (m.GetAlgoOrder, s.GetAlgoOrder):
@@ -86,3 +89,62 @@ def test_option_help(capsys: pytest.CaptureFixture[str]) -> None:
         else:
             assert '--order-type <limit>' in out
             assert '--reduce-only' not in out
+
+
+@pytest.mark.parametrize(
+    ('product', 'symbol'), [('coin_perpetual', 'BTC-USD'), ('coin_futures', 'BTC991225')]
+)
+def test_protection_metadata(product: str, symbol: str, capsys: pytest.CaptureFixture[str]) -> None:
+    prefix = f'--venue htx --product {product} '
+    assert run(prefix + 'capabilities', '') == 0
+    caps = json.loads(capsys.readouterr().out)['venues']['htx']
+    assert caps['attachedLimitRequired']
+    assert caps['positionLimitRequired']
+    assert caps['positionTriggerTypes'] == ['last']
+    common = f' --symbol {symbol} --margin-mode native --quantity 2 --unit contract --position-side long --tp 5500'
+    for op in ('place-order', 'place-algo-order'):
+        with pytest.raises(SystemExit) as exc:
+            run(prefix + 'trade ' + op + ' --help', '')
+        assert exc.value.code == 0
+        help_text = capsys.readouterr().out
+        assert '指定相应触发价时必填' in help_text
+        cmd = prefix + 'trade ' + op + common
+        if op == 'place-order':
+            cmd += ' --side buy --order-type limit --price 5100'
+        else:
+            assert '--tp-type <last>' in help_text
+            assert run(cmd + ' --tp-type mark --tp-limit 5490', '') == 3
+            assert (
+                json.loads(capsys.readouterr().out)['error']['capability']
+                == 'position_trigger_types'
+            )
+        assert run(cmd, '') == 3
+        result = json.loads(capsys.readouterr().out)
+        assert result['error']['capability'] == (
+            'attached_limit_required' if op == 'place-order' else 'position_limit_required'
+        )
+        assert run(cmd + ' --tp-limit 5490', '') == 0
+        assert json.loads(capsys.readouterr().out)['nativeOrder']['tp_order_price_type'] == 'limit'
+
+
+@pytest.mark.parametrize(
+    ('product', 'symbol'),
+    [
+        ('usdt_perpetual', 'XBTUSDTM'),
+        ('usdc_perpetual', 'XBTUSDCM'),
+        ('coin_perpetual', 'XBTUSDM'),
+        ('coin_futures', 'XBTMZ99'),
+    ],
+)
+def test_shared_trigger(product: str, symbol: str, capsys: pytest.CaptureFixture[str]) -> None:
+    prefix = f'--venue kucoin --product {product} '
+    assert run(prefix + 'capabilities', '') == 0
+    assert json.loads(capsys.readouterr().out)['venues']['kucoin']['sharedAttachedTrigger']
+    cmd = (
+        prefix
+        + f'trade place-order --symbol {symbol} --order-type limit --price 5100 --side buy --leverage 2 --position-side long --margin-mode cross --unit contract --quantity 2 --tp 5500 --sl 4600 --tp-type mark'
+    )
+    assert run(cmd, '') == 3
+    assert json.loads(capsys.readouterr().out)['error']['capability'] == 'shared_attached_trigger'
+    assert run(cmd + ' --sl-type mark', '') == 0
+    assert json.loads(capsys.readouterr().out)['nativeOrder']['stopPriceType'] == 'MP'
