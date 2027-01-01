@@ -9,6 +9,7 @@ Before sizing, check the native `--symbol`, base, quote, settlement and trading 
 | `--product` | What to verify |
 | --- | --- |
 | `spot` | An unleveraged cash pair. Check spendable balances and pending orders. Omit position, margin and protection flags. |
+| `swap` | Use [on-chain swaps](swaps.md). Verify the chain, addresses, raw token amounts and routing before acting. |
 | `usdt_perpetual`, `usdc_perpetual` | Confirm the settlement currency and contract multiplier for the requested exposure. |
 | `coin_perpetual` | Verify the settlement coin and the contract face value. |
 | `usdt_futures`, `coin_futures` | Check the exact delivery series and `expires_at` in UTC milliseconds. Never roll a date or substitute a perpetual. |

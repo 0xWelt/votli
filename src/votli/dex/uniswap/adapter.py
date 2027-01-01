@@ -1,0 +1,74 @@
+"""Keyed Uniswap Trading API without wallet custody."""
+
+from typing import TYPE_CHECKING
+
+from votli import models as m
+from votli.dex.uniswap import client, quote
+from votli.exchange import Module, Operation, Registry
+from votli.native import Native
+from votli.transport import Network
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from votli.cex.common import Row
+
+
+OPERATIONS: Registry = {}
+
+
+class Features(m.Features):
+    network_family: str = 'evm'
+    protocols: tuple[str, ...] = quote.AMM
+    routing: tuple[str, ...] = ('CLASSIC',)
+    router_version: str = client.ROUTER
+    amount_unit: str = 'raw'
+    cross_chain: bool = False
+    permit2: bool = False
+    broadcast: bool = False
+
+
+class Market(Module):
+    _registry = OPERATIONS
+    get_supported_chains = Operation(quote.GetSupportedChains)
+    get_tokens = Operation(quote.GetTokens)
+    get_quote = Operation(quote.GetQuote)
+
+
+class Account(Module):
+    _registry = OPERATIONS
+
+
+class Trade(Module):
+    _registry = OPERATIONS
+
+
+class Uniswap(Native):
+    name = 'uniswap'
+    kind = 'dex'
+    product = 'swap'
+    operations = OPERATIONS
+    capabilities = Features(
+        operations=frozenset({quote.GetSupportedChains, quote.GetTokens, quote.GetQuote}),
+        public_reads=frozenset(),
+    )
+
+    def __init__(self, *, sink: Callable[[Row], None] | None = None):
+        super().__init__(sink=sink)
+        self.market = Market(self)
+        self.account = Account(self)
+        self.trade = Trade(self)
+
+    @classmethod
+    def network(cls) -> Network:
+        return Network(frozenset({client.HOST}), account=cls.name)
+
+    async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, quote.GetSupportedChains):
+            return await quote.chains()
+        if isinstance(req, quote.GetTokens):
+            return await quote.tokens(req)
+        if isinstance(req, quote.GetQuote):
+            return await quote.get_quote(req)
+        raise ValueError('Unexpected Uniswap operation')
