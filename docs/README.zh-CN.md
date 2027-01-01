@@ -24,7 +24,8 @@
   <a href="https://www.kucoin.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kucoin.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> KuCoin</kbd></a> &nbsp;
   <a href="https://www.htx.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.htx.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> HTX</kbd></a> &nbsp;
   <a href="https://www.coinbase.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.coinbase.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Coinbase</kbd></a> &nbsp;
-  <a href="https://www.kraken.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kraken.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Kraken</kbd></a>
+  <a href="https://www.kraken.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kraken.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Kraken</kbd></a> &nbsp;
+  <a href="https://hyperliquid.xyz/"><kbd><img src="https://www.google.com/s2/favicons?domain=hyperliquid.xyz&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Hyperliquid</kbd></a>
 </p>
 
 ## 安装

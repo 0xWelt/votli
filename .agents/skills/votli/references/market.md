@@ -1,5 +1,7 @@
 # Market data
 
+For a DEX, resolve the native symbol with `market get-instruments`. Preserve case and punctuation. Verify the numeric order asset separately from a pair index and its token IDs. Some markets constrain price by both significant figures and decimal places. A mark or midpoint cannot establish the last execution price.
+
 ## Resolve the instrument
 
 - `market get-instruments` searches the selected product. Combine an exact `--base` with a case-insensitive symbol substring via `--search`. Supply the underlying if `catalogBaseRequired` is true. Check `excluded` before drawing conclusions from a partial catalog.

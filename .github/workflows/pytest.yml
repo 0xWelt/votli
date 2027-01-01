@@ -117,7 +117,10 @@ jobs:
             vt --venue kraken --product spot capabilities | jq -e '.ok and .venues.kraken.commands.trade["place-order"].supported'
             vt --venue kraken --product spot trade place-order --symbol XBTUSD --side buy --unit quote --quantity 20 --order-type market | \
               jq -e '.ok and .status == "preview" and .product == "spot" and .venue == "kraken" and .quantityUnit == "quote"'
-            vt --product usdc_perpetual capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "kucoin", "mexc"])'
+            vt --product usdc_perpetual capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "hyperliquid", "kucoin", "mexc"])'
+            for product in usdc_perpetual spot; do
+              vt --venue hyperliquid --product "$product" capabilities | jq -e '.ok and .venues.hyperliquid.kind == "dex" and .venues.hyperliquid.commands.market["get-order-book"].supported'
+            done
             vt --venue binance --product usdc_perpetual trade place-order --symbol BTCUSDC --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \
               jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "binance"'
             vt --venue bybit --product usdc_perpetual trade place-order --symbol BTCPERP --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \

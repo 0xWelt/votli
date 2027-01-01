@@ -2,7 +2,7 @@
 
 import json
 from importlib import import_module
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, get_args
 
 import pytest
 import typer
@@ -13,7 +13,7 @@ from votli import models as m
 from votli.cex.spot import models as spot
 from votli.cli.arguments import register
 from votli.cli.capabilities import describe
-from votli.registry import Action, ExchangeRegistry
+from votli.registry import Action, CEXName, ExchangeRegistry
 
 from tests.helpers import run
 
@@ -160,3 +160,9 @@ def test_product_identity_has_no_default_market_or_settlement() -> None:
     assert m.Product.model_fields['product'].is_required()
     assert m.Pair.model_fields['quote'].is_required()
     assert instrument != instrument.model_copy(update={'product': 'usdc_perpetual'})
+
+
+def test_factory_cex_names() -> None:
+    assert set(get_args(CEXName.__value__)) == {
+        a.name for group in PRODUCTS.values() for a in group.values() if a.kind == 'cex'
+    }

@@ -9,10 +9,10 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import CEX, SPOT_VENUES, VENUES, UnsupportedError, create_exchange
+from votli import SPOT_VENUES, VENUES, UnsupportedError, create_exchange
 from votli import models as m
 from votli.cex.spot import models as spot
-from votli.cex.spot.base import OPERATIONS
+from votli.cex.spot.base import OPERATIONS, Spot
 
 from tests import spot_fixtures as fx
 from tests.helpers import run
@@ -34,7 +34,7 @@ def api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wire
 def test_api_surface(api: Wire, wire: Mock) -> None:
     v = api.venue
     spot_ex = create_exchange(v, product='spot')
-    assert isinstance(spot_ex, CEX)
+    assert isinstance(spot_ex, Spot)
     assert isinstance(create_exchange(v), VENUES[v])
     assert not isinstance(spot_ex, VENUES[v])
     for group, ops in OPERATIONS.items():
@@ -420,6 +420,7 @@ def test_python_product_isolation(api: Wire) -> None:
 
     async def preview() -> None:
         async with create_exchange(v, product='spot') as cash, create_exchange(v) as swap:
+            assert isinstance(cash, Spot)
             api.reply(fx.product(v))
             config = await cash.market.get_instrument(fx.SYMBOLS[v])
             assert config.product == 'spot'

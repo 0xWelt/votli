@@ -35,6 +35,7 @@ from votli.cex.okx.options import OKXOptions
 from votli.cex.okx.spot import OKXSpot
 from votli.cex.runtime import UnsupportedError
 from votli.cex.spot.base import Spot
+from votli.dex.hyperliquid.adapter import Hyperliquid, HyperliquidSpot
 from votli.exchange import Exchange
 
 
@@ -150,6 +151,8 @@ REGISTRY = ExchangeRegistry(
     BybitOptions,
     BinanceOptions,
     GateOptions,
+    Hyperliquid,
+    HyperliquidSpot,
 )
 PRODUCTS = REGISTRY.products
 ALL_VENUES = REGISTRY.venues
@@ -157,13 +160,24 @@ VENUES = {k: v for k, v in PRODUCTS['usdt_perpetual'].items() if issubclass(v, D
 SPOT_VENUES = {k: v for k, v in PRODUCTS['spot'].items() if issubclass(v, Spot)}
 
 
-@overload
-def create_exchange(name: str, *, product: Literal['spot']) -> Spot: ...
+type CEXName = Literal[
+    'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'coinbase', 'kraken'
+]
 
 
 @overload
 def create_exchange(
-    name: str,
+    name: Literal['hyperliquid'], *, product: Literal['spot', 'usdc_perpetual']
+) -> Hyperliquid: ...
+
+
+@overload
+def create_exchange(name: CEXName, *, product: Literal['spot']) -> Spot: ...
+
+
+@overload
+def create_exchange(
+    name: CEXName,
     *,
     product: Literal[
         'usdt_perpetual',
@@ -177,7 +191,7 @@ def create_exchange(
 
 
 @overload
-def create_exchange(name: str, *, product: str) -> Exchange: ...
+def create_exchange(name: str, *, product: str = 'usdt_perpetual') -> Exchange: ...
 
 
 def create_exchange(name: str, *, product: str = 'usdt_perpetual') -> Exchange:

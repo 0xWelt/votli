@@ -12,7 +12,7 @@ from pydantic.alias_generators import to_snake
 
 from votli import CEX, OKX, PRODUCTS, VENUES, Binance, Exchange, UnsupportedError, create_exchange
 from votli import models as m
-from votli.cex.base import OPERATIONS
+from votli.cex.base import OPERATIONS, Derivative
 
 from tests.binance_fixtures import product
 from tests.helpers import PRODUCT, reply, run, success
@@ -191,6 +191,7 @@ def test_preview_parity(
 ) -> None:
     async def preview() -> m.Result:
         async with create_exchange(venue) as ex:
+            assert isinstance(ex, Derivative)
             return await ex.trade.place_order(
                 symbol=symbol,
                 side=side,
