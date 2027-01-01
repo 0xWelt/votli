@@ -34,6 +34,8 @@ Treat missing, malformed or inconsistent output after submission as unknown. Nev
 
 Check the returned window, source filters and excluded count before reporting totals. When `executionCoverageVerified` is false, reconcile against individual orders. Spot fill history includes `startMs` and excludes `endMs` on `windowField`. Record time can differ from execution time. Keep executions separate even if they share an order or timestamp. Read each fill’s `quantityUnit`. A mixed archive has no single quantity unit. Preserve fee signs and currencies. When `fundingModeVerified` is false, verify the parent order before attributing cash trades.
 
+For a `signed_symbol_page`, check `nativeFilters`, the trading address and the signer. Each additional page needs a fresh nonce and signature. A full page can omit records. Do not advance by time alone when timestamps repeat.
+
 Absence from a page cannot establish rejection. If execution or coverage is unclear, pause and report what remains unknown.
 
 For an Indexer query, match the exact network, address, subaccount, ticker and pair ID. A native client ID may require order flags to identify the record. Keep provisional and untriggered states distinct. A missing record can reflect indexing delay. Do not submit again on that basis.
