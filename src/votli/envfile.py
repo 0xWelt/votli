@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from votli import transport
 from votli.cex.okx.client import Auth
 
 
@@ -149,6 +150,7 @@ def configured() -> frozenset[str]:
 
 
 def selected(venue: str) -> tuple[str, ...] | None:
+    transport.require_account(venue)
     with directory() as root:
         values = decode(read_bytes(root, CONFIG)).get(venue) if root is not None else None
     return tuple(values[k] for k in FIELDS[venue]) if values else None

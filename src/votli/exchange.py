@@ -38,10 +38,14 @@ class Exchange(ABC):
         self.sink = sink
         self.pool: transport.Pool | None = None
 
+    @classmethod
+    def network(cls) -> transport.Network:
+        return transport.Network(frozenset())
+
     async def __aenter__(self) -> Self:
         if self.pool is not None:
             raise RuntimeError('Already open')
-        self.pool = transport.Pool(self.name)
+        self.pool = transport.Pool(self.network())
         return self
 
     async def __aexit__(self, *_exc: object) -> None:

@@ -13,8 +13,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from votli import ALL_VENUES, envfile
+from votli import ALL_VENUES, PRODUCTS, envfile
 from votli.cex.okx import client as okx
+from votli.cli import LOGIN_VENUES
 
 from tests.helpers import CLIENT_ID, FAKES, LONG, PRODUCT, reply, run, success
 
@@ -353,9 +354,13 @@ def test_cancel_choice(
 def test_all_venues_choose_and_remove_independently(
     wire: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert set(ALL_VENUES) == envfile.FIELDS.keys()
+    assert set(LOGIN_VENUES) == envfile.FIELDS.keys()
+    assert set(LOGIN_VENUES) <= set(ALL_VENUES)
+    assert {a.network().account for group in PRODUCTS.values() for a in group.values()} - {
+        None
+    } == set(LOGIN_VENUES)
     configured = {}
-    for index, venue in enumerate(ALL_VENUES, 1):
+    for index, venue in enumerate(LOGIN_VENUES, 1):
         expected = ('fake-' + venue, 'fake-secret-' + venue, 'fake-pass-' + venue, '2')[
             : len(envfile.FIELDS[venue])
         ]
@@ -367,8 +372,21 @@ def test_all_venues_choose_and_remove_independently(
         assert not any(value in output.out + output.err for value in expected[:3])
         configured[venue] = expected
         assert {name: envfile.selected(name) for name in envfile.configured()} == configured
-    for venue in ALL_VENUES:
+    for venue in LOGIN_VENUES:
         assert run(f'--venue {venue} logout', '') == 0
         configured.pop(venue)
         assert {name: envfile.selected(name) for name in envfile.configured()} == configured
     wire.connect.assert_not_called()
+
+
+@pytest.mark.parametrize('action', ['login', 'logout', 'status'])
+def test_without_local_account(
+    action: str, monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('votli.cli.LOGIN_VENUES', ('binance',))
+    opened = Mock(side_effect=AssertionError('No local account'))
+    monkeypatch.setattr(envfile, 'directory', opened)
+    assert run(f'--venue okx {action}', '') == 3
+    assert json.loads(capsys.readouterr().out)['error']['capability'] == 'credentials'
+    wire.credentials.assert_not_called()
+    opened.assert_not_called()
