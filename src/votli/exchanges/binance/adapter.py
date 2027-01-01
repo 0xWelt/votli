@@ -10,7 +10,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.values import number, positive
 from votli.exchanges.binance import client as api
-from votli.exchanges.binance import intent, market, preflight, read, receipt
+from votli.exchanges.binance import intent, market, precheck, preflight, read, receipt
 from votli.exchanges.binance.amend import NativeAmend
 from votli.exchanges.binance.brackets import brackets
 from votli.exchanges.binance.cancel import NativeCancel
@@ -146,6 +146,7 @@ class Binance(Contract):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        order_precheck='test_order',
         long_short_samples=tuple(api.RATIOS),
         long_short_periods=PERIODS,
         long_short_limit=500,
@@ -260,6 +261,10 @@ class Binance(Contract):
         return await query(args, settle=cls.settlement, product=cls.product)
 
     @classmethod
+    async def _precheck(cls, request: dm.PlaceOrder) -> Row:
+        return await precheck.contract(request, cls.product)
+
+    @classmethod
     async def _write(cls, args: dm.WriteRequest) -> int:
         if isinstance(args, dm.PlaceAlgoOrder) and args.has_limits:
             return await NativeTrigger.protection(args).run(cls)
@@ -340,6 +345,7 @@ class BinanceUSDC(Binance):
     product = 'usdc_perpetual'
     capabilities = native_contract(
         Binance.capabilities,
+        precheck=True,
         multi_cancel=True,
         extra=LINEAR_MANAGEMENT,
     )
@@ -356,5 +362,9 @@ class BinanceFutures(Binance):
     product = 'usdt_futures'
     normalize_symbol = staticmethod(market.delivery_symbol)
     capabilities = native_contract(
-        Binance.capabilities, funding=False, extra=LINEAR_MANAGEMENT, multi_cancel=True
+        Binance.capabilities,
+        precheck=True,
+        funding=False,
+        extra=LINEAR_MANAGEMENT,
+        multi_cancel=True,
     )

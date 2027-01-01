@@ -5,6 +5,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
+Use the dedicated [spot order test](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#test-new-order-trade) or [USD-M order test](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade#test-order) only for an ordinary order. They bypass matching. A simulated ID or an empty spot response cannot establish that an order exists. Never strip attached exits to test a parent.
+
 Query [USDⓈ-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account) and [COIN-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/account) brackets by symbol. COIN-M v2 uses base quantities. Keep the reported multiplier separate from the boundaries.
 
 Use [USDⓈ-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account#get-current-position-mode) or [COIN-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/account#get-current-position-mode) for signed `positionSide/dual` reads. The result applies across symbols. Separate route names do not imply independent settings.
