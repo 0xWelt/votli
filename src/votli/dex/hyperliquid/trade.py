@@ -116,7 +116,10 @@ async def prepare(req: PlaceOrder | CancelOrder, *, cash: bool) -> Row:
         spec = market.resolve(await market.instruments(cash=cash), req.symbol)
         if spec.asset_id != req.asset_id or spec.delisted:
             raise ValueError('Native asset ID or listing changed')
-    native = action(req, spec)
+    return envelope(req, action(req, spec), 'spot' if cash else 'usdc_perpetual', spec is not None)
+
+
+def envelope(req: PlaceOrder | CancelOrder, native: Row, product: str, checked: bool) -> Row:
     nonce = req.nonce or time.time_ns() // 1_000_000
     payload: Row = {'action': native, 'nonce': nonce}
     if req.expires_after:
@@ -127,8 +130,8 @@ async def prepare(req: PlaceOrder | CancelOrder, *, cash: bool) -> Row:
         'instId': req.symbol,
         'quantityUnit': 'base',
         'payload': payload,
-        'instrumentChecked': spec is not None,
-        'lookup': lookup(req, 'spot' if cash else 'usdc_perpetual'),
+        'instrumentChecked': checked,
+        'lookup': lookup(req, product),
     }
 
 
