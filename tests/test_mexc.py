@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import shlex
 from pathlib import Path
 from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
@@ -395,6 +396,53 @@ def test_spot(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(lookup.removeprefix('vt '), '') == 0
     assert run(S + 'trade cancel-order --symbol BTCUSDT --order-ids abc12') == 0
     assert api.calls[-1][0] == 'DELETE'
+
+
+def test_parenthesized_symbol_round_trip(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    name = 'GOLD(XAUT)USDT'
+    pair = SPOT | {'symbol': name, 'baseAsset': 'GOLD(XAUT)'}
+    api.reply(
+        {'symbols': [SPOT, pair]},
+        {'symbols': [pair]},
+        {'symbol': name, 'side': 'BUY', 'type': 'MARKET', 'orderId': 'abc12'},
+        SO | {'symbol': name},
+        {'accountType': 'SPOT', 'balances': [{'asset': 'GOLD(XAUT)', 'free': '1', 'locked': '0'}]},
+    )
+    assert run(S + 'market get-instruments --base GOLD(XAUT) --search (XAUT)', '') == 0
+    assert [i['symbol'] for i in json.loads(capsys.readouterr().out)['data']] == [name]
+    assert run(SPOT_ORDER.replace('BTCUSDT', name)) == 0
+    assert 'symbol=GOLD%28XAUT%29USDT' in api.calls[1][1]
+    query, signature = urlsplit(api.calls[2][1]).query.rsplit('&signature=', 1)
+    assert api.params(2)['symbol'] == [name]
+    assert signature == hmac.digest(b'fake-secret', query.encode(), 'sha256').hex()
+    lookup = json.loads(capsys.readouterr().out)['lookup']
+    assert "'GOLD(XAUT)USDT'" in lookup
+    assert run(' '.join(shlex.split(lookup)[1:]), '') == 0
+    assert api.params(3)['symbol'] == [name]
+    assert run(S + 'account get-balance --asset GOLD(XAUT)', '') == 0
+    assert not api.queue
+
+
+@pytest.mark.parametrize(
+    'name', ['GOLD()USDT', '(X)USD', 'G(A)(B)USD', 'G(X/Y)USD', 'G(A)', 'G(A)USD;']
+)
+def test_reject_malformed_spot_code(api: Wire, name: str) -> None:
+    with pytest.raises(SystemExit) as err:
+        run(S + 'market get-instrument --symbol ' + name, '')
+    assert err.value.code == 2
+    assert not api.calls
+
+
+def test_wrapped_asset_is_product_specific(api: Wire) -> None:
+    name = 'GOLD(XAUT)USDT'
+    api.reply({'symbols': [SPOT | {'symbol': name, 'baseAsset': 'GOLD(PAXG)'}]})
+    assert run(S + 'market get-instrument --symbol ' + name, '') == 1
+    for prefix in (F, '--venue binance --product spot '):
+        with pytest.raises(SystemExit) as err:
+            run(prefix + 'market get-instrument --symbol ' + name, '')
+        assert err.value.code == 2
+    assert len(api.calls) == 1
 
 
 def test_spot_private(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:

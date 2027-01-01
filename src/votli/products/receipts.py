@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from shlex import quote as shell_quote
 from typing import TYPE_CHECKING
 
 from votli.core.events import emit, receipt_exit
@@ -117,11 +118,12 @@ def report_orders(
     states = {ack.status for ack in acks}
     status = 'unknown' if 'unknown' in states else acks[0].status if len(states) == 1 else 'partial'
     results = []
+    symbol_arg = shell_quote(symbol)
     for leg, ack in zip(items, acks, strict=True):
         ref = leg.reference(algo=algo)
         if product == 'spot' and leg.order_id and leg.client_id:
             ref['originalLookup'] = (
-                f'{trade_prefix(venue, product)} get-order --symbol {symbol} --order-id {leg.order_id}'
+                f'{trade_prefix(venue, product)} get-order --symbol {symbol_arg} --order-id {leg.order_id}'
             )
         if ack.order_id:
             ref['algoId' if algo else 'ordId'] = ack.order_id
@@ -135,12 +137,12 @@ def report_orders(
                 option = 'id' if algo else 'order-id'
                 flag = option if oid else 'client-id'
                 ref['lookup'] = (
-                    f'{prefix}get-{which}order --symbol {symbol} --{which}{flag} {oid or leg.client_id}{lookup_suffix}'
+                    f'{prefix}get-{which}order --symbol {symbol_arg} --{which}{flag} {oid or leg.client_id}{lookup_suffix}'
                 )
             else:
-                ref['lookup'] = f'{prefix}get-open-{which}orders --symbol {symbol}'
+                ref['lookup'] = f'{prefix}get-open-{which}orders --symbol {symbol_arg}'
                 if not client_lookup:
-                    ref['fillsLookup'] = f'{prefix}get-fills --symbol {symbol}'
+                    ref['fillsLookup'] = f'{prefix}get-fills --symbol {symbol_arg}'
         results.append(ref | {'status': ack.status})
     emit(
         venue=venue,

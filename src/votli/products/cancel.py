@@ -2,6 +2,7 @@
 
 import asyncio
 from abc import ABC, abstractmethod
+from shlex import quote as shell_quote
 from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
@@ -54,7 +55,7 @@ async def cancel_all(venue: Derivative | Spot, req: m.CancelAllOrders) -> int:
         'scope': 'symbol',
         'orderKind': kind,
         'warning': 'Includes matching orders arriving before processing. Protection may be lost. Check fills and positions. Never automatically retry.',
-        'lookup': f'{trade_prefix(venue.name, venue.product)} {follow[kind]} --symbol {req.symbol}',
+        'lookup': f'{trade_prefix(venue.name, venue.product)} {follow[kind]} --symbol {shell_quote(req.symbol)}',
         'productChecked': req.submit or req.check,
     }
     if req.submit or req.check:
