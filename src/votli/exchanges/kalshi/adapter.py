@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.kalshi import candles, client, market, queue, read, schedule, trade
+from votli.exchanges.kalshi import batch, candles, client, market, queue, read, schedule, trade
 from votli.products import prediction
 
 
@@ -45,6 +45,8 @@ class Features(BaseFeatures):
     market_order: bool = False
     limit_order: bool = True
     cancel_on_pause: bool = True
+    cancel_limit: int | None = None
+    batch_limit_by_account: bool = True
 
 
 class Market(Module['Kalshi']):
@@ -105,11 +107,15 @@ class Kalshi(prediction.Prediction):
         self.trade = Trade(self)
 
     async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, trade.CancelOrder) and req.order_ids:
+            return await batch.prepare_cancel(req)
         if isinstance(req, (trade.PlaceOrder, trade.AmendOrder, trade.CancelOrder)):
             return await trade.prepare(req)
         return await super()._prepare(req)
 
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, trade.CancelOrder) and req.order_ids:
+            return await batch.cancel(req, plan)
         if isinstance(req, (trade.PlaceOrder, trade.AmendOrder, trade.CancelOrder)):
             return await trade.authorize(req, plan)
         return await super()._authorize(req, plan)

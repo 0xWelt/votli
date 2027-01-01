@@ -4,10 +4,10 @@ import re
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal, Self
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, row, text
@@ -60,8 +60,28 @@ class AmendOrder(Terms):
     new_client_id: str | None = Field(default=None, pattern=CLIENT_ID)
 
 
-class CancelOrder(read.GetOrder, m.Write):
-    """Cancel a single resting order on its native exchange shard."""
+class CancelOrder(read.Account, m.Symbol, m.Write):
+    """Cancel a single order or an explicit list on the same market and exchange shard."""
+
+    execution: ClassVar[m.Execution] = 'single_or_batch'
+    order_id: str | None = None
+    order_ids: tuple[str, ...] | None = Field(
+        default=None, min_length=2, description='Space-separated native order IDs.'
+    )
+
+    @model_validator(mode='after')
+    def selected(self) -> Self:
+        if (self.order_id is None) == (self.order_ids is None) or (
+            self.order_ids and len(set(self.order_ids)) != len(self.order_ids)
+        ):
+            raise ValueError('Choose either one order or distinct order IDs')
+        return self
+
+    def targets(self) -> list[CancelOrder]:
+        return [
+            CancelOrder(order_id=identifier(oid), symbol=self.symbol, subaccount=self.subaccount)
+            for oid in self.order_ids or ()
+        ]
 
 
 type Action = PlaceOrder | AmendOrder | CancelOrder
@@ -129,7 +149,7 @@ def check(spec: market.Instrument, req: Terms) -> None:
 
 async def prepare(req: Action) -> Row:
     symbol = client.ticker(req.symbol)
-    oid = None if isinstance(req, PlaceOrder) else identifier(req.order_id)
+    oid = None if isinstance(req, PlaceOrder) else identifier(text(req.order_id))
     order: Row = {'orderId': oid} if isinstance(req, CancelOrder) else params(req)
     plan: Row = {
         'instId': symbol,
@@ -154,7 +174,9 @@ async def prepare(req: Action) -> Row:
 
 
 async def resting(session: Session, req: CancelOrder | AmendOrder, plan: Row) -> Row:
-    target = read.GetOrder(symbol=req.symbol, order_id=req.order_id, subaccount=req.subaccount)
+    target = read.GetOrder(
+        symbol=req.symbol, order_id=text(req.order_id), subaccount=req.subaccount
+    )
     record = await read.lookup(session, target)
     if (
         record.get('state') != 'resting'
@@ -178,7 +200,7 @@ async def authorize(req: Action, plan: Row) -> Send:
         call = Call(ROUTE, method='POST', payload=plan['order'])
     else:
         old = await resting(session, req, plan)
-        path = ROUTE + '/' + req.order_id
+        path = ROUTE + '/' + text(req.order_id)
         query: Row = {'subaccount': req.subaccount}
         if isinstance(req, CancelOrder):
             query.update(market_ticker=req.symbol, exchange_index=plan['exchangeIndex'])

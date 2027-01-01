@@ -23,7 +23,7 @@ Set `--product prediction`. Check capabilities and help before each operation. V
 
 Use `trade place-batch-orders` within `batchLimit`. When `batchOutcomes` is available, repeat `--order OUTCOME_ID PRICE QUANTITY` with one market, side, unit and policy. Check aggregate balances, approvals and every signature. Never retry a batch following missing or partial results.
 
-For `trade cancel-order --order-ids`, confirm every native ID and check the maker, market and unmatched size. Stay within `cancelLimit`. Reconcile partial results by ID and check concurrent fills.
+For `trade cancel-order --order-ids`, confirm every native ID and check the maker, market and unmatched size. Stay within `cancelLimit`. When `batchLimitByAccount` is set, the tier and write capacity are checked at submission. Other requests can still consume the available tokens. Reconcile partial results by ID and check concurrent fills.
 
 ## Reconcile
 
