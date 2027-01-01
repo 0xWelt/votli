@@ -67,6 +67,7 @@ class Account(Module):
     get_balance = Operation(read.GetBalance)
     get_positions = Operation(read.GetPositions)
     get_position_history = Operation(history.GetPositionHistory)
+    get_funding_payments = Operation(history.GetFundingPayments)
 
 
 class Trade(Module):
@@ -101,6 +102,7 @@ READS = MARKET | {
     read.GetBalance,
     read.GetPositions,
     history.GetPositionHistory,
+    history.GetFundingPayments,
     read.GetOrder,
     read.GetOpenOrders,
     read.GetFills,
@@ -136,6 +138,8 @@ class Dydx(Native):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, history.GetFundingPayments):
+            return await history.funding(req)
         if isinstance(req, history.GetPositionHistory):
             return await history.positions(req)
         if isinstance(req, history.GetFillHistory):

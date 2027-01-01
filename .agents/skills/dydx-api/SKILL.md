@@ -9,6 +9,8 @@ Use the mainnet [Indexer HTTP API](https://docs.dydx.xyz/indexer-client/http) fo
 
 Use an explicit [subaccount](https://docs.dydx.xyz/concepts/trading/accounts). Check the production [subaccount ID](https://github.com/dydxprotocol/v4-chain/blob/main/indexer/packages/postgres/src/stores/subaccount-table.ts) and [order ID](https://github.com/dydxprotocol/v4-chain/blob/main/indexer/packages/postgres/src/stores/order-table.ts) derivations. The Indexer can lag the chain. Best-effort states are provisional.
 
+The [funding payment route](https://github.com/dydxprotocol/v4-chain/blob/main/indexer/services/comlink/src/controllers/api/v4/funding-payments-controller.ts) reads `createdOnOrAfter` and `showZeroPayments`. Zero payments are excluded by default. Keep the [signed amount](https://github.com/dydxprotocol/v4-chain/blob/main/indexer/services/roundtable/src/scripts/update_funding_payments.sql) and signed position size. The perpetual ID and CLOB pair ID are separate identifiers.
+
 For [fill pages](https://github.com/dydxprotocol/v4-chain/blob/main/indexer/services/comlink/src/controllers/api/v4/fills-controller.ts), send the ticker with `marketType=PERPETUAL`. Pages start at one and follow event order. Check the returned offset, page size and total. Both creation ceilings are inclusive. Order expiry is unrelated.
 
 The [position history controller](https://github.com/dydxprotocol/v4-chain/blob/main/indexer/services/comlink/src/controllers/api/v4/perpetual-positions-controller.ts) takes a subaccount, status and creation ceilings. Its limit applies across markets. Filter locally and preserve the count before filtering. Closing time and opening time describe separate events.
