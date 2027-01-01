@@ -11,7 +11,7 @@ from votli.exchanges.bybit.cancel import NativeCancel
 from votli.exchanges.bybit.client import NETWORK, Client
 from votli.exchanges.bybit.close import NativeClose
 from votli.exchanges.bybit.fees import fees
-from votli.exchanges.bybit.settings import NativeSettings
+from votli.exchanges.bybit.settings import ContractSettings, InverseSettings, NativeSettings
 from votli.exchanges.bybit.trade import BybitOrders
 from votli.exchanges.bybit.trailing import NativeTrailing
 from votli.exchanges.bybit.trigger import NativeTrigger
@@ -222,6 +222,7 @@ class USDCOrders(BybitOrders):
 
 
 CONTRACT_MANAGEMENT = (
+    dm.GetMarginMode,
     dm.GetPositionTiers,
     m.GetFillHistory,
     m.GetBills,
@@ -244,6 +245,7 @@ CONTRACT_MANAGEMENT = (
 
 
 class BybitUSDC(Bybit):
+    settings = ContractSettings
     amend_batch = USDCOrders
     algo_batch = USDCOrders
     product = 'usdc_perpetual'
@@ -268,6 +270,7 @@ class CoinOrders(BybitOrders):
 
 
 class BybitInverse(Bybit):
+    settings = InverseSettings
     amend_batch = CoinOrders
     algo_batch = CoinOrders
     product = 'coin_perpetual'
@@ -310,6 +313,7 @@ class FuturesOrders(BybitOrders):
 
 
 class BybitFutures(Bybit):
+    settings = ContractSettings
     product = 'usdt_futures'
     dated = True
     amend_batch = FuturesOrders
