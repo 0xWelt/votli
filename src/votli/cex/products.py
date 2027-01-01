@@ -3,11 +3,47 @@
 from votli import models as m
 
 
+# Only copy limits for operations verified on the selected book.
+_TERMS: dict[type[m.Request], tuple[str, ...]] = {
+    m.GetPositionHistory: ('position_history_kind',),
+    m.GetAlgoOrder: ('algo_client_lookup', 'algo_lookup_types'),
+    m.PlaceBatchOrders: (
+        'batch_limit',
+        'batch_time_in_force',
+        'batch_stp_modes',
+        'batch_account',
+        'batch_protection',
+    ),
+    m.AmendOrder: ('partial_amend', 'amend_replaces_order'),
+    m.AmendBatchOrders: ('amend_batch_limit',),
+    m.CancelAllOrders: ('cancel_all_limit', 'cancel_all_kinds'),
+    m.PlaceAlgoOrder: ('position_limit_protection', 'paired_protection', 'oco'),
+    m.AmendAlgoOrder: ('amend_oco',),
+    m.PlaceBatchAlgoOrders: ('algo_batch_limit',),
+    m.PlaceTriggerOrder: (
+        'trigger_direction',
+        'trigger_validity_hours',
+        'trigger_order_types',
+        'trigger_price_types',
+        'trigger_close_modes',
+    ),
+    m.PlaceTrailingStop: (
+        'trailing_scope',
+        'trailing_callbacks',
+        'trailing_trigger_types',
+        'trailing_price_matches',
+        'trailing_activation_required',
+    ),
+    m.ClosePosition: ('close_position_method',),
+}
+
+
 def native_contract(
     source: m.Capabilities,
     *,
     funding: bool = True,
     inverse: bool = False,
+    multi_cancel: bool = False,
     extra: tuple[type[m.Request], ...] = (),
     margin_modes: tuple[str, ...] | None = None,
 ) -> m.Capabilities:
@@ -36,17 +72,17 @@ def native_contract(
     }
     if funding:
         operations.update((m.GetFundingRate, m.GetFundingRateHistory))
+    enabled = source.operations.intersection(operations)
+    terms = {key for operation in enabled for key in _TERMS.get(operation, ())}
     return m.Capabilities(
-        operations=source.operations.intersection(operations),
+        operations=enabled,
+        order_client_lookup=source.order_client_lookup,
         native_unit=m.QuantityUnit.CONTRACT if inverse else source.native_unit,
         explicit_unit=source.explicit_unit,
         balance_asset_required=inverse,
         order_margin_modes=margin_modes or source.order_margin_modes,
         entry_leverage_required=source.entry_leverage_required,
         position_modes=source.position_modes,
-        position_history_kind=source.position_history_kind
-        if m.GetPositionHistory in extra
-        else None,
         limit_order=source.limit_order,
         market_order=source.market_order,
         attached_protection=source.attached_protection,
@@ -64,10 +100,15 @@ def native_contract(
         candle_intervals=source.candle_intervals,
         candle_limit=source.candle_limit,
         funding_history_limit=source.funding_history_limit if funding else 0,
-        cancel_limit=1,
+        cancel_limit=source.cancel_limit if multi_cancel else 1,
+        **source.model_dump(include=terms),
     )
 
 
-def trade_prefix(venue: str, product: str) -> str:
+def venue_prefix(venue: str, product: str) -> str:
     scope = '' if product == 'usdt_perpetual' else f' --product {product}'
-    return f'vt --venue {venue}{scope} trade'
+    return f'vt --venue {venue}{scope}'
+
+
+def trade_prefix(venue: str, product: str) -> str:
+    return venue_prefix(venue, product) + ' trade'

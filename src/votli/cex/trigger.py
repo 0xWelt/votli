@@ -8,6 +8,7 @@ from uuid import uuid4
 from votli import models as m
 from votli.cex.common import Row, positive
 from votli.cex.orders import Ack, Orders, amount
+from votli.cex.products import trade_prefix
 from votli.cex.rest import row
 from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
 
@@ -16,6 +17,7 @@ class Conditional[T: m.PositionedWrite](ABC):
     payload: Row
     client_id: str | None
     lookup_suffix: str = ''
+    product: str = 'usdt_perpetual'
 
     def __init__(self, req: T):
         self.req = req
@@ -42,7 +44,7 @@ class Conditional[T: m.PositionedWrite](ABC):
             'status': ack.status,
             'warning': 'Verify trigger status and any resulting order before further action. Never automatically retry.',
         }
-        lookup = f'vt --venue {venue} trade '
+        lookup = trade_prefix(venue, self.product) + ' '
         if self.client_id:
             info['algoClOrdId'] = self.client_id
         if ack.code:
@@ -58,7 +60,8 @@ class Conditional[T: m.PositionedWrite](ABC):
         emit(**info)
         return receipt_exit(ack.status)
 
-    async def run(self, venue: str) -> int:
+    async def run(self, venue: str, product: str) -> int:
+        self.product = product
         req = self.req
         plan = self.preview(venue)
         if req.submit:

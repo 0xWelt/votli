@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from votli.cex.orders import Ack
+from votli.cex.products import venue_prefix
 from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit, require_terminal
 
 
@@ -39,7 +40,7 @@ class Close(ABC):
 
     async def run(self, venue: Derivative) -> int:
         req = self.req
-        prefix = f'vt --venue {venue.name}'
+        prefix = venue_prefix(venue.name, venue.product)
         warning = 'Closes the entire selected position as it exists at execution. Check remaining orders, protection and fills separately. Never automatically retry.'
         if req.one_way:
             warning += ' A net position can change direction before execution.'

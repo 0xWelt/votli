@@ -7,6 +7,7 @@ from votli.cex.bybit.client import ORIGIN, Client
 from votli.cex.bybit.trade import rejected
 from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack, amount
+from votli.cex.products import venue_prefix
 from votli.cex.rest import Call, one, row
 from votli.cex.runtime import emit, receipt_exit
 from votli.cex.trailing import Trailing
@@ -82,7 +83,7 @@ class NativeTrailing(Trailing):
             'status': ack.status,
             'positionIdx': self.index,
             'protectionVerified': False,
-            'lookup': f'vt --venue bybit account get-positions --symbol {self.symbol}',
+            'lookup': f'{venue_prefix(venue, self.product)} account get-positions --symbol {self.symbol}',
             'warning': 'Verify trailingStop on the intended position before any further action. Never replay the request.',
         }
         if ack.code:
