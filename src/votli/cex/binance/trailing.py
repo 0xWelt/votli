@@ -20,6 +20,7 @@ KIND = 'TRAILING_STOP_MARKET'
 
 
 class NativeTrailing(Trailing):
+    endpoint = api.PROTECT
     auth: BinanceAuth
 
     def __init__(self, req: m.PlaceTrailingStop):
@@ -70,7 +71,7 @@ class NativeTrailing(Trailing):
         await preflight.capacity(self.auth, self.symbol, self.item)
 
     async def send(self) -> Ack:
-        response = await api.request(api.PROTECT, self.auth, **self.params)
+        response = await api.request(self.endpoint, self.auth, **self.params)
         data = api.row(response.data)
         if receipt.rejected(data, response.status):
             return Ack('rejected', code=str(data['code']))

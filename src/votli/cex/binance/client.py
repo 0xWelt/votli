@@ -112,6 +112,8 @@ CM_ALGO = Endpoint(TRADE, 'cm_algo', '/dapi/v1/algoOrder')
 CM_ORDERS = Endpoint(TRADE, 'cm_orders', '/dapi/v1/allOrders')
 CM_ALGO_HISTORY = Endpoint(TRADE, 'cm_algo_history', '/dapi/v1/allAlgoOrders')
 CM_INCOME = Endpoint(ACCOUNT, 'cm_income', '/dapi/v1/income')
+CM_PROTECT = Endpoint(TRADE, 'cm_protect', '/dapi/v1/algoOrder', 'POST')
+CM_CANCEL_ALGO = Endpoint(TRADE, 'cm_cancel_algo', '/dapi/v1/algoOrder', 'DELETE')
 CM_BATCH = Endpoint(TRADE, 'cm_batch', '/dapi/v1/batchOrders', 'POST')
 CM_AMEND = Endpoint(TRADE, 'cm_amend', '/dapi/v1/order', 'PUT')
 CM_AMEND_BATCH = Endpoint(TRADE, 'cm_amend_batch', '/dapi/v1/batchOrders', 'PUT')
@@ -139,6 +141,8 @@ OPT_CANCEL = Endpoint(TRADE, 'opt_cancel', '/eapi/v1/order', 'DELETE')
 WRITES = (
     OPT_PLACE,
     OPT_CANCEL,
+    CM_PROTECT,
+    CM_CANCEL_ALGO,
     CM_BATCH,
     CM_AMEND,
     CM_AMEND_BATCH,
@@ -314,6 +318,7 @@ REQUIRED = {
     SPOT_OTOCO: DUAL_EXIT | {'pending_quantity'},
     OPT_PLACE: {'symbol', 'type', 'price', 'quantity', 'side', 'client_order_id'},
     OPT_CANCEL: {'symbol', 'order_id'},
+    CM_CANCEL_ALGO: {'algo_id'},
     CM_BATCH: {'batch_orders'},
     CM_AMEND: {'symbol', 'order_id', 'price', 'quantity', 'side'},
     CM_AMEND_BATCH: {'batch_orders'},
@@ -353,6 +358,9 @@ REQUIRED = {
 }
 
 
+REQUIRED[CM_PROTECT] = REQUIRED[PROTECT]
+
+
 def encode(params: Row) -> str:
     fields: dict[str, str] = {}
     for key, value in params.items():
@@ -369,7 +377,7 @@ def encode(params: Row) -> str:
 def require_fields(endpoint: Endpoint, params: Row) -> None:
     if endpoint in WRITES:
         required = REQUIRED[endpoint]
-        if endpoint == PROTECT and params.get('type') == 'TRAILING_STOP_MARKET':
+        if endpoint in (PROTECT, CM_PROTECT) and params.get('type') == 'TRAILING_STOP_MARKET':
             required = (required - {'trigger_price'}) | {'callback_rate'}
             if 'trigger_price' in params:
                 raise NotSentError('Unexpected fixed trigger for trailing order')

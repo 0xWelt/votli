@@ -11,6 +11,8 @@ from votli.cex.runtime import UnsupportedError, emit
 
 
 if TYPE_CHECKING:
+    from decimal import Decimal
+
     from votli import models as m
     from votli.envfile import BinanceAuth
 
@@ -54,13 +56,7 @@ async def capacity(auth: BinanceAuth, symbol: str, item: Row) -> None:
     )
     ordinary = await read.pending(auth, symbol)
     strategies = await read.pending(auth, symbol, strategy=True)
-    check_mode(ordinary + strategies, net=net)
-    for row in ordinary + strategies:
-        if row['posSide'] != item['posSide'] or row['side'] != item['side']:
-            continue
-        if row['closePosition']:
-            raise ValueError('已有动态全平委托，无法核实可用数量')
-        available -= remaining(row) if 'ordId' in row else positive(row['sz'])
+    available = after_reservations(available, ordinary + strategies, item, net=net)
     # An intervening fill can shrink both the position and the open list.
     fresh = await read.positions(auth, symbol)
     check_mode(fresh, net=net)
@@ -71,6 +67,17 @@ async def capacity(auth: BinanceAuth, symbol: str, item: Row) -> None:
         raise ValueError('核验期间仓位数量变化，未发送')
     if positive(item['sz']) > available:
         raise ValueError('扣除普通单与独立策略平仓余量后，剩余仓位不足')
+
+
+def after_reservations(available: Decimal, orders: list[Row], item: Row, *, net: bool) -> Decimal:
+    check_mode(orders, net=net)
+    for row in orders:
+        if row['posSide'] != item['posSide'] or row['side'] != item['side']:
+            continue
+        if row['closePosition']:
+            raise ValueError('已有动态全平委托，无法核实可用数量')
+        available -= remaining(row) if 'ordId' in row else positive(row['sz'])
+    return available
 
 
 def amendment(current: Row, change: Row) -> Row:
@@ -107,7 +114,8 @@ async def strategy_snapshot(
     if (
         row['state'] != 'live'
         or 'actualOrdId' in row
-        or row['ordType'] not in ('stop', 'stop_market', 'take_profit', 'take_profit_market')
+        or row['ordType']
+        not in ('stop', 'stop_market', 'take_profit', 'take_profit_market', 'trailing_stop_market')
         or (
             not item.get('trigger')
             and (
@@ -137,6 +145,9 @@ async def strategy_snapshot(
         'slTriggerPxType',
         'tpTriggerPx',
         'tpOrdPx',
+        'activatePrice',
+        'callbackRate',
+        'triggerType',
         'tpTriggerPxType',
     )
     if any(row.get(k) != listed.get(k) for k in keys):
