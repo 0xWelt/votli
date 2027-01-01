@@ -238,8 +238,21 @@ USDC = '--venue binance --product usdc_perpetual '
         ('trade get-algo-order-history', 'allAlgoOrders'),
     ],
 )
-def test_usdc_archive(
-    binance: Wire, command: str, path: str, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ('prefix', 'symbol', 'settle'),
+    [
+        (USDC, 'BTCUSDC', 'USDC'),
+        ('--venue binance --product usdt_futures ', 'BTCUSDT_991225', 'USDT'),
+    ],
+)
+def test_linear_archive(
+    prefix: str,
+    symbol: str,
+    settle: str,
+    binance: Wire,
+    command: str,
+    path: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     condition = CONDITION | {
         'algoStatus': 'TRIGGERED',
@@ -255,24 +268,24 @@ def test_usdc_archive(
     }[path]
     count = 13 if path == 'userTrades' else 1
     binance.reply(
-        *[[] for _ in range(count - 1)], [row | {'symbol': 'BTCUSDC', 'marginAsset': 'USDC'}]
+        *[[] for _ in range(count - 1)], [row | {'symbol': symbol, 'marginAsset': settle}]
     )
-    assert run(USDC + command + ' --symbol BTCUSDC --export-dir .', '') == 0
+    assert run(prefix + command + f' --symbol {symbol} --export-dir .', '') == 0
     result = json.loads(capsys.readouterr().out)
     report = json.loads(Path(result['file']).read_text())
     assert report['quantityUnit'] == 'base'
-    assert report['instId'] == 'BTCUSDC'
-    assert report['product'] == 'usdc_perpetual'
-    assert report['settle'] == 'USDC'
+    assert report['instId'] == symbol
+    assert report['product'] == ('usdc_perpetual' if settle == 'USDC' else 'usdt_futures')
+    assert report['settle'] == settle
     assert len(binance.calls) == count
     for i, (method, url, _, _) in enumerate(binance.calls):
         assert method == 'GET'
         assert '/fapi/v1/' + path + '?' in url
-        assert binance.params(i)['symbol'] == ['BTCUSDC']
+        assert binance.params(i)['symbol'] == [symbol]
     (item,) = report['data']
     if path == 'allAlgoOrders':
         assert item['orderLookups'] == [
-            'vt ' + USDC + 'trade get-order --symbol BTCUSDC --order-id 123'
+            'vt ' + prefix + f'trade get-order --symbol {symbol} --order-id 123'
         ]
     if path == 'userTrades':
         assert item['commissionAsset'] == 'BNB'

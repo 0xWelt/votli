@@ -115,7 +115,7 @@ async def fetch(auth: BinanceAuth, symbol: str, kind: str, *, product: str, sett
         if any(
             i.get('marginAsset', settle) != settle
             or i.get('quoteAsset', quote) != quote
-            or (inverse and i.get('pair', symbol.partition('_')[0]) != symbol.partition('_')[0])
+            or i.get('pair', symbol.partition('_')[0]) != symbol.partition('_')[0]
             for i in raw
         ):
             raise ValueError('Binance history contract mismatch')

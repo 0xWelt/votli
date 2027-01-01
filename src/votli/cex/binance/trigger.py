@@ -5,6 +5,7 @@ from votli import models as m
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, intent, market, preflight, receipt
 from votli.cex.common import Row, positive
+from votli.cex.expiry import active
 from votli.cex.orders import Ack
 from votli.cex.runtime import UnsupportedError
 from votli.cex.trigger import Trigger
@@ -72,6 +73,8 @@ class NativeTrigger(Trigger):
 
     async def check(self) -> str:
         terms = await market.check(self.symbol, self.req.action, [self.item])
+        if self.exchange.product == 'usdt_futures':
+            self.expires_at = active(terms.get('deliveryDate'))
         types = terms['orderTypes']
         if not isinstance(types, list) or self.kind not in types:
             raise UnsupportedError('Missing Binance trigger type', capability='trigger_order_type')

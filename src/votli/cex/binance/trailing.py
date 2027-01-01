@@ -7,6 +7,7 @@ from urllib.parse import parse_qsl
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, intent, market, preflight, receipt
 from votli.cex.common import Row, positive
+from votli.cex.expiry import active
 from votli.cex.orders import Ack, amount
 from votli.cex.runtime import UnsupportedError
 from votli.cex.trailing import Trailing
@@ -48,6 +49,8 @@ class NativeTrailing(Trailing):
 
     async def check(self) -> str:
         terms = await market.check(self.symbol, 'close', [self.item])
+        if self.exchange.product == 'usdt_futures':
+            self.expires_at = active(terms.get('deliveryDate'))
         kinds = terms.get('orderTypes')
         if not isinstance(kinds, list) or KIND not in kinds:
             raise UnsupportedError('Missing trailing stop type', capability='trailing_scope')

@@ -288,6 +288,10 @@ class Binance(Derivative):
 
 
 LINEAR_MANAGEMENT = (
+    m.GetBills,
+    m.GetFillHistory,
+    m.GetOrderHistory,
+    m.GetAlgoOrderHistory,
     m.AmendOrder,
     m.AmendBatchOrders,
     m.PlaceBatchOrders,
@@ -310,18 +314,19 @@ class BinanceUSDC(Binance):
     capabilities = native_contract(
         Binance.capabilities,
         multi_cancel=True,
-        extra=(
-            m.GetBills,
-            m.GetFillHistory,
-            m.GetOrderHistory,
-            m.GetAlgoOrderHistory,
-            *LINEAR_MANAGEMENT,
-        ),
+        extra=LINEAR_MANAGEMENT,
     )
     settlement = 'USDC'
 
 
+class FuturesAmend(NativeAmend):
+    product = 'usdt_futures'
+
+
 class BinanceFutures(Binance):
+    amend_batch = FuturesAmend
     product = 'usdt_futures'
     normalize_symbol = staticmethod(market.delivery_symbol)
-    capabilities = native_contract(Binance.capabilities, funding=False)
+    capabilities = native_contract(
+        Binance.capabilities, funding=False, extra=LINEAR_MANAGEMENT, multi_cancel=True
+    )
