@@ -33,4 +33,9 @@ class Native(Exchange):
         event = data | {'venue': self.name, 'product': self.product, 'action': req.operation}
         if self.sink:
             self.sink(deepcopy(event))
-        return m.Result(venue=self.name, action=req.operation, code=Exit.OK, events=(event,))
+        return m.Result(
+            venue=self.name,
+            action=req.operation,
+            code=Exit.UNKNOWN if data.get('status') == 'unknown' else Exit.OK,
+            events=(event,),
+        )

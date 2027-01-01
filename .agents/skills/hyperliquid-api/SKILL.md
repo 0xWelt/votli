@@ -6,3 +6,5 @@ description: Check Hyperliquid market IDs, precision and API payloads when devel
 Use mainnet [info](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint) over POST. Keep the perpetual universe order including delisted slots. Resolve [spot](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/spot) by the native pair index and resolve its tokens by their own indices. The context array can have gaps.
 
 Read [asset IDs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids) before using the numeric order asset. Check [tick and lot rules](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/tick-and-lot-size) independently. Never derive a constant tick from the current quote.
+
+Use the trading address as `user`. Keep [margin summaries](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from spot balances, especially in unified or portfolio accounts. An order lookup can return `unknownOid`. Never retry a submission on this basis. The user fill window spans products.
