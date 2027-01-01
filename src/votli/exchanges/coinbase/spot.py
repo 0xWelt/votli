@@ -3,9 +3,10 @@
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from votli.core.errors import UnsupportedError
 from votli.core.rest import identifier, one, row, rows, text
 from votli.core.values import Row, positive
-from votli.exchanges.coinbase import market, read
+from votli.exchanges.coinbase import market, preview, read
 from votli.exchanges.coinbase.client import NETWORK, Client, public
 from votli.products.market.candles import Grid
 from votli.products.market.catalog import CatalogExclusionError
@@ -39,6 +40,7 @@ class CoinbaseSpot(Spot):
     validate_id = staticmethod(identifier)
     capabilities = supported(
         permissions='portfolio',
+        order_precheck='order_preview',
         order_client_input=True,
         buy_bracket=True,
         exits=('limit',),
@@ -143,11 +145,25 @@ class CoinbaseSpot(Spot):
             )
         return payload
 
+    def validate(self, req: m.Request) -> None:
+        super().validate(req)
+        if isinstance(req, s.PlaceOrder) and req.precheck and req.client_id is not None:
+            raise UnsupportedError(
+                'Coinbase order previews exclude client IDs', capability='order_precheck'
+            )
+
+    async def _precheck(self, request: s.PlaceOrder) -> Row:
+        self.authorize()
+        return await preview.order(self.api, request, self.terms(request))
+
     def payload(self, req: s.PlaceOrder, client: str) -> Row:
+        return self.terms(req) | {'client_order_id': client}
+
+    @staticmethod
+    def terms(req: s.PlaceOrder) -> Row:
         data: Row = {
             'product_id': req.symbol,
             'side': req.side.upper(),
-            'client_order_id': client,
             'order_configuration': configuration(req),
         }
         if req.bracket:

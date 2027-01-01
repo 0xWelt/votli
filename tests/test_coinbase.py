@@ -1,6 +1,8 @@
 """Coinbase Advanced Trade signatures and order identity with ephemeral test keys."""
 
+import asyncio
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -747,3 +749,109 @@ def test_portfolio_key_permissions(
     assert len(api.calls) == 1
     verify(api, key)
     assert api.calls[0][:2] == ('GET', 'https://api.coinbase.com/api/v3/brokerage/key_permissions')
+
+
+PREVIEW = {
+    'order_total': '15.00',
+    'commission_total': '0.02',
+    'base_size': '0.15',
+    'quote_size': '15.00',
+    'is_max': False,
+    'best_bid': '99.90',
+    'best_ask': '100.10',
+    'errs': [],
+    'warning': ['SMALL_ORDER', 'PRIVATE_DESCRIPTION'],
+    'preview_id': 'sensitive',
+    'retail_portfolio_id': 'sensitive',
+}
+
+
+def test_signed_order_preview(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.reply(SPEC, SPEC, PREVIEW)
+    assert run(BUY + ' --bracket 110 90', '--precheck') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['submitted'] is False
+    assert report['precheckKind'] == 'order_preview'
+    assert report['protectionVerified'] is False
+    assert report['quantityUnit'] == 'quote'
+    assert report['estimate']['commission_total'] == '0.02'
+    assert report['warnings'] == ['SMALL_ORDER', 'UNKNOWN']
+    assert 'sensitive' not in str(report)
+    assert 'PRIVATE_DESCRIPTION' not in str(report)
+    assert api.calls[-1][1] == 'https://api.coinbase.com/api/v3/brokerage/orders/preview'
+    assert (
+        report['order']
+        == api.body()
+        == {
+            'product_id': SYMBOL,
+            'side': 'BUY',
+            'order_configuration': {'market_market_ioc': {'quote_size': '15'}},
+            'attached_order_configuration': {
+                'trigger_bracket_gtc': {'limit_price': '110', 'stop_trigger_price': '90'}
+            },
+        }
+    )
+    verify(api, key)
+
+
+def test_limit_preview(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def invoke() -> None:
+        async with CoinbaseSpot() as ex:
+            result = await ex.trade.place_order(
+                symbol=SYMBOL,
+                side='sell',
+                unit='base',
+                quantity='0.15',
+                order_type='limit',
+                price='100',
+                post_only=True,
+                precheck=True,
+            )
+            estimate = result.final['estimate']
+            assert isinstance(estimate, dict)
+            assert estimate['base_size'] == '0.15'
+
+    assert run(LIMIT + ' --client-id ' + CID, '--precheck') == 3
+    assert not api.calls
+    capsys.readouterr()
+    api.reply(SPEC, PREVIEW)
+    with pytest.MonkeyPatch.context() as patch:
+        for stream in (sys.stdout, sys.stderr):
+            patch.setattr(stream, 'isatty', lambda: True)
+        asyncio.run(invoke())
+    assert api.body()['order_configuration'] == {
+        'limit_limit_gtc': {'base_size': '0.15', 'limit_price': '100', 'post_only': True}
+    }
+    verify(api, key)
+
+
+@pytest.mark.parametrize(
+    'reply',
+    [
+        PREVIEW | {'errs': ['private']},
+        PREVIEW | {'warning': {}},
+        PREVIEW | {'product_id': 'BTC-USDT'},
+        PREVIEW | {'order_id': OID},
+        PREVIEW | {'success': False},
+        PREVIEW | {'order_total': '0'},
+        PREVIEW | {'quote_size': '12'},
+        PREVIEW | {'commission_total': 'NaN'},
+        {'success': True, 'success_response': SUCCESS},
+        TimeoutError(),
+    ],
+)
+def test_preview_failure(
+    api: Wire, key: ec.EllipticCurvePublicKey, capsys: pytest.CaptureFixture[str], reply: object
+) -> None:
+    api.reply(SPEC, reply)
+    assert run(BUY, '--precheck') == 1
+    out = capsys.readouterr().out
+    assert 'prechecked' not in out
+    assert 'private' not in out
+    assert len(api.calls) == 2
+    assert api.calls[-1][1].endswith('/orders/preview')
+    verify(api, key)
