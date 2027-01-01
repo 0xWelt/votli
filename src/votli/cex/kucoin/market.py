@@ -4,7 +4,7 @@ import re
 import time
 
 from votli import models as m
-from votli.cex.book import snapshot
+from votli.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, positive
 from votli.cex.expiry import expiry

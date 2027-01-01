@@ -10,6 +10,7 @@ from typer.main import get_command
 
 from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
 from votli import models as m
+from votli.cex.spot import models as spot
 from votli.cli.arguments import register
 from votli.cli.capabilities import describe
 from votli.registry import Action, ExchangeRegistry
@@ -143,3 +144,19 @@ def test_read_scope(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(ValueError, match='Invalid public read'):
         ExchangeRegistry(Invalid)
+
+
+def test_product_identity_has_no_default_market_or_settlement() -> None:
+    instrument = m.Pair(venue='sample', product='spot', symbol='@107', base='HYPE', quote='USDC')
+    assert instrument.model_dump() == {
+        'venue': 'sample',
+        'product': 'spot',
+        'symbol': '@107',
+        'base': 'HYPE',
+        'quote': 'USDC',
+    }
+    assert issubclass(m.Instrument, m.Pair)
+    assert issubclass(spot.Instrument, m.Pair)
+    assert m.Product.model_fields['product'].is_required()
+    assert m.Pair.model_fields['quote'].is_required()
+    assert instrument != instrument.model_copy(update={'product': 'usdc_perpetual'})

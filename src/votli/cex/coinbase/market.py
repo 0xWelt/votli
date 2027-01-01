@@ -4,7 +4,7 @@ import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from votli.cex.book import snapshot
+from votli.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.coinbase.client import public
 from votli.cex.prints import report, trade

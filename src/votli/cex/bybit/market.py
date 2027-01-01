@@ -5,7 +5,7 @@ import time
 from decimal import Decimal
 
 from votli import models as m
-from votli.cex.book import snapshot
+from votli.book import snapshot
 from votli.cex.bybit.client import category as contract_category
 from votli.cex.bybit.client import get, records
 from votli.cex.candles import arrays

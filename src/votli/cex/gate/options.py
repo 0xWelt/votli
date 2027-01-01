@@ -4,8 +4,8 @@ import time
 from decimal import Decimal
 
 from votli import models as m
+from votli.book import snapshot
 from votli.cex import options
-from votli.cex.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, net_size, number, positive
 from votli.cex.fees import rate

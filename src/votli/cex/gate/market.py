@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 
 from votli import models as m
-from votli.cex.book import snapshot
+from votli.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.expiry import calendar, expiry
