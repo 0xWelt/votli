@@ -202,7 +202,7 @@ def check_terms(req: PlaceOrder, data: Row, item: Row) -> None:
         raise ValueError('Order receipt terms mismatch')
 
 
-def receipt(req: PlaceOrder | CancelOrder, data: Row, code: int, raw: Row, *, cash: bool) -> Row:
+def rejection(code: int, raw: Row) -> Row:
     error = raw.get('code')
     if (
         type(error) is int
@@ -217,6 +217,7 @@ def receipt(req: PlaceOrder | CancelOrder, data: Row, code: int, raw: Row, *, ca
             -2011,
             -2018,
             -2019,
+            -2021,
             -2022,
             -4164,
             -4227,
@@ -226,8 +227,12 @@ def receipt(req: PlaceOrder | CancelOrder, data: Row, code: int, raw: Row, *, ca
         and not raw.keys() & {'orderId', 'clientOrderId', 'status'}
     ):
         return {'status': 'rejected', 'exchangeCode': error}
-    if code != 200 or error is not None:
-        return {}
+    return {}
+
+
+def receipt(req: PlaceOrder | CancelOrder, data: Row, code: int, raw: Row, *, cash: bool) -> Row:
+    if code != 200 or raw.get('code') is not None:
+        return rejection(code, raw)
     req.check_scope(raw)
     item = read.order(raw, req.symbol, cash=cash)
     reference = data.get('newClientOrderId') or data.get('origClientOrderId')

@@ -89,13 +89,14 @@ def order(data: object, symbol: str, *, cash: bool) -> Row:
         or item.get('side') not in ('BUY', 'SELL')
     ):
         raise ValueError('Order product or side mismatch')
-    if number(item.get('executedQty')) > number(item.get('origQty')) and not item.get(
-        'closePosition'
+    if (
+        number(item.get('executedQty')) > number(item.get('origQty'))
+        and item.get('closePosition') is not True
     ):
         raise ValueError('Inconsistent filled quantity')
     return fields(
         item,
-        'symbol side positionSide price avgPrice origQty executedQty reduceOnly closePosition type origType pegPriceType stopPrice workingType tif timeInForce time updateTime',
+        'symbol side positionSide price avgPrice origQty executedQty reduceOnly closePosition type origType pegPriceType stopPrice activatePrice priceRate priceProtect workingType tif timeInForce time updateTime',
     ) | {
         'orderId': identifier(item.get('orderId')),
         'clientOrderId': text(item.get('clientOrderId')),

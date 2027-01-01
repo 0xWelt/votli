@@ -81,20 +81,22 @@ async def check_position(
     symbol: str,
     position: str,
     side: str,
-    closing: Decimal,
+    closing: Decimal | None,
     opened: list[Row],
 ) -> None:
     mode = row(await auth.private(scope.fresh(), 'positionSide/dual', cash=False))
     scope.request.check_scope(mode)
     if mode.get('dualSidePosition') is not (position != 'BOTH'):
         raise ValueError('Unexpected Aster position mode')
-    if not closing:
+    if closing == 0:
         return
     items = await read.exposures(scope.fresh(), symbol)
     amount = Decimal(text(one([i for i in items if i['positionSide'] == position])['positionAmt']))
     if not amount or (amount > 0) != (side == 'SELL'):
         raise ValueError('Unexpected closing direction')
     available = abs(amount)
+    if closing is None:  # Native close-all also consumes any unreserved exposure.
+        closing = available
     for item in opened:
         if item['positionSide'] == position and item['side'] == side:
             if item.get('closePosition') not in (False, None):
