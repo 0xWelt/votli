@@ -143,6 +143,7 @@ def normalize(args: list[str]) -> list[str]:
                 '--full-position',
                 '--protect-full-position',
                 '--post-only',
+                '--cancel-on-pause',
                 '--submit',
                 '--check',
                 '--ordinary-only',

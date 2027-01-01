@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.exchange import Module, Operation, Registry
 from votli.prediction import base
-from votli.prediction.kalshi import client, market, read
+from votli.prediction.kalshi import client, market, read, trade
 from votli.transport import Network
 
 
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from votli.cex.common import Row
+    from votli.native import Send
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
@@ -30,6 +31,17 @@ class Features(m.Features):
     account_scope: str = 'direct'
     subaccount_required: bool = True
     historical_data: bool = True
+    time_in_force: tuple[str, ...] = tuple(trade.TIMES)
+    price_basis: str = 'YES'
+    order_sides: tuple[str, ...] = ('bid', 'ask')
+    self_trade_prevention: tuple[str, ...] = ('taker_at_cross', 'maker')
+    reduce_only: bool = True
+    post_only: bool = True
+    expiration: bool = True
+    unit_required_for_quantity: bool = True
+    market_order: bool = False
+    limit_order: bool = True
+    cancel_on_pause: bool = True
 
 
 class Market(Module['Kalshi']):
@@ -61,6 +73,9 @@ class Account(Module):
 
 class Trade(Module):
     _registry = OPERATIONS
+    place_order = Operation(trade.PlaceOrder)
+    amend_order = Operation(trade.AmendOrder)
+    cancel_order = Operation(trade.CancelOrder)
     get_order = Operation(read.GetOrder)
     get_open_orders = Operation(read.GetOpenOrders)
     get_order_history = Operation(read.GetOrderHistory)
@@ -83,7 +98,17 @@ class Kalshi(base.Prediction):
 
     @classmethod
     def network(cls) -> Network:
-        return Network(frozenset({client.HOST}), account=cls.name)
+        return Network(frozenset({client.HOST, trade.HOST}), account=cls.name)
+
+    async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, (trade.PlaceOrder, trade.AmendOrder, trade.CancelOrder)):
+            return await trade.prepare(req)
+        return await super()._prepare(req)
+
+    async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, (trade.PlaceOrder, trade.AmendOrder, trade.CancelOrder)):
+            return await trade.authorize(req, plan)
+        return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, (read.Account, read.GetPermissions)):

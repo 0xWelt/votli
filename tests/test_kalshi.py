@@ -64,7 +64,7 @@ PRINT = {
 
 
 def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    return Wire(monkeypatch, 'kalshi', 'external-api-read.kalshi.com')
+    return Wire(monkeypatch, 'kalshi', 'external-api-read.kalshi.com', 'external-api.kalshi.com')
 
 
 @pytest.fixture
