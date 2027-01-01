@@ -8,15 +8,15 @@ from votli.cex.common import Row, number, positive
 from votli.cex.expiry import calendar
 from votli.cex.fees import rates, schedule
 from votli.cex.funding import entry
-from votli.cex.htx import coin_algo, coin_history, market
+from votli.cex.htx import coin_algo, coin_batch, coin_history, market
 from votli.cex.htx.adapter import HTX
 from votli.cex.htx.client import Client, envelope, public
 from votli.cex.htx.trade import HTXOrders
 from votli.cex.interest import observation
-from votli.cex.orders import Ack, Orders
+from votli.cex.orders import Ack, Leg, Orders
 from votli.cex.products import native_contract
 from votli.cex.rest import decimal_string, fields, one, recent_limit, row, rows, text
-from votli.cex.runtime import UnsupportedError, emit, order_id
+from votli.cex.runtime import UnsupportedError, emit
 
 
 PREFIX = '/swap-api/v1/swap_'
@@ -258,20 +258,22 @@ class CoinOrders(Orders):
     path: str
     data: Row
 
-    def placement(self, req: m.PlaceOrder) -> Row:
-        volume = positive(req.quantity)
+    def placement(self, req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+        volume = positive(leg.quantity)
         if volume % 1:
             raise ValueError('HTX coin swap volume is a whole number')
         kind = 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif
         data: Row = {
             'contract_code': self.symbol,
             'direction': req.side,
-            'offset': req.action,
-            'client_order_id': int(text(self.items[0].client_id)),
-            'price': req.price,
+            'offset': 'open' if isinstance(req, m.PlaceBatchOrders) else req.action,
+            'client_order_id': int(text(leg.client_id)),
+            'price': leg.price,
             'volume': int(volume),
             'order_price_type': kind,
         }
+        if isinstance(req, m.PlaceBatchOrders):
+            return data
         for name, level, price in (('tp', req.tp, req.tp_limit), ('sl', req.sl, req.sl_limit)):
             if level:
                 data.update(
@@ -288,7 +290,13 @@ class CoinOrders(Orders):
         plan = super().preview(terms)
         if isinstance(self.req, m.PlaceOrder):
             plan.update(
-                nativeOrder=self.placement(self.req),
+                nativeOrder=self.placement(self.req, self.items[0]),
+                leverageSource='current_contract_account',
+                orderCeilingChecked=False,
+            )
+        if isinstance(self.req, m.PlaceBatchOrders):
+            plan.update(
+                nativeOrders=[self.placement(self.req, leg) for leg in self.items],
                 leverageSource='current_contract_account',
                 orderCeilingChecked=False,
             )
@@ -298,23 +306,36 @@ class CoinOrders(Orders):
         req = self.req
         self.api = Client()
         if isinstance(req, m.CancelOrder):
-            oid = req.order_ids[0]
-            item = await detail(self.api, self.symbol, oid)
-            if item.get('status') not in (3, 4):
-                raise ValueError('Expected active HTX order')
+            ids = ','.join(req.order_ids)
+            items = scoped(
+                await signed(self.api, 'order_info', self.symbol, order_id=ids), self.symbol
+            )
+            if (
+                len(items) != len(req.order_ids)
+                or {coin_batch.strict_id(i) for i in items} != set(req.order_ids)
+                or any(i.get('status') not in (3, 4) for i in items)
+            ):
+                raise ValueError('Expected active HTX orders')
             self.path = family(self.symbol) + 'cancel'
-            self.data = {**account_key(self.symbol), 'order_id': oid}
+            self.data = {**account_key(self.symbol), 'order_id': ids}
             return
-        if not isinstance(req, m.PlaceOrder):
+        if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
-        self.path = family(self.symbol) + 'order'
-        self.data = self.placement(req)
         item = account(await signed(self.api, 'account_position_info', self.symbol), self.symbol)
         leverage = positive(decimal_string(item.get('lever_rate')))
         if leverage % 1:
             raise ValueError('Invalid contract leverage')
-        self.data['lever_rate'] = int(leverage)
-        if req.action == 'close':
+        if isinstance(req, m.PlaceBatchOrders):
+            self.path = family(self.symbol) + 'batchorder'
+            self.data = {
+                'orders_data': [
+                    self.placement(req, leg) | {'lever_rate': int(leverage)} for leg in self.items
+                ]
+            }
+        else:
+            self.path = family(self.symbol) + 'order'
+            self.data = self.placement(req, self.items[0]) | {'lever_rate': int(leverage)}
+        if isinstance(req, m.PlaceOrder) and req.action == 'close':
             direction = 'buy' if req.position_side == 'long' else 'sell'
             pos = one(
                 [
@@ -333,22 +354,20 @@ class CoinOrders(Orders):
             return []
         data = row(raw.get('data'))
         if isinstance(self.req, m.CancelOrder):
-            oid = self.items[0].order_id
-            return (
-                [Ack('accepted', oid)]
-                if data.get('successes') == oid and data.get('errors') == []
-                else []
-            )
-        oid = order_id(str(data.get('order_id')))
-        if (
-            data.get('order_id_str', oid) != oid
-            or str(data.get('client_order_id', self.items[0].client_id)) != self.items[0].client_id
-        ):
+            receipts = coin_batch.cancellations(data)
+            if not receipts.keys() <= set(self.req.order_ids):
+                return []
+            return [receipts.get(oid, Ack()) for oid in self.req.order_ids]
+        if isinstance(self.req, m.PlaceBatchOrders):
+            return coin_batch.batch(data, self.items, self.symbol)
+        oid = coin_batch.strict_id(data)
+        if str(data.get('client_order_id', self.items[0].client_id)) != self.items[0].client_id:
             return []
         return [Ack('accepted', oid)]
 
 
 class HTXInverse(HTX):
+    cancellation = coin_batch.SwapCancel
     product = 'coin_perpetual'
     capabilities = m.Capabilities(
         native_unit=m.QuantityUnit.CONTRACT,
@@ -382,6 +401,8 @@ class HTXInverse(HTX):
                 m.GetPermissions,
                 m.PlaceOrder,
                 m.CancelOrder,
+                m.CancelAllOrders,
+                m.PlaceBatchOrders,
             }
         ),
         position_modes=('hedge',),
@@ -392,7 +413,9 @@ class HTXInverse(HTX):
         post_only=True,
         attached_protection=True,
         attached_limit_protection=True,
-        cancel_limit=1,
+        cancel_limit=10,
+        batch_limit=10,
+        cancel_all_kinds=('ordinary', 'trigger', 'tp-sl'),
         trigger_filter=True,
         trailing_filter=True,
         candle_intervals=tuple(market.INTERVALS),
