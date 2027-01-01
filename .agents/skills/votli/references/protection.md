@@ -35,7 +35,7 @@ vt --venue okx --product usdt_perpetual trade place-order --symbol BTC-USDT-SWAP
 
 ## Independent price triggers
 
-`trade place-trigger-order` submits a conditional entry or exit. Check `triggerOrderTypes`, `triggerPriceTypes` and, for exits, `triggerCloseModes`. Set `--trigger-type`, `--trigger-direction` and `--trigger-price` separately from the child order. For an entry, supply `--leverage` if `entryLeverageRequired` is true. When `triggerValidityHours` lists choices, confirm one and pass `--validity-hours`. Only a limit child takes `--price`. Confirm closing intent for a reduction. This trigger cannot attach protection.
+`trade place-trigger-order` submits a conditional entry or exit. Check `triggerOrderTypes`, `triggerPriceTypes` and, for exits, `triggerCloseModes`. Set `--trigger-type`, `--trigger-direction` and `--trigger-price` separately from the child order. For an entry, supply `--leverage` if `entryLeverageRequired` is true. When `triggerValidityHours` lists choices, confirm one and pass `--validity-hours`. Only a limit child takes `--price`. For `triggerMarketPriceRequired`, confirm the separate `--execution-price` on market triggers. It may be subject to venue slippage rules. When `triggerReduceOnly` is true, pass `--reduce-only` and verify a matching position. Confirm closing intent for a reduction. This trigger cannot attach protection.
 
 When `triggerFullPosition` is available, use `--full-position` only for an approved market close of the entire matching exposure at trigger time. Omit quantity, unit and reduce-only. A price protection threshold can delay activation. If the receipt points to an ordinary order, follow that ID and compare its original and current order type.
 
