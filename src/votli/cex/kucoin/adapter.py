@@ -180,12 +180,31 @@ class USDCOrders(KuCoinOrders):
     instrument = staticmethod(partial(market.instrument, quote_currency='USDC'))
 
 
+CONTRACT_MANAGEMENT = (
+    m.PlaceBatchOrders,
+    m.PlaceBatchAlgoOrders,
+    m.PlaceAlgoOrder,
+    m.GetAlgoOrder,
+    m.CancelAlgoOrder,
+    m.PlaceTriggerOrder,
+    m.CancelAllOrders,
+    m.ClosePosition,
+)
+
+
+class USDCBatchStops(NativeBatchStops):
+    product = USDCOrders.product
+    instrument = staticmethod(USDCOrders.instrument)
+
+
 class KuCoinUSDC(KuCoin):
+    algo_batch = USDCBatchStops
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
     capabilities = native_contract(
         KuCoin.capabilities,
         extra=(
+            *CONTRACT_MANAGEMENT,
             m.GetFillHistory,
             m.GetPositionHistory,
             m.GetBills,
