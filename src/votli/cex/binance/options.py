@@ -8,6 +8,7 @@ from votli.cex.binance import client as api
 from votli.cex.binance import market, option_history, receipt
 from votli.cex.binance.fields import client_id, flag, identifier
 from votli.cex.book import snapshot
+from votli.cex.cancel import CancelAll
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.fees import rates, schedule
@@ -206,6 +207,38 @@ async def detail(auth: BinanceAuth, symbol: str, oid: str | None, cid: str | Non
     return item
 
 
+async def pending(auth: BinanceAuth, symbol: str) -> list[Row]:
+    code = options.series('binance', symbol)
+    records = api.rows(await api.get(api.OPT_OPEN, auth, symbol=symbol), symbol)
+    for item in records:
+        identifier(item.get('orderId'))
+        if (
+            item.get('status') not in ('NEW', 'PARTIALLY_FILLED', 'ACCEPTED')
+            or item.get('optionSide', code.kind.upper()) != code.kind.upper()
+            or item.get('quoteAsset', 'USDT') != 'USDT'
+        ):
+            raise ValueError('Unexpected Binance open option')
+    return records
+
+
+class OptionCancel(CancelAll):
+    def __init__(self, req: m.CancelAllOrders):
+        super().__init__(req)
+        self.auth = credentials()
+
+    async def pending(self) -> tuple[list[str], bool]:
+        return [identifier(i['orderId']) for i in await pending(self.auth, self.symbol)], False
+
+    async def send(self) -> str:
+        response = await api.request(api.OPT_CANCEL_ALL, self.auth, symbol=self.symbol)
+        data = api.row(response.data)
+        if data.get('symbol', self.symbol) != self.symbol:
+            return 'unknown'
+        if response.status == 200 and str(data.get('code')) == '0' and data.get('msg') == 'success':
+            return 'accepted'
+        return 'rejected' if receipt.rejected(data, response.status) else 'unknown'
+
+
 async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
     if isinstance(req, (m.GetFillHistory, m.GetOrderHistory, m.GetBills)):
         return await option_history.fetch(auth, req)
@@ -230,11 +263,10 @@ async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
         raise UnsupportedError(req.operation)
     fills = isinstance(req, m.GetFills)
     limit = recent_limit(req.limit, 100)
-    items = api.rows(
-        await api.get(
-            api.OPT_FILLS if fills else api.OPT_OPEN, auth, symbol=req.symbol, limit=limit
-        ),
-        req.symbol,
+    items = (
+        api.rows(await api.get(api.OPT_FILLS, auth, symbol=req.symbol, limit=limit), req.symbol)
+        if fills
+        else await pending(auth, req.symbol)
     )
     return {
         'data': [fields(i, FILL if fills else ORDER) for i in items[:limit]],
@@ -396,14 +428,17 @@ class BinanceOptions(options.Options):
             m.GetOrderHistory,
             m.GetBills,
             m.PlaceBatchOrders,
+            m.CancelAllOrders,
         ),
         batch_limit=10,
         cancel_limit=None,
+        cancel_all_kinds=('ordinary',),
         intervals=tuple(market.INTERVALS),
         candle_limit=500,
         depth=1000,
         recent=500,
     )
+    cancellation = OptionCancel
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)
     _instrument = staticmethod(instrument)

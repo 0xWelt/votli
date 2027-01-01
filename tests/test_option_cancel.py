@@ -87,3 +87,68 @@ def test_bybit_cancel_family(bybit: Wire, changes: dict[str, str]) -> None:
     bybit.reply(o.KEY, o.by(ORDER | changes))
     assert run(BY) == 1
     assert all(m == 'GET' for m, *_ in bybit.calls)
+
+
+BN = o.TRADES['binance']
+BINANCE = cancel('binance')
+
+
+@pytest.fixture
+def binance(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api = Wire(monkeypatch, 'binance', o.HOSTS['binance'])
+    api.login()
+    return api
+
+
+@pytest.mark.parametrize(
+    'case', ['accepted', 'wrong-symbol', 'remaining', 'timeout', 'no-code', 'empty']
+)
+def test_eapi_cancel_all(binance: Wire, case: str, capsys: pytest.CaptureFixture[str]) -> None:
+    o.spec(binance)
+    if case == 'empty':
+        binance.reply([])
+        assert run(BINANCE) == 0
+        assert all(m == 'GET' for m, *_ in binance.calls)
+        return
+    reply: dict[str, str] = {'code': '0', 'msg': 'success'}
+    if case == 'wrong-symbol':
+        reply['symbol'] = o.BN[:-1] + 'P'
+    if case == 'no-code':
+        del reply['code']
+    binance.reply([BN], TimeoutError() if case == 'timeout' else reply)
+    if case in ('accepted', 'remaining'):
+        binance.reply([BN] if case == 'remaining' else [])
+    assert run(BINANCE) == (0 if case == 'accepted' else 6)
+    result = json.loads(capsys.readouterr().out)
+    assert '--product option' in result['lookup']
+    assert sum(m == 'DELETE' for m, *_ in binance.calls) == 1
+    assert '/eapi/v1/allOpenOrders?' in binance.calls[2][1]
+    for idx in range(1, len(binance.calls)):
+        assert binance.params(idx)['symbol'] == [o.BN]
+        assert not {'limit', 'underlying'} & binance.params(idx).keys()
+    assert not binance.queue
+
+
+def test_eapi_open_orders(binance: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(BINANCE.replace('ordinary', 'algo')) == 3
+    assert not binance.calls
+    capsys.readouterr()
+    binance.reply([BN, BN | {'orderId': 13}])
+    assert (
+        run(
+            o.prefix('binance')
+            + 'trade get-open-orders --ordinary-only --symbol '
+            + o.BN
+            + ' --limit 1',
+            '',
+        )
+        == 0
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert len(report['data']) == 1
+    assert report['possiblyTruncated']
+    assert 'limit' not in binance.params()
+    o.spec(binance)
+    binance.reply([BN | {'optionSide': 'PUT'}])
+    assert run(BINANCE) == 1
+    assert all(m == 'GET' for m, *_ in binance.calls)
