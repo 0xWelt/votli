@@ -75,6 +75,7 @@ class Account(Module):
     _registry = OPERATIONS
     get_positions = Operation(data.GetPositions)
     get_positions_snapshot = Operation(wallet.GetPositionsSnapshot)
+    get_redemptions = Operation(wallet.GetRedemptions)
     get_permissions = Operation(read.GetPermissions)
     get_balance = Operation(read.GetBalance)
     check_approval = Operation(approval.CheckApproval)
@@ -99,7 +100,12 @@ class Polymarket(prediction.Prediction):
     capabilities = Features(
         operations=frozenset(v for group in OPERATIONS.values() for v in group.values()),
         public_reads=frozenset(OPERATIONS['market'].values())
-        | {data.GetPositions, wallet.GetPositionsSnapshot, approval.CheckApproval},
+        | {
+            data.GetPositions,
+            wallet.GetPositionsSnapshot,
+            wallet.GetRedemptions,
+            approval.CheckApproval,
+        },
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -121,6 +127,8 @@ class Polymarket(prediction.Prediction):
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, approval.CheckApproval):
             return await approval.inspect(req)
+        if isinstance(req, wallet.GetRedemptions):
+            return await wallet.redemptions(req)
         if isinstance(req, wallet.GetPositionsSnapshot):
             return await wallet.snapshot(req)
         if isinstance(req, data.Page):

@@ -1,8 +1,9 @@
 """Read one wallet's Data API history without inferring a live position or a cash receipt."""
 
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -11,6 +12,7 @@ from votli.core import models as m
 from votli.core.rest import decimal_string, row, rows, text
 from votli.exchanges.polymarket import data
 from votli.exchanges.polymarket.client import asset_id, condition, get
+from votli.exchanges.polymarket.prices import MAX_SECONDS
 
 
 if TYPE_CHECKING:
@@ -22,17 +24,11 @@ class WalletPage(m.Exportable):
     limit: int | None = Field(default=None, ge=1, le=1000)
     cursor: str | None = Field(default=None, min_length=1, max_length=4096)
 
-    @model_validator(mode='after')
-    def check_page(self) -> Self:
-        if self.cursor and self.limit is not None:
-            raise ValueError('The cursor already carries the page size')
-        return self
-
     async def fetch(self, path: str, **params: object) -> tuple[list[Row], Row, Row]:
         query: Row = {'user': self.address, **params}
         if self.cursor:
             query['cursor'] = self.cursor
-        else:
+        if self.limit is not None or not self.cursor:
             query['limit'] = self.limit or 100
         result = await get(data.HOST, path, **query)
         paging = row(result.get('pagination'))
@@ -42,15 +38,13 @@ class WalletPage(m.Exportable):
         items = rows(result.get('data'))
         if (
             not 1 <= limit <= 1000
-            or (not self.cursor and (limit != query['limit'] or offset))
+            or limit != query.get('limit', limit)
+            or (not self.cursor and offset)
             or len(items) > limit
             or (cursor and not items)
             or (not cursor and paging.get('next_cursor'))
         ):
             raise ValueError('Inconsistent Data API page')
-        for item in (result, *items):
-            if text(item.get('proxy_wallet', self.address)).lower() != self.address.lower():
-                raise ValueError('Wallet mismatch')
         return (
             items,
             result,
@@ -74,6 +68,8 @@ class GetPositionsSnapshot(WalletPage):
 
     @model_validator(mode='after')
     def closed_day(self) -> Self:
+        if self.cursor and self.limit is not None:
+            raise ValueError('The cursor already carries the page size')
         if date.fromisoformat(self.date) >= datetime.now(UTC).date():
             raise ValueError('Select a closed UTC day')
         return self
@@ -123,6 +119,9 @@ def position(item: Row) -> Row:
 
 async def snapshot(req: GetPositionsSnapshot) -> Row:
     items, result, metadata = await req.fetch('/v2/positions/snapshot', date=req.date)
+    for item in (result, *items):
+        if text(item.get('proxy_wallet', req.address)).lower() != req.address.lower():
+            raise ValueError('Wallet mismatch')
     records = [position(i) for i in items]
     if len({(i['module'], i['asset']) for i in records}) != len(records):
         raise ValueError('Repeated snapshot position')
@@ -155,6 +154,88 @@ async def snapshot(req: GetPositionsSnapshot) -> Row:
         'quantityUnit': 'share',
         'valueUnit': 'USDC',
         'minimumSizeExclusive': '0.1',
+        'count': len(records),
+        'data': records,
+    }
+
+
+class GetRedemptions(WalletPage):
+    """Wallet REDEEM activities including automatic redemptions. Verify receipts separately."""
+
+    sort_direction: Literal['ASC', 'DESC'] = 'DESC'
+    condition: str | None = Field(default=None, description='Optional 0x-prefixed condition ID')
+    start: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_SECONDS,
+        description='Inclusive Unix seconds. Omit for three years or use 1 for all history.',
+    )
+    end: int | None = Field(
+        default=None, ge=1, le=MAX_SECONDS, description='Inclusive Unix seconds'
+    )
+
+    @model_validator(mode='after')
+    def bounds(self) -> Self:
+        if self.condition is not None:
+            condition(self.condition)
+        if self.start is not None and self.end is not None and self.start > self.end:
+            raise ValueError('Invalid activity window')
+        return self
+
+
+def redemption(item: Row, key: str, stamp: int) -> Row:
+    digest = text(item.get('transaction_hash'))
+    if not re.fullmatch('0x[0-9a-fA-F]{64}', digest):
+        raise ValueError('Invalid redemption transaction hash')
+    token = item.get('token_id')
+    return {
+        'conditionId': key,
+        'timestamp': stamp,
+        'transactionHash': digest,
+        'asset': None if token in ('', '0', None) else asset_id(token),
+        'size': amount(item.get('size')),
+        'usdcSize': amount(item.get('usdc_size')),
+    }
+
+
+async def redemptions(req: GetRedemptions) -> Row:
+    query: Row = {'type': 'REDEEM', 'sort_direction': req.sort_direction}
+    if req.condition:
+        query['condition'] = condition(req.condition)
+    if req.start is not None:
+        query['start'] = req.start
+    if req.end is not None:
+        query['end'] = req.end
+    items, _, metadata = await req.fetch('/v2/activity', **query)
+    records = []
+    previous = None
+    for item in items:
+        stamp = integer(item.get('timestamp'))
+        key = condition(item.get('condition_id'))
+        owner = text(item.get('proxy_wallet'))
+        if (
+            item.get('type') != 'REDEEM'
+            or not re.fullmatch('0x[a-fA-F0-9]{40}', owner)
+            or (req.condition and key != query['condition'])
+            or not (req.start or 1) <= stamp <= (req.end or MAX_SECONDS)
+            or (
+                previous is not None
+                and (stamp < previous if req.sort_direction == 'ASC' else stamp > previous)
+            )
+        ):
+            raise ValueError('Unexpected redemption scope or timestamp')
+        previous = stamp
+        if owner.lower() == req.address.lower():
+            records.append(redemption(item, key, stamp))
+    return metadata | {
+        'scope': 'wallet',
+        'kind': 'redemptions',
+        'nativeFilters': query,
+        'timeUnit': 'second',
+        'quantityUnit': 'share',
+        'valueUnit': 'USDC',
+        'includesAutomatic': True,
+        'accountCount': len(items),
         'count': len(records),
         'data': records,
     }
