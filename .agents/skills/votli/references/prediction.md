@@ -12,3 +12,5 @@ Use the authorized funding address for position and order checks. Distinguish th
 Before trading, verify the direction, unit, price bound, expiry and native time in force. A market buy can spend quote currency while a limit buy counts shares. Review typed data on the external signer. Verify unsigned fields such as expiry and post-only against the preview too. Never sign for the user, grant asset approvals or paste signatures into chat. Use the submitted order reference for reconciliation, even on timeout.
 
 Use `account get-settlements` to check actual payouts and fees for the requested subaccount. Preserve price, currency, quantity and exchange partition. Use the correct source for older records.
+
+When `priceBasis` is YES, both the bid and the ask use a YES price. Do not insert a NO bid as an ask. Distinguish immediate fills, remaining resting size and any unfilled size that did not rest. Reconcile by native order ID or find the client ID in the correct market and subaccount history.
