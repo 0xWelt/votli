@@ -6,7 +6,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import credential, row
+from votli.auth.profiles import credential
+from votli.cex.rest import row
 from votli.prediction.polymarket.client import CLOB
 
 

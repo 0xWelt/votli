@@ -4,8 +4,8 @@ import asyncio
 import re
 from typing import TYPE_CHECKING
 
-from votli import envfile
 from votli import models as m
+from votli.auth.terminal import require_terminal
 from votli.cex.base import Derivative
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, read, receipt
@@ -19,12 +19,11 @@ from votli.cex.binance.trigger import NativeTrigger
 from votli.cex.common import number, positive, references
 from votli.cex.expiry import active
 from votli.cex.products import native_contract
-from votli.cex.runtime import UnsupportedError, emit, hidden_input, require_terminal
+from votli.cex.runtime import UnsupportedError, emit
 
 
 if TYPE_CHECKING:
     from votli.cex.common import Row
-    from votli.envfile import BinanceAuth
 
 
 def instrument(symbol: str, *, settle: str = 'USDT') -> str:
@@ -36,15 +35,6 @@ def instrument(symbol: str, *, settle: str = 'USDT') -> str:
     ):
         raise ValueError('需要 Binance 原生永续代码，不接受别名')
     return symbol
-
-
-def prompt(label: str) -> BinanceAuth:
-    return envfile.BinanceAuth(*hidden_input(label, envfile.BINANCE_KEYS))
-
-
-def credentials(label: str) -> BinanceAuth:
-    require_terminal()
-    return envfile.load_binance() or prompt(label)
 
 
 def permissions(result: Row) -> str:
@@ -59,7 +49,7 @@ def permissions(result: Row) -> str:
 
 
 async def check_account() -> int:
-    auth = credentials('只读核验')
+    auth = api.credentials('只读核验')
     config = api.row(await api.get(api.CONFIG, auth))
     hedge = config.get('dualSidePosition')
     if hedge is not True and hedge is not False:
@@ -90,7 +80,9 @@ async def query(args: m.ReadRequest, *, settle: str, product: str) -> int:
         )
     else:
         read.validate(args)
-        emit(**(await read.query(args, credentials('只读查询'), settle=settle, product=product)))
+        emit(
+            **(await read.query(args, api.credentials('只读查询'), settle=settle, product=product))
+        )
     return 0
 
 
@@ -114,7 +106,7 @@ async def trade(args: m.WriteRequest, *, product: str = 'usdt_perpetual') -> int
         require_terminal()
         terms = await market.check(args.symbol, args.action, items)
         emit(**intent.preview(args, items, terms))
-        auth = credentials('Binance 实盘')
+        auth = api.credentials('Binance 实盘')
         prepared, endpoint, params = await preflight.prepare(auth, args, items, terms)
         if product == 'usdt_futures':
             active(terms.get('deliveryDate'))

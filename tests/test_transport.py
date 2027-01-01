@@ -8,7 +8,8 @@ from unittest.mock import AsyncMock, Mock
 import aiohttp
 import pytest
 
-from votli import ALL_VENUES, REGISTRY, create_exchange, envfile
+from votli import ALL_VENUES, REGISTRY, create_exchange
+from votli.auth import profiles
 from votli.transport import Network, Pool, bind, send
 
 
@@ -124,21 +125,21 @@ def test_product_origins(product: str, expected: str | None) -> None:
 
 def test_account_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
     opened = Mock(side_effect=AssertionError('Credentials must not be loaded'))
-    monkeypatch.setattr(envfile, 'directory', opened)
+    monkeypatch.setattr(profiles, 'directory', opened)
 
     async def check() -> None:
         async with session('okx'):
             with pytest.raises(ValueError, match='account scope'):
-                envfile.load_binance()
+                profiles.selected('binance')
             async with session('binance'):
                 with pytest.raises(ValueError, match='account scope'):
-                    envfile.load()
+                    profiles.selected('okx')
             with pytest.raises(ValueError, match='account scope'):
-                envfile.selected('kucoin')
+                profiles.selected('kucoin')
         pool = Pool(Network(frozenset({'example.test'})))
         async with pool.session:
             with bind(pool), pytest.raises(ValueError, match='account scope'):
-                envfile.load()
+                profiles.selected('okx')
 
     asyncio.run(check())
     opened.assert_not_called()

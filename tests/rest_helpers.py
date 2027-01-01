@@ -5,7 +5,8 @@ from collections import deque
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
-from votli import envfile, transport
+from votli import transport
+from votli.auth import profiles
 
 
 if TYPE_CHECKING:
@@ -26,8 +27,8 @@ class Wire:
         monkeypatch.setattr(transport, 'send', self.send)
 
     def login(self) -> None:
-        values = ('fake-key', 'fake-secret', 'fake-pass', '2')[: len(envfile.FIELDS[self.venue])]
-        envfile.save(self.venue, lambda: values)
+        values = ('fake-key', 'fake-secret', 'fake-pass', '2')[: len(profiles.FIELDS[self.venue])]
+        profiles.save(self.venue, lambda: values)
 
     def reply(self, *values: object) -> None:
         self.queue.extend(values)

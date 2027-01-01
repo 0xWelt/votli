@@ -4,9 +4,9 @@ import re
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.auth.eip712 import Address
 from votli.cex.rest import Call, row, text
 from votli.cex.runtime import UnsupportedError
-from votli.eip712 import Address
 from votli.prediction.limitless import market, read
 from votli.prediction.limitless.client import address, uint
 

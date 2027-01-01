@@ -9,7 +9,8 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
-from votli import envfile, transport
+from votli import transport
+from votli.auth import profiles
 
 from tests.helpers import run
 from tests.test_kalshi import KEY, PREFIX, SYMBOL, connect
@@ -63,7 +64,7 @@ def login(*, use_rsa: bool = False) -> ed25519.Ed25519PublicKey | rsa.RSAPublicK
         else serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     )
-    envfile.save('kalshi', lambda: ('fake-id', raw.decode().replace('\n', '\\n')))
+    profiles.save('kalshi', lambda: ('fake-id', raw.decode().replace('\n', '\\n')))
     return key.public_key()
 
 

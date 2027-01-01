@@ -6,12 +6,13 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from votli import models as m
+from votli.auth.terminal import require_terminal
 from votli.cex.common import Row, positive
 from votli.cex.expiry import active
 from votli.cex.orders import Ack, Orders, amount
 from votli.cex.products import trade_prefix
 from votli.cex.rest import row
-from votli.cex.runtime import RejectedError, emit, receipt_exit, require_terminal
+from votli.cex.runtime import RejectedError, emit, receipt_exit
 
 
 if TYPE_CHECKING:

@@ -11,7 +11,8 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from votli import UnsupportedError, create_exchange, envfile
+from votli import UnsupportedError, create_exchange
+from votli.auth import profiles
 from votli.cex.coinbase.spot import CoinbaseSpot
 from votli.cex.spot import records
 
@@ -87,7 +88,7 @@ def key() -> ec.EllipticCurvePublicKey:
         serialization.PrivateFormat.TraditionalOpenSSL,
         serialization.NoEncryption(),
     ).decode()
-    envfile.save(
+    profiles.save(
         'coinbase', lambda: ('organizations/test/apiKeys/offline', pem.replace('\n', '\\n'))
     )
     return private.public_key()

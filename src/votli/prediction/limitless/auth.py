@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import Call, credential, one, row, rows
+from votli.auth.profiles import credential
+from votli.cex.rest import Call, one, row, rows
 from votli.prediction.limitless.client import ORIGIN, address
 
 

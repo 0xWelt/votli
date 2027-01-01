@@ -15,7 +15,7 @@ from votli.cex.trailing import Trailing
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.envfile import BinanceAuth
+    from votli.cex.binance.client import BinanceAuth
 
 KIND = 'TRAILING_STOP_MARKET'
 
@@ -65,9 +65,7 @@ class NativeTrailing(Trailing):
         )
 
     async def prepare(self) -> None:
-        from votli.cex.binance.adapter import credentials
-
-        self.auth = credentials('Binance')
+        self.auth = api.credentials('Binance')
         await preflight.verify_mode(
             self.auth, self.symbol, self.req.margin_mode, one_way=self.req.one_way
         )

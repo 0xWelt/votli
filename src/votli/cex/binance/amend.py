@@ -11,8 +11,8 @@ from votli.cex.orders import Ack, Orders
 
 
 if TYPE_CHECKING:
+    from votli.cex.binance.client import BinanceAuth
     from votli.cex.common import Row
-    from votli.envfile import BinanceAuth
 
 
 class NativeAmend(Orders[m.AmendBatchOrders]):
@@ -29,10 +29,8 @@ class NativeAmend(Orders[m.AmendBatchOrders]):
         return self.terms
 
     async def prepare(self) -> None:
-        from votli.cex.binance.adapter import credentials
-
         start = time.monotonic()
-        self.auth = credentials('Binance')
+        self.auth = api.credentials('Binance')
         await preflight.verify_mode(self.auth, self.symbol, None, one_way=self.req.one_way)
         self.changes = await preflight.changing(
             self.auth, self.symbol, 'amend', self.changes, net=self.req.one_way

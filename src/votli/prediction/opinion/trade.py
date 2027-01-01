@@ -3,9 +3,9 @@
 import time
 from typing import TYPE_CHECKING
 
+from votli.auth.eip712 import signature
 from votli.cex.common import number, positive
 from votli.cex.rest import Call, one, row, rows, text
-from votli.eip712 import signature
 from votli.prediction.opinion import market, order, read
 from votli.prediction.opinion.client import ORIGIN, PREFIX, Session, address, identifier, result
 from votli.prediction.opinion.order import SCALE, USDT, CancelOrder, PlaceOrder

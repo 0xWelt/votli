@@ -5,17 +5,11 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from votli import ALL_VENUES, PRODUCTS, REGISTRY, Exchange, envfile
+from votli import ALL_VENUES, PRODUCTS, REGISTRY, Exchange
 from votli import models as m
-from votli.cex.runtime import (
-    Exit,
-    RejectedError,
-    UnsupportedError,
-    capture,
-    emit,
-    hidden_input,
-    require_terminal,
-)
+from votli.auth import profiles
+from votli.auth.terminal import hidden_input, require_terminal
+from votli.cex.runtime import Exit, RejectedError, UnsupportedError, capture, emit
 from votli.cli.arguments import arguments, fail
 from votli.cli.capabilities import DEFAULT_VENUE, capabilities
 from votli.cli.protocol import Response
@@ -27,7 +21,7 @@ if TYPE_CHECKING:
     from types import SimpleNamespace
 
 
-LOGIN_VENUES = tuple(name for name in ALL_VENUES if name in envfile.FIELDS)
+LOGIN_VENUES = tuple(name for name in ALL_VENUES if name in profiles.FIELDS)
 
 
 def global_options(argv: list[str]) -> tuple[dict[str, str], list[str]]:
@@ -120,7 +114,7 @@ def authentication(response: Response, action: str) -> int:
     if venue is not None and venue not in LOGIN_VENUES:
         raise UnsupportedError('No local credential profile', capability='credentials')
     if action == 'status':
-        configured = envfile.configured()
+        configured = profiles.configured()
         if venue is None:
             emit(
                 action=action,
@@ -138,13 +132,12 @@ def authentication(response: Response, action: str) -> int:
             venue = choose_venue(action)
             response.venue = venue
         if action == 'logout':
-            status = 'removed' if envfile.logout(venue) else 'not_configured'
+            status = 'removed' if profiles.logout(venue) else 'not_configured'
         else:
             sys.stderr.write('将在 ~/.votli/config.toml 明文保存并更新所选交易所凭据（0600）。\n')
             if venue == 'coinbase':
                 sys.stderr.write('使用 CDP 的 ECDSA 密钥，将 PEM 换行写作字面量 \\n。\n')
-            keys = tuple(f'{venue}_{key}'.upper() for key in envfile.FIELDS[venue])
-            envfile.save(venue, lambda: hidden_input(venue, keys))
+            profiles.save(venue, lambda: profiles.prompt(venue, venue))
             status = 'saved'
     emit(action=action, venue=venue, status=status, verified=False)
     return 0

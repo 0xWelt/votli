@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from votli import transport
+from votli.auth.profiles import credential
 from votli.cex.orders import Ack
-from votli.cex.rest import credential, invalid, json_body, row, unique
+from votli.cex.rest import invalid, json_body, row, unique
 from votli.cex.runtime import RejectedError
 
 

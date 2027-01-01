@@ -1,5 +1,7 @@
 """Binance Options eapi. Contract filters, premium and position direction are native."""
 
+from typing import TYPE_CHECKING
+
 from pydantic.alias_generators import to_camel
 
 from votli import models as m
@@ -15,9 +17,12 @@ from votli.cex.fees import rates, schedule
 from votli.cex.interest import observation
 from votli.cex.orders import Ack, Leg
 from votli.cex.prints import report, trade
-from votli.cex.rest import credential, decimal_string, fields, one, recent_limit, text
+from votli.cex.rest import decimal_string, fields, one, recent_limit, text
 from votli.cex.runtime import UnsupportedError, emit
-from votli.envfile import BinanceAuth
+
+
+if TYPE_CHECKING:
+    from votli.cex.binance.client import BinanceAuth
 
 
 ORDER = 'symbol orderId clientOrderId status price quantity executedQty avgPrice side type timeInForce reduceOnly postOnly createTime updateTime'
@@ -175,15 +180,11 @@ async def trades(req: m.GetRecentTrades) -> Row:
     return report(req, result)
 
 
-def credentials() -> BinanceAuth:
-    return BinanceAuth(*credential('binance'))
-
-
 async def fees(symbol: str, *, spot: bool) -> Row:
     if spot:
         raise ValueError('Expected an option')
     family = options.series('binance', symbol).family
-    raw = api.row(await api.get(api.OPT_FEES, credentials()))
+    raw = api.row(await api.get(api.OPT_FEES, api.credentials()))
     item = one([i for i in api.rows(raw.get('commissions')) if i.get('underlying') == family])
     return schedule(
         symbol,
@@ -224,7 +225,7 @@ async def pending(auth: BinanceAuth, symbol: str) -> list[Row]:
 class OptionCancel(CancelAll):
     def __init__(self, req: m.CancelAllOrders):
         super().__init__(req)
-        self.auth = credentials()
+        self.auth = api.credentials()
 
     async def pending(self) -> tuple[list[str], bool]:
         return [identifier(i['orderId']) for i in await pending(self.auth, self.symbol)], False
@@ -317,7 +318,7 @@ class OptionOrders(options.OptionOrders):
         return result
 
     async def prepare(self) -> None:
-        self.auth = credentials()
+        self.auth = api.credentials()
         req = self.req
         if isinstance(req, m.CancelOrder):
             for oid in req.order_ids:
@@ -453,7 +454,7 @@ class BinanceOptions(options.Options):
 
     @staticmethod
     async def _permissions() -> int:
-        item = api.row(await api.get(api.KEY, credentials()))
+        item = api.row(await api.get(api.KEY, api.credentials()))
         emit(
             venue='binance',
             authenticated=True,
@@ -478,7 +479,7 @@ class BinanceOptions(options.Options):
                 ]
             }
         else:
-            result = await query(credentials(), args)
+            result = await query(api.credentials(), args)
         emit(venue='binance', action=args.operation, instId=getattr(args, 'symbol', None), **result)
         return 0
 

@@ -13,10 +13,8 @@ class NativeCancel(CancelAll):
     inverse = False
 
     def __init__(self, req: m.CancelAllOrders):
-        from votli.cex.binance.adapter import credentials
-
         super().__init__(req)
-        self.auth = credentials('Binance')
+        self.auth = api.credentials('Binance')
         self.algo = self.kind == 'algo'
 
     async def pending(self) -> tuple[list[str], bool]:

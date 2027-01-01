@@ -2,8 +2,8 @@ import asyncio
 import time
 from uuid import uuid4
 
-from votli import envfile
 from votli import models as m
+from votli.auth.terminal import require_terminal
 from votli.cex.base import Derivative
 from votli.cex.common import Row, identify, positive, references
 from votli.cex.expiry import active
@@ -26,14 +26,7 @@ from votli.cex.okx.settings import NativeSettings
 from votli.cex.okx.trailing import NativeTrailing
 from votli.cex.okx.trigger import NativeTrigger
 from votli.cex.products import native_contract, trade_prefix
-from votli.cex.runtime import (
-    RejectedError,
-    client_id,
-    emit,
-    hidden_input,
-    receipt_exit,
-    require_terminal,
-)
+from votli.cex.runtime import RejectedError, client_id, emit, receipt_exit
 
 
 STP = '自成交保护 cancel_taker 可能在部分成交后取消新单余量。'
@@ -42,15 +35,6 @@ NOTICE = (
     + '受理不代表成交或变更生效。开仓按最新价触发市价止盈止损，可能滑点。完全成交前勿假定部分成交已有保护，之后仍需核实保护状态。'
 )
 UNKNOWN = '提交结果未知，勿重复提交，请按订单标识核查订单、成交及保护状态。'
-
-
-def prompt(label: str) -> okx.Auth:
-    return okx.Auth(*hidden_input(label, envfile.KEYS))
-
-
-def credentials(label: str) -> okx.Auth:
-    require_terminal()
-    return envfile.load() or prompt(label)
 
 
 def account_permissions(value: object) -> str:
@@ -63,7 +47,7 @@ def account_permissions(value: object) -> str:
 
 
 async def check_account() -> int:
-    config = okx.one(await okx.get(okx.CONFIG, credentials('只读核验')))
+    config = okx.one(await okx.get(okx.CONFIG, okx.credentials('只读核验')))
     mode = config.get('posMode')
     emit(
         authenticated=True,
@@ -135,7 +119,7 @@ async def query(args: m.ReadRequest) -> int:
         report = await history.fetch(
             args.symbol,
             args.kind,
-            credentials('只读查询'),
+            okx.credentials('只读查询'),
             window=args.window() if isinstance(args, m.GetPositionHistory) else None,
         )
         if product_name(args.symbol).startswith('coin_'):
@@ -144,15 +128,15 @@ async def query(args: m.ReadRequest) -> int:
         return 0
     if isinstance(args, m.GetBalance):
         return show_query(
-            args, [await queries.balance(credentials('只读查询'), args.asset or 'USDT')]
+            args, [await queries.balance(okx.credentials('只读查询'), args.asset or 'USDT')]
         )
     if isinstance(args, m.GetTicker):
         if instrument_type(args.symbol) == 'FUTURES':
-            await product(args.symbol, 'close')
+            await queries.product(args.symbol, 'close')
         return show_query(args, [okx.one(await queries.scoped(okx.TICKER, args.symbol))])
     if isinstance(args, m.Recent) and not 1 <= args.limit <= 100:
         raise ValueError('查询数量为 1 至 100')
-    auth = credentials('只读查询')
+    auth = okx.credentials('只读查询')
     if isinstance(args, (m.GetOpenAlgoOrders, m.GetAlgoOrder)):
         return await strategies(args, auth, [])
     if isinstance(args, m.GetPositions):
@@ -183,28 +167,10 @@ def show_query(args: m.ReadRequest, rows: list[Row]) -> int:
     return 0
 
 
-async def product(symbol: str, action: str) -> Row:
-    row = okx.one(await okx.get(okx.INSTRUMENTS, instType=instrument_type(symbol), instId=symbol))
-    return product_terms(symbol, row, action=action)
-
-
-async def verify_mode(args: m.WriteRequest, auth: okx.Auth) -> Row:
-    config = okx.one(await okx.get(okx.CONFIG, auth))
-    if config.get('posMode') != ('net_mode' if args.one_way else 'long_short_mode'):
-        raise ValueError('账户持仓模式不符，未修改账户模式')
-    if (
-        args.one_way
-        and isinstance(args, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceLadder))
-        and args.action != 'close'
-    ):
-        await queries.check_entry(args.symbol, auth, args.position_side, args.margin_mode)
-    return config
-
-
 async def preflight(args: m.WriteRequest, items: list[Row], terms: Row) -> okx.Auth:
-    auth = credentials('实盘')
+    auth = okx.credentials('实盘')
     symbol = args.symbol
-    fresh = await product(symbol, args.action)
+    fresh = await queries.product(symbol, args.action)
     if any(fresh.get(k) != v for k, v in terms.items()):
         raise ValueError('合约规格已变化，请重新预览')
     if (
@@ -219,10 +185,10 @@ async def preflight(args: m.WriteRequest, items: list[Row], terms: Row) -> okx.A
         not terms
         and fresh.get('ruleType') == 'pre_market'
         and args.action in ('open', 'batch', 'ladder', 'amend')
-    ) and fresh != await product(symbol, args.action):
+    ) and fresh != await queries.product(symbol, args.action):
         raise ValueError('盘前规格发生变化')
     terms.update(fresh)
-    config = await verify_mode(args, auth)
+    config = await queries.verify_mode(args, auth)
     if isinstance(args, m.AlgoWrite):
         old = None
         if isinstance(args, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
@@ -363,7 +329,7 @@ async def trade(args: m.WriteRequest) -> int:
         require_terminal()
     checked = args.check or (args.submit and isinstance(args, m.PlaceLadder) and not args.lot)
     if checked:
-        terms = await product(symbol, args.action)
+        terms = await queries.product(symbol, args.action)
     items = identify(plans.targets(args, terms), uuid4().hex)
     preview: Row = {
         'status': 'preview',
@@ -506,7 +472,7 @@ class OKX(Derivative):
 
     @classmethod
     async def _instrument(cls, symbol: str) -> m.Instrument:
-        return cls._spec(symbol, await product(symbol, 'close'))
+        return cls._spec(symbol, await queries.product(symbol, 'close'))
 
     @staticmethod
     async def _instruments() -> list[Row]:

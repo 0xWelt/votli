@@ -21,13 +21,14 @@ from votli.cex.funding import entry
 from votli.cex.interest import observation
 from votli.cex.orders import Ack, Leg, Orders, amount
 from votli.cex.products import native_contract
-from votli.cex.rest import credential, decimal_string, one, recent_limit, text
+from votli.cex.rest import decimal_string, one, recent_limit, text
 from votli.cex.runtime import UnsupportedError, emit
-from votli.envfile import BinanceAuth
 
 
 if TYPE_CHECKING:
     from decimal import Decimal
+
+    from votli.cex.binance.client import BinanceAuth
 
 
 def normalize(symbol: str) -> str:
@@ -149,10 +150,6 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
         ]
     items = api.rows(await api.get(api.CM_FUNDING, symbol=symbol, limit=limit), symbol)
     return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in items]
-
-
-def credentials() -> BinanceAuth:
-    return BinanceAuth(*credential('binance'))
 
 
 async def positions(auth: BinanceAuth, symbol: str) -> list[Row]:
@@ -319,7 +316,7 @@ class CoinOrders(Orders):
         return terms
 
     async def prepare(self) -> None:
-        self.auth = credentials()
+        self.auth = api.credentials()
         req = self.req
         await permission(self.auth, req.one_way)
         if isinstance(req, m.CancelOrder):
@@ -413,7 +410,7 @@ class Management(
     async def prepare(self) -> None:
         start = time.monotonic()
         req = self.req
-        self.auth = credentials()
+        self.auth = api.credentials()
         await permission(self.auth, req.one_way)
         if isinstance(req, m.PlaceBatchOrders):
             await position_for(self.auth, req)
@@ -533,7 +530,7 @@ async def conditional_terms(
 async def prepare_conditional(
     req: m.PlaceTriggerOrder | m.PlaceTrailingStop, item: Row
 ) -> BinanceAuth:
-    auth = credentials()
+    auth = api.credentials()
     await permission(auth, req.one_way)
     selected = req if isinstance(req, m.PlaceTriggerOrder) else req.close()
     pos = await position_for(auth, selected)
@@ -641,7 +638,7 @@ class BinanceInverse(Derivative):
 
     @staticmethod
     async def _permissions() -> int:
-        auth = credentials()
+        auth = api.credentials()
         data = api.row(await api.get(api.CM_ACCOUNT, auth))
         mode = api.row(await api.get(api.CM_MODE, auth))
         emit(
@@ -657,7 +654,7 @@ class BinanceInverse(Derivative):
         if isinstance(args, m.Archive):
             settle = args.symbol.partition('_')[0][:-3]
             result = await history.fetch(
-                credentials(), args.symbol, args.kind, product=cls.product, settle=settle
+                api.credentials(), args.symbol, args.kind, product=cls.product, settle=settle
             )
             emit(
                 venue=cls.name,
@@ -668,7 +665,7 @@ class BinanceInverse(Derivative):
             await cls._instrument(args.symbol)
             result = {'data': [await ticker(args.symbol)]}
         else:
-            result = await query(credentials(), args)
+            result = await query(api.credentials(), args)
         emit(venue='binance', action=args.operation, instId=getattr(args, 'symbol', None), **result)
         return 0
 

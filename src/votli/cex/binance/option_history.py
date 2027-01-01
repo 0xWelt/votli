@@ -13,8 +13,8 @@ from votli.cex.rest import fields, text
 
 
 if TYPE_CHECKING:
+    from votli.cex.binance.client import BinanceAuth
     from votli.cex.common import Row
-    from votli.envfile import BinanceAuth
 
 PAGE = 1000
 MAX_REQUESTS = 201

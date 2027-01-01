@@ -4,8 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
 from votli.cex.fees import rate, rates, schedule
-from votli.cex.rest import credential, identifier, text
-from votli.envfile import BinanceAuth
+from votli.cex.rest import identifier, text
 
 
 if TYPE_CHECKING:
@@ -23,7 +22,7 @@ def component(raw: object) -> Row:
 
 
 async def fees(symbol: str, *, spot: bool) -> Row:
-    auth = BinanceAuth(*credential('binance'))
+    auth = api.credentials()
     item = api.row(
         await api.get(
             api.SPOT_FEES if spot else api.CM_FEES if 'USD_' in symbol else api.FEES,

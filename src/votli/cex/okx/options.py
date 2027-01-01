@@ -7,7 +7,7 @@ from votli.cex.okx import adapter, market, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.fees import fees
 from votli.cex.orders import Ack, Leg
-from votli.cex.rest import credential, one, recent_limit, rows, text
+from votli.cex.rest import one, recent_limit, rows, text
 from votli.cex.runtime import UnsupportedError, client_id, emit
 
 
@@ -141,7 +141,7 @@ class OptionOrders(options.OptionOrders):
 
     async def prepare(self) -> None:
         req = self.req
-        self.auth = api.Auth(*credential('okx'))
+        self.auth = api.credentials()
         config = api.one(await api.get(api.CONFIG, self.auth))
         if 'trade' not in adapter.account_permissions(config.get('perm')).split(','):
             raise ValueError('OKX trading permission unavailable')
@@ -252,7 +252,7 @@ class OKXOptions(options.Options):
             items = await queries.scoped(
                 api.PENDING,
                 args.symbol,
-                api.Auth(*credential('okx')),
+                api.credentials(),
                 instType='OPTION',
                 limit=str(limit),
             )

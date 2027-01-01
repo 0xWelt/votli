@@ -6,9 +6,10 @@ from decimal import localcontext
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from votli import models as m
+from votli.auth.terminal import require_terminal
 from votli.cex.common import Row, export_history, positive, side
 from votli.cex.network import network
-from votli.cex.runtime import UnsupportedError, capture, order_id, require_terminal
+from votli.cex.runtime import UnsupportedError, capture, order_id
 from votli.exchange import Exchange, InvalidRequestError, Module, Operation, Registry
 
 

@@ -6,7 +6,8 @@ import hmac
 import time
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import Call, credential, row
+from votli.auth.profiles import credential
+from votli.cex.rest import Call, row
 from votli.cex.runtime import RejectedError
 
 

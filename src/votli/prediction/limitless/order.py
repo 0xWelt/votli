@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from votli import models as m
+from votli.auth.eip712 import Address
 from votli.cex.common import positive
 from votli.cex.rest import text
-from votli.eip712 import Address
 from votli.prediction.base import ctf_order_types
 from votli.prediction.limitless import approval, market
 from votli.prediction.limitless.client import address, milliseconds, slug, uint

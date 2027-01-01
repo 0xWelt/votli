@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import Field
 
-from votli.cex.runtime import hidden_input, require_terminal
+from votli.auth.terminal import hidden_input, require_terminal
 
 
 if TYPE_CHECKING:

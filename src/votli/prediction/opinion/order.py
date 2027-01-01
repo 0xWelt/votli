@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from votli import models as m
+from votli.auth.eip712 import Address
 from votli.cex.common import positive
 from votli.cex.rest import one, rows
 from votli.cex.runtime import UnsupportedError
-from votli.eip712 import Address
 from votli.prediction import base
 from votli.prediction.opinion import market
 from votli.prediction.opinion.client import address, get, identifier, token

@@ -2,17 +2,33 @@
 
 import hmac
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlencode
 
 from votli import transport
+from votli.auth.profiles import credential
 
 
 if TYPE_CHECKING:
     from votli.cex.common import Row
-    from votli.envfile import BinanceAuth
+
+
+@dataclass(frozen=True, repr=False)
+class BinanceAuth:
+    key: str
+    secret: str
+
+    def __post_init__(self) -> None:
+        if not all(re.fullmatch(r'[!-~]+', part) for part in (self.key, self.secret)):
+            raise ValueError('凭据为空或含不支持的字符')
+
+
+def credentials(label: str | None = None) -> BinanceAuth:
+    return BinanceAuth(*credential('binance', label=label))
+
 
 FUTURES = 'https://fapi.binance.com'
 COIN = 'https://dapi.binance.com'

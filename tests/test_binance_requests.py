@@ -8,8 +8,8 @@ import pytest
 
 from votli.cex.binance import client as api
 from votli.cex.binance import receipt
+from votli.cex.binance.client import BinanceAuth
 from votli.cex.binance.request import build
-from votli.envfile import BinanceAuth
 
 from tests.binance_fixtures import ALGO, ORDER, SYMBOL
 from tests.helpers import FAKES

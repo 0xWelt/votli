@@ -10,7 +10,7 @@ from votli.cex.runtime import UnsupportedError
 
 
 if TYPE_CHECKING:
-    from votli.envfile import BinanceAuth
+    from votli.cex.binance.client import BinanceAuth
 
 
 def one(rows: list[Row]) -> Row:

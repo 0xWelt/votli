@@ -1,5 +1,6 @@
 """Binance Spot REST, isolated from USD-M endpoints and symbol rules."""
 
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl
 
 from votli import models as m
@@ -10,13 +11,16 @@ from votli.cex.binance.fields import STATES, client_id
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack
-from votli.cex.rest import credential, fields, rows, text
+from votli.cex.rest import fields, rows, text
 from votli.cex.runtime import UnsupportedError, order_id
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import SingleWrite, Spot, supported
 from votli.cex.spot.cancel import canceled_orders
-from votli.envfile import BinanceAuth
+
+
+if TYPE_CHECKING:
+    from votli.cex.binance.client import BinanceAuth
 
 
 def reject(response: api.Reply, body: Row) -> Ack:
@@ -53,7 +57,7 @@ class BinanceSpot(Spot):
     auth: BinanceAuth
 
     def authorize(self) -> None:
-        self.auth = BinanceAuth(*credential('binance'))
+        self.auth = api.credentials()
 
     async def catalog(self, symbol: str | None) -> list[Row]:
         params = {'symbol': symbol} if symbol else {'permissions': 'SPOT'}

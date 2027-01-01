@@ -56,10 +56,8 @@ class NativeTrailing(Trailing):
         return self.validate_prices(positive(terms.get('tickSz')), quote.get('last'))
 
     async def prepare(self) -> None:
-        from votli.cex.okx.adapter import credentials, verify_mode
-
-        self.auth = credentials('OKX')
-        await verify_mode(self.child, self.auth)
+        self.auth = api.credentials('OKX')
+        await queries.verify_mode(self.child, self.auth)
         await algos.check_capacity(self.req, self.auth, self.payload, None)
 
     async def send(self) -> Ack:

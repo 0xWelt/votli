@@ -13,7 +13,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from votli import ALL_VENUES, PRODUCTS, envfile
+from votli import ALL_VENUES, PRODUCTS
+from votli.auth import profiles
 from votli.cex.okx import client as okx
 from votli.cli import LOGIN_VENUES
 
@@ -40,7 +41,7 @@ def test_login_and_check_account(
     assert stat.S_IMODE(info.st_mode) == 0o600
     assert info.st_nlink == 1
     assert info.st_uid == os.geteuid()
-    assert envfile.load() == okx.Auth(*SPECIAL)
+    assert profiles.selected('okx') == SPECIAL
     assert not (checkout / '.env').exists()
     assert list(checkout.glob('.env.*')) == []
     wire.http.getresponse.return_value = wire.config
@@ -115,15 +116,15 @@ def test_submit_reuses_config_without_confirmation(
     wire: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert run('--venue okx login', '') == 0
-    load = Mock(wraps=envfile.load)
-    monkeypatch.setattr(envfile, 'load', load)
+    load = Mock(wraps=profiles.selected)
+    monkeypatch.setattr(profiles, 'selected', load)
     wire.http.getresponse.side_effect = [
         reply(PRODUCT),
         wire.config,
         reply({'clOrdId': CLIENT_ID, 'ordId': '123', 'sCode': '0'}),
     ]
     assert run() == 0
-    load.assert_called_once_with()
+    load.assert_called_once_with('okx')
     wire.confirm.assert_not_called()
     assert wire.credentials.call_count == 3
     assert wire.http.request.call_args.args == ('POST', okx.ORDER)
@@ -135,10 +136,27 @@ def test_submit_reuses_config_without_confirmation(
 def test_public_never_touches_config(
     wire: Mock, monkeypatch: pytest.MonkeyPatch, command: str, mode: str
 ) -> None:
-    monkeypatch.setattr(envfile, 'load', Mock(side_effect=AssertionError))
+    monkeypatch.setattr(profiles, 'selected', Mock(side_effect=AssertionError))
     wire.http.getresponse.return_value = reply(PRODUCT | {'last': '100'})
     assert run(command, mode) == 0
     wire.credentials.assert_not_called()
+
+
+@pytest.mark.parametrize('venue', ['okx', 'binance'])
+def test_unsaved_input_requires_an_explicit_prompt(
+    venue: str, wire: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    with pytest.raises(ValueError, match='login'):
+        profiles.credential(venue)
+    wire.credentials.assert_not_called()
+    assert profiles.credential(venue, label='test') == FAKES[: len(profiles.FIELDS[venue])]
+    assert profiles.selected(venue) is None
+    assert [call.args[0] for call in wire.credentials.call_args_list] == [
+        f'test {venue.upper()}_{name.upper()}: ' for name in profiles.FIELDS[venue]
+    ]
+    wire.connect.assert_not_called()
 
 
 def test_no_parent_search(checkout: Path, wire: Mock) -> None:
@@ -160,7 +178,7 @@ def test_saved_credentials_still_require_terminal(
 ) -> None:
     assert run('--venue okx login', '') == 0
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    monkeypatch.setattr(envfile, 'load', Mock(side_effect=AssertionError))
+    monkeypatch.setattr(profiles, 'selected', Mock(side_effect=AssertionError))
     assert run('account get-permissions', '') == 1
     assert run('account get-balance', '') == 1
     assert run() == 1
@@ -198,7 +216,7 @@ def test_destination_created_during_input(checkout: Path) -> None:
         return FAKES
 
     with pytest.raises(ValueError, match='未覆盖'):
-        envfile.save('okx', concurrent_create)
+        profiles.save('okx', concurrent_create)
     assert path.read_bytes() == b'leave-this-alone'
     assert not list((checkout.parent / '.votli').glob('.config-*'))
 
@@ -209,7 +227,7 @@ def test_permissions_changed_during_input(checkout: Path) -> None:
         return FAKES
 
     with pytest.raises(ValueError, match='权限'):
-        envfile.save('okx', relax_permissions)
+        profiles.save('okx', relax_permissions)
     assert not list((checkout.parent / '.votli').glob('*'))
 
 
@@ -236,17 +254,17 @@ def test_global_lifecycle(
     assert not path.exists()
     wire.credentials.side_effect = (*SPECIAL, 'bin-key', 'bin-secret', *FAKES)
     assert run('--venue okx login', '') == 0
-    assert envfile.load() == okx.Auth(*SPECIAL)
+    assert profiles.selected('okx') == SPECIAL
     assert run('--venue binance login', '') == 0
     monkeypatch.chdir(checkout.parent)
     assert run('--venue okx login', '') == 0
-    assert envfile.load() == okx.Auth(*FAKES)
+    assert profiles.selected('okx') == FAKES
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert run('status', '') == 0
     assert run('--venue okx logout', '') == 0
-    assert envfile.load() is None
-    assert envfile.load_binance() == envfile.BinanceAuth('bin-key', 'bin-secret')
+    assert profiles.selected('okx') is None
+    assert profiles.selected('binance') == ('bin-key', 'bin-secret')
     assert run('--venue binance logout', '') == 0
     assert run('--venue okx logout', '') == 0
     assert not path.exists()
@@ -264,9 +282,9 @@ def test_login_only_uses_global_config(venue: str, checkout: Path, wire: Mock) -
         run(prefix + 'login --migrate', '')
     assert result.value.code == 2
     wire.credentials.assert_not_called()
-    assert envfile.selected(venue) is None
+    assert profiles.selected(venue) is None
     assert run(prefix + 'login', '') == 0
-    assert envfile.selected(venue) == (FAKES if venue == 'okx' else FAKES[:2])
+    assert profiles.selected(venue) == (FAKES if venue == 'okx' else FAKES[:2])
     assert local.read_text() == 'ignored'
     wire.connect.assert_not_called()
 
@@ -320,7 +338,7 @@ def test_interactive_venue(wire: Mock, capsys: pytest.CaptureFixture[str]) -> No
         **success('status', None),
         'verified': False,
         'venues': {
-            name: 'configured' if name == 'okx' else 'not_configured' for name in envfile.FIELDS
+            name: 'configured' if name == 'okx' else 'not_configured' for name in profiles.FIELDS
         },
     }
     assert run('--venue=okx status', '') == 0
@@ -354,7 +372,7 @@ def test_cancel_choice(
 def test_all_venues_choose_and_remove_independently(
     wire: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert set(LOGIN_VENUES) == envfile.FIELDS.keys()
+    assert set(LOGIN_VENUES) == profiles.FIELDS.keys()
     assert set(LOGIN_VENUES) <= set(ALL_VENUES)
     assert {a.network().account for group in PRODUCTS.values() for a in group.values()} - {
         None
@@ -362,7 +380,7 @@ def test_all_venues_choose_and_remove_independently(
     configured = {}
     for index, venue in enumerate(LOGIN_VENUES, 1):
         expected = ('fake-' + venue, 'fake-secret-' + venue, 'fake-pass-' + venue, '2')[
-            : len(envfile.FIELDS[venue])
+            : len(profiles.FIELDS[venue])
         ]
         wire.confirm.side_effect = [str(index)]
         wire.credentials.side_effect = expected
@@ -371,11 +389,11 @@ def test_all_venues_choose_and_remove_independently(
         assert json.loads(output.out)['venue'] == venue
         assert not any(value in output.out + output.err for value in expected[:3])
         configured[venue] = expected
-        assert {name: envfile.selected(name) for name in envfile.configured()} == configured
+        assert {name: profiles.selected(name) for name in profiles.configured()} == configured
     for venue in LOGIN_VENUES:
         assert run(f'--venue {venue} logout', '') == 0
         configured.pop(venue)
-        assert {name: envfile.selected(name) for name in envfile.configured()} == configured
+        assert {name: profiles.selected(name) for name in profiles.configured()} == configured
     wire.connect.assert_not_called()
 
 
@@ -385,7 +403,7 @@ def test_without_local_account(
 ) -> None:
     monkeypatch.setattr('votli.cli.LOGIN_VENUES', ('binance',))
     opened = Mock(side_effect=AssertionError('No local account'))
-    monkeypatch.setattr(envfile, 'directory', opened)
+    monkeypatch.setattr(profiles, 'directory', opened)
     assert run(f'--venue okx {action}', '') == 3
     assert json.loads(capsys.readouterr().out)['error']['capability'] == 'credentials'
     wire.credentials.assert_not_called()

@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import envfile, transport
+from votli import transport
+from votli.auth import profiles
 
 from tests.helpers import run
 from tests.test_limitless import AMM, DATA, KEY, NO, PREFIX, SYMBOL, YES, connect
@@ -89,7 +90,7 @@ def found(item: Row) -> Row:
 
 
 def login(api: Wire) -> None:
-    envfile.save(api.venue, lambda: ('sample', base64.b64encode(b'synthetic').decode()))
+    profiles.save(api.venue, lambda: ('sample', base64.b64encode(b'synthetic').decode()))
 
 
 @pytest.fixture

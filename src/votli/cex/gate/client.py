@@ -5,7 +5,8 @@ import hmac
 import re
 import time
 
-from votli.cex.rest import Call, credential
+from votli.auth.profiles import credential
+from votli.cex.rest import Call
 from votli.cex.runtime import RejectedError
 
 
