@@ -1,8 +1,8 @@
 """MEXC native orders. Resolve existing leverage or position IDs before a single write."""
 
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.common import order_id
 from votli.cex.mexc import market, plans, read, stops
 from votli.cex.mexc.client import Client, rejection
@@ -12,12 +12,17 @@ from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import decimal_string, one, row, rows, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 
 
-def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+if TYPE_CHECKING:
+    from votli.core import models as m
+
+
+def order(req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
     kind = (
         5
-        if isinstance(req, m.PlaceOrder) and req.order_type == 'market'
+        if isinstance(req, dm.PlaceOrder) and req.order_type == 'market'
         else 2
         if req.post_only
         else {'gtc': 1, 'ioc': 3, 'fok': 4}[req.tif]
@@ -39,9 +44,9 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     }
     if req.one_way:
         data['reduceOnly'] = req.action == 'close'
-    if leg.tp and isinstance(req, m.PlaceOrder):
+    if leg.tp and isinstance(req, dm.PlaceOrder):
         data.update(takeProfitPrice=leg.tp, profitTrend=2 if req.tp_type == 'mark' else 1)
-    if leg.sl and isinstance(req, m.PlaceOrder):
+    if leg.sl and isinstance(req, dm.PlaceOrder):
         data.update(stopLossPrice=leg.sl, lossTrend=2 if req.sl_type == 'mark' else 1)
     return data
 
@@ -63,7 +68,7 @@ def cancel_results(items: list[Leg], raw: object) -> list[Ack]:
     return results
 
 
-async def opening_leverage(api: Client, req: m.PlaceOrder | m.PlaceBatchOrders) -> int:
+async def opening_leverage(api: Client, req: dm.PlaceOrder | dm.PlaceBatchOrders) -> int:
     direction = 1 if req.position_side == 'long' else 2
     kind = 1 if req.margin_mode == 'isolated' else 2
     leverage = current(await levels(api, req.symbol), direction, kind)
@@ -81,22 +86,22 @@ class MEXCOrders(Orders):
     api: Client
     payload: object
 
-    def __init__(self, req: m.WriteRequest):
+    def __init__(self, req: dm.WriteRequest):
         super().__init__(req)
-        if isinstance(req, m.PlaceAlgoOrder):
+        if isinstance(req, dm.PlaceAlgoOrder):
             # Position plans do not accept an external order ID.
             self.items[0] = replace(self.items[0], client_id=None)
 
     def preview(self, terms: Row) -> Row:
         plan = super().preview(terms)
-        if isinstance(self.req, m.PlaceAlgoOrder):
+        if isinstance(self.req, dm.PlaceAlgoOrder):
             plan['scope'] = 'tp_sl'
             plan['nativeOrder'] = stops.prices(self.req, self.items[0])
-        if isinstance(self.req, m.CancelAlgoOrder):
+        if isinstance(self.req, dm.CancelAlgoOrder):
             plan['scope'] = (
                 'trailing' if self.req.trailing else 'trigger' if self.req.trigger else 'tp_sl'
             )
-        if isinstance(self.req, m.PlaceOrder):
+        if isinstance(self.req, dm.PlaceOrder):
             plan['nativeOrder'] = order(self.req, self.items[0])
             if self.req.action == 'open':
                 plan['leverageSource'] = 'existing_position_settings'
@@ -107,26 +112,26 @@ class MEXCOrders(Orders):
         req = self.req
         if await active_mode(api) != req.position_mode:
             raise ValueError('MEXC position mode mismatch')
-        if isinstance(req, m.PlaceOrder):
+        if isinstance(req, dm.PlaceOrder):
             self.payload = await self.placing(req)
             emit(venue=self.venue, action=req.operation, change=self.payload, instId=self.symbol)
             return
-        if isinstance(req, m.PlaceAlgoOrder):
+        if isinstance(req, dm.PlaceAlgoOrder):
             self.payload = await stops.prepare(
                 api, req, self.items[0], await read.positions(api, self.symbol)
             )
             emit(venue=self.venue, action=req.operation, instId=self.symbol, change=self.payload)
             return
-        if isinstance(req, m.CancelAlgoOrder):
+        if isinstance(req, dm.CancelAlgoOrder):
             await self.cancel_strategy(api, req)
             return
-        if not isinstance(req, (m.CancelOrder, m.AmendOrder)):
+        if not isinstance(req, (dm.CancelOrder, dm.AmendOrder)):
             raise UnsupportedError(req.operation)
         for leg in self.items:
             item = await read.detail(api, self.symbol, leg.order_id)
             if item.get('state') != 2 or item.get('positionMode') != (2 if req.one_way else 1):
                 raise ValueError('Expected an active MEXC order in the requested mode')
-        if isinstance(req, m.CancelOrder):
+        if isinstance(req, dm.CancelOrder):
             self.payload = [int(oid) for oid in req.order_ids]
         else:
             if item.get('orderType') != 1 or positive(req.quantity) <= number(
@@ -135,7 +140,7 @@ class MEXCOrders(Orders):
                 raise ValueError('Invalid limit order amendment')
             self.payload = {'orderId': int(req.order_id), 'price': req.price, 'vol': req.quantity}
 
-    async def cancel_strategy(self, api: Client, req: m.CancelAlgoOrder) -> None:
+    async def cancel_strategy(self, api: Client, req: dm.CancelAlgoOrder) -> None:
         if req.trailing:
             self.lookup_suffix = ' --trailing'
             result = await plans.trailing(api, self.symbol, algo_id=req.algo_id, pending=True)
@@ -154,7 +159,7 @@ class MEXCOrders(Orders):
             await stops.detail(api, self.symbol, req.algo_id, pending=True)
             self.payload = [{'symbol': self.symbol, 'stopPlanOrderId': int(req.algo_id)}]
 
-    async def placing(self, req: m.PlaceOrder) -> Row:
+    async def placing(self, req: dm.PlaceOrder) -> Row:
         data = order(req, self.items[0])
         if req.action == 'open':
             data['leverage'] = await opening_leverage(self.api, req)
@@ -163,7 +168,7 @@ class MEXCOrders(Orders):
             data['positionId'] = int(order_id(str(pos.get('positionId'))))
         return data
 
-    async def closing_position(self, req: m.PlaceOrder) -> Row:
+    async def closing_position(self, req: dm.PlaceOrder) -> Row:
         direction = 1 if req.position_side == 'long' else 2
         kind = 1 if req.margin_mode == 'isolated' else 2
         items = await read.positions(self.api, self.symbol)
@@ -182,18 +187,18 @@ class MEXCOrders(Orders):
     async def send(self) -> list[Ack]:
         req = self.req
         paths: dict[type[m.Request], str] = {
-            m.PlaceOrder: 'order/create',
-            m.CancelOrder: 'order/cancel',
-            m.AmendOrder: 'order/change_limit_order',
-            m.CancelAlgoOrder: 'stoporder/cancel',
-            m.PlaceAlgoOrder: 'stoporder/place',
-            m.AmendAlgoOrder: 'stoporder/change_plan_price',
+            dm.PlaceOrder: 'order/create',
+            dm.CancelOrder: 'order/cancel',
+            dm.AmendOrder: 'order/change_limit_order',
+            dm.CancelAlgoOrder: 'stoporder/cancel',
+            dm.PlaceAlgoOrder: 'stoporder/place',
+            dm.AmendAlgoOrder: 'stoporder/change_plan_price',
         }
         path = (
             'trackorder/cancel'
-            if isinstance(req, m.CancelAlgoOrder) and req.trailing
+            if isinstance(req, dm.CancelAlgoOrder) and req.trailing
             else 'planorder/cancel'
-            if isinstance(req, m.CancelAlgoOrder) and req.trigger
+            if isinstance(req, dm.CancelAlgoOrder) and req.trigger
             else paths[type(req)]
         )
         status, raw = await self.api.contract(path, self.payload)
@@ -205,17 +210,17 @@ class MEXCOrders(Orders):
             or data.get('code') != 0
         ):
             return [rejection(data, status)] * len(self.items)
-        if isinstance(req, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
+        if isinstance(req, (dm.AmendAlgoOrder, dm.CancelAlgoOrder)):
             return [Ack('accepted', req.algo_id, '0')] if data.get('data') is None else []
-        if isinstance(req, m.CancelOrder):
+        if isinstance(req, dm.CancelOrder):
             return cancel_results(self.items, data.get('data'))
-        if isinstance(req, m.AmendOrder):
+        if isinstance(req, dm.AmendOrder):
             return (
                 [Ack('accepted', req.order_id, '0')]
                 if str(data.get('data')) == req.order_id
                 else []
             )
-        if isinstance(req, m.PlaceAlgoOrder):
+        if isinstance(req, dm.PlaceAlgoOrder):
             return [stops.placement(data.get('data'), self.symbol)]
         return self.order_receipt(row(data.get('data')))
 

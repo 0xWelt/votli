@@ -13,8 +13,8 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 class NativeSettings(Settings):
@@ -23,7 +23,7 @@ class NativeSettings(Settings):
     def __init__(self) -> None:
         self.auth = api.credentials()
 
-    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
         if await self.position_mode() != req.position_mode:
             raise ValueError('OKX position mode mismatch')
         side = 'net' if req.one_way else req.position_side
@@ -40,7 +40,7 @@ class NativeSettings(Settings):
         )
         return isolated_state(size, item.get('margin'))
 
-    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
         body = {
             'instId': req.symbol,
             'posSide': 'net' if req.one_way else req.position_side,
@@ -84,7 +84,7 @@ class NativeSettings(Settings):
             raise ValueError('Incomplete OKX leverage response')
         return state(position, margin_mode, items[0]['lever'], items[0]['lever'])
 
-    async def set_leverage(self, req: m.SetLeverage, _target: Row) -> Ack:
+    async def set_leverage(self, req: dm.SetLeverage, _target: Row) -> Ack:
         params: Row = {
             'instId': req.symbol,
             'mgnMode': req.margin_mode,

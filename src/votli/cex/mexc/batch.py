@@ -1,6 +1,5 @@
 """One native maker batch followed by read-only ID correlation, never positional pairing."""
 
-from votli import models as m
 from votli.cex.common import order_id
 from votli.cex.mexc import market
 from votli.cex.mexc.client import Client, rejection
@@ -11,9 +10,10 @@ from votli.core.errors import RejectedError
 from votli.core.events import emit
 from votli.core.rest import decimal_string, row, rows, text
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
 
 
-STP: dict[m.SelfTradePrevention, int] = {
+STP: dict[dm.SelfTradePrevention, int] = {
     'none': 0,
     'cancel-both': 1,
     'cancel-maker': 2,
@@ -21,13 +21,13 @@ STP: dict[m.SelfTradePrevention, int] = {
 }
 
 
-class NativeBatch(Orders[m.PlaceBatchOrders]):
+class NativeBatch(Orders[dm.PlaceBatchOrders]):
     venue = 'mexc'
     instrument = staticmethod(market.instrument)
     ticker = staticmethod(market.ticker)
     api: Client
 
-    def __init__(self, req: m.PlaceBatchOrders):
+    def __init__(self, req: dm.PlaceBatchOrders):
         super().__init__(req)
         if req.self_trade_prevention is None:
             raise ValueError('Missing MEXC self-trade prevention')

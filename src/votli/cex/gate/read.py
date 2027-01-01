@@ -4,13 +4,14 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex import order_history
 from votli.cex.common import history_records
 from votli.cex.common import order_id as checked_id
 from votli.cex.gate.client import DELIVERY
+from votli.core import models as m
 from votli.core.rest import decimal_string, fields, recent_limit, row, rows, text
 from votli.core.values import epoch_ms, number
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -165,7 +166,7 @@ ORDER_PATHS = {
 }
 
 
-async def order_history_rows(api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory) -> Row:
+async def order_history_rows(api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory) -> Row:
     start, end = order_history.recent()
     families = ('orders',) if isinstance(req, m.GetOrderHistory) else ('trigger', 'trailing')
     product = 'coin_perpetual' if api.currency == 'BTC' else 'usdt_perpetual'
@@ -212,7 +213,7 @@ async def order_history_rows(api: Client, req: m.GetOrderHistory | m.GetAlgoOrde
         (start, end),
         source=','.join(api.prefix + ORDER_PATHS[f] for f in families),
         scope='completed_triggers_and_trails'
-        if isinstance(req, m.GetAlgoOrderHistory)
+        if isinstance(req, dm.GetAlgoOrderHistory)
         else 'orders_timerange',
         kind=req.kind,
         warning='Filtered by creation time. Check open orders, generated orders and executions separately.',
@@ -220,18 +221,18 @@ async def order_history_rows(api: Client, req: m.GetOrderHistory | m.GetAlgoOrde
 
 
 async def history(api: Client, req: m.Archive) -> Row:
-    if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+    if isinstance(req, (m.GetOrderHistory, dm.GetAlgoOrderHistory)):
         return await order_history_rows(api, req)
     path, columns = (
         ('account_book', BILL)
         if isinstance(req, m.GetBills)
         else ('position_close', CLOSED)
-        if isinstance(req, m.GetPositionHistory)
+        if isinstance(req, dm.GetPositionHistory)
         else ('my_trades_timerange', FILL)
     )
     end = time.time_ns() // 1_000_000_000
     query = {'from': end - 7 * 86400 + 1, 'to': end}
-    if isinstance(req, m.GetPositionHistory) and (window := req.window()):
+    if isinstance(req, dm.GetPositionHistory) and (window := req.window()):
         query = {'from': window[0] // 1000, 'to': (window[1] + 999) // 1000}
     result: list[Row] = []
     previous: list[Row] = []
@@ -278,8 +279,8 @@ def trail_detail(raw: object, symbol: str, oid: str) -> Row:
     return result
 
 
-async def trails(api: Client, req: m.GetAlgoOrder | m.GetOpenAlgoOrders) -> Row:
-    if isinstance(req, m.GetAlgoOrder):
+async def trails(api: Client, req: dm.GetAlgoOrder | dm.GetOpenAlgoOrders) -> Row:
+    if isinstance(req, dm.GetAlgoOrder):
         result = await api.get('autoorder/v1/trail/detail', id=req.algo_id)
         return {'data': [trail_detail(result, req.symbol, text(req.algo_id))]}
     limit = recent_limit(req.limit, 100)
@@ -294,8 +295,8 @@ async def trails(api: Client, req: m.GetAlgoOrder | m.GetOpenAlgoOrders) -> Row:
     return {'data': entries, 'possiblyTruncated': len(entries) >= limit}
 
 
-async def query(api: Client, req: m.ReadRequest) -> Row:
-    if isinstance(req, (m.GetAlgoOrder, m.GetOpenAlgoOrders)) and req.trailing:
+async def query(api: Client, req: dm.ReadRequest) -> Row:
+    if isinstance(req, (dm.GetAlgoOrder, dm.GetOpenAlgoOrders)) and req.trailing:
         return await trails(api, req)
     if isinstance(req, m.GetBalance):
         return {'data': [fields(await account(api), BALANCE)]}
@@ -320,16 +321,16 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
 
 async def order_query(
     api: Client,
-    req: m.GetOrder | m.GetAlgoOrder | m.GetFills | m.GetOpenOrders | m.GetOpenAlgoOrders,
+    req: m.GetOrder | dm.GetAlgoOrder | m.GetFills | m.GetOpenOrders | dm.GetOpenAlgoOrders,
 ) -> Row:
-    if isinstance(req, (m.GetOrder, m.GetAlgoOrder)):
+    if isinstance(req, (m.GetOrder, dm.GetAlgoOrder)):
         if isinstance(req, m.GetOrder):
             data = await detail(
                 api, req.symbol, algo=False, ident=req.order_id, client_id=req.client_id
             )
         else:
             data = await detail(api, req.symbol, algo=True, ident=req.algo_id)
-        return {'data': [order(data, algo=isinstance(req, m.GetAlgoOrder))]}
+        return {'data': [order(data, algo=isinstance(req, dm.GetAlgoOrder))]}
     limit = recent_limit(req.limit, 100)
     if isinstance(req, m.GetFills):
         entries = rows(await api.get('my_trades', contract=req.symbol, limit=limit))
@@ -341,7 +342,7 @@ async def order_query(
 
 
 async def pending_orders(
-    api: Client, req: m.GetOpenOrders | m.GetOpenAlgoOrders, limit: int
+    api: Client, req: m.GetOpenOrders | dm.GetOpenAlgoOrders, limit: int
 ) -> Row:
     result: list[Row] = []
     truncated = False

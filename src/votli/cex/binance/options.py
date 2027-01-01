@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 
 from pydantic.alias_generators import to_camel
 
-from votli import models as m
 from votli.cex import options
 from votli.cex.binance import client as api
 from votli.cex.binance import market, option_history, receipt
@@ -13,10 +12,12 @@ from votli.cex.cancel import CancelAll
 from votli.cex.fees import rates, schedule
 from votli.cex.interest import observation
 from votli.cex.orders import Ack, Leg
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import decimal_string, fields, one, recent_limit, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
 from votli.products.market.prints import report, trade
@@ -48,7 +49,7 @@ async def chain(_base: str) -> list[Row]:
     ]
 
 
-def parse(item: Row) -> m.OptionInstrument:
+def parse(item: Row) -> dm.OptionInstrument:
     code = options.series('binance', text(item.get('symbol')))
     underlying = api.row(item.get('terms'))
     short = underlying.get('nakedSell')
@@ -72,7 +73,7 @@ def parse(item: Row) -> m.OptionInstrument:
     filters = api.rows(item.get('filters'))
     prices = one([i for i in filters if i.get('filterType') == 'PRICE_FILTER'])
     lot = one([i for i in filters if i.get('filterType') == 'LOT_SIZE'])
-    return m.OptionInstrument(
+    return dm.OptionInstrument(
         venue='binance',
         symbol=code.symbol,
         base=code.base,
@@ -101,7 +102,7 @@ def parse(item: Row) -> m.OptionInstrument:
     )
 
 
-async def instrument(symbol: str) -> m.OptionInstrument:
+async def instrument(symbol: str) -> dm.OptionInstrument:
     return parse(one([i for i in await chain('') if i.get('symbol') == symbol]))
 
 
@@ -241,7 +242,7 @@ class OptionCancel(CancelAll):
         return 'rejected' if receipt.rejected(data, response.status) else 'unknown'
 
 
-async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
+async def query(auth: BinanceAuth, req: dm.ReadRequest) -> Row:
     if isinstance(req, (m.GetFillHistory, m.GetOrderHistory, m.GetBills)):
         return await option_history.fetch(auth, req)
     if isinstance(req, m.GetBalance):
@@ -283,10 +284,10 @@ class OptionOrders(options.OptionOrders):
     endpoint: api.Endpoint
     params: Row
 
-    def payload(self, req: m.PlaceOrder) -> Row:
+    def payload(self, req: dm.PlaceOrder) -> Row:
         return self.entry(req, self.items[0])
 
-    def entry(self, req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+    def entry(self, req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
         data: Row = {
             'symbol': self.symbol,
             'side': req.side.upper(),
@@ -303,7 +304,7 @@ class OptionOrders(options.OptionOrders):
             data['reduce_only'] = 'true'
         return data
 
-    def batch(self, req: m.PlaceBatchOrders) -> list[Row]:
+    def batch(self, req: dm.PlaceBatchOrders) -> list[Row]:
         return [
             {
                 to_camel(name): True if name == 'post_only' else value
@@ -314,14 +315,14 @@ class OptionOrders(options.OptionOrders):
 
     def preview(self, terms: Row) -> Row:
         result = super().preview(terms)
-        if isinstance(self.req, m.PlaceBatchOrders):
+        if isinstance(self.req, dm.PlaceBatchOrders):
             result['nativeOrders'] = self.batch(self.req)
         return result
 
     async def prepare(self) -> None:
         self.auth = api.credentials()
         req = self.req
-        if isinstance(req, m.CancelOrder):
+        if isinstance(req, dm.CancelOrder):
             for oid in req.order_ids:
                 item = await detail(self.auth, self.symbol, oid)
                 if item.get('status') not in ('NEW', 'PARTIALLY_FILLED', 'ACCEPTED'):
@@ -336,7 +337,7 @@ class OptionOrders(options.OptionOrders):
                     'order_ids': [int(identifier(oid)) for oid in req.order_ids],
                 }
             return
-        if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+        if not isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
         current = await positions(self.auth, self.symbol)
         pos = one(current) if current else {'quantity': '0'}
@@ -344,7 +345,7 @@ class OptionOrders(options.OptionOrders):
         if qty and pos.get('side') != ('LONG' if qty > 0 else 'SHORT'):
             raise ValueError('Contradictory option position')
         options.exposure(req, qty)
-        if isinstance(req, m.PlaceBatchOrders):
+        if isinstance(req, dm.PlaceBatchOrders):
             self.endpoint = api.OPT_BATCH
             self.params = {'orders': self.batch(req)}
         else:
@@ -369,11 +370,11 @@ class OptionOrders(options.OptionOrders):
         ):
             return Ack()
         oid = identifier(item.get('orderId'))
-        if isinstance(self.req, m.CancelOrder):
+        if isinstance(self.req, dm.CancelOrder):
             if oid != leg.order_id or item.get('status') != 'CANCELED':
                 return Ack()
         elif (
-            not isinstance(self.req, (m.PlaceOrder, m.PlaceBatchOrders))
+            not isinstance(self.req, (dm.PlaceOrder, dm.PlaceBatchOrders))
             or item.get('status')
             not in ('ACCEPTED', 'NEW', 'FILLED', 'PARTIALLY_FILLED', 'EXPIRED')
             or item.get('clientOrderId') != leg.client_id
@@ -403,7 +404,7 @@ class OptionOrders(options.OptionOrders):
             return [self.receipt(self.items[0], res.data)]
         if res.status != 200 or len(self.items) == 1:
             return []
-        cancel = isinstance(self.req, m.CancelOrder)
+        cancel = isinstance(self.req, dm.CancelOrder)
         expected = [leg.order_id if cancel else leg.client_id for leg in self.items]
         indexed = {}
         for item in api.rows(res.data):
@@ -429,7 +430,7 @@ class BinanceOptions(options.Options):
             m.GetFillHistory,
             m.GetOrderHistory,
             m.GetBills,
-            m.PlaceBatchOrders,
+            dm.PlaceBatchOrders,
             m.CancelAllOrders,
         ),
         batch_limit=10,
@@ -467,7 +468,7 @@ class BinanceOptions(options.Options):
         return 0
 
     @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    async def _read(args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await instrument(args.symbol)
             item = await quote(api.OPT_TICKER, args.symbol)
@@ -485,5 +486,5 @@ class BinanceOptions(options.Options):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await OptionOrders(args).run()

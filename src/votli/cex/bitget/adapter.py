@@ -3,7 +3,6 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.bitget import market, read
 from votli.cex.bitget.cancel import NativeCancel
@@ -16,8 +15,11 @@ from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.bitget.trailing import NativeTrailing
 from votli.cex.bitget.trigger import NativeTrigger
 from votli.cex.products import native_contract
+from votli.core import models as m
 from votli.core.events import emit
 from votli.core.rest import identifier
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
@@ -31,7 +33,7 @@ class Bitget(Derivative):
     closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         position_mode_scope='product',
         position_mode_reference=True,
         margin_mode_scope='symbol',
@@ -42,13 +44,13 @@ class Bitget(Derivative):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
-                m.GetPositionMode,
-                m.SetPositionMode,
-                m.GetMarginMode,
-                m.SetMarginMode,
-                m.GetLeverage,
-                m.AdjustIsolatedMargin,
-                m.SetLeverage,
+                dm.GetPositionMode,
+                dm.SetPositionMode,
+                dm.GetMarginMode,
+                dm.SetMarginMode,
+                dm.GetLeverage,
+                dm.AdjustIsolatedMargin,
+                dm.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
@@ -58,30 +60,30 @@ class Bitget(Derivative):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
-                m.GetMaxOrderSize,
+                dm.GetMaxOrderSize,
                 m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
-                m.GetPositionHistory,
+                dm.GetPositionHistory,
                 m.GetBills,
                 m.GetOrder,
                 m.GetOpenOrders,
-                m.GetAlgoOrder,
-                m.GetOpenAlgoOrders,
+                dm.GetAlgoOrder,
+                dm.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetOrderHistory,
-                m.PlaceOrder,
-                m.ClosePosition,
-                m.PlaceTrailingStop,
-                m.PlaceTriggerOrder,
-                m.PlaceBatchOrders,
-                m.AmendOrder,
-                m.CancelOrder,
+                dm.PlaceOrder,
+                dm.ClosePosition,
+                dm.PlaceTrailingStop,
+                dm.PlaceTriggerOrder,
+                dm.PlaceBatchOrders,
+                dm.AmendOrder,
+                dm.CancelOrder,
                 m.CancelAllOrders,
-                m.PlaceAlgoOrder,
-                m.AmendAlgoOrder,
-                m.CancelAlgoOrder,
+                dm.PlaceAlgoOrder,
+                dm.AmendAlgoOrder,
+                dm.CancelAlgoOrder,
             }
         ),
         position_history_kind='position_history',
@@ -133,7 +135,7 @@ class Bitget(Derivative):
     validate_client_id = staticmethod(identifier)
 
     @classmethod
-    async def _instrument(cls, symbol: str) -> m.Instrument:
+    async def _instrument(cls, symbol: str) -> dm.Instrument:
         return await market.instrument(symbol, settle=cls.settlement)
 
     @classmethod
@@ -141,7 +143,7 @@ class Bitget(Derivative):
         return await market.instruments(settle=cls.settlement)
 
     @classmethod
-    def _parse_instrument(cls, data: Row) -> m.Instrument:
+    def _parse_instrument(cls, data: Row) -> dm.Instrument:
         return market.parse_instrument(data, settle=cls.settlement)
 
     @staticmethod
@@ -150,7 +152,7 @@ class Bitget(Derivative):
         return 0
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
@@ -163,7 +165,7 @@ class Bitget(Derivative):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await BitgetOrders(args).run()
 
 
@@ -181,21 +183,21 @@ class BitgetUSDC(Bitget):
         extra=(
             m.GetFillHistory,
             m.GetBills,
-            m.GetPositionHistory,
+            dm.GetPositionHistory,
             m.GetOrderHistory,
-            m.AmendOrder,
-            m.PlaceBatchOrders,
+            dm.AmendOrder,
+            dm.PlaceBatchOrders,
             m.CancelAllOrders,
-            m.ClosePosition,
-            m.PlaceAlgoOrder,
-            m.GetAlgoOrder,
-            m.AmendAlgoOrder,
-            m.CancelAlgoOrder,
-            m.PlaceTriggerOrder,
-            m.PlaceTrailingStop,
+            dm.ClosePosition,
+            dm.PlaceAlgoOrder,
+            dm.GetAlgoOrder,
+            dm.AmendAlgoOrder,
+            dm.CancelAlgoOrder,
+            dm.PlaceTriggerOrder,
+            dm.PlaceTrailingStop,
         ),
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await USDCOrders(args).run()

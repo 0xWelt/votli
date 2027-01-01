@@ -3,10 +3,10 @@
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.common import order_id
 from votli.cex.htx.client import collateral, envelope
 from votli.cex.order_history import recent
+from votli.core import models as m
 from votli.core.rest import decimal_string, fields, rows, text
 from votli.core.values import epoch_ms, number, positive
 

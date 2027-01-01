@@ -8,10 +8,10 @@ from votli.core.values import Row, number
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.products.derivatives import models as dm
 
 
-async def max_size(req: m.GetMaxOrderSize) -> Row:
+async def max_size(req: dm.GetMaxOrderSize) -> Row:
     order_type = 'limit' if req.price is not None else 'market'
     params = {
         'symbol': req.symbol,

@@ -15,7 +15,7 @@ from votli.core.values import Row, positive
 
 
 if TYPE_CHECKING:
-    from votli.models import Amount
+    from votli.core.models import Amount
 
 
 type ExitFields = tuple[str, str, Amount, Amount | None]

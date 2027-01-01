@@ -2,18 +2,19 @@
 
 import secrets
 
-from votli import models as m
-from votli.cex.common import order_id, side
+from votli.cex.common import order_id
 from votli.cex.htx import market, read
 from votli.cex.htx.client import Client
 from votli.cex.orders import Ack, Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, one, row, rows
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.models import side
 
 
-def payload(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
-    single = req if isinstance(req, m.PlaceOrder) else None
+def payload(req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
+    single = req if isinstance(req, dm.PlaceOrder) else None
     kind = single.order_type if single else 'limit'
     data: Row = {
         'contract_code': req.symbol,
@@ -44,7 +45,7 @@ def payload(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     return data
 
 
-def protection(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
+def protection(req: dm.PlaceAlgoOrder, leg: Leg) -> Row:
     family = 'tp' if leg.tp else 'sl'
     price = req.tp_limit or req.sl_limit
     data: Row = {
@@ -84,13 +85,13 @@ async def submit_strategy(api: Client, data: Row) -> Ack:
 
 
 async def check_position(
-    api: Client, req: m.PlaceOrder | m.PlaceAlgoOrder | m.PlaceBatchOrders
+    api: Client, req: dm.PlaceOrder | dm.PlaceAlgoOrder | dm.PlaceBatchOrders
 ) -> None:
     items = await read.scoped(api, 'trade/position/opens', req.symbol)
     expected = 'buy' if req.position_side == 'long' else 'sell'
     selected = [i for i in items if i.get('margin_mode') == req.margin_mode]
     target = 'both' if req.one_way else req.position_side
-    if isinstance(req, m.PlaceBatchOrders) or req.action == 'open':
+    if isinstance(req, dm.PlaceBatchOrders) or req.action == 'open':
         if any(
             i.get('position_side') != 'both'
             or (number(decimal_string(i.get('volume'))) and i.get('direction') != expected)
@@ -154,17 +155,17 @@ class HTXOrders(Orders):
 
     def preview(self, terms: Row) -> Row:
         plan = super().preview(terms)
-        if isinstance(self.req, m.PlaceOrder):
+        if isinstance(self.req, dm.PlaceOrder):
             plan.update(nativeOrder=payload(self.req, self.items[0]), orderCeilingChecked=False)
-        if isinstance(self.req, m.PlaceBatchOrders):
+        if isinstance(self.req, dm.PlaceBatchOrders):
             plan.update(
                 nativeOrders=[payload(self.req, leg) for leg in self.items],
                 orderCeilingChecked=False,
                 batchLimitChecked=False,
             )
-        if isinstance(self.req, m.PlaceAlgoOrder):
+        if isinstance(self.req, dm.PlaceAlgoOrder):
             plan.update(nativeOrder=protection(self.req, self.items[0]), orderCeilingChecked=False)
-        if isinstance(self.req, m.CancelAlgoOrder):
+        if isinstance(self.req, dm.CancelAlgoOrder):
             plan['scope'] = read.kind(self.req)
         return plan
 
@@ -173,19 +174,19 @@ class HTXOrders(Orders):
         req = self.req
         if await read.active_mode(self.api) != req.position_mode:
             raise ValueError('HTX position mode mismatch')
-        if isinstance(req, m.PlaceBatchOrders):
+        if isinstance(req, dm.PlaceBatchOrders):
             if req.one_way:
                 await check_position(self.api, req)
             self.entries = [payload(req, leg) for leg in self.items]
-        elif isinstance(req, m.PlaceOrder):
+        elif isinstance(req, dm.PlaceOrder):
             if req.one_way or req.action == 'close':
                 await check_position(self.api, req)
             self.data = payload(req, self.items[0])
-        elif isinstance(req, m.PlaceAlgoOrder):
+        elif isinstance(req, dm.PlaceAlgoOrder):
             await check_position(self.api, req)
             self.data = protection(req, self.items[0])
             self.lookup_suffix = ' --algo-type ' + str(self.data['type'])
-        elif isinstance(req, m.CancelAlgoOrder):
+        elif isinstance(req, dm.CancelAlgoOrder):
             strategy = await read.strategy(self.api, req)
             if strategy.get('state') != 'active' or strategy.get('position_side') not in (
                 ('both',) if req.one_way else ('long', 'short')
@@ -199,7 +200,7 @@ class HTXOrders(Orders):
                 else f' --algo-type {req.algo_type}'
             )
             self.data = {'contract_code': req.symbol, 'algo_id': req.algo_id}
-        elif isinstance(req, m.CancelOrder):
+        elif isinstance(req, dm.CancelOrder):
             for oid in req.order_ids:
                 item = await read.detail(self.api, req.symbol, oid)
                 if item.get('state') not in ('new', 'partially_filled') or item.get(
@@ -249,15 +250,15 @@ class HTXOrders(Orders):
         return [results.get(oid, Ack()) for oid in ids]
 
     async def send(self) -> list[Ack]:
-        if isinstance(self.req, m.CancelOrder) and len(self.req.order_ids) > 1:
+        if isinstance(self.req, dm.CancelOrder) and len(self.req.order_ids) > 1:
             return await self.cancel_many(self.req.order_ids)
-        if isinstance(self.req, m.PlaceBatchOrders):
+        if isinstance(self.req, dm.PlaceBatchOrders):
             return await batch(self.api, self.symbol, self.entries)
-        if isinstance(self.req, m.CancelAlgoOrder):
+        if isinstance(self.req, dm.CancelAlgoOrder):
             return [await self.cancel_strategy(self.req.algo_id)]
-        if isinstance(self.req, m.PlaceAlgoOrder):
+        if isinstance(self.req, dm.PlaceAlgoOrder):
             return [await submit_strategy(self.api, self.data)]
-        cancel = isinstance(self.req, m.CancelOrder)
+        cancel = isinstance(self.req, dm.CancelOrder)
         path = '/v5/trade/cancel_order' if cancel else '/v5/trade/order'
         status, reply = await self.api.request(path, self.data)
         code = reply.get('code')

@@ -3,12 +3,12 @@
 import asyncio
 from typing import TYPE_CHECKING, ClassVar
 
-from votli import models as m
 from votli.auth.terminal import require_terminal
 from votli.cex.orders import Ack
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -61,10 +61,10 @@ class Settings:
     margin_precision: ClassVar[int | None] = None
     margin_field: ClassVar[str] = 'margin'
 
-    async def collateral(self, req: m.AdjustIsolatedMargin, /) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin, /) -> Row:
         raise NotImplementedError
 
-    async def adjust(self, req: m.AdjustIsolatedMargin, /) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin, /) -> Ack:
         raise NotImplementedError
 
     position_product: ClassVar[str] = ''
@@ -88,7 +88,7 @@ class Settings:
     async def leverage(self, symbol: str, margin_mode: str, /) -> Row:
         raise NotImplementedError
 
-    async def set_leverage(self, req: m.SetLeverage, target: Row, /) -> Ack:
+    async def set_leverage(self, req: dm.SetLeverage, target: Row, /) -> Ack:
         raise NotImplementedError
 
 
@@ -138,7 +138,7 @@ async def change(
     return receipt_exit(result.status)
 
 
-async def operate(venue: Derivative, req: m.GetLeverage | m.SetLeverage) -> int:
+async def operate(venue: Derivative, req: dm.GetLeverage | dm.SetLeverage) -> int:
     adapter = venue.settings
     plan: Row = {
         'venue': venue.name,
@@ -147,7 +147,7 @@ async def operate(venue: Derivative, req: m.GetLeverage | m.SetLeverage) -> int:
         'marginMode': req.margin_mode,
         'scope': adapter.scope,
     }
-    if isinstance(req, m.GetLeverage):
+    if isinstance(req, dm.GetLeverage):
         require_terminal()
         current = await adapter().leverage(req.symbol, req.margin_mode)
         if current['marginMode'] != req.margin_mode:
@@ -207,9 +207,9 @@ def scoped_symbol(venue: Derivative, scope: str | None, symbol: str | None) -> s
     return ''
 
 
-async def margin_setting(venue: Derivative, req: m.GetMarginMode | m.SetMarginMode) -> int:
+async def margin_setting(venue: Derivative, req: dm.GetMarginMode | dm.SetMarginMode) -> int:
     scope = venue.capabilities.margin_mode_scope
-    if isinstance(req, m.SetMarginMode) and req.scope != scope:
+    if isinstance(req, dm.SetMarginMode) and req.scope != scope:
         raise UnsupportedError(f'Required scope is {scope}', capability='margin_mode_scope')
     symbol = scoped_symbol(venue, scope, req.symbol)
     plan: Row = {
@@ -218,7 +218,7 @@ async def margin_setting(venue: Derivative, req: m.GetMarginMode | m.SetMarginMo
         'scope': scope,
         'symbol': symbol or None,
     }
-    if isinstance(req, m.GetMarginMode):
+    if isinstance(req, dm.GetMarginMode):
         require_terminal()
         emit(**plan, data=[await venue.settings().margin_info(symbol)])
         return 0
@@ -243,10 +243,10 @@ async def margin_setting(venue: Derivative, req: m.GetMarginMode | m.SetMarginMo
     )
 
 
-async def position_setting(venue: Derivative, req: m.GetPositionMode | m.SetPositionMode) -> int:
+async def position_setting(venue: Derivative, req: dm.GetPositionMode | dm.SetPositionMode) -> int:
     caps = venue.capabilities
     scope = caps.position_mode_scope
-    if isinstance(req, m.SetPositionMode) and req.scope != scope:
+    if isinstance(req, dm.SetPositionMode) and req.scope != scope:
         raise UnsupportedError(
             f'Required position scope is {scope}', capability='position_mode_scope'
         )
@@ -258,7 +258,7 @@ async def position_setting(venue: Derivative, req: m.GetPositionMode | m.SetPosi
         plan['product'] = venue.settings.position_product
     if caps.position_mode_reference:
         plan['lookupSymbol'] = symbol
-    if isinstance(req, m.GetPositionMode):
+    if isinstance(req, dm.GetPositionMode):
         require_terminal()
         emit(**plan, data=[await venue.settings().position_info(symbol)])
         return 0
@@ -287,7 +287,7 @@ async def position_setting(venue: Derivative, req: m.GetPositionMode | m.SetPosi
     )
 
 
-async def adjust_isolated(venue: Derivative, req: m.AdjustIsolatedMargin) -> int:
+async def adjust_isolated(venue: Derivative, req: dm.AdjustIsolatedMargin) -> int:
     amount = positive(req.amount)
     places = venue.settings.margin_precision
     if places is not None and amount.scaleb(places) % 1:
@@ -327,11 +327,11 @@ async def adjust_isolated(venue: Derivative, req: m.AdjustIsolatedMargin) -> int
     return await change(plan, lambda: api.collateral(req), target, lambda _: api.adjust(req))
 
 
-async def setting(venue: Derivative, request: m.SettingRequest) -> int:
-    if isinstance(request, m.AdjustIsolatedMargin):
+async def setting(venue: Derivative, request: dm.SettingRequest) -> int:
+    if isinstance(request, dm.AdjustIsolatedMargin):
         return await adjust_isolated(venue, request)
-    if isinstance(request, (m.GetPositionMode, m.SetPositionMode)):
+    if isinstance(request, (dm.GetPositionMode, dm.SetPositionMode)):
         return await position_setting(venue, request)
-    if isinstance(request, (m.GetMarginMode, m.SetMarginMode)):
+    if isinstance(request, (dm.GetMarginMode, dm.SetMarginMode)):
         return await margin_setting(venue, request)
     return await operate(venue, request)

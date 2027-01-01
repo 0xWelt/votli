@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import decimal_string, fields, one, row, rows
 from votli.core.values import number
 from votli.prediction.forecastex.client import Session, identifier

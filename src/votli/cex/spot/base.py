@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 from uuid import uuid4
 
-from votli import models as m
 from votli.auth.terminal import require_terminal
 from votli.cex.base import CEX
 from votli.cex.cancel import cancel_all
@@ -17,18 +16,19 @@ from votli.cex.orders import Ack, Leg
 from votli.cex.spot import algos, batch
 from votli.cex.spot import models as s
 from votli.cex.spot.cancel import CashCancel
+from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
+from votli.core.exchange import Module, Operation
 from votli.core.rest import identifier, one, row, text
 from votli.core.values import Row, number, positive
-from votli.exchange import Module, Operation
 from votli.products.market import candles
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.exchange import Registry
+    from votli.core.exchange import Registry
 
 
 type SingleWrite = s.PlaceOrder | s.PlaceAlgoOrder | s.CancelOrder | s.AmendOrder

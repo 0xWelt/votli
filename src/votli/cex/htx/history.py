@@ -4,12 +4,13 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.common import order_id
 from votli.cex.htx.read import ALGO, FILL, ORDER, scoped
 from votli.cex.order_history import lookups
+from votli.core import models as m
 from votli.core.rest import decimal_string, fields, text
 from votli.core.values import epoch_ms, number, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -100,7 +101,7 @@ def streams(req: m.Archive) -> tuple[str, Callable[[Row], Row], list[Row]]:
     if isinstance(req, m.GetOrderHistory):
         modes = ['cross'] if '-USDT-' in req.symbol else ['cross', 'isolated']
         return 'trade/order/history', order, [{'margin_mode': mode} for mode in modes]
-    if isinstance(req, m.GetAlgoOrderHistory):
+    if isinstance(req, dm.GetAlgoOrderHistory):
         return (
             'algo/order/history',
             strategy,
@@ -116,7 +117,7 @@ def verify(item: Row, req: m.Archive, params: Row) -> None:
         raise ValueError('Unexpected HTX delivery margin mode')
     if isinstance(req, (m.GetFillHistory, m.GetOrderHistory)) and 'contract_type' not in item:
         raise ValueError('Missing HTX contract type')
-    if isinstance(req, (m.GetAlgoOrderHistory, m.GetOrderHistory)) and (
+    if isinstance(req, (dm.GetAlgoOrderHistory, m.GetOrderHistory)) and (
         item.get('margin_mode') not in ('cross', 'isolated')
         or epoch_ms(item.get('updated_time')) < epoch_ms(item.get('created_time'))
     ):
@@ -171,7 +172,7 @@ async def fetch(api: Client, req: m.Archive) -> Row:
     ) != len(data):
         raise ValueError('Duplicate HTX fill')
     extra: Row = {}
-    if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+    if isinstance(req, (m.GetOrderHistory, dm.GetAlgoOrderHistory)):
         native = 'ordId' if isinstance(req, m.GetOrderHistory) else 'algoId'
         if len({i[native] for i in data}) != len(data):
             raise ValueError('Duplicate HTX history identity')

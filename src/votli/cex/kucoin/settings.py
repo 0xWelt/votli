@@ -12,8 +12,8 @@ from votli.core.values import number, positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 async def mode(api: Client) -> str:
@@ -80,7 +80,7 @@ class NativeSettings(Settings):
             return (Ack() if reply.get('data') else rejection(status, code)), None
         return Ack('accepted', code='200000'), reply.get('data')
 
-    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
         if (
             await mode(self.api) != req.position_mode
             or await margin(self.api, req.symbol) != 'isolated'
@@ -104,7 +104,7 @@ class NativeSettings(Settings):
             decimal_string(item.get('posMargin')),
         )
 
-    def check_position(self, req: m.AdjustIsolatedMargin, item: Row) -> None:
+    def check_position(self, req: dm.AdjustIsolatedMargin, item: Row) -> None:
         target = identifier(text(item.get('id')))
         qty = decimal_string(item.get('currentQty'))
         side = 'BOTH' if req.one_way else req.position_side.upper()
@@ -120,7 +120,7 @@ class NativeSettings(Settings):
         ):
             raise ValueError('Unexpected KuCoin position')
 
-    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
         if self.position_id is None:
             raise ValueError('Unverified KuCoin position')
         payload: Row = {
@@ -159,7 +159,7 @@ class NativeSettings(Settings):
             return Ack()
         return ack
 
-    async def set_leverage(self, req: m.SetLeverage, target: Row) -> Ack:
+    async def set_leverage(self, req: dm.SetLeverage, target: Row) -> Ack:
         ack, data = await self.change(
             'v2/changeCrossUserLeverage', {'symbol': req.symbol, 'leverage': target['long']}
         )

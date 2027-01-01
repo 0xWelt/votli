@@ -2,19 +2,19 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.expiry import active
 from votli.cex.okx import client as api
 from votli.cex.okx import plans, queries
 from votli.cex.orders import Ack, Orders
 from votli.core.events import emit
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-class NativeAmend(Orders[m.AmendBatchOrders]):
+class NativeAmend(Orders[dm.AmendBatchOrders]):
     venue = 'okx'
     terms: Row
     auth: api.Auth

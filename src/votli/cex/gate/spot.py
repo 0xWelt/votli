@@ -3,7 +3,6 @@
 from urllib.parse import quote
 from uuid import uuid4
 
-from votli import models as m
 from votli.cex.common import order_id
 from votli.cex.gate.client import ORIGIN, Client, client_id
 from votli.cex.gate.fees import fees
@@ -12,6 +11,7 @@ from votli.cex.orders import Ack, Leg
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
+from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
 from votli.core.values import Row, epoch_ms, number, positive

@@ -3,12 +3,13 @@
 import re
 import time
 
-from votli import models as m
 from votli.cex.expiry import expiry
 from votli.cex.interest import observation
 from votli.cex.kucoin.client import public
+from votli.core import models as m
 from votli.core.rest import decimal_string, row, rows, text
 from votli.core.values import Row, epoch_ms, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
 from votli.products.market.funding import entry
@@ -52,7 +53,7 @@ def normalize(symbol: str, *, quote_currency: str = 'USDT', dated: bool = False)
     return symbol
 
 
-def parse(item: Row, *, quote_currency: str = 'USDT', dated: bool = False) -> m.Instrument:
+def parse(item: Row, *, quote_currency: str = 'USDT', dated: bool = False) -> dm.Instrument:
     symbol = normalize(text(item.get('symbol')), quote_currency=quote_currency, dated=dated)
     base = text(item.get('baseCurrency'))
     if (
@@ -72,7 +73,7 @@ def parse(item: Row, *, quote_currency: str = 'USDT', dated: bool = False) -> m.
     multiplier = decimal_string(item.get('multiplier'))
     if multiplier.startswith('-') != (quote_currency == 'USD'):
         raise ValueError('KuCoin multiplier direction mismatch')
-    return m.Instrument(
+    return dm.Instrument(
         venue='kucoin',
         quote=quote_currency,
         settle=base if quote_currency == 'USD' else quote_currency,
@@ -108,7 +109,7 @@ async def info(symbol: str) -> Row:
 
 async def instrument(
     symbol: str, *, quote_currency: str = 'USDT', dated: bool = False
-) -> m.Instrument:
+) -> dm.Instrument:
     return parse(await info(symbol), quote_currency=quote_currency, dated=dated)
 
 

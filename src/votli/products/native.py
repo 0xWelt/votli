@@ -3,12 +3,12 @@
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable
 
-from votli import models as m
 from votli.auth.terminal import require_terminal
+from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import Exit, emit, receipt_exit
+from votli.core.exchange import Exchange
 from votli.core.values import Row
-from votli.exchange import Exchange
 
 
 type Send = Callable[[], Awaitable[Row]]

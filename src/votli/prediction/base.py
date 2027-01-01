@@ -2,8 +2,8 @@
 
 from pydantic import Field
 
-from votli import models as m
-from votli.native import Native
+from votli.core import models as m
+from votli.products.native import Native
 
 
 class Prediction(Native):

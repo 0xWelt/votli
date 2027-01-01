@@ -10,9 +10,11 @@ from urllib.parse import urlsplit
 import pytest
 
 from votli import SPOT_VENUES, VENUES, UnsupportedError, create_exchange
-from votli import models as m
 from votli.cex.spot import models as spot
 from votli.cex.spot.base import OPERATIONS, Spot
+from votli.core import models as m
+from votli.core.capabilities import OrderFeatures
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 from tests import spot_fixtures as fx
 from tests.helpers import run
@@ -80,8 +82,8 @@ def test_spot_capabilities(api: Wire, capsys: pytest.CaptureFixture[str]) -> Non
     assert data['limitUnits'] == ['base']
     assert 'positionModes' not in data
     capabilities = SPOT_VENUES[v].capabilities
-    assert isinstance(capabilities, m.OrderFeatures)
-    assert not isinstance(capabilities, m.DerivativeCapabilities)
+    assert isinstance(capabilities, OrderFeatures)
+    assert not isinstance(capabilities, DerivativeCapabilities)
     assert {'position_modes', 'funding_history_limit', 'leverage_write_modes'}.isdisjoint(
         type(capabilities).model_fields
     )

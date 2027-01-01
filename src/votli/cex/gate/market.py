@@ -3,13 +3,14 @@
 import re
 from decimal import Decimal
 
-from votli import models as m
 from votli.cex.expiry import calendar, expiry
 from votli.cex.gate.client import BTC_PREFIX, DELIVERY, PREFIX, get, prefix
 from votli.cex.interest import observation
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
 from votli.products.market.funding import entry
@@ -35,7 +36,7 @@ def delivery_symbol(symbol: str) -> str:
     return symbol
 
 
-def delivery_spec(data: Row) -> m.Instrument:
+def delivery_spec(data: Row) -> dm.Instrument:
     symbol = delivery_symbol(text(data.get('name')))
     pair = symbol.rsplit('_', 1)[0]
     if (
@@ -49,7 +50,7 @@ def delivery_spec(data: Row) -> m.Instrument:
     maximum = positive(decimal_string(data.get('order_size_max')))
     if minimum % 1 or maximum % 1 or maximum < minimum:
         raise ValueError('Invalid Gate order size limits')
-    return m.Instrument(
+    return dm.Instrument(
         venue='gate',
         product='usdt_futures',
         symbol=symbol,
@@ -68,7 +69,7 @@ def delivery_spec(data: Row) -> m.Instrument:
     )
 
 
-async def instrument(symbol: str) -> m.Instrument:
+async def instrument(symbol: str) -> dm.Instrument:
     data = row(await get(Call(prefix(symbol) + 'contracts/' + symbol)))
     if data.get('name') != symbol:
         raise ValueError('Gate instrument mismatch')
@@ -77,7 +78,7 @@ async def instrument(symbol: str) -> m.Instrument:
     return parse_instrument(data, inverse=symbol == 'BTC_USD')
 
 
-def parse_instrument(data: Row, *, inverse: bool = False) -> m.Instrument:
+def parse_instrument(data: Row, *, inverse: bool = False) -> dm.Instrument:
     symbol = (inverse_symbol if inverse else normalize)(str(data.get('name')))
     if (
         data.get('name') != symbol
@@ -92,7 +93,7 @@ def parse_instrument(data: Row, *, inverse: bool = False) -> m.Instrument:
         raise ValueError('Inconsistent decimal contract rules')
     maximum = positive(data.get('order_size_max'))
     market_max = number(data.get('market_order_size_max', '0')) or maximum
-    return m.Instrument(
+    return dm.Instrument(
         venue='gate',
         symbol=symbol,
         base='BTC' if inverse else symbol[:-5],

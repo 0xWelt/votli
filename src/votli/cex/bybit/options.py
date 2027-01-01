@@ -2,24 +2,25 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex import options
 from votli.cex.bybit import market, read, trade
 from votli.cex.bybit.cancel import NativeCancel
 from votli.cex.bybit.client import Client
 from votli.cex.bybit.fees import fees
 from votli.cex.interest import observation
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import Call, fields, identifier, one, row, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
     from votli.cex.orders import Ack, Leg
 
 
-def parse(item: Row) -> m.OptionInstrument:
+def parse(item: Row) -> dm.OptionInstrument:
     code = options.series('bybit', text(item.get('symbol')))
     if (
         item.get('baseCoin') != code.base
@@ -40,7 +41,7 @@ def parse(item: Row) -> m.OptionInstrument:
     minimum = positive(lot.get('minOrderQty'))
     maximum = positive(lot.get('maxOrderQty'))
     step = positive(lot.get('qtyStep'))
-    return m.OptionInstrument(
+    return dm.OptionInstrument(
         venue='bybit',
         symbol=code.symbol,
         base=code.base,
@@ -75,7 +76,7 @@ async def chain(base: str) -> list[Row]:
     return data
 
 
-async def instrument(symbol: str) -> m.OptionInstrument:
+async def instrument(symbol: str) -> dm.OptionInstrument:
     return parse(await market.product('instruments-info', symbol))
 
 
@@ -99,16 +100,16 @@ class OptionOrders(options.OptionOrders):
     api: Client
     call: Call
 
-    def payload(self, req: m.PlaceOrder) -> Row:
+    def payload(self, req: dm.PlaceOrder) -> Row:
         return {'category': 'option', **self.entry(req, self.items[0])}
 
     @staticmethod
-    def entry(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+    def entry(req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
         data = trade.order(req, leg)
         data.pop('positionIdx')
         return data
 
-    async def mark(self, req: m.PlaceOrder) -> str:
+    async def mark(self, req: dm.PlaceOrder) -> str:
         mark = positive((await market.product('tickers', self.symbol)).get('markPrice'))
         self.items[0].check_prices(req.position_side, mark, mark, tp_type='mark', sl_type='mark')
         return format(mark, 'f')
@@ -116,7 +117,7 @@ class OptionOrders(options.OptionOrders):
     async def check(self) -> Row:
         result = await super().check()
         req = self.req
-        if isinstance(req, m.PlaceOrder) and req.protect_full_position:
+        if isinstance(req, dm.PlaceOrder) and req.protect_full_position:
             leg = self.items[0]
             for trigger in (leg.tp, leg.sl):
                 if trigger:
@@ -126,11 +127,11 @@ class OptionOrders(options.OptionOrders):
 
     def preview(self, terms: Row) -> Row:
         result = super().preview(terms)
-        if isinstance(self.req, m.PlaceOrder) and self.req.protect_full_position:
+        if isinstance(self.req, dm.PlaceOrder) and self.req.protect_full_position:
             result.update(
                 warning='Market exits apply to the entire option position, including earlier fills. Verify each trigger after execution.'
             )
-        if isinstance(self.req, m.PlaceBatchOrders):
+        if isinstance(self.req, dm.PlaceBatchOrders):
             result['nativeOrders'] = [self.entry(self.req, leg) for leg in self.items]
         return result
 
@@ -178,7 +179,7 @@ class OptionOrders(options.OptionOrders):
         self.api = Client()
         if (await permissions(self.api))['canTrade'] is not True:
             raise ValueError('Bybit OptionsTrade permission unavailable')
-        if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
+        if isinstance(req, (dm.AmendOrder, dm.AmendBatchOrders)):
             current = await self.snapshots()
             if self.spec != await instrument(self.symbol) or current != await self.snapshots():
                 raise ValueError('Bybit option terms or order changed')
@@ -186,7 +187,7 @@ class OptionOrders(options.OptionOrders):
                 'amend', [trade.amendment(self.symbol, leg) for leg in self.items]
             )
             return
-        if isinstance(req, m.CancelOrder):
+        if isinstance(req, dm.CancelOrder):
             for oid in req.order_ids:
                 item = await read.detail(self.api, self.symbol, algo=False, order_id=oid)
                 if item.get('orderStatus') not in ('New', 'PartiallyFilled'):
@@ -195,7 +196,7 @@ class OptionOrders(options.OptionOrders):
                 'cancel', [{'symbol': self.symbol, 'orderId': oid} for oid in req.order_ids]
             )
             return
-        if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+        if not isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
         positions = await read.positions(self.api, self.symbol)
         pos = one(positions) if positions else {'size': '0'}
@@ -203,7 +204,7 @@ class OptionOrders(options.OptionOrders):
         if pos.get('positionIdx', 0) != 0 or (size and pos.get('side') not in ('Buy', 'Sell')):
             raise ValueError('Invalid Bybit option position')
         options.exposure(req, -size if pos.get('side') == 'Sell' else size)
-        if isinstance(req, m.PlaceOrder) and req.protect_full_position:
+        if isinstance(req, dm.PlaceOrder) and req.protect_full_position:
             if size and any(
                 pos.get(k) != '' and number(pos.get(k)) for k in ('takeProfit', 'stopLoss')
             ):
@@ -239,10 +240,10 @@ class BybitOptions(options.Options):
             m.GetOrderHistory,
             m.GetFillHistory,
             m.GetBills,
-            m.PlaceBatchOrders,
+            dm.PlaceBatchOrders,
             m.CancelAllOrders,
-            m.AmendOrder,
-            m.AmendBatchOrders,
+            dm.AmendOrder,
+            dm.AmendBatchOrders,
         ),
         batch_limit=5,
         partial_amend=True,
@@ -270,7 +271,7 @@ class BybitOptions(options.Options):
         return 0
 
     @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    async def _read(args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await instrument(args.symbol)
             item = await market.product('tickers', args.symbol)
@@ -291,5 +292,5 @@ class BybitOptions(options.Options):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await OptionOrders(args).run()

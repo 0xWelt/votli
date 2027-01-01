@@ -10,8 +10,8 @@ from votli.core.rest import Call, one, row
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 class NativeSettings(Settings):
@@ -23,7 +23,7 @@ class NativeSettings(Settings):
 
     margin_field = 'marginSize'
 
-    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
         positions = await read.positions(self.api, req.symbol)
         item = one([i for i in positions if i.get('holdSide') == req.position_side])
         if (
@@ -34,7 +34,7 @@ class NativeSettings(Settings):
             raise ValueError('Expected an isolated Bitget position')
         return isolated_state(item.get('total'), item.get('marginSize'))
 
-    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
         body = {
             'symbol': req.symbol,
             'marginCoin': 'USDT',
@@ -66,7 +66,7 @@ class NativeSettings(Settings):
             position, active, data.get('isolatedLongLever'), data.get('isolatedShortLever')
         )
 
-    async def set_leverage(self, req: m.SetLeverage, target: Row) -> Ack:
+    async def set_leverage(self, req: dm.SetLeverage, target: Row) -> Ack:
         params = {'symbol': req.symbol, 'productType': PRODUCT, 'marginCoin': 'USDT'}
         if req.margin_mode == 'isolated' and not req.one_way:
             params.update(longLeverage=str(target['long']), shortLeverage=str(target['short']))

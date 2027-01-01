@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Self
 
 from pydantic import Field, model_validator
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
 from votli.core.values import number

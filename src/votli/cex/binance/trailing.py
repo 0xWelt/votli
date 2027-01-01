@@ -14,8 +14,8 @@ from votli.core.values import Row, positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.cex.binance.client import BinanceAuth
+    from votli.products.derivatives import models as dm
 
 KIND = 'TRAILING_STOP_MARKET'
 
@@ -24,7 +24,7 @@ class NativeTrailing(Trailing):
     endpoint = api.PROTECT
     auth: BinanceAuth
 
-    def __init__(self, req: m.PlaceTrailingStop):
+    def __init__(self, req: dm.PlaceTrailingStop):
         super().__init__(req)
         child = req.close()
         self.item = intent.ordinary(child, child.quantity, None)

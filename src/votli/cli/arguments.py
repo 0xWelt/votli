@@ -10,16 +10,19 @@ import typer
 from typer.main import get_command
 
 from votli import ALL_VENUES, PRODUCTS, REGISTRY, __version__
-from votli import models as m
 from votli.cex.spot import models as s
+from votli.core import models as m
 from votli.core.errors import InvalidRequestError, UnsupportedError
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
-    from votli.exchange import Exchange
+    from votli.core.capabilities import Features
+    from votli.core.exchange import Exchange
 
 
-type OrderOptions = m.DerivativeCapabilities | s.Capabilities
+type OrderOptions = DerivativeCapabilities | s.Capabilities
 
 
 COMMANDS = {
@@ -168,7 +171,7 @@ def normalize(args: list[str]) -> list[str]:
     return out
 
 
-def amend_description(caps: m.DerivativeCapabilities) -> str:
+def amend_description(caps: DerivativeCapabilities) -> str:
     label = COMMANDS['amend_order'] if caps.partial_amend else '须同时提供新价格和新总量'
     if caps.amend_unfilled_only:
         label += '，仅限尚未成交的挂单'
@@ -205,17 +208,19 @@ def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
             'amend_batch_orders': f'批量修改现货限价单，2 至 {caps.amend_batch_limit} 笔',
         }.get(action, COMMANDS[action])
     label = COMMANDS[action]
-    if model is m.PlaceOrder and not caps.attached_protection:
+    if model is dm.PlaceOrder and not caps.attached_protection:
         label = (
             '原生限价或市价开平仓，无附带保护' if caps.market_order else '原生限价委托，无附带保护'
         )
-    elif (model is m.PlaceAlgoOrder and caps.oco) or (model is m.AmendAlgoOrder and caps.amend_oco):
+    elif (model is dm.PlaceAlgoOrder and caps.oco) or (
+        model is dm.AmendAlgoOrder and caps.amend_oco
+    ):
         label += '，也支持 OCO'
-    elif model is m.AmendOrder:
+    elif model is dm.AmendOrder:
         label = amend_description(caps)
-    elif model is m.GetMaxOrderSize and caps.max_size_scope == 'order_price_type':
+    elif model is dm.GetMaxOrderSize and caps.max_size_scope == 'order_price_type':
         label = '按报价类型查询单笔开仓和平仓上限'
-    elif model is m.PlaceBatchOrders:
+    elif model is dm.PlaceBatchOrders:
         label += (
             '，至少 2 笔，交易所未公布上限'
             if caps.batch_limit is None
@@ -223,7 +228,7 @@ def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
         )
         if caps.batch_account:
             label += f'，仅限 {caps.batch_account} 账户'
-    elif model is m.CancelOrder:
+    elif model is dm.CancelOrder:
         label += (
             f'，至多 {caps.cancel_limit} 笔'
             if caps.cancel_limit is not None
@@ -235,10 +240,10 @@ def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
 def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | None:
     hint = HELP.get(name)
     if name in ('tp_limit', 'sl_limit') and (
-        (model in (m.PlaceOrder, s.PlaceOrder) and caps.attached_limit_required)
+        (model in (dm.PlaceOrder, s.PlaceOrder) and caps.attached_limit_required)
         or (
-            isinstance(caps, m.DerivativeCapabilities)
-            and model is m.PlaceAlgoOrder
+            isinstance(caps, DerivativeCapabilities)
+            and model is dm.PlaceAlgoOrder
             and caps.position_limit_required
         )
         or (
@@ -258,7 +263,7 @@ def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | 
             if caps.explicit_unit or caps.native_unit.requires_explicit
             else '未指定时按原生合约张数计算'
         )
-    if name == 'order_type' and model in (m.PlaceOrder, s.PlaceOrder) and not caps.market_order:
+    if name == 'order_type' and model in (dm.PlaceOrder, s.PlaceOrder) and not caps.market_order:
         hint = '仅限价委托，须指定 --price'
     if name == 'position_mode' and caps.position_modes == ('hedge',):
         hint = '仅支持 hedge，不会切换账户模式'
@@ -266,10 +271,10 @@ def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | 
         hint = '须显式指定 one-way，不会切换账户模式'
     if name == 'margin_mode' and len(caps.order_margin_modes) == 1:
         hint = caps.order_margin_modes[0] + '，使用该产品原生保证金账户，不切换模式'
-    if name == 'leverage' and model in (m.PlaceOrder, m.PlaceTriggerOrder, m.PlaceBatchOrders):
+    if name == 'leverage' and model in (dm.PlaceOrder, dm.PlaceTriggerOrder, dm.PlaceBatchOrders):
         hint = (
             '整批开仓使用相同的正整数杠杆'
-            if model is m.PlaceBatchOrders
+            if model is dm.PlaceBatchOrders
             else '开仓必填正整数杠杆，平仓省略'
         )
     return hint
@@ -300,13 +305,13 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
             'unit',
         ): '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities',
     }.get((model, name), hint)
-    if name == 'order' and model in (m.AmendBatchOrders, s.AmendBatchOrders):
+    if name == 'order' and model in (dm.AmendBatchOrders, s.AmendBatchOrders):
         return f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。' + (
             '保留原值用 -' if caps.partial_amend else '价格和总量均必填'
         )
     if (
         name == 'order'
-        and model in (m.PlaceBatchOrders, s.PlaceBatchOrders)
+        and model in (dm.PlaceBatchOrders, s.PlaceBatchOrders)
         and caps.batch_protection
     ):
         return HELP[name] + (
@@ -316,24 +321,24 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
         )
     if isinstance(caps, s.Capabilities):
         return hint
-    if name in ('tp_type', 'sl_type') and model is m.PlaceOrder and caps.shared_attached_trigger:
+    if name in ('tp_type', 'sl_type') and model is dm.PlaceOrder and caps.shared_attached_trigger:
         return '止盈止损共用同一触发依据，双保护的两项须一致'
-    if model is m.PlaceTrailingStop and name == 'trigger_type':
+    if model is dm.PlaceTrailingStop and name == 'trigger_type':
         hint = (
             '跟踪参考价。native 表示由交易所决定'
             if 'native' in caps.trailing_trigger_types
             else '跟踪参考价'
         )
-    if model is m.PlaceTriggerOrder:
+    if model is dm.PlaceTriggerOrder:
         hint = {
             'validity_hours': '触发委托有效小时数',
             'trigger_type': '触发参考价',
             'order_type': '触发后的委托方式',
             'position_mode': '条件平仓支持的持仓模式为 ' + ', '.join(caps.trigger_close_modes),
         }.get(name, hint)
-    if model is m.SetPositionMode and name == 'position_mode':
+    if model is dm.SetPositionMode and name == 'position_mode':
         hint = '目标持仓模式，影响范围由 --scope 和交易所决定'
-    if model is m.SetLeverage:
+    if model is dm.SetLeverage:
         hint = {
             'margin_mode': '选择已生效的保证金模式，不会自动切换',
             'position_mode': '按当前持仓模式核对设置范围',
@@ -341,16 +346,16 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
             if caps.leverage_sides() == ('both',)
             else '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage',
         }.get(name, hint)
-    if name == 'order' and model is m.PlaceBatchAlgoOrders:
+    if name == 'order' and model is dm.PlaceBatchAlgoOrders:
         suffix = ' [LIMIT]' if caps.position_limit_protection else ''
         hint = f'tp|sl TRIGGER QUANTITY{suffix}，2 至 {caps.algo_batch_limit} 笔'
     return hint
 
 
-def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.Features) -> None:
+def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Features) -> None:
 
     def parse(**values: object) -> m.Request:
-        if isinstance(caps, (m.DerivativeCapabilities, s.Capabilities)):
+        if isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
             for key in ('order_ids', 'tp_pct', 'tp_quantities', 'bracket'):
                 raw = values.get(key)
                 if isinstance(raw, str):
@@ -358,9 +363,9 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
             if model in (
                 s.PlaceBatchOrders,
                 s.AmendBatchOrders,
-                m.PlaceBatchOrders,
-                m.PlaceBatchAlgoOrders,
-                m.AmendBatchOrders,
+                dm.PlaceBatchOrders,
+                dm.PlaceBatchAlgoOrders,
+                dm.AmendBatchOrders,
             ):
                 orders = values.get('order')
                 if not isinstance(orders, list) or not orders:
@@ -370,7 +375,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
 
     params = []
     for name, field in model.model_fields.items():
-        if not isinstance(caps, (m.DerivativeCapabilities, s.Capabilities)):
+        if not isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
             binding = typer.Option(
                 ... if field.is_required() else field.default,
                 '--' + name.replace('_', '-'),
@@ -386,13 +391,13 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
         required = field.is_required() or caps.required(model, name)
         default = ... if required else field.default
         annotation: Any = field.annotation
-        if name == 'unit' and isinstance(caps, m.DerivativeCapabilities):
+        if name == 'unit' and isinstance(caps, DerivativeCapabilities):
             annotation = (
                 Literal['base'] if caps.native_unit == m.QuantityUnit.BASE else Literal['contract']
             )
         elif (
-            isinstance(caps, m.DerivativeCapabilities)
-            and model is m.PlaceOrder
+            isinstance(caps, DerivativeCapabilities)
+            and model is dm.PlaceOrder
             and name == 'trigger_type'
             and caps.dynamic_protection
         ):
@@ -417,7 +422,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
         )
     # Expose only this operation's fields to Typer, never arbitrary **kwargs.
     vars(parse)['__signature__'] = Signature(params)
-    if isinstance(caps, (m.DerivativeCapabilities, s.Capabilities)):
+    if isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
         label = description(action, model, caps)
     elif caps.supports(model):
         label = model.__doc__ or COMMANDS.get(action)

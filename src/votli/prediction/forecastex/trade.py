@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, one, row, rows, text
 from votli.core.values import positive
@@ -17,7 +17,7 @@ from votli.prediction.forecastex.orders import ClientId
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-    from votli.native import Send
+    from votli.products.native import Send
 
 
 class PlaceOrder(m.Write, orders.Target):

@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import Field
 
-from votli import models as m
 from votli.auth.eip712 import Address
+from votli.core import models as m
 from votli.core.rest import Call, fields, row, rows, text
 from votli.core.values import number, positive
 from votli.prediction.polymarket import market

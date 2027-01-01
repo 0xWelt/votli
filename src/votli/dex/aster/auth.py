@@ -7,8 +7,8 @@ from urllib.parse import urlencode
 
 from pydantic import Field
 
-from votli import models as m
 from votli.auth import eip712
+from votli.core import models as m
 from votli.core import transport
 from votli.core.rest import decode
 from votli.dex.aster.client import host, prefix

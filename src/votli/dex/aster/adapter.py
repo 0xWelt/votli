@@ -4,12 +4,13 @@ from typing import TYPE_CHECKING
 
 from pydantic import computed_field
 
-from votli import models as m
+from votli.core import models as m
+from votli.core.capabilities import Features as BaseFeatures
+from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
 from votli.dex.aster import client, market, read, trade
 from votli.dex.aster.auth import Auth
-from votli.exchange import Module, Operation, Registry
-from votli.native import Native, Send
+from votli.products.native import Native, Send
 
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 
-class Features(m.Features):
+class Features(BaseFeatures):
     network: str = 'mainnet'
     api_version: int = 3
     signature: str = 'external_eip712'

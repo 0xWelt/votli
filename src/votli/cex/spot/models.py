@@ -6,7 +6,8 @@ from typing import ClassVar, Literal, NamedTuple
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
+from votli.core.capabilities import OrderFeatures
 from votli.core.errors import UnsupportedError
 from votli.core.rest import text
 from votli.core.values import positive
@@ -77,14 +78,7 @@ def check_levels(high: object, low: object, reference: object) -> None:
         raise ValueError('Cash exit triggers conflict with the order side or reference price')
 
 
-class CashProtection(m.FixedProtection):
-    def validate_legs(self) -> None:
-        super().validate_legs()
-        if (self.tp_type and self.tp is None) or (self.sl_type and self.sl is None):
-            raise ValueError('A trigger source needs the corresponding exit')
-
-
-class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, CashProtection):
+class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, m.FixedProtection):
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     quantity: m.Amount
@@ -124,7 +118,7 @@ class ExitLeg(NamedTuple):
     above: bool
 
 
-class PlaceAlgoOrder(m.Symbol, m.Write, CashProtection):
+class PlaceAlgoOrder(m.Symbol, m.Write, m.FixedProtection):
     """The side is the actual cash trade, independent of earlier fills."""
 
     side: Literal['buy', 'sell']
@@ -214,7 +208,7 @@ class AmendBatchOrders(m.Symbol, m.Write):
 type Batch = PlaceBatchOrders | AmendBatchOrders | CancelOrder
 
 
-class Capabilities(m.OrderFeatures):
+class Capabilities(OrderFeatures):
     market_buy_units: tuple[Unit, ...]
     market_sell_units: tuple[Unit, ...]
     limit_units: tuple[Unit, ...] = ('base',)

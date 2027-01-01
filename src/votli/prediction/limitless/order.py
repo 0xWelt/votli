@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
-from votli import models as m
 from votli.auth.eip712 import Address
+from votli.core import models as m
 from votli.core.rest import text
 from votli.core.values import positive
 from votli.prediction.base import ctf_order_types

@@ -1,19 +1,24 @@
 """Preserve the meaning and time basis of venue position history."""
 
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.core.rest import rows
 from votli.core.values import Row, epoch_ms, number
+from votli.products.derivatives import models as dm
+
+
+if TYPE_CHECKING:
+    from votli.core import models as m
 
 
 def bounds(req: m.Archive, end: int) -> tuple[int, int]:
-    if isinstance(req, m.GetPositionHistory) and (window := req.window()):
+    if isinstance(req, dm.GetPositionHistory) and (window := req.window()):
         return window[0], window[1] - 1
     return end - 7 * 86_400_000 + 1, end
 
 
-def position_history(req: m.GetPositionHistory, event: Row, kind: str | None) -> Row:
+def position_history(req: dm.GetPositionHistory, event: Row, kind: str | None) -> Row:
     data = rows(event.get('data'))
     if not kind:
         raise ValueError('Missing native position history source')

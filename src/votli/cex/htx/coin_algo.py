@@ -3,13 +3,13 @@
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.common import order_id
 from votli.cex.htx.client import collateral, envelope
 from votli.cex.htx.client import family as prefix
 from votli.cex.order_history import recent
 from votli.core.rest import decimal_string, fields, one, row, rows, text
 from votli.core.values import epoch_ms, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -22,7 +22,7 @@ SIZE = 50
 MAX_PAGES = 100
 
 
-def kind(req: m.GetOpenAlgoOrders | m.GetAlgoOrder | m.CancelAlgoOrder) -> str:
+def kind(req: dm.GetOpenAlgoOrders | dm.GetAlgoOrder | dm.CancelAlgoOrder) -> str:
     return 'trigger' if req.trigger else 'track' if req.trailing else 'tpsl'
 
 
@@ -100,10 +100,10 @@ async def scan(api: Client, symbol: str, family: str, *, days: int = 0) -> list[
     raise ValueError('Excessive HTX strategy pagination')
 
 
-async def detail(api: Client, req: m.GetAlgoOrder | m.CancelAlgoOrder) -> Row:
+async def detail(api: Client, req: dm.GetAlgoOrder | dm.CancelAlgoOrder) -> Row:
     oid = order_id(text(req.algo_id))
     family = kind(req)
-    for days in (0,) if isinstance(req, m.CancelAlgoOrder) else (0, 90):
+    for days in (0,) if isinstance(req, dm.CancelAlgoOrder) else (0, 90):
         data = await scan(api, req.symbol, family, days=days)
         matches = [i for i in data if i['algoId'] == oid]
         if matches:
@@ -111,7 +111,7 @@ async def detail(api: Client, req: m.GetAlgoOrder | m.CancelAlgoOrder) -> Row:
     raise ValueError('HTX strategy not found in selected family and retention window')
 
 
-async def archive(api: Client, req: m.GetAlgoOrderHistory) -> Row:
+async def archive(api: Client, req: dm.GetAlgoOrderHistory) -> Row:
     start, end = recent()
     result = []
     paths = []

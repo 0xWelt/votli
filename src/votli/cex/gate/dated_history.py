@@ -3,13 +3,14 @@
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex import options, order_history
 from votli.cex.common import order_id
 from votli.cex.gate import read
 from votli.cex.gate.client import DELIVERY, OPTIONS
+from votli.core import models as m
 from votli.core.rest import decimal_string, fields, rows, text
 from votli.core.values import epoch_ms, number, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -67,8 +68,8 @@ def check_series(api: Client, item: Row, symbol: str) -> None:
             raise ValueError('Wrong Gate option series')
 
 
-async def orders(api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory) -> Row:
-    algo = isinstance(req, m.GetAlgoOrderHistory)
+async def orders(api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory) -> Row:
+    algo = isinstance(req, dm.GetAlgoOrderHistory)
     path = 'price_orders' if algo else 'orders'
     start, end = order_history.recent()
     data = []
@@ -162,10 +163,10 @@ async def closes(api: Client, symbol: str) -> tuple[list[Row], str, Row]:
 
 async def fetch(api: Client, req: m.Archive) -> Row:
     if api.prefix not in (DELIVERY, OPTIONS) or (
-        api.prefix == OPTIONS and isinstance(req, (m.GetBills, m.GetAlgoOrderHistory))
+        api.prefix == OPTIONS and isinstance(req, (m.GetBills, dm.GetAlgoOrderHistory))
     ):
         raise ValueError('Unsupported Gate dated history')
-    if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+    if isinstance(req, (m.GetOrderHistory, dm.GetAlgoOrderHistory)):
         return await orders(api, req)
     start, end = order_history.recent()
     info: Row = {}
@@ -176,7 +177,7 @@ async def fetch(api: Client, req: m.Archive) -> Row:
             'scope': 'contract_attributed',
             'warning': 'Only entries explicitly attributed to this series by Gate. Unassigned account entries are excluded.',
         }
-    elif isinstance(req, m.GetPositionHistory):
+    elif isinstance(req, dm.GetPositionHistory):
         path, key = 'position_close', 'time'
         start, end = req.window() or (start, end)
         records, columns, info = await closes(api, req.symbol)
@@ -189,7 +190,7 @@ async def fetch(api: Client, req: m.Archive) -> Row:
     for item in records:
         read.scoped(item, req.symbol)
         check_series(api, item, req.symbol)
-        if isinstance(req, m.GetPositionHistory):
+        if isinstance(req, dm.GetPositionHistory):
             if item.get('side') not in ('long', 'short'):
                 raise ValueError('Unexpected Gate dated close side')
             number(decimal_string(item.get('pnl')).removeprefix('-'))

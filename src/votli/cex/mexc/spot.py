@@ -2,7 +2,6 @@
 
 import json
 
-from votli import models as m
 from votli.cex.mexc import market
 from votli.cex.mexc.client import SPOT, Client, public
 from votli.cex.mexc.read import fees
@@ -11,6 +10,7 @@ from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
 from votli.cex.spot.cancel import canceled_orders
+from votli.core import models as m
 from votli.core.rest import fields, identifier, row, rows, text
 from votli.core.values import Row, positive
 from votli.products.market.candles import arrays

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import fields, identifier, one, row, rows, text
 from votli.core.values import number, positive
 from votli.prediction.kalshi.auth import Session

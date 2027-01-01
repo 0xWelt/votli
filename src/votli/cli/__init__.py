@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from votli import ALL_VENUES, PRODUCTS, REGISTRY, Exchange
-from votli import models as m
 from votli.auth import profiles
 from votli.auth.terminal import hidden_input, require_terminal
 from votli.cli.arguments import arguments, fail
 from votli.cli.capabilities import DEFAULT_VENUE, capabilities
 from votli.cli.protocol import Response
 from votli.cli.skill import manage
+from votli.core import models as m
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
 from votli.core.events import Exit, capture, emit
 

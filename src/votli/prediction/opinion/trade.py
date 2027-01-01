@@ -13,7 +13,7 @@ from votli.prediction.opinion.order import SCALE, USDT, CancelOrder, PlaceOrder
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-    from votli.native import Send
+    from votli.products.native import Send
 
 
 def lookup(symbol: str, order_id: str | None = None) -> str:

@@ -1,26 +1,31 @@
 """One Bybit V5 write per request. Acknowledgement never proves a fill."""
 
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.bybit import market, read
 from votli.cex.bybit.client import ORIGIN, Client, category
-from votli.cex.common import side
 from votli.cex.orders import Ack, Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.models import side
+
+
+if TYPE_CHECKING:
+    from votli.core import models as m
 
 
 def basis(value: str | None) -> str:
     return 'MarkPrice' if value == 'mark' else 'LastPrice'
 
 
-def index(req: m.Directional) -> int:
+def index(req: dm.Directional) -> int:
     return 0 if req.one_way else 1 if req.position_side == 'long' else 2
 
 
-def direction(req: m.PlaceAlgoOrder) -> int:
+def direction(req: dm.PlaceAlgoOrder) -> int:
     return 1 if (req.position_side == 'long') == (req.tp is not None) else 2
 
 
@@ -36,7 +41,7 @@ def execution(data: Row, req: m.FixedProtection) -> None:
             data[name + 'OrderType'] = 'Limit'
 
 
-def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+def order(req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
     data: Row = {
         'symbol': req.symbol,
         'side': req.side.title(),
@@ -48,7 +53,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     }
     if leg.price:
         data.update(price=leg.price, timeInForce='PostOnly' if req.post_only else req.tif.upper())
-    if isinstance(req, m.PlaceOrder) and req.protect_full_position:
+    if isinstance(req, dm.PlaceOrder) and req.protect_full_position:
         if leg.tp:
             data['takeProfit'] = leg.tp
         if leg.sl:
@@ -59,12 +64,12 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
             data.update(takeProfit=leg.tp, tpTriggerBy='LastPrice', tpOrderType='Market')
         if leg.sl:
             data.update(stopLoss=leg.sl, slTriggerBy='LastPrice', slOrderType='Market')
-        if isinstance(req, m.PlaceOrder):
+        if isinstance(req, dm.PlaceOrder):
             execution(data, req)
     return data
 
 
-def stop(req: m.PlaceAlgoOrder, leg: Leg) -> tuple[str, Row]:
+def stop(req: dm.PlaceAlgoOrder, leg: Leg) -> tuple[str, Row]:
     data: Row = {'symbol': req.symbol, 'positionIdx': index(req)}
     if leg.tp and leg.sl:
         data.update(
@@ -86,7 +91,7 @@ def stop(req: m.PlaceAlgoOrder, leg: Leg) -> tuple[str, Row]:
         'triggerPrice': leg.tp or leg.sl,
         'triggerBy': basis(req.tp_type if leg.tp else req.sl_type),
     }
-    if isinstance(req, m.AmendAlgoOrder):
+    if isinstance(req, dm.AmendAlgoOrder):
         return 'order/amend', change | {'orderId': leg.order_id}
     return 'order/create', data | change | {
         'orderLinkId': leg.client_id,
@@ -145,39 +150,39 @@ def amendment(symbol: str, leg: Leg) -> Row:
     return payload
 
 
-class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders]):
+class BybitOrders(Orders[dm.WriteRequest | dm.AmendBatchOrders | dm.PlaceBatchAlgoOrders]):
     venue = 'bybit'
     instrument = staticmethod(market.instrument)
     ticker = staticmethod(market.ticker)
     api: Client
 
-    def __init__(self, req: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders):
+    def __init__(self, req: dm.WriteRequest | dm.AmendBatchOrders | dm.PlaceBatchAlgoOrders):
         super().__init__(req)
         leg = self.items[0]
         path = 'order/create'
-        if isinstance(req, m.PlaceOrder):
+        if isinstance(req, dm.PlaceOrder):
             payload = order(req, leg)
-        elif isinstance(req, m.PlaceBatchOrders):
+        elif isinstance(req, dm.PlaceBatchOrders):
             path = 'order/create-batch'
             payload = {'request': [order(req, i) for i in self.items]}
-        elif isinstance(req, m.PlaceBatchAlgoOrders):
+        elif isinstance(req, dm.PlaceBatchAlgoOrders):
             path = 'order/create-batch'
             payload = {
                 'request': [
                     stop(change, i)[1] for change, i in zip(req.stops(), self.items, strict=True)
                 ]
             }
-        elif isinstance(req, m.PlaceAlgoOrder):
+        elif isinstance(req, dm.PlaceAlgoOrder):
             path, payload = stop(req, leg)
             if path == 'position/trading-stop':
                 self.items = [replace(leg, client_id=None)]
-        elif isinstance(req, m.AmendOrder):
+        elif isinstance(req, dm.AmendOrder):
             path = 'order/amend'
             payload = amendment(self.symbol, leg)
-        elif isinstance(req, m.AmendBatchOrders):
+        elif isinstance(req, dm.AmendBatchOrders):
             path = 'order/amend-batch'
             payload = {'request': [amendment(self.symbol, i) for i in self.items]}
-        elif isinstance(req, (m.CancelOrder, m.CancelAlgoOrder)):
+        elif isinstance(req, (dm.CancelOrder, dm.CancelAlgoOrder)):
             path = 'order/cancel'
             payload = {'symbol': self.symbol, 'orderId': leg.order_id}
             if len(self.items) > 1:
@@ -193,7 +198,7 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
 
     def preview(self, terms: Row) -> Row:
         plan = super().preview(terms)
-        if isinstance(self.req, m.PlaceBatchAlgoOrders):
+        if isinstance(self.req, dm.PlaceBatchAlgoOrders):
             plan['orders'] = row(self.call.payload)['request']
         return plan
 
@@ -202,7 +207,7 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
         self.api = Client()
         if (await read.permissions(self.api))['canTrade'] is not True:
             raise ValueError('Bybit order permission unavailable')
-        if isinstance(req, m.Directional):
+        if isinstance(req, dm.Directional):
             config = await self.api.get('account/info')
             expected = 'ISOLATED_MARGIN' if req.margin_mode == 'isolated' else 'REGULAR_MARGIN'
             if config.get('marginMode') != expected:
@@ -231,7 +236,7 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
             ) > positive(match.get('size')):
                 raise ValueError('Position side or quantity mismatch')
         await self.check_existing()
-        if isinstance(req, m.PlaceBatchAlgoOrders):
+        if isinstance(req, dm.PlaceBatchAlgoOrders):
             await self.check()
 
     async def check_existing(self) -> None:
@@ -249,11 +254,11 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
             if self.algo:
                 if current.get('orderStatus') != 'Untriggered' or (
                     current.get('stopOrderType') != 'Stop'
-                    if isinstance(req, m.CancelAlgoOrder) and req.trigger
+                    if isinstance(req, dm.CancelAlgoOrder) and req.trigger
                     else current.get('reduceOnly') is not True
                 ):
                     raise ValueError('Expected an untriggered order of the requested kind')
-                if isinstance(req, m.AmendAlgoOrder) and (
+                if isinstance(req, dm.AmendAlgoOrder) and (
                     current.get('stopOrderType') != 'Stop'
                     or current.get('orderType') != 'Market'
                     or current.get('side') != side(req.position_side, opening=False).title()
@@ -266,7 +271,7 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
                     )
             elif current.get('orderStatus') not in ('New', 'PartiallyFilled'):
                 raise ValueError('Expected an active order')
-            elif isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
+            elif isinstance(req, (dm.AmendOrder, dm.AmendBatchOrders)):
                 if current.get('orderType') != 'Limit' or current.get('reduceOnly') is not False:
                     raise UnsupportedError('Expected a limit entry', capability='amend_order')
                 if req.one_way:

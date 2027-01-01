@@ -16,7 +16,7 @@ from votli.core.values import Row, positive
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli import models as m
+    from votli.core import models as m
 
 
 def failure(status: int, errors: object) -> Ack:

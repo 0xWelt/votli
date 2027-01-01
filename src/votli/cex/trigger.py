@@ -5,7 +5,6 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from votli import models as m
 from votli.auth.terminal import require_terminal
 from votli.cex.expiry import active
 from votli.cex.orders import Ack, Orders, amount
@@ -14,13 +13,14 @@ from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.rest import row
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
     from votli.cex.base import Derivative
 
 
-class Conditional[T: m.PositionedWrite](ABC):
+class Conditional[T: dm.PositionedWrite](ABC):
     payload: Row
     client_id: str | None
     lookup_suffix: str = ''
@@ -68,7 +68,7 @@ class Conditional[T: m.PositionedWrite](ABC):
         emit(**info)
         return receipt_exit(ack.status)
 
-    async def instrument(self) -> m.Instrument:
+    async def instrument(self) -> dm.Instrument:
         spec = await self.exchange._instrument(self.symbol)
         self.expires_at = spec.expires_at
         return spec
@@ -127,10 +127,10 @@ class Conditional[T: m.PositionedWrite](ABC):
         return self.report(venue, ack)
 
 
-class Trigger(Conditional[m.PlaceTriggerOrder]):
+class Trigger(Conditional[dm.PlaceTriggerOrder]):
     inferred_direction = False
 
-    def __init__(self, req: m.PlaceTriggerOrder):
+    def __init__(self, req: dm.PlaceTriggerOrder):
         super().__init__(req)
         self.child = req.underlying()
         self.trigger = amount(req.trigger_price)

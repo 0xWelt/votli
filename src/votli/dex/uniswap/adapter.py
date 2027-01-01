@@ -2,23 +2,24 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
+from votli.core.capabilities import Features as BaseFeatures
+from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
 from votli.dex.uniswap import client, quote, swap
-from votli.exchange import Module, Operation, Registry
-from votli.native import Native
+from votli.products.native import Native
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from votli.core import models as m
     from votli.core.values import Row
 
 
 OPERATIONS: Registry = {}
 
 
-class Features(m.Features):
+class Features(BaseFeatures):
     network_family: str = 'evm'
     protocols: tuple[str, ...] = quote.AMM
     routing: tuple[str, ...] = ('CLASSIC',)

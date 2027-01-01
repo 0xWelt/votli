@@ -3,7 +3,6 @@
 import time
 from decimal import Decimal
 
-from votli import models as m
 from votli.cex import options
 from votli.cex.common import net_size
 from votli.cex.fees import rate
@@ -14,10 +13,12 @@ from votli.cex.gate.client import ORIGIN, OptionClient, client_id, get
 from votli.cex.gate.close import NativeClose
 from votli.cex.interest import observation
 from votli.cex.orders import Ack
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import Call, decimal_string, fields, one, recent_limit, row, rows, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
 from votli.products.market.prints import report
@@ -46,7 +47,7 @@ async def chain(base: str) -> list[Row]:
     return data
 
 
-def parse(item: Row) -> m.OptionInstrument:
+def parse(item: Row) -> dm.OptionInstrument:
     code = options.series('gate', text(item.get('name')))
     call = item.get('is_call')
     if (
@@ -64,7 +65,7 @@ def parse(item: Row) -> m.OptionInstrument:
     maximum = positive(decimal_string(item.get('order_size_max')))
     if minimum % 1 or maximum % 1:
         raise ValueError('Expected whole Gate option contracts')
-    return m.OptionInstrument(
+    return dm.OptionInstrument(
         venue='gate',
         symbol=code.symbol,
         base=code.base,
@@ -97,7 +98,7 @@ def parse(item: Row) -> m.OptionInstrument:
     )
 
 
-async def instrument(symbol: str) -> m.OptionInstrument:
+async def instrument(symbol: str) -> dm.OptionInstrument:
     spec = parse(row(await get(Call(PREFIX + 'contracts/' + symbol))))
     if spec.symbol != symbol:
         raise ValueError('Unexpected Gate option')
@@ -222,7 +223,7 @@ async def account(api: OptionClient) -> Row:
     return item
 
 
-async def query(api: OptionClient, req: m.ReadRequest) -> Row:
+async def query(api: OptionClient, req: dm.ReadRequest) -> Row:
     if isinstance(req, m.GetBalance):
         item = await account(api)
         return {
@@ -268,7 +269,7 @@ class OptionOrders(options.OptionOrders):
 
     original: Row
 
-    async def snapshot(self, req: m.AmendOrder) -> Row:
+    async def snapshot(self, req: dm.AmendOrder) -> Row:
         item = await detail(self.api, self.symbol, req.order_id)
         size = options.net(item.get('size'))
         left = abs(options.net(item.get('left')))
@@ -297,7 +298,7 @@ class OptionOrders(options.OptionOrders):
         )
         return read.order(item, algo=False)
 
-    async def amend(self, req: m.AmendOrder) -> Call:
+    async def amend(self, req: dm.AmendOrder) -> Call:
         self.original = await self.snapshot(req)
         total = int(positive(req.quantity))
         size = -total if options.net(self.original.get('size')) < 0 else total
@@ -315,7 +316,7 @@ class OptionOrders(options.OptionOrders):
             payload={'contract': self.symbol, 'price': req.price, 'size': size},
         )
 
-    def payload(self, req: m.PlaceOrder) -> Row:
+    def payload(self, req: dm.PlaceOrder) -> Row:
         quantity = positive(req.quantity)
         if quantity % 1:
             raise ValueError('Gate options require whole contracts')
@@ -331,16 +332,16 @@ class OptionOrders(options.OptionOrders):
     async def prepare(self) -> None:
         self.api = OptionClient()
         req = self.req
-        if isinstance(req, m.AmendOrder):
+        if isinstance(req, dm.AmendOrder):
             self.call = await self.amend(req)
             return
-        if isinstance(req, m.CancelOrder):
+        if isinstance(req, dm.CancelOrder):
             oid = req.order_ids[0]
             if (await detail(self.api, self.symbol, oid)).get('status') != 'open':
                 raise ValueError('Gate option order is no longer active')
             self.call = Call(PREFIX + 'orders/' + oid, method='DELETE')
             return
-        if not isinstance(req, m.PlaceOrder):
+        if not isinstance(req, dm.PlaceOrder):
             raise UnsupportedError(req.operation)
         items = await positions(self.api, self.symbol)
         options.exposure(req, options.net(one(items).get('size') if items else '0'))
@@ -352,14 +353,14 @@ class OptionOrders(options.OptionOrders):
         if status not in (200, 201):
             return [trade.reject(data.get('label'))] if 400 <= status < 500 else []
         oid = read.order_id(read.scoped(data, self.symbol))
-        if isinstance(self.req, m.CancelOrder):
+        if isinstance(self.req, dm.CancelOrder):
             if (
                 oid != self.items[0].order_id
                 or data.get('status') != 'finished'
                 or data.get('finish_as') != 'cancelled'
             ):
                 return []
-        elif isinstance(self.req, m.AmendOrder):
+        elif isinstance(self.req, dm.AmendOrder):
             if (
                 oid != self.req.order_id
                 or data.get('status') not in ('open', 'finished')
@@ -380,7 +381,7 @@ class OptionOrders(options.OptionOrders):
 
 
 class OptionClose(NativeClose):
-    def __init__(self, req: m.ClosePosition):
+    def __init__(self, req: dm.ClosePosition):
         super().__init__(req)
         self.payload['size'] = 0
 
@@ -409,9 +410,9 @@ class GateOptions(options.Options):
             m.GetPermissions,
             m.GetOrderHistory,
             m.GetFillHistory,
-            m.AmendOrder,
+            dm.AmendOrder,
             m.CancelAllOrders,
-            m.ClosePosition,
+            dm.ClosePosition,
         ),
         cancel_all_kinds=('ordinary',),
         close_position_method='close-order',
@@ -455,7 +456,7 @@ class GateOptions(options.Options):
         return 0
 
     @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    async def _read(args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await instrument(args.symbol)
             result = {
@@ -477,5 +478,5 @@ class GateOptions(options.Options):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await OptionOrders(args).run()

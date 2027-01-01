@@ -8,7 +8,7 @@ from votli.core.values import Row, epoch_ms, positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.core import models as m
 
 
 def decimal_text(value: object) -> str:

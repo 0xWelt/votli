@@ -17,7 +17,7 @@ from votli.prediction.limitless.order import CancelOrder, PlaceOrder
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-    from votli.native import Send
+    from votli.products.native import Send
 
 
 def follow(symbol: str, flag: str, reference: str) -> str:

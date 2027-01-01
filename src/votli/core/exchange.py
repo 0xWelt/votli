@@ -6,8 +6,9 @@ from decimal import localcontext
 from inspect import signature
 from typing import TYPE_CHECKING, ClassVar, Self, overload
 
-from votli import models as m
+from votli.core import models as m
 from votli.core import transport
+from votli.core.capabilities import Features
 from votli.core.errors import InvalidRequestError, UnsupportedError
 from votli.core.events import capture
 
@@ -26,7 +27,7 @@ class Exchange(ABC):
     """A session belongs to one exchange. Opening it performs no account lookup."""
 
     name: ClassVar[str]
-    capabilities = m.Features()
+    capabilities = Features()
     product: ClassVar[str]
     operations: ClassVar[Registry]
 

@@ -24,12 +24,6 @@ def client_id(value: str) -> str:
     return value
 
 
-def side(direction: str, *, opening: bool) -> str:
-    if direction not in ('long', 'short'):
-        raise ValueError('方向不支持')
-    return 'buy' if (direction == 'long') == opening else 'sell'
-
-
 def identify(items: list[Row], seed: str) -> list[Row]:
     legs = items[0].get('attachAlgoOrds')
     if (

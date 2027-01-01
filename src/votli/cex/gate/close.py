@@ -12,11 +12,11 @@ from votli.core.rest import Call, decimal_string, one, row
 if TYPE_CHECKING:
     from decimal import Decimal
 
-    from votli import models as m
+    from votli.products.derivatives import models as dm
 
 
 class NativeClose(Close):
-    def __init__(self, req: m.ClosePosition):
+    def __init__(self, req: dm.ClosePosition):
         super().__init__(req)
         self.client_id = 't-' + str(self.client_id)[:24]
         self.payload = {

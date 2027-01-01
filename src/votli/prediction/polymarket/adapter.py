@@ -2,9 +2,10 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
+from votli.core import models as m
+from votli.core.capabilities import Features as BaseFeatures
+from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchange import Module, Operation, Registry
 from votli.prediction import base
 from votli.prediction.polymarket import client, data, market, order, read, trade
 
@@ -13,13 +14,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from votli.core.values import Row
-    from votli.native import Send
+    from votli.products.native import Send
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 
-class Features(m.Features):
+class Features(BaseFeatures):
     market_id: str = 'gamma'
     outcome_id: str = 'decimal_asset_id'
     protocols: tuple[str, ...] = ('v1', 'v2')

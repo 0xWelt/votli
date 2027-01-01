@@ -1,12 +1,18 @@
 """Translate one order intent to one native Binance operation. Never synthesize legs."""
 
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from votli import models as m
 from votli.cex.binance.fields import identifier
-from votli.cex.common import identify, side
+from votli.cex.common import identify
 from votli.core.errors import UnsupportedError
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.models import side
+
+
+if TYPE_CHECKING:
+    from votli.core import models as m
 
 
 UNPROTECTED = 'Binance 没有等价的开仓附带止盈止损，未发送订单'
@@ -27,7 +33,7 @@ def native_number(value: object) -> str:
 
 
 def ordinary(
-    args: m.PlaceBatchOrders | m.PlaceOrder, size: m.Amount, price: m.Amount | None
+    args: dm.PlaceBatchOrders | dm.PlaceOrder, size: m.Amount, price: m.Amount | None
 ) -> Row:
     item: Row = {
         'instId': args.symbol,
@@ -48,7 +54,7 @@ def ordinary(
     return item
 
 
-def protect(args: m.PlaceAlgoOrder) -> Row:
+def protect(args: dm.PlaceAlgoOrder) -> Row:
     if args.tp is not None and args.sl is not None:
         raise UnsupportedError('Binance USDⓈ-M 不支持等价 OCO，未生成独立的两张单')
     if args.tp is None and args.sl is None:
@@ -71,8 +77,8 @@ def protect(args: m.PlaceAlgoOrder) -> Row:
     }
 
 
-def entry(args: m.PlaceOrder | m.PlaceBatchOrders) -> list[Row]:
-    if isinstance(args, m.PlaceOrder):
+def entry(args: dm.PlaceOrder | dm.PlaceBatchOrders) -> list[Row]:
+    if isinstance(args, dm.PlaceOrder):
         flags = (args.tp, args.sl, args.tp_pct, args.sl_pct, args.trigger_type, args.tp_quantities)
         if any(value is not None for value in flags):
             raise UnsupportedError(UNPROTECTED)
@@ -84,19 +90,19 @@ def entry(args: m.PlaceOrder | m.PlaceBatchOrders) -> list[Row]:
     return [ordinary(args, size, price) for price, size in args.order]
 
 
-def targets(args: m.WriteRequest) -> list[Row]:
+def targets(args: dm.WriteRequest) -> list[Row]:
     symbol = args.symbol
-    if isinstance(args, m.PlaceLadder):
+    if isinstance(args, dm.PlaceLadder):
         raise UnsupportedError('Binance 没有等价原生阶梯委托，未拆成普通订单')
-    if isinstance(args, m.AmendAlgoOrder):
+    if isinstance(args, dm.AmendAlgoOrder):
         raise UnsupportedError('Binance 没有原地修改策略的接口，未撤销或重建')
-    if isinstance(args, (m.PlaceOrder, m.PlaceBatchOrders)) and args.action in ('open', 'batch'):
+    if isinstance(args, (dm.PlaceOrder, dm.PlaceBatchOrders)) and args.action in ('open', 'batch'):
         return entry(args)
-    if isinstance(args, m.PlaceOrder) and args.action == 'close':
+    if isinstance(args, dm.PlaceOrder) and args.action == 'close':
         return [ordinary(args, args.quantity, args.price)]
-    if isinstance(args, m.PlaceAlgoOrder):
+    if isinstance(args, dm.PlaceAlgoOrder):
         return [protect(args)]
-    if isinstance(args, m.CancelAlgoOrder):
+    if isinstance(args, dm.CancelAlgoOrder):
         return [
             {
                 'instId': symbol,
@@ -104,26 +110,26 @@ def targets(args: m.WriteRequest) -> list[Row]:
                 **({'trigger': True} if args.trigger else {}),
             }
         ]
-    if isinstance(args, m.CancelOrder):
+    if isinstance(args, dm.CancelOrder):
         if not 1 <= len(args.order_ids) <= 10:
             raise UnsupportedError('一次只能原生撤销 1 至 10 笔普通委托，不拆分')
         if len(set(args.order_ids)) != len(args.order_ids):
             raise ValueError('不能重复指定订单')
         return [{'instId': symbol, 'ordId': identifier(key)} for key in args.order_ids]
-    if isinstance(args, m.AmendOrder):
+    if isinstance(args, dm.AmendOrder):
         return [amendment(args)]
     raise UnsupportedError('未知 Binance 交易操作')
 
 
-def identified(args: m.WriteRequest) -> list[Row]:
+def identified(args: dm.WriteRequest) -> list[Row]:
     return identify(targets(args), uuid4().hex)
 
 
-def preview(args: m.WriteRequest, items: list[Row], terms: Row) -> Row:
+def preview(args: dm.WriteRequest, items: list[Row], terms: Row) -> Row:
     warning = CAUTION[args.action] + '受理不代表成交或变更生效，市价可能滑点。'
     if not terms:
         warning += '离线未查产品、行情或账户。'
-    elif isinstance(args, m.AmendOrder):
+    elif isinstance(args, dm.AmendOrder):
         warning += '仅核验已给参数，提交前须核对原订单。'
     data: Row = {
         'venue': 'binance',
@@ -148,7 +154,7 @@ def preview(args: m.WriteRequest, items: list[Row], terms: Row) -> Row:
     return data
 
 
-def amendment(args: m.AmendOrder) -> Row:
+def amendment(args: dm.AmendOrder) -> Row:
     change: Row = {'instId': args.symbol, 'ordId': identifier(args.order_id)}
     if args.price is None and args.quantity is None:
         raise ValueError('须指定新价格或新总量')

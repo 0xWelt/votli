@@ -4,14 +4,16 @@ from abc import abstractmethod
 from decimal import localcontext
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
-from votli import models as m
 from votli.auth.terminal import require_terminal
-from votli.cex.common import export_history, order_id, side
+from votli.cex.common import export_history, order_id
 from votli.cex.network import network
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
+from votli.core.exchange import Exchange, Module, Operation, Registry
 from votli.core.values import Row, positive
-from votli.exchange import Exchange, Module, Operation, Registry
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.models import side
 
 
 if TYPE_CHECKING:
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from votli.cex.trailing import Trailing
     from votli.cex.trigger import Trigger
     from votli.core.transport import Network
+    from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
@@ -60,7 +63,7 @@ class Market(Module['Derivative']):
     get_mark_price = Operation(m.GetMarkPrice)
     get_index_price = Operation(m.GetIndexPrice)
 
-    async def get_instrument(self, symbol: str) -> m.Instrument:
+    async def get_instrument(self, symbol: str) -> dm.Instrument:
         self._exchange.capabilities.require(m.GetInstrument)
         with self._exchange.scope(), localcontext(prec=80):
             return await self._exchange._instrument(self._exchange.normalize_symbol(symbol))
@@ -71,44 +74,44 @@ class Market(Module['Derivative']):
 
 class Account(Module):
     _registry = OPERATIONS
-    adjust_isolated_margin = Operation(m.AdjustIsolatedMargin)
-    get_position_mode = Operation(m.GetPositionMode)
-    set_position_mode = Operation(m.SetPositionMode)
-    get_margin_mode = Operation(m.GetMarginMode)
-    set_margin_mode = Operation(m.SetMarginMode)
-    get_leverage = Operation(m.GetLeverage)
-    set_leverage = Operation(m.SetLeverage)
-    get_max_order_size = Operation(m.GetMaxOrderSize)
+    adjust_isolated_margin = Operation(dm.AdjustIsolatedMargin)
+    get_position_mode = Operation(dm.GetPositionMode)
+    set_position_mode = Operation(dm.SetPositionMode)
+    get_margin_mode = Operation(dm.GetMarginMode)
+    set_margin_mode = Operation(dm.SetMarginMode)
+    get_leverage = Operation(dm.GetLeverage)
+    set_leverage = Operation(dm.SetLeverage)
+    get_max_order_size = Operation(dm.GetMaxOrderSize)
     get_fee_rates = Operation(m.GetFeeRates)
     get_permissions = Operation(m.GetPermissions)
     get_balance = Operation(m.GetBalance)
     get_positions = Operation(m.GetPositions)
-    get_position_history = Operation(m.GetPositionHistory)
+    get_position_history = Operation(dm.GetPositionHistory)
     get_bills = Operation(m.GetBills)
 
 
 class Trade(Module):
     _registry = OPERATIONS
-    close_position = Operation(m.ClosePosition)
+    close_position = Operation(dm.ClosePosition)
     cancel_all_orders = Operation(m.CancelAllOrders)
-    place_trailing_stop = Operation(m.PlaceTrailingStop)
-    place_trigger_order = Operation(m.PlaceTriggerOrder)
-    place_order = Operation(m.PlaceOrder)
-    place_batch_orders = Operation(m.PlaceBatchOrders)
-    place_ladder = Operation(m.PlaceLadder)
+    place_trailing_stop = Operation(dm.PlaceTrailingStop)
+    place_trigger_order = Operation(dm.PlaceTriggerOrder)
+    place_order = Operation(dm.PlaceOrder)
+    place_batch_orders = Operation(dm.PlaceBatchOrders)
+    place_ladder = Operation(dm.PlaceLadder)
     get_order = Operation(m.GetOrder)
     get_order_history = Operation(m.GetOrderHistory)
-    get_algo_order_history = Operation(m.GetAlgoOrderHistory)
+    get_algo_order_history = Operation(dm.GetAlgoOrderHistory)
     get_open_orders = Operation(m.GetOpenOrders)
-    amend_batch_orders = Operation(m.AmendBatchOrders)
-    amend_order = Operation(m.AmendOrder)
-    cancel_order = Operation(m.CancelOrder)
-    place_batch_algo_orders = Operation(m.PlaceBatchAlgoOrders)
-    place_algo_order = Operation(m.PlaceAlgoOrder)
-    get_algo_order = Operation(m.GetAlgoOrder)
-    get_open_algo_orders = Operation(m.GetOpenAlgoOrders)
-    amend_algo_order = Operation(m.AmendAlgoOrder)
-    cancel_algo_order = Operation(m.CancelAlgoOrder)
+    amend_batch_orders = Operation(dm.AmendBatchOrders)
+    amend_order = Operation(dm.AmendOrder)
+    cancel_order = Operation(dm.CancelOrder)
+    place_batch_algo_orders = Operation(dm.PlaceBatchAlgoOrders)
+    place_algo_order = Operation(dm.PlaceAlgoOrder)
+    get_algo_order = Operation(dm.GetAlgoOrder)
+    get_open_algo_orders = Operation(dm.GetOpenAlgoOrders)
+    amend_algo_order = Operation(dm.AmendAlgoOrder)
+    cancel_algo_order = Operation(dm.CancelAlgoOrder)
     get_fills = Operation(m.GetFills)
     get_fill_history = Operation(m.GetFillHistory)
 
@@ -118,9 +121,9 @@ class NativeBatch(Protocol):
 
 
 class Derivative(CEX):
-    capabilities: m.DerivativeCapabilities
-    algo_batch: ClassVar[Callable[[m.PlaceBatchAlgoOrders], NativeBatch]]
-    amend_batch: ClassVar[Callable[[m.AmendBatchOrders], NativeBatch]]
+    capabilities: DerivativeCapabilities
+    algo_batch: ClassVar[Callable[[dm.PlaceBatchAlgoOrders], NativeBatch]]
+    amend_batch: ClassVar[Callable[[dm.AmendBatchOrders], NativeBatch]]
     settings: ClassVar[type[Settings]]
     cancellation: ClassVar[type[CancelAll]]
     closing: ClassVar[type[Close]]
@@ -144,7 +147,7 @@ class Derivative(CEX):
 
     @staticmethod
     @abstractmethod
-    async def _instrument(symbol: str) -> m.Instrument: ...
+    async def _instrument(symbol: str) -> dm.Instrument: ...
 
     @staticmethod
     async def _candles(symbol: str, interval: str, limit: int) -> list[Row]:
@@ -155,7 +158,7 @@ class Derivative(CEX):
         raise NotImplementedError
 
     @staticmethod
-    async def _max_size(req: m.GetMaxOrderSize) -> Row:
+    async def _max_size(req: dm.GetMaxOrderSize) -> Row:
         raise NotImplementedError
 
     @staticmethod
@@ -167,7 +170,7 @@ class Derivative(CEX):
         raise NotImplementedError
 
     @staticmethod
-    def _parse_instrument(data: Row, /) -> m.Instrument:
+    def _parse_instrument(data: Row, /) -> dm.Instrument:
         raise NotImplementedError
 
     @staticmethod
@@ -180,48 +183,48 @@ class Derivative(CEX):
 
     @staticmethod
     @abstractmethod
-    async def _read(args: m.ReadRequest) -> int: ...
+    async def _read(args: dm.ReadRequest) -> int: ...
 
     @staticmethod
     @abstractmethod
-    async def _write(args: m.WriteRequest) -> int: ...
+    async def _write(args: dm.WriteRequest) -> int: ...
 
     def validate(self, request: m.Request) -> None:
         """Reject contradictory intent before transport or credential access."""
         if isinstance(request, m.FixedProtection):
             request.validate_legs()
-        if isinstance(request, m.PlaceTriggerOrder):
+        if isinstance(request, dm.PlaceTriggerOrder):
             self.validate(request.underlying())
-        if isinstance(request, m.GetMaxOrderSize):
+        if isinstance(request, dm.GetMaxOrderSize):
             request.validate_terms()
-        if isinstance(request, m.GetPositionHistory):
+        if isinstance(request, dm.GetPositionHistory):
             request.window()
         if isinstance(request, m.LimitPolicy) and request.post_only and request.time_in_force:
             raise ValueError('Choose post-only or time in force')
-        if isinstance(request, m.PlaceOrder):
+        if isinstance(request, dm.PlaceOrder):
             request.validate_order()
-        if isinstance(request, (m.PlaceBatchOrders, m.PlaceLadder)) and request.side != side(
+        if isinstance(request, (dm.PlaceBatchOrders, dm.PlaceLadder)) and request.side != side(
             request.position_side, opening=True
         ):
             raise ValueError('Only opening orders are supported for batches and ladders')
-        if isinstance(request, m.Sized):
+        if isinstance(request, dm.Sized):
             request.quantities(
                 self.capabilities.native_unit, explicit=self.capabilities.explicit_unit
             )
         self._validate_ids(request)
 
     def _validate_ids(self, request: m.Request) -> None:
-        if isinstance(request, m.CancelOrder):
+        if isinstance(request, dm.CancelOrder):
             for value in request.order_ids:
                 self.validate_order_id(value)
-        if isinstance(request, m.AmendBatchOrders):
+        if isinstance(request, dm.AmendBatchOrders):
             for change in request.changes():
                 self.validate_order_id(change.order_id)
-        if isinstance(request, m.AmendOrder):
+        if isinstance(request, dm.AmendOrder):
             self.validate_order_id(request.order_id)
-        if isinstance(request, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
+        if isinstance(request, (dm.AmendAlgoOrder, dm.CancelAlgoOrder)):
             self.validate_order_id(request.algo_id)
-        if isinstance(request, (m.GetOrder, m.GetAlgoOrder)):
+        if isinstance(request, (m.GetOrder, dm.GetAlgoOrder)):
             if isinstance(request, m.GetOrder):
                 identifier, client = request.order_id, request.client_id
             else:
@@ -233,7 +236,7 @@ class Derivative(CEX):
             elif client is not None:
                 self.validate_client_id(client)
 
-    async def _market_read(self, request: m.MarketRead) -> Row:
+    async def _market_read(self, request: dm.MarketRead) -> Row:
         from votli.products.market.candles import series
         from votli.products.market.funding import report
         from votli.products.market.prices import reference_price
@@ -263,7 +266,7 @@ class Derivative(CEX):
         )
         return reference_price(request, price, timestamp)
 
-    async def _account_read(self, request: m.GetFeeRates | m.GetMaxOrderSize) -> Row:
+    async def _account_read(self, request: m.GetFeeRates | dm.GetMaxOrderSize) -> Row:
         require_terminal()
         spec = await self._instrument(request.symbol)
         if isinstance(request, m.GetFeeRates):
@@ -277,19 +280,19 @@ class Derivative(CEX):
         }
 
     async def _trade_action(self, request: m.Request) -> int:
-        if isinstance(request, m.PlaceBatchAlgoOrders):
+        if isinstance(request, dm.PlaceBatchAlgoOrders):
             return await type(self).algo_batch(request).run()
-        if isinstance(request, m.AmendBatchOrders):
+        if isinstance(request, dm.AmendBatchOrders):
             return await type(self).amend_batch(request).run()
-        if isinstance(request, m.ClosePosition):
+        if isinstance(request, dm.ClosePosition):
             return await self.closing(request).run(self)
         if isinstance(request, m.CancelAllOrders):
             from votli.cex.cancel import cancel_all
 
             return await cancel_all(self, request)
-        if isinstance(request, m.PlaceTrailingStop):
+        if isinstance(request, dm.PlaceTrailingStop):
             return await self.trailing(request).run(type(self))
-        if isinstance(request, m.PlaceTriggerOrder):
+        if isinstance(request, dm.PlaceTriggerOrder):
             trigger = self.trigger(request)
             trigger.inferred_direction = self.capabilities.trigger_direction == 'inferred'
             return await trigger.run(type(self))
@@ -305,35 +308,35 @@ class Derivative(CEX):
             spec = await self._instrument(request.symbol)
             emit(**spec.model_dump(mode='json'))
             return 0
-        if isinstance(request, m.SettingRequest):
+        if isinstance(request, dm.SettingRequest):
             from votli.cex.settings import setting
 
             return await setting(self, request)
         if isinstance(request, m.GetInstruments):
             emit(**await self._catalog(request))
             code = 0
-        elif isinstance(request, m.MarketRead):
+        elif isinstance(request, dm.MarketRead):
             emit(**await self._market_read(request))
             code = 0
-        elif isinstance(request, (m.GetFeeRates, m.GetMaxOrderSize)):
+        elif isinstance(request, (m.GetFeeRates, dm.GetMaxOrderSize)):
             emit(**await self._account_read(request))
             code = 0
         elif isinstance(request, m.GetPermissions):
             code = await self._permissions()
-        elif isinstance(request, m.WriteRequest):
+        elif isinstance(request, dm.WriteRequest):
             code = await self._write(request)
-        elif isinstance(request, m.ReadRequest):
+        elif isinstance(request, dm.ReadRequest):
             code = await self._read(request)
         else:
             code = await self._trade_action(request)
         return code
 
     def _order_context(self, request: m.Request, event: Row) -> None:
-        if isinstance(request, m.PositionedWrite) and request.one_way:
+        if isinstance(request, dm.PositionedWrite) and request.one_way:
             event['positionMode'] = request.position_mode
             if isinstance(preview := event.get('cancelPreview'), str):
                 event['cancelPreview'] = preview + ' --position-mode one-way'
-        if isinstance(request, (m.PlaceOrder, m.PlaceTriggerOrder)):
+        if isinstance(request, (dm.PlaceOrder, dm.PlaceTriggerOrder)):
             event['effect'] = request.action
             if request.reduce_only:
                 event['reduceOnlyRequested'] = True
@@ -341,10 +344,10 @@ class Derivative(CEX):
                     'flag' if request.one_way else self.capabilities.hedge_reduce_only_via
                 )
         if isinstance(request, m.FixedProtection) and (
-            request.tp or request.sl or isinstance(request, m.PlaceAlgoOrder)
+            request.tp or request.sl or isinstance(request, dm.PlaceAlgoOrder)
         ):
             event['protectionScope'] = (
-                'position' if isinstance(request, m.PlaceAlgoOrder) else 'attached'
+                'position' if isinstance(request, dm.PlaceAlgoOrder) else 'attached'
             )
             event['protectionVerified'] = False
         if isinstance(request, m.LimitPolicy):
@@ -359,7 +362,7 @@ class Derivative(CEX):
             request = request.model_copy(update={'symbol': self.normalize_symbol(request.symbol)})
         self.capabilities.check(request)
         if (
-            isinstance(request, m.PositionedWrite)
+            isinstance(request, dm.PositionedWrite)
             and request.position_mode not in self.capabilities.position_modes
         ):
             raise UnsupportedError('Unsupported position mode', capability='position_mode')
@@ -371,14 +374,14 @@ class Derivative(CEX):
         if self.product != 'usdt_perpetual':
             event['product'] = self.product
         if not isinstance(
-            request, (m.GetPermissions, m.GetFeeRates, m.SettingRequest, m.CancelAllOrders)
+            request, (m.GetPermissions, m.GetFeeRates, dm.SettingRequest, m.CancelAllOrders)
         ):
             event['quantityUnit'] = self.capabilities.native_unit.value
         if 'action' in event:
             event['action'] = request.operation
         self._order_context(request, event)
         if isinstance(request, m.Archive):
-            if isinstance(request, m.GetPositionHistory):
+            if isinstance(request, dm.GetPositionHistory):
                 from votli.cex.positions import position_history
 
                 event = position_history(request, event, self.capabilities.position_history_kind)

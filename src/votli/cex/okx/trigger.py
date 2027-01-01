@@ -11,13 +11,13 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.products.derivatives import models as dm
 
 
 class NativeTrigger(Trigger):
     auth: api.Auth
 
-    def __init__(self, req: m.PlaceTriggerOrder):
+    def __init__(self, req: dm.PlaceTriggerOrder):
         super().__init__(req)
         self.payload = {
             'instId': self.symbol,

@@ -10,8 +10,8 @@ from votli.core.rest import rows
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli import models as m
     from votli.cex.spot.base import Spot
+    from votli.core import models as m
 
 
 class CashCancel(CancelAll):

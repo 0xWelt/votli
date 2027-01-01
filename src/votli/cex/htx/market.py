@@ -2,13 +2,14 @@
 
 import re
 
-from votli import models as m
 from votli.cex.expiry import calendar, expiry
 from votli.cex.htx.client import public
 from votli.cex.interest import observation
 from votli.cex.spot.models import precision
+from votli.core import models as m
 from votli.core.rest import decimal_string, one, row, rows, text
 from votli.core.values import Row, epoch_ms, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
 from votli.products.market.funding import entry
@@ -55,7 +56,7 @@ def delivery_terms(item: Row, symbol: str) -> int:
     return expiry(item.get('delivery_time'), symbol[-6:])
 
 
-def parse(item: Row, *, dated: bool = False) -> m.Instrument:
+def parse(item: Row, *, dated: bool = False) -> dm.Instrument:
     symbol = (delivery_symbol if dated else normalize)(text(item.get('contract_code')))
     base = text(item.get('symbol'))
     if (
@@ -72,7 +73,7 @@ def parse(item: Row, *, dated: bool = False) -> m.Instrument:
         raise ValueError('Not an eligible HTX linear contract')
     minimum = positive(decimal_string(item.get('min_order_volume')))
     step = precision(item.get('volume_precision'))
-    return m.Instrument(
+    return dm.Instrument(
         venue='htx',
         symbol=symbol,
         product='usdt_futures' if dated else 'usdt_perpetual',
@@ -95,7 +96,7 @@ async def instruments(*, dated: bool = False) -> list[Row]:
     return rows((await public(CONTRACT, business_type='futures' if dated else 'swap')).get('data'))
 
 
-async def instrument(symbol: str, *, dated: bool = False) -> m.Instrument:
+async def instrument(symbol: str, *, dated: bool = False) -> dm.Instrument:
     if dated:
         delivery_symbol(symbol)
         raw = await public(CONTRACT, business_type='futures', contract_code=symbol)

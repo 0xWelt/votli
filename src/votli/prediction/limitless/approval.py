@@ -3,8 +3,8 @@
 import re
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.auth.eip712 import Address
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, row, text
 from votli.prediction.limitless import market, read

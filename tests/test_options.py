@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli import PRODUCTS, create_exchange
-from votli import models as m
 from votli.cex import options
 from votli.cex.gate.options import OptionOrders as GateOptions
 from votli.cex.orders import Orders
+from votli.products.derivatives import models as dm
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -591,7 +591,7 @@ def test_okx_books_and_python_parity(monkeypatch: pytest.MonkeyPatch) -> None:
             result = await exchange.market.get_instruments(base='BTC')
             assert result.final['count'] == 2
             item = await exchange.market.get_instrument(LINEAR)
-            assert isinstance(item, m.OptionInstrument)
+            assert isinstance(item, dm.OptionInstrument)
             assert item.premium_currency == item.strike_currency == 'USD'
             assert item.price_tick == 1
             assert item.option_type == 'call'

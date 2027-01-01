@@ -11,8 +11,8 @@ from votli.core.rest import row, rows
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.cex.orders import Leg
+    from votli.core import models as m
     from votli.core.values import Row
 
 

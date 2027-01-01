@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from typing import Literal
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import fields, one, recent_limit, row, rows, text
 from votli.core.values import Row, epoch_ms, positive
 from votli.dex.aster.client import public

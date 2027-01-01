@@ -4,7 +4,6 @@ import asyncio
 import re
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.auth.terminal import require_terminal
 from votli.cex.base import Derivative
 from votli.cex.binance import client as api
@@ -19,9 +18,12 @@ from votli.cex.binance.trigger import NativeTrigger
 from votli.cex.common import references
 from votli.cex.expiry import active
 from votli.cex.products import native_contract
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.values import number, positive
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
@@ -72,7 +74,7 @@ async def check_account() -> int:
     return 0
 
 
-async def query(args: m.ReadRequest, *, settle: str, product: str) -> int:
+async def query(args: dm.ReadRequest, *, settle: str, product: str) -> int:
     if isinstance(args, m.GetTicker):
         emit(
             venue='binance',
@@ -88,7 +90,7 @@ async def query(args: m.ReadRequest, *, settle: str, product: str) -> int:
     return 0
 
 
-def not_sent(args: m.WriteRequest, items: list[Row]) -> None:
+def not_sent(args: dm.WriteRequest, items: list[Row]) -> None:
     emit(
         venue='binance',
         action=args.action,
@@ -98,7 +100,7 @@ def not_sent(args: m.WriteRequest, items: list[Row]) -> None:
     )
 
 
-async def trade(args: m.WriteRequest, *, product: str = 'usdt_perpetual') -> int:
+async def trade(args: dm.WriteRequest, *, product: str = 'usdt_perpetual') -> int:
     items = intent.identified(args)
     if not args.submit:
         terms = (await market.check(args.symbol, args.action, items)) if args.check else {}
@@ -139,7 +141,7 @@ class Binance(Derivative):
     settings = NativeSettings
     cancellation = NativeCancel
     trigger = NativeTrigger
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         position_mode_scope='account',
         position_mode_reference=False,
         margin_mode_scope='symbol',
@@ -151,13 +153,13 @@ class Binance(Derivative):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
-                m.GetPositionMode,
-                m.SetPositionMode,
-                m.GetMarginMode,
-                m.SetMarginMode,
-                m.GetLeverage,
-                m.AdjustIsolatedMargin,
-                m.SetLeverage,
+                dm.GetPositionMode,
+                dm.SetPositionMode,
+                dm.GetMarginMode,
+                dm.SetMarginMode,
+                dm.GetLeverage,
+                dm.AdjustIsolatedMargin,
+                dm.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
@@ -171,22 +173,22 @@ class Binance(Derivative):
                 m.GetBalance,
                 m.GetPositions,
                 m.GetBills,
-                m.PlaceOrder,
-                m.PlaceTrailingStop,
-                m.PlaceTriggerOrder,
-                m.PlaceBatchOrders,
+                dm.PlaceOrder,
+                dm.PlaceTrailingStop,
+                dm.PlaceTriggerOrder,
+                dm.PlaceBatchOrders,
                 m.GetOrder,
                 m.GetOrderHistory,
-                m.GetAlgoOrderHistory,
+                dm.GetAlgoOrderHistory,
                 m.GetOpenOrders,
-                m.AmendBatchOrders,
-                m.AmendOrder,
-                m.CancelOrder,
+                dm.AmendBatchOrders,
+                dm.AmendOrder,
+                dm.CancelOrder,
                 m.CancelAllOrders,
-                m.PlaceAlgoOrder,
-                m.GetAlgoOrder,
-                m.GetOpenAlgoOrders,
-                m.CancelAlgoOrder,
+                dm.PlaceAlgoOrder,
+                dm.GetAlgoOrder,
+                dm.GetOpenAlgoOrders,
+                dm.CancelAlgoOrder,
                 m.GetFills,
                 m.GetFillHistory,
             }
@@ -236,30 +238,30 @@ class Binance(Derivative):
     _permissions = staticmethod(check_account)
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         return await query(args, settle=cls.settlement, product=cls.product)
 
     @classmethod
-    async def _write(cls, args: m.WriteRequest) -> int:
-        if isinstance(args, m.PlaceAlgoOrder) and args.has_limits:
+    async def _write(cls, args: dm.WriteRequest) -> int:
+        if isinstance(args, dm.PlaceAlgoOrder) and args.has_limits:
             return await NativeTrigger.protection(args).run(cls)
         return await trade(args, product=cls.product)
 
     @classmethod
-    async def _instrument(cls, symbol: str) -> m.Instrument:
+    async def _instrument(cls, symbol: str) -> dm.Instrument:
         return cls._spec(symbol, await market.product(symbol))
 
     _instruments = staticmethod(market.instruments)
 
     @classmethod
-    def _parse_instrument(cls, data: Row) -> m.Instrument:
+    def _parse_instrument(cls, data: Row) -> dm.Instrument:
         symbol = cls.normalize_symbol(str(data.get('symbol')))
         return cls._spec(symbol, market.validate_product(symbol, data))
 
     @classmethod
-    def _spec(cls, symbol: str, data: Row) -> m.Instrument:
+    def _spec(cls, symbol: str, data: Row) -> dm.Instrument:
         t = market.rules(data, 'close')
-        return m.Instrument(
+        return dm.Instrument(
             venue=cls.name,
             product=cls.product,
             quote=str(data['quoteAsset']),
@@ -285,16 +287,16 @@ LINEAR_MANAGEMENT = (
     m.GetBills,
     m.GetFillHistory,
     m.GetOrderHistory,
-    m.GetAlgoOrderHistory,
-    m.AmendOrder,
-    m.AmendBatchOrders,
-    m.PlaceBatchOrders,
+    dm.GetAlgoOrderHistory,
+    dm.AmendOrder,
+    dm.AmendBatchOrders,
+    dm.PlaceBatchOrders,
     m.CancelAllOrders,
-    m.PlaceAlgoOrder,
-    m.GetAlgoOrder,
-    m.CancelAlgoOrder,
-    m.PlaceTriggerOrder,
-    m.PlaceTrailingStop,
+    dm.PlaceAlgoOrder,
+    dm.GetAlgoOrder,
+    dm.CancelAlgoOrder,
+    dm.PlaceTriggerOrder,
+    dm.PlaceTrailingStop,
 )
 
 

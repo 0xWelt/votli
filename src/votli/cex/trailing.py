@@ -2,16 +2,16 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.trigger import Conditional
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
     from decimal import Decimal
 
 
-class Trailing(Conditional[m.PlaceTrailingStop]):
+class Trailing(Conditional[dm.PlaceTrailingStop]):
     def preview(self, venue: str) -> Row:
         req = self.req
         return {

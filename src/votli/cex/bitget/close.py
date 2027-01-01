@@ -12,11 +12,11 @@ from votli.core.values import number
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.products.derivatives import models as dm
 
 
 class NativeClose(Close):
-    def __init__(self, req: m.ClosePosition):
+    def __init__(self, req: dm.ClosePosition):
         super().__init__(req)
         self.client_id = None
         self.mode = 'one_way_mode' if req.one_way else 'hedge_mode'

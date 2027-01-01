@@ -3,12 +3,12 @@
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.coinbase import market
 from votli.cex.coinbase.client import PATH, Client
 from votli.cex.fees import rates, schedule
 from votli.cex.spot import models as s
 from votli.cex.spot import records
+from votli.core import models as m
 from votli.core.rest import fields, identifier, one, row, rows, text
 from votli.core.values import Row, number
 

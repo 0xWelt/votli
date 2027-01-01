@@ -5,9 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 from votli import PRODUCTS
-from votli import models as m
 from votli.cex.orders import Orders
 from votli.core.transport import Response
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 from tests import test_bybit as by
 from tests import test_triggers as tr
@@ -292,8 +293,8 @@ def test_trailing_unit_rules_follow_capabilities() -> None:
         for adapter in venues.values():
             caps = adapter.capabilities
             if (
-                not isinstance(caps, m.DerivativeCapabilities)
-                or not caps.supports(m.PlaceTrailingStop)
+                not isinstance(caps, DerivativeCapabilities)
+                or not caps.supports(dm.PlaceTrailingStop)
                 or caps.trailing_scope != 'quantity'
             ):
                 continue
@@ -308,7 +309,7 @@ def test_trailing_unit_rules_follow_capabilities() -> None:
             }
             if caps.trailing_price_matches:
                 args['price_match'] = caps.trailing_price_matches[0]
-            request = m.PlaceTrailingStop.model_validate(args)
+            request = dm.PlaceTrailingStop.model_validate(args)
             caps.check(request.model_copy(update={'unit': caps.native_unit.value}))
             wrong = 'contract' if caps.native_unit.value == 'base' else 'base'
             with pytest.raises(ValueError, match='单位'):
