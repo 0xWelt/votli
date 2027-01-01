@@ -5,6 +5,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
+Query [USDⓈ-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account) and [COIN-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/account) brackets by symbol. COIN-M v2 uses base quantities. Keep the reported multiplier separate from the boundaries.
+
 ## Cash spot
 
 Use `--venue binance --product spot` for the spot REST API. Verify `quoteOrderQtyMarketAllowed` before proposing a quote-sized market order. Reconcile using spot order IDs. [Trading](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) · [Filters](https://developers.binance.com/docs/binance-spot-api-docs/filters)

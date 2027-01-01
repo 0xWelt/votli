@@ -94,6 +94,8 @@ CONFIG = Endpoint(ACCOUNT, 'futures_account_configuration', '/fapi/v1/accountCon
 FEES = Endpoint(ACCOUNT, 'fees', '/fapi/v1/commissionRate')
 SPOT_FEES = Endpoint(ACCOUNT, 'spot_fees', '/api/v3/account/commission')
 BALANCE = Endpoint(ACCOUNT, 'futures_account_balance_v3', '/fapi/v3/balance')
+BRACKETS = Endpoint(ACCOUNT, 'leverage_brackets', '/fapi/v1/leverageBracket')
+CM_BRACKETS = Endpoint(ACCOUNT, 'cm_leverage_brackets', '/dapi/v2/leverageBracket')
 SYMBOL = Endpoint(ACCOUNT, 'symbol_configuration', '/fapi/v1/symbolConfig')
 INCOME = Endpoint(ACCOUNT, 'get_income_history', '/fapi/v1/income')
 POSITIONS = Endpoint(TRADE, 'position_information_v3', '/fapi/v3/positionRisk')
@@ -320,6 +322,8 @@ READS = (
     SPOT_FEES,
     BALANCE,
     SYMBOL,
+    BRACKETS,
+    CM_BRACKETS,
     INCOME,
     POSITIONS,
     PENDING,
@@ -467,7 +471,9 @@ async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params:
             response.content,
             object_pairs_hook=unique,
             parse_constant=invalid_constant,
-            parse_float=str if endpoint == ADJUST_MARGIN or root == OPTIONS else float,
+            parse_float=str
+            if endpoint in (ADJUST_MARGIN, BRACKETS, CM_BRACKETS) or root == OPTIONS
+            else float,
         )
         if auth:
             body = json.dumps(data, ensure_ascii=False)

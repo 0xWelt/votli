@@ -40,6 +40,7 @@ COMMANDS = {
     'place_trigger_order': '预览独立的价格触发开仓或平仓，明确触发方向及成交方式',
     'get_position_mode': '查询当前持仓模式及原生作用范围',
     'set_position_mode': '预览切换持仓模式，显式指定影响范围',
+    'get_leverage_brackets': '查询指定合约的账户杠杆阶梯，保留金额或基础资产单位',
     'get_margin_mode': '查询保证金模式与实际作用范围',
     'set_margin_mode': '设置原生保证金模式，账户范围须显式指定',
     'get_leverage': '查询合约的原生杠杆设置',

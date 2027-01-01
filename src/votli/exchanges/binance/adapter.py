@@ -12,6 +12,7 @@ from votli.core.values import number, positive
 from votli.exchanges.binance import client as api
 from votli.exchanges.binance import intent, market, preflight, read, receipt
 from votli.exchanges.binance.amend import NativeAmend
+from votli.exchanges.binance.brackets import brackets
 from votli.exchanges.binance.cancel import NativeCancel
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import client_id
@@ -177,6 +178,7 @@ class Binance(Derivative):
                 m.GetIndexPrice,
                 m.GetPermissions,
                 m.GetFeeRates,
+                dm.GetLeverageBrackets,
                 m.GetBalance,
                 m.GetPositions,
                 m.GetBills,
@@ -233,6 +235,7 @@ class Binance(Derivative):
     amend_batch = NativeAmend
     trailing = NativeTrailing
     _fees = staticmethod(fees)
+    _brackets = staticmethod(brackets)
     _interest = staticmethod(market.interest)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
@@ -300,6 +303,7 @@ class Binance(Derivative):
 
 
 LINEAR_MANAGEMENT = (
+    dm.GetLeverageBrackets,
     m.GetBills,
     m.GetFillHistory,
     m.GetOrderHistory,

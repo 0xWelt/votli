@@ -62,6 +62,7 @@ class Account(Module):
     get_leverage = Operation(dm.GetLeverage)
     set_leverage = Operation(dm.SetLeverage)
     get_max_order_size = Operation(dm.GetMaxOrderSize)
+    get_leverage_brackets = Operation(dm.GetLeverageBrackets)
     get_fee_rates = Operation(m.GetFeeRates)
     get_permissions = Operation(m.GetPermissions)
     get_balance = Operation(m.GetBalance)
@@ -137,6 +138,10 @@ class Derivative(Exchange, BookReads):
 
     @staticmethod
     async def _funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+        raise NotImplementedError
+
+    @staticmethod
+    async def _brackets(spec: dm.Instrument) -> Row:
         raise NotImplementedError
 
     @staticmethod
@@ -259,9 +264,13 @@ class Derivative(Exchange, BookReads):
         )
         return reference_price(request, price, timestamp)
 
-    async def _account_read(self, request: m.GetFeeRates | dm.GetMaxOrderSize) -> Row:
+    async def _account_read(
+        self, request: m.GetFeeRates | dm.GetMaxOrderSize | dm.GetLeverageBrackets
+    ) -> Row:
         require_terminal()
         spec = await self._instrument(request.symbol)
+        if isinstance(request, dm.GetLeverageBrackets):
+            return await self._brackets(spec)
         if isinstance(request, m.GetFeeRates):
             return await self._fees(request.symbol, spot=False)
         if request.price is not None and positive(request.price) % spec.price_tick:
@@ -311,7 +320,7 @@ class Derivative(Exchange, BookReads):
         elif isinstance(request, dm.MarketRead):
             emit(**await self._market_read(request))
             code = 0
-        elif isinstance(request, (m.GetFeeRates, dm.GetMaxOrderSize)):
+        elif isinstance(request, (m.GetFeeRates, dm.GetMaxOrderSize, dm.GetLeverageBrackets)):
             emit(**await self._account_read(request))
             code = 0
         elif isinstance(request, m.GetPermissions):
@@ -367,7 +376,14 @@ class Derivative(Exchange, BookReads):
         if self.product != 'usdt_perpetual':
             event['product'] = self.product
         if not isinstance(
-            request, (m.GetPermissions, m.GetFeeRates, dm.SettingRequest, m.CancelAllOrders)
+            request,
+            (
+                m.GetPermissions,
+                m.GetFeeRates,
+                dm.GetLeverageBrackets,
+                dm.SettingRequest,
+                m.CancelAllOrders,
+            ),
         ):
             event['quantityUnit'] = self.capabilities.native_unit.value
         if 'action' in event:
