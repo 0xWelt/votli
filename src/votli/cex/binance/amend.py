@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, receipt
+from votli.cex.expiry import active
 from votli.cex.orders import Ack, Orders
 
 
@@ -23,6 +24,8 @@ class NativeAmend(Orders[m.AmendBatchOrders]):
     async def check(self) -> Row:
         self.changes = [intent.amendment(change) for change in self.req.changes()]
         self.terms = await market.check(self.symbol, 'amend', self.changes)
+        if self.product == 'usdt_futures':
+            self.expires_at = active(self.terms.get('deliveryDate'))
         return self.terms
 
     async def prepare(self) -> None:

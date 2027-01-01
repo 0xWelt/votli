@@ -72,3 +72,5 @@ Use [COIN-M trade history](https://developers.binance.com/en/docs/catalog/core-t
 The [COIN-M batch endpoints](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/trade) accept up to five creates or changes and ten cancellation IDs. Resolve missing amendment values from the same live order and transmit both price and quantity. Recheck the order snapshot before submission.
 
 Route inverse stops through [COIN-M Algo](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/trade). Validate trigger basis, quantity in contracts and one-way reduction. Query a live strategy and verify its reference against pending orders before canceling.
+
+For USD-M delivery, keep the dated symbol on [FAPI order requests](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade), including the underlying order after a trigger. Verify the current or next quarter and its trading deadline. Settlement is independent of the fee asset.
