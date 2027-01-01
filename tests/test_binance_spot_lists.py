@@ -1,11 +1,14 @@
 """Binance native spot lists, including deferred sizes and ambiguous results."""
 
+import asyncio
 import json
+import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 
+from votli import create_exchange
 from votli.exchanges.binance import spot_lists
 
 from tests.fixtures import spot as fx
@@ -101,6 +104,7 @@ def test_list_placement(
     assert result['protectionVerified'] is False
     assert result['events'][0]['exitSize'] == ('net_received' if buy else 'same_base_quantity')
     assert result['events'][0]['orderList'] == method.upper()
+    assert result['events'][0]['groupLookup'].endswith('--algo-client-id list1')
     assert len(result['groupOrderIds']) == (3 if both else 2)
     assert result['lookup'].endswith('--order-id 123')
     assert [call[0] for call in api.calls] == ['GET', 'POST']
@@ -267,3 +271,86 @@ def test_oco_rules(api: Wire) -> None:
     assert run(cmd) == 3
     assert run(cmd) == 1
     assert all(c[0] == 'GET' for c in api.calls)
+
+
+LIST = response() | {'transactionTime': 1777777777777}
+SELECTOR = ' --symbol ' + fx.SYMBOLS[V] + ' --algo-type order_list'
+TRADE = '--venue binance --product spot trade '
+DETAIL = TRADE + 'get-algo-order' + SELECTOR
+
+
+@pytest.mark.parametrize(
+    ('flag', 'param', 'value'),
+    [('algo-id', 'orderListId', '0'), ('algo-client-id', 'origClientOrderId', 'list1')],
+)
+def test_list_detail(
+    api: Wire, capsys: pytest.CaptureFixture[str], flag: str, param: str, value: str
+) -> None:
+    api.login()
+    api.reply(LIST)
+    assert run(DETAIL + f' --{flag} {value}', '') == 0
+    data = json.loads(capsys.readouterr().out)['data'][0]
+    assert api.calls[0][0] == 'GET'
+    assert api.calls[0][1].split('?')[0].endswith('/api/v3/orderList')
+    assert api.params()[param] == [value]
+    assert set(api.params()) == {'timestamp', 'signature', param}
+    assert data['algoId'] == '0'
+    assert data['algoClOrdId'] == 'list1'
+    assert data['state'] == 'live'
+    assert len(data['orders']) == 3
+    assert {'ordId': '123', 'clOrdId': CLIENT} in data['orders']
+    assert 'orderReports' not in data
+
+
+def test_closed_list(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    api.login()
+    api.reply(LIST | {'listStatusType': 'ALL_DONE', 'listOrderStatus': 'ALL_DONE'})
+
+    async def check() -> None:
+        async with create_exchange(V, product='spot') as session:
+            res = await session.trade.get_algo_order(
+                symbol=fx.SYMBOLS[V], algo_type='order_list', algo_id='0'
+            )
+            assert res.final['algoType'] == 'order_list'
+            assert res.code == 0
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'orderListId': True},
+        {'orderListId': 1},
+        {'symbol': 'OTHER'},
+        {'transactionTime': 0},
+        {'listStatusType': 'ALL_DONE'},
+        {'contingencyType': 'OCO'},
+        {'orders': [{'symbol': fx.SYMBOLS[V], 'orderId': 12, 'clientOrderId': 'abc'}] * 2},
+        {'orders': [{'symbol': 'OTHER', 'orderId': 12, 'clientOrderId': 'abc'}] * 2},
+    ],
+)
+def test_bad_list(api: Wire, change: Row) -> None:
+    api.login()
+    api.reply(LIST | change)
+    assert run(DETAIL + ' --algo-id 0', '') == 1
+    assert len(api.calls) == 1
+
+
+def test_list_client_reference(api: Wire) -> None:
+    api.login()
+    api.reply(LIST)
+    assert run(DETAIL + ' --algo-client-id other', '') == 1
+
+
+@pytest.mark.parametrize(
+    'ref',
+    ['', ' --algo-id 01', ' --algo-id 9223372036854775808', ' --algo-id 0 --algo-client-id list1'],
+)
+def test_bad_list_selector(api: Wire, ref: str) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run(DETAIL + ref, '')
+    assert exc.value.code == 2
+    assert not api.calls

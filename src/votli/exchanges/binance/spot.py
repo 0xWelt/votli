@@ -1,5 +1,6 @@
 """Binance Spot REST, isolated from USD-M endpoints and symbol rules."""
 
+from shlex import quote
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl
 
@@ -43,6 +44,9 @@ class BinanceSpot(Spot):
     capabilities = supported(
         exits=('market', 'limit'),
         oco=True,
+        algo_types=('order_list',),
+        algo_operations=(s.GetAlgoOrder,),
+        algo_client=True,
         attached='market-or-limit',
         recent_trades_limit=1000,
         book_limit=5000,
@@ -56,6 +60,7 @@ class BinanceSpot(Spot):
         sell=('base', 'quote'),
     )
     validate_client = staticmethod(client_id)
+    validate_algo_id = staticmethod(spot_lists.list_id)
     auth: BinanceAuth
 
     def authorize(self) -> None:
@@ -173,6 +178,17 @@ class BinanceSpot(Spot):
             )[: req.limit]
         return [normalize(i, req.symbol) for i in items]
 
+    async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
+        if isinstance(req, s.GetAlgoOrder):
+            ref = (
+                {'order_list_id': req.algo_id}
+                if req.algo_id is not None
+                else {'orig_client_order_id': req.algo_client_id}
+            )
+            raw = await api.get(api.SPOT_ORDER_LIST, self.auth, **ref)
+            return [spot_lists.record(api.row(raw, req.symbol))]
+        return await super().algo_orders(req)
+
     async def order_history(self, symbol: str) -> Row:
         archive = records.OrderHistory(symbol, api.SPOT_HISTORY.path, 'time')
 
@@ -232,6 +248,16 @@ class BinanceSpot(Spot):
                 exitSize='net_received' if req.side == 'buy' else 'same_base_quantity',
                 warning='Exits wait for a full fill. Recheck funds, fees, filters and activation.',
             )
+
+    def prepare_order(self, req: s.PlaceOrder | s.PlaceAlgoOrder, client: str, plan: Row) -> Row:
+        payload = super().prepare_order(req, client, plan)
+        if 'list_client_order_id' in payload:
+            group = client_id(text(payload['list_client_order_id']))
+            plan['groupLookup'] = (
+                'vt --venue binance --product spot trade get-algo-order --algo-type order_list '
+                f'--symbol {quote(req.symbol)} --algo-client-id {quote(group)}'
+            )
+        return payload
 
     algo_payload = staticmethod(spot_lists.independent)
 
