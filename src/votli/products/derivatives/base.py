@@ -2,7 +2,7 @@
 
 from abc import abstractmethod
 from decimal import localcontext
-from typing import TYPE_CHECKING, ClassVar, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol, cast
 
 from votli.auth.terminal import require_terminal
 from votli.core import models as m
@@ -10,6 +10,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.exchange import Exchange, Module, Operation, Registry
 from votli.core.values import Row, positive
+from votli.products.derivatives import account as accounts
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
 from votli.products.history import export_history
@@ -28,7 +29,10 @@ if TYPE_CHECKING:
     from votli.products.derivatives.trigger import Trigger
 
 
-OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
+OPERATIONS: Registry = {
+    'market': {'get_instrument': m.GetInstrument},
+    'account': dict(accounts.OPERATIONS['account']),
+}
 
 
 class Market(Module['Derivative']):
@@ -53,22 +57,8 @@ class Market(Module['Derivative']):
     get_ticker = Operation(m.GetTicker)
 
 
-class Account(Module):
+class Account(accounts.Account):
     _registry = OPERATIONS
-    adjust_isolated_margin = Operation(dm.AdjustIsolatedMargin)
-    get_position_mode = Operation(dm.GetPositionMode)
-    set_position_mode = Operation(dm.SetPositionMode)
-    get_margin_mode = Operation(dm.GetMarginMode)
-    set_margin_mode = Operation(dm.SetMarginMode)
-    get_leverage = Operation(dm.GetLeverage)
-    set_leverage = Operation(dm.SetLeverage)
-    get_max_order_size = Operation(dm.GetMaxOrderSize)
-    get_leverage_brackets = Operation(dm.GetLeverageBrackets)
-    get_fee_rates = Operation(m.GetFeeRates)
-    get_permissions = Operation(m.GetPermissions)
-    get_balance = Operation(m.GetBalance)
-    get_positions = Operation(m.GetPositions)
-    get_position_history = Operation(dm.GetPositionHistory)
     get_bills = Operation(m.GetBills)
 
 
@@ -102,11 +92,11 @@ class NativeBatch(Protocol):
     async def run(self) -> int: ...
 
 
-class Derivative(Exchange, BookReads):
+class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookReads):
     product = 'usdt_perpetual'
     operations = OPERATIONS
     market_type: ClassVar[type[Market]] = Market
-    account_type: ClassVar[type[Account]] = Account
+    account_type: ClassVar[type[accounts.Account]] = Account
     trade_type: ClassVar[type[Trade]] = Trade
     capabilities: DerivativeCapabilities
     algo_batch: ClassVar[Callable[[dm.PlaceBatchAlgoOrders], NativeBatch]]
@@ -121,8 +111,12 @@ class Derivative(Exchange, BookReads):
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
         self.market = self.market_type(self)
-        self.account = self.account_type(self)
+        self._account = cast('AccountT', self.account_type(self))
         self.trade = self.trade_type(self)
+
+    @property
+    def account(self) -> AccountT:
+        return self._account
 
     @staticmethod
     @abstractmethod

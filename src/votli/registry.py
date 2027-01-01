@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from votli.exchanges.aster.adapter import Aster
     from votli.exchanges.dydx.adapter import Dydx
     from votli.exchanges.forecastex.adapter import ForecastEx
+    from votli.exchanges.gate.options import GateOptions
     from votli.exchanges.hyperliquid.adapter import Hyperliquid
     from votli.exchanges.hyperliquid.prediction import HyperliquidOutcomes
     from votli.exchanges.kalshi.adapter import Kalshi
@@ -21,7 +22,8 @@ if TYPE_CHECKING:
     from votli.exchanges.opinion.adapter import Opinion
     from votli.exchanges.polymarket.adapter import Polymarket
     from votli.exchanges.uniswap.adapter import Uniswap
-    from votli.products.derivatives.base import Derivative
+    from votli.products.derivatives.base import Account, Derivative
+    from votli.products.derivatives.options import Options
     from votli.products.spot.base import Spot
 
 
@@ -194,6 +196,16 @@ def create_exchange(name: CashVenue, *, product: Literal['spot']) -> Spot: ...
 
 
 @overload
+def create_exchange(name: Literal['gate'], *, product: Literal['option']) -> GateOptions: ...
+
+
+@overload
+def create_exchange(
+    name: Literal['okx', 'bybit', 'binance'], *, product: Literal['option']
+) -> Options: ...
+
+
+@overload
 def create_exchange(
     name: DerivativeVenue,
     *,
@@ -203,9 +215,8 @@ def create_exchange(
         'coin_perpetual',
         'coin_futures',
         'usdt_futures',
-        'option',
     ] = 'usdt_perpetual',
-) -> Derivative: ...
+) -> Derivative[Account]: ...
 
 
 @overload

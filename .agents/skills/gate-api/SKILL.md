@@ -5,6 +5,8 @@ description: Use for Gate v4 cash spot and perpetual orders, market rules, autho
 
 # Gate
 
+The [option account book](https://www.gate.com/docs/developers/apiv4/en/options/) has no contract filter or guaranteed unique ID. Preserve repeated entries, fractional seconds and structured contract references. Omit free-form remarks. Distinguish POINT from USDT. Offset pages can shift during account activity.
+
 ## Cash spot
 
 Use `--venue gate --product spot` for regular pairs like `BTC_USDT` in the spot account. Market buys take quote, market sells take base. Verify order IDs and account type separately for fills. [Spot v4](https://www.gate.com/docs/developers/apiv4/en/spot/)

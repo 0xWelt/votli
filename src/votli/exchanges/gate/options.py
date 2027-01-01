@@ -6,15 +6,17 @@ from decimal import Decimal
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
+from votli.core.exchange import Operation, Registry
 from votli.core.rest import Call, decimal_string, fields, one, recent_limit, row, rows, text
 from votli.core.values import Row, number, positive
-from votli.exchanges.gate import dated_history, read, trade
+from votli.exchanges.gate import dated_history, option_bills, read, trade
 from votli.exchanges.gate.cancel import NativeCancel
 from votli.exchanges.gate.client import NETWORK, ORIGIN, OptionClient, client_id, get
 from votli.exchanges.gate.client import OPTIONS as PREFIX
 from votli.exchanges.gate.close import NativeClose
 from votli.products.derivatives import models as dm
 from votli.products.derivatives import options
+from votli.products.derivatives.account import Account as DerivativeAccount
 from votli.products.derivatives.positions import net_size
 from votli.products.fees import rate
 from votli.products.market.book import snapshot
@@ -405,7 +407,28 @@ class OptionCancel(NativeCancel):
         super().__init__(req, OptionClient())
 
 
-class GateOptions(options.Options):
+OPERATIONS: Registry = {group: dict(actions) for group, actions in options.OPERATIONS.items()}
+
+
+class Account(DerivativeAccount):
+    _registry = OPERATIONS
+    get_greeks = Operation(options.GetGreeks)
+    get_bills = Operation(option_bills.GetBills)
+
+
+class Market(options.Market):
+    _registry = OPERATIONS
+
+
+class Trade(options.Trade):
+    _registry = OPERATIONS
+
+
+class GateOptions(options.Options[Account]):
+    operations = OPERATIONS
+    market_type = Market
+    account_type = Account
+    trade_type = Trade
     candle_grid = Grid()
     name = 'gate'
     network_scope = NETWORK
@@ -416,6 +439,7 @@ class GateOptions(options.Options):
         client_lookup=False,
         extra=(
             m.GetPermissions,
+            option_bills.GetBills,
             m.GetOrderHistory,
             m.GetFillHistory,
             dm.AmendOrder,
@@ -463,6 +487,17 @@ class GateOptions(options.Options):
             **flags,
         )
         return 0
+
+    async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, option_bills.GetBills):
+            emit(**await option_bills.fetch(request))
+            return 0
+        return await super()._dispatch(request)
+
+    def _event(self, request: m.Request, event: Row) -> Row:
+        if isinstance(request, option_bills.GetBills):
+            return option_bills.report(request, event)
+        return super()._event(request, event)
 
     @staticmethod
     async def _read(args: dm.ReadRequest) -> int:

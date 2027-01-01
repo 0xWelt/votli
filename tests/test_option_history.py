@@ -393,5 +393,8 @@ def test_gate_option_pages(gate: Wire, capsys: pytest.CaptureFixture[str]) -> No
     assert json.loads(capsys.readouterr().out)['count'] == 2
     assert gate.params(1)['offset'] == ['2']
     assert not gate.queue
-    assert run(o.prefix('gate') + 'account get-bills --symbol ' + o.GA, '') == 3
+    # Gate now supports the account book, but a symbol is never a valid filter.
+    with pytest.raises(SystemExit) as exc:
+        run(o.prefix('gate') + 'account get-bills --symbol ' + o.GA, '')
+    assert exc.value.code == 2
     assert len(gate.calls) == 3
