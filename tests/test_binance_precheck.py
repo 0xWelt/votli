@@ -184,3 +184,16 @@ def test_match_test(api: Wire, matched: bool) -> None:
     assert run(LIMIT.replace('--price 95000', '--price-match queue'), TEST) == (0 if matched else 1)
     assert api.params()['priceMatch'] == ['QUEUE']
     assert 'price' not in api.params()
+
+
+@pytest.mark.parametrize('mode', ['EXPIRE_BOTH', 'EXPIRE_TAKER'])
+def test_stp_precheck(api: Wire, mode: str) -> None:
+    import time
+
+    end = (int(time.time()) + 1200) * 1000
+    info = {'symbols': [bn.product(timeInForce=['GTD'])]}
+    reply = bn.ORDER | {'timeInForce': 'GTD', 'goodTillDate': end, 'selfTradePreventionMode': mode}
+    api.reply(info, CONFIG, bn.MARGIN, info, reply)
+    cmd = LIMIT + f' --time-in-force gtd --good-till-date {end} --self-trade-prevention expire_both'
+    assert run(cmd, TEST) == (0 if mode == 'EXPIRE_BOTH' else 1)
+    assert api.params()['selfTradePreventionMode'] == ['EXPIRE_BOTH']

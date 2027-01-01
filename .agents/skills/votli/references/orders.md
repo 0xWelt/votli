@@ -32,6 +32,8 @@ When `orderClientInput` is true, pass a fresh `--client-id` to name a single par
 
 Check how the selected route combines `--time-in-force` and `--post-only`. Use only supported combinations. GTC stays open until filled or cancelled. IOC cancels any unfilled remainder. FOK requires a full fill or expires. A crossing post-only order can be cancelled or rejected.
 
+For self-trade prevention check `orderStpModes` or `batchStpModes` and any `stpTimeInForce` restrictions. Confirm which side can expire, including existing resting orders. Use `--self-trade-prevention` for an explicit choice. Recheck the mode after amendments.
+
 If `limitPriceMatches` is present, a single limit can use `--price-match` instead of `--price`. Confirm the side and depth. The exchange selects the price at acceptance. A checked book level is only a reference.
 
 For `--time-in-force gtd`, pass `--good-till-date` as a whole-second Unix time in milliseconds when offered. Confirm the time and zone before signing. Reconcile the actual cancellation and any fills.
@@ -48,7 +50,7 @@ vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --
 
 ## Batch entries
 
-- `trade place-batch-orders` takes repeated `--order` rows. Check help for each native row layout and keep client IDs distinct. Use `PRICE QUANTITY` for ordinary limit rows unless the command specifies more fields. Confirm `batchAccount` eligibility and `batchTimeInForce`. Supply `--leverage` for all rows when `entryLeverageRequired` is true. If `batchStpModes` lists choices, ask for the self-trade policy and supply `--self-trade-prevention`. Check `batchLimit` and `batchProtection` before using `--order PRICE QUANTITY TP SL`. A null limit means the maximum is unknown. Use base units for spot limit batches. With spot attachments use `PRICE QUANTITY TP SL [TP_LIMIT SL_LIMIT]` and `-` for an unused leg. Respect `attachedLimitRequired` on each row. Verify each requested exit after the parent fills. Never split a batch to bypass a limit. Match every result by its client or exchange order ID, including after a partial response.
+- `trade place-batch-orders` takes repeated `--order` rows. Check help for each native row layout and keep client IDs distinct. Use `PRICE QUANTITY` for ordinary limit rows unless the command specifies more fields. Confirm `batchAccount` eligibility and `batchTimeInForce`. Supply `--leverage` for all rows when `entryLeverageRequired` is true. If `batchStpRequired` is true, obtain an explicit policy for the entire batch. Check `batchLimit` and `batchProtection` before using `--order PRICE QUANTITY TP SL`. A null limit means the maximum is unknown. Use base units for spot limit batches. With spot attachments use `PRICE QUANTITY TP SL [TP_LIMIT SL_LIMIT]` and `-` for an unused leg. Respect `attachedLimitRequired` on each row. Verify each requested exit after the parent fills. Never split a batch to bypass a limit. Match every result by its client or exchange order ID, including after a partial response.
 - `trade place-ladder` calculates equally spaced price levels locally and sends one native entry batch. Supply `--lot` for offline sizing. Verify the quantities and total across levels.
 
 For external signing, each private snapshot and mutation can require its own signature. Keep the exact product, address and signer across the sequence. Reserve any explicit write nonce for the mutation.

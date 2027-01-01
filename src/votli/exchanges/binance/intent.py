@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from votli.core import models as m
 
 
+STP_MODES: tuple[dm.SelfTradePrevention, ...] = ('expire_maker', 'expire_taker', 'expire_both')
 UNPROTECTED = 'Binance 没有等价的开仓附带止盈止损，未发送订单'
 CAUTION = {
     'open': '无附带止盈止损，成交后无本单保护。',
@@ -56,7 +57,9 @@ def ordinary(
         if isinstance(args, dm.PlaceOrder) and args.good_till_date is not None:
             check_deadline(args.good_till_date)
             item['goodTillDate'] = args.good_till_date
-        if item['timeInForce'] in ('GTC', 'IOC'):
+        if args.self_trade_prevention is not None:
+            item['selfTradePreventionMode'] = args.self_trade_prevention.upper()
+        elif item['timeInForce'] in ('GTC', 'IOC'):
             item['selfTradePreventionMode'] = 'EXPIRE_TAKER'
     return item
 
@@ -135,6 +138,10 @@ def identified(args: dm.WriteRequest) -> list[Row]:
 
 def preview(args: dm.WriteRequest, items: list[Row], terms: Row) -> Row:
     warning = CAUTION[args.action] + '受理不代表成交或变更生效，市价可能滑点。'
+    if isinstance(args, dm.AmendOrder):
+        warning += '修改会重置自成交保护。'
+    if items[0].get('selfTradePreventionMode') in ('EXPIRE_MAKER', 'EXPIRE_BOTH'):
+        warning += '自成交保护可能使同交易组已有挂单的未成交部分失效。'
     if 'priceMatch' in items[0]:
         warning += '交易所按接单时的盘口定价，预览档位价格仅供参考。'
     if not terms:

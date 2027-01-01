@@ -810,3 +810,77 @@ def test_depth_respects_percent_price(
     )
     exchange.respond({'symbols': [contract]}, depth(), quote(markPrice='100000'))
     submit(exchange, capsys, MATCH, 1, sent=False)
+
+
+@pytest.mark.parametrize(
+    ('stp', 'state', 'filled'),
+    [
+        ('expire_both', 'EXPIRED_IN_MATCH', '0.002'),
+        ('expire_maker', 'NEW', '0'),
+        ('expire_taker', 'EXPIRED_IN_MATCH', '0'),
+    ],
+)
+def test_stp(
+    exchange: Exchange, capsys: pytest.CaptureFixture[str], stp: str, state: str, filled: str
+) -> None:
+    exchange.respond(
+        INFO,
+        CONFIG,
+        MARGIN,
+        INFO,
+        ACK | {'selfTradePreventionMode': stp.upper(), 'status': state, 'executedQty': filled},
+    )
+    result = submit(exchange, capsys, LIMIT + ' --self-trade-prevention ' + stp)
+    assert exchange.calls[-1][2]['selfTradePreventionMode'] == stp.upper()
+    assert ('cancelPreview' in result) == (state == 'NEW')
+    if state != 'NEW':
+        assert result['state'] == 'expired_in_match'
+        assert result['accFillSz'] == filled
+
+
+def test_batch_stp(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -> None:
+    one = ACK | {
+        'clientOrderId': CLIENT_ID[:30] + '01',
+        'selfTradePreventionMode': 'EXPIRE_MAKER',
+        'timeInForce': 'IOC',
+        'status': 'EXPIRED',
+    }
+    exchange.respond(INFO, CONFIG, MARGIN, INFO, [one, {'code': -2019}])
+    submit(exchange, capsys, BATCH + ' --time-in-force ioc --self-trade-prevention expire_maker', 5)
+    encoded = json.loads(exchange.calls[-1][2]['batchOrders'])
+    assert [i['selfTradePreventionMode'] for i in encoded] == ['EXPIRE_MAKER'] * 2
+
+
+@pytest.mark.parametrize(
+    'cmd',
+    [LIMIT + ' --post-only', LIMIT + ' --time-in-force fok', CLOSE, BATCH + ' --time-in-force fok'],
+)
+def test_inactive_stp(exchange: Exchange, cmd: str) -> None:
+    assert run(BIN + cmd + ' --self-trade-prevention expire_taker') == 3
+    assert not exchange.calls
+
+
+def test_python_stp(exchange: Exchange) -> None:
+    async def invoke() -> None:
+        async with create_exchange('binance', product='usdc_perpetual') as ex:
+            result = await ex.trade.place_order(
+                symbol='BTCUSDC',
+                side='sell',
+                position_side='short',
+                margin_mode='cross',
+                unit='base',
+                quantity='1',
+                order_type='limit',
+                price='95000',
+                self_trade_prevention='expire_both',
+            )
+            order = result.final['order']
+            assert isinstance(order, dict)
+            assert order['selfTradePreventionMode'] == 'EXPIRE_BOTH'
+            assert '同交易组' in str(result.final['warning'])
+        async with create_exchange('binance', product='coin_perpetual') as inverse:
+            assert not inverse.capabilities.order_stp_modes
+            assert not inverse.capabilities.batch_stp_modes
+
+    asyncio.run(invoke())
+    assert not exchange.calls

@@ -5,6 +5,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
+[Self-trade prevention](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/faq/stp-faq) follows the incoming taker's mode across a trade group. Check GTC, IOC or GTD, account for expired quantities and recheck after edits reset the mode.
+
 [USDⓈ-M price matching](https://developers.binance.com/docs/derivatives/usds-margined-futures/common-definition) selects opposing or same-side depth. Send exactly one of `priceMatch` and `price` for limits.
 
 For [USDⓈ-M GTD](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade), use an explicit whole-second `goodTillDate` in milliseconds, strictly more than 600 seconds ahead. Check it again at dispatch. Confirm the actual terminal order state separately.

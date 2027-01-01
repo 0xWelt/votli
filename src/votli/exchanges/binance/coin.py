@@ -622,6 +622,7 @@ class CoinTrail(NativeTrailing):
         self.auth = await prepare_conditional(self.req, self.item)
 
 
+INVERSE_SOURCE = Binance.capabilities.model_copy(update={'batch_stp_modes': ()})
 INVERSE_MANAGEMENT = (
     dm.GetPositionMode,
     dm.GetLongShortRatio,
@@ -658,7 +659,7 @@ class BinanceInverse(Contract):
     _long_short = staticmethod(long_short)
     product = 'coin_perpetual'
     capabilities = native_contract(
-        Binance.capabilities,
+        INVERSE_SOURCE,
         candle_window_days=200,
         inverse=True,
         multi_cancel=True,
@@ -747,7 +748,7 @@ class BinanceCoinFutures(BinanceInverse):
     amend_batch = management
     product = 'coin_futures'
     capabilities = native_contract(
-        Binance.capabilities,
+        INVERSE_SOURCE,
         candle_window_days=200,
         inverse=True,
         funding=False,

@@ -94,6 +94,11 @@ class DerivativeCapabilities(OrderFeatures):
     amend_unfilled_only: bool = False
     algo_lookup_types: tuple[dm.AlgoType, ...] = ()
     algo_batch_limit: int = Field(default=0, ge=0)
+    order_stp_modes: tuple[dm.SelfTradePrevention, ...] = Field(
+        default=(), exclude_if=lambda v: not v
+    )
+    stp_time_in_force: tuple[m.TimeInForce, ...] = Field(default=(), exclude_if=lambda v: not v)
+    batch_stp_required: bool = Field(default=False, exclude_if=lambda v: not v)
     batch_stp_modes: tuple[dm.SelfTradePrevention, ...] = ()
     batch_account: Literal['market-maker'] | None = None
     close_position_method: (
@@ -125,6 +130,7 @@ class DerivativeCapabilities(OrderFeatures):
             (dm.GetAlgoOrder, 'algo_type'): bool(self.algo_lookup_types),
             (dm.CancelAlgoOrder, 'algo_type'): bool(self.algo_lookup_types),
             (m.GetBalance, 'asset'): self.balance_asset_required,
+            (dm.PlaceOrder, 'self_trade_prevention'): bool(self.order_stp_modes),
             (dm.PlaceBatchOrders, 'self_trade_prevention'): bool(self.batch_stp_modes),
             (dm.PlaceOrder, 'reduce_only'): self.reduce_only,
             (dm.PlaceOrder, 'price_match'): bool(self.limit_price_matches),
@@ -191,6 +197,7 @@ class DerivativeCapabilities(OrderFeatures):
             (dm.GetLongShortRatio, 'period'): self.long_short_periods,
             (dm.GetLongShortRatio, 'sample'): self.long_short_samples,
             (dm.PlaceBatchAlgoOrders, 'trigger_type'): self.position_trigger_types,
+            (dm.PlaceOrder, 'self_trade_prevention'): self.order_stp_modes,
             (dm.PlaceBatchOrders, 'self_trade_prevention'): self.batch_stp_modes,
             (dm.SetLeverage, 'margin_mode'): self.leverage_write_modes,
             (dm.SetLeverage, 'position_side'): self.leverage_sides(),
@@ -206,7 +213,11 @@ class DerivativeCapabilities(OrderFeatures):
         return (
             (model is dm.GetPositionTiers and name == 'margin_mode' and self.tier_margin_mode)
             or (name == 'order_price_type' and self.max_size_scope == name)
-            or (name == 'self_trade_prevention' and bool(self.batch_stp_modes))
+            or (
+                model is dm.PlaceBatchOrders
+                and name == 'self_trade_prevention'
+                and self.batch_stp_required
+            )
             or (
                 model is dm.PlaceBatchOrders
                 and name == 'leverage'
@@ -435,14 +446,29 @@ class DerivativeCapabilities(OrderFeatures):
             )
 
     def _check_policy(self, request: m.LimitPolicy) -> None:
+        if (
+            isinstance(request, (dm.PlaceOrder, dm.PlaceBatchOrders))
+            and request.self_trade_prevention is not None
+            and self.stp_time_in_force
+        ):
+            require_feature(
+                not request.post_only
+                and request.tif in self.stp_time_in_force
+                and (not isinstance(request, dm.PlaceOrder) or request.order_type == 'limit'),
+                'stp_time_in_force',
+            )
         if isinstance(request, dm.PlaceOrder):
+            if request.self_trade_prevention is not None:
+                require_feature(
+                    request.self_trade_prevention in self.order_stp_modes, 'order_stp_modes'
+                )
             self._check_order(request)
         elif isinstance(request, dm.PlaceBatchOrders):
             self._entry_leverage(request)
             require_feature(
                 self.batch_limit is None or len(request.order) <= self.batch_limit, 'batch_limit'
             )
-            if self.batch_stp_modes and request.self_trade_prevention is None:
+            if self.batch_stp_required and request.self_trade_prevention is None:
                 raise ValueError('Choose the native self-trade prevention mode')
             if request.self_trade_prevention is not None:
                 require_feature(
