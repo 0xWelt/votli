@@ -168,7 +168,8 @@ async def trades(req: m.GetRecentTrades) -> Row:
     return report(req, result)
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     # A limit without an explicit time range can return the oldest bars.
     end = time.time_ns() // 1_000_000_000
     span = INTERVALS[interval]

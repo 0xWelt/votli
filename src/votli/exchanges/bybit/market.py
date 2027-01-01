@@ -17,6 +17,7 @@ from votli.products.market.expiry import calendar, expiry
 from votli.products.market.funding import entry
 from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
+from votli.products.market.windows import inclusive
 
 
 def normalize(symbol: str, *, quote_currency: str = 'USDT', dated: bool = False) -> str:
@@ -152,7 +153,8 @@ INTERVALS = {
 }
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     result = await get(
         Call(
             '/v5/market/kline',
@@ -161,6 +163,7 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
                 'symbol': symbol,
                 'interval': INTERVALS[interval],
                 'limit': limit,
+                **inclusive(req, 'start', 'end'),
             },
         )
     )

@@ -131,7 +131,7 @@ class Derivative(Exchange, BookReads):
     async def _instrument(symbol: str) -> dm.Instrument: ...
 
     @staticmethod
-    async def _candles(symbol: str, interval: str, limit: int) -> list[Row]:
+    async def _candles(req: m.GetCandles) -> list[Row]:
         raise NotImplementedError
 
     @staticmethod
@@ -241,9 +241,10 @@ class Derivative(Exchange, BookReads):
             limit = request.limit if isinstance(request, m.GetFundingRateHistory) else None
             return report(request, await self._funding(request.symbol, limit))
         if isinstance(request, m.GetCandles):
-            return series(
-                request, await self._candles(request.symbol, request.interval, request.limit)
-            ) | {'quoteUnit': spec.quote, **({'baseUnit': spec.base} if spec.inverse else {})}
+            return series(request, await self._candles(request)) | {
+                'quoteUnit': spec.quote,
+                **({'baseUnit': spec.base} if spec.inverse else {}),
+            }
         price, timestamp = await self._reference(
             request.symbol, index=isinstance(request, m.GetIndexPrice)
         )

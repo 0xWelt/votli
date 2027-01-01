@@ -12,6 +12,7 @@ from votli.exchanges.bybit.read import ORDER_WARNING, next_cursor, order_rows
 from votli.exchanges.bybit.trade import batch_receipts, rejected
 from votli.products.market.candles import arrays
 from votli.products.market.catalog import CatalogExclusionError
+from votli.products.market.windows import inclusive
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import models as s
 from votli.products.spot import records
@@ -92,6 +93,7 @@ class BybitSpot(Spot):
         cancel_limit=10,
         recent_trades_limit=60,
         book_limit=1000,
+        candle_window=True,
         intervals=market.INTERVALS,
         limit=1000,
         buy=('base', 'quote'),
@@ -153,6 +155,7 @@ class BybitSpot(Spot):
                     'category': 'spot',
                     'interval': market.INTERVALS[req.interval],
                     'limit': req.limit,
+                    **inclusive(req, 'start', 'end'),
                 },
             )
         )

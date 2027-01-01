@@ -199,7 +199,8 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
     ]
 
 
-async def candles(symbol: str, interval: str, limit: int, *, spot: bool = False) -> list[Row]:
+async def candles(req: m.GetCandles, *, spot: bool = False) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     raw = await quotes('history/kline', symbol, spot=spot, period=INTERVALS[interval], size=limit)
     keys = (
         'open',

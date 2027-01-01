@@ -21,6 +21,7 @@ from votli.products.market.candles import arrays
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.interest import observation
 from votli.products.market.prints import report, trade
+from votli.products.market.windows import inclusive
 from votli.products.receipts import Ack
 
 
@@ -153,9 +154,18 @@ async def book(req: m.GetOrderBook) -> Row:
     ) | {'nativeDepth': depth}
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     return arrays(
-        await api.get(api.OPT_BARS, symbol=symbol, interval=interval, limit=limit), quote_at=7
+        await api.get(
+            api.OPT_BARS,
+            None,
+            symbol=symbol,
+            interval=interval,
+            limit=limit,
+            **inclusive(req, 'start_time', 'end_time'),
+        ),
+        quote_at=7,
     )
 
 
@@ -445,6 +455,7 @@ class BinanceOptions(options.Options):
         batch_limit=10,
         cancel_limit=None,
         cancel_all_kinds=('ordinary',),
+        candle_window=True,
         intervals=tuple(market.INTERVALS),
         candle_limit=500,
         depth=1000,

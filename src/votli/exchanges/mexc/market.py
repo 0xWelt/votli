@@ -143,7 +143,8 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
     ]
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     raw = row(await public(CONTRACT + 'kline/' + symbol, interval=INTERVALS[interval], limit=limit))
     columns = []
     for key in ('time', 'open', 'high', 'low', 'close', 'vol', 'amount'):

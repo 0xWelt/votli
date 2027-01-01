@@ -106,7 +106,8 @@ INTERVALS = {
 }
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     data = await get(
         Call(
             PREFIX + 'market/candles',

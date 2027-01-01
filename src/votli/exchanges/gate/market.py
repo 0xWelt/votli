@@ -147,7 +147,8 @@ async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
 INTERVALS = {v: v for v in ('1m', '5m', '15m', '30m', '1h', '4h', '8h', '1d', '1w')}
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
     items = rows(
         await get(
             Call(

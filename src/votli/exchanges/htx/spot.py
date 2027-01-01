@@ -185,7 +185,7 @@ class HTXSpot(Spot):
         return await market.trades(req, spot=True)
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
-        return await market.candles(req.symbol, req.interval, req.limit, spot=True)
+        return await market.candles(req, spot=True)
 
     async def account_id(self) -> str:
         if self.spot_id is not None:

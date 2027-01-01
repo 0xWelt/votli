@@ -200,6 +200,7 @@ class Binance(Derivative):
                 m.GetFillHistory,
             }
         ),
+        candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=1000,
         amend_batch_limit=5,

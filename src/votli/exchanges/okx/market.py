@@ -44,9 +44,13 @@ INTERVALS = {
 }
 
 
-async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
-    query = urlencode({'instId': symbol, 'bar': INTERVALS[interval], 'limit': limit})
-    data = await api.transport('/api/v5/market/candles?' + query, None)
+async def candles(req: m.GetCandles) -> list[Row]:
+    symbol, interval, limit = req.symbol, req.interval, req.limit
+    window = req.window()
+    bounds = {'before': window[0] - 1, 'after': window[1]} if window else {}
+    query = urlencode({'instId': symbol, 'bar': INTERVALS[interval], 'limit': limit, **bounds})
+    path = 'history-candles' if window else 'candles'
+    data = await api.transport(f'/api/v5/market/{path}?' + query, None)
     if api.code(data.get('code')) != '0':
         raise ValueError('OKX candle request failed')
     return arrays(data.get('data'), quote_at=7, confirm=True)

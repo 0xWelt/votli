@@ -56,6 +56,7 @@ class OKXSpot(Spot):
         attached_sell=('base',),
         recent_trades_limit=500,
         book_limit=400,
+        candle_window=True,
         intervals=market.INTERVALS,
         limit=300,
         fill_history=True,
@@ -108,7 +109,7 @@ class OKXSpot(Spot):
         return await market.book(req)
 
     async def bars(self, req: m.GetCandles) -> list[Row]:
-        return await market.candles(req.symbol, req.interval, req.limit)
+        return await market.candles(req)
 
     async def balance(self, asset: str | None) -> list[Row]:
         account = one(await api.get(api.BALANCE, self.auth, **({'ccy': asset} if asset else {})))
