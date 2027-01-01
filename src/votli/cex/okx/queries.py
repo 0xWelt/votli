@@ -3,6 +3,7 @@
 import re
 from decimal import Decimal
 
+from votli.cex import options
 from votli.cex.common import Row, net_size, number, positive, remaining
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import check_size, instrument_type, price, protection
@@ -78,6 +79,14 @@ def summary(row: Row, action: str) -> Row:
     result = pick(row, FIELDS[action])
     if action in ('pending', 'detail'):
         result.update(pick(row, PROTECTION_FIELDS))
+        if row.get('instType') == 'OPTION':
+            if row.get('ordType') in ('mmp', 'mmp_and_post_only', 'op_fok'):
+                result['ordType'] = row['ordType']
+            if row.get('tdMode') == 'cash':
+                result['tdMode'] = 'cash'
+            if row.get('pxType') in ('px', 'pxUsd', 'pxVol'):
+                result.update(pick(row, 'pxUsd pxVol'))
+                result['pxType'] = row['pxType']
     attached = row.get('attachAlgoOrds')
     if action in ('pending', 'detail') and isinstance(attached, list):
         result['attachAlgoOrds'] = [
@@ -98,6 +107,14 @@ def matches(r: Row, symbol: str) -> bool:
         and r.get('instFamily', symbol.rsplit('-', 1)[0]) != symbol.rsplit('-', 1)[0]
     ):
         return False
+    if kind == 'OPTION':
+        code = options.series('okx', symbol)
+        return (
+            r.get('instFamily', code.family) == code.family
+            and r.get('settleCcy', code.premium) == code.premium
+            and r.get('optType', symbol[-1]) == symbol[-1]
+            and ('stk' not in r or positive(r['stk']) == code.strike)
+        )
     if kind == 'FUTURES' or symbol.endswith('-USD-SWAP'):
         return r.get('settleCcy', base) == base
     return True

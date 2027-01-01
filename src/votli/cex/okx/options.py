@@ -171,10 +171,10 @@ class OKXOptions(options.Options):
     name = 'okx'
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
+        extra=(m.GetPermissions, m.GetFeeRates, m.GetFillHistory, m.GetOrderHistory, m.GetBills),
+        position_history='updates',
         native_margin=False,
         reduce_only=False,
-        fees=True,
-        permissions=True,
         balance_asset=True,
         intervals=tuple(market.INTERVALS),
         candle_limit=300,

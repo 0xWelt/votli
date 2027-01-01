@@ -146,8 +146,7 @@ class BybitOptions(options.Options):
         market_order=True,
         depth=25,
         recent=100,
-        permissions=True,
-        fees=True,
+        extra=(m.GetPermissions, m.GetFeeRates),
     )
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)

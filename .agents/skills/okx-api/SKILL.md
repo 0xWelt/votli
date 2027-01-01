@@ -63,3 +63,5 @@ For [spot order attachments](https://www.okx.com/docs-v5/en/#order-book-trading-
 For [spot batches](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) keep each attachAlgoOrds array on its own order. Reconcile each parent ID separately.
 
 Use `instType=FUTURES` for inverse delivery, including archives, trigger references and amendments. Keep the underlying family, settlement asset and expiry consistent. Use the exact dated instrument when checking generated orders. [OKX trade API](https://www.okx.com/docs-v5/en/#order-book-trading-trade).
+
+[Option history](https://www.okx.com/docs-v5/en/#order-book-trading-trade-get-order-history-last-7-days) requires the full series. Preserve the original price basis (`px`, `pxUsd`, or `pxVol`) alongside the premium. The position archive reports updates and may include several rows for a single position.

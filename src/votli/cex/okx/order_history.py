@@ -23,16 +23,20 @@ MAX_PAGES = 256
 
 def ordinary(raw: Row, symbol: str) -> Row:
     result = queries.summary(raw, 'detail') | queries.pick(raw, 'cTime fillTime tradeId algoId')
+    option = instrument_type(symbol) == 'OPTION'
+    types = ('market', 'limit', 'post_only', 'fok', 'ioc', 'optimal_limit_ioc', 'rpi')
+    if option:
+        types += ('mmp', 'mmp_and_post_only', 'op_fok')
     if raw.get('ordType') == 'rpi':
         result['ordType'] = 'rpi'
     if (
         raw.get('instType') != instrument_type(symbol)
-        or result.get('tdMode') not in ('isolated', 'cross')
+        or result.get('tdMode')
+        not in (('isolated', 'cross', 'cash') if option else ('isolated', 'cross'))
         or result.get('state') not in ('canceled', 'mmp_canceled', 'filled')
         or result.get('side') not in ('buy', 'sell')
-        or result.get('posSide') not in ('long', 'short', 'net')
-        or result.get('ordType')
-        not in ('market', 'limit', 'post_only', 'fok', 'ioc', 'optimal_limit_ioc', 'rpi')
+        or result.get('posSide') not in (('net',) if option else ('long', 'short', 'net'))
+        or result.get('ordType') not in types
     ):
         raise ValueError('Unexpected OKX completed order')
     size, done = positive(result.get('sz')), number(result.get('accFillSz'))
