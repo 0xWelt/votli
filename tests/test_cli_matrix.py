@@ -40,7 +40,7 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
                 'write'
                 if issubclass(model, m.Write)
                 else 'public_read'
-                if group == 'market'
+                if (group == 'market' if caps.public_reads is None else model in caps.public_reads)
                 else 'private_read'
             )
             flags = {n for n, v in params.items() if not v.hidden}
@@ -48,6 +48,8 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
                 assert not flags
                 continue
             assert ('submit' in flags) == issubclass(model, m.Write)
+            if not isinstance(caps, m.Capabilities):
+                continue
             if issubclass(model, m.PositionedWrite):
                 assert params['position_mode'].metavar == choices(*metadata['positionModes'])
             if issubclass(model, (m.Directional, m.ClosePosition, m.PlaceTrailingStop)):

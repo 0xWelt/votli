@@ -6,13 +6,13 @@ Development never authorizes account access or live trading. Use a temporary HOM
 
 The [Exchange](src/votli/exchange.py) base owns a session and provides typed module bindings. Each API family owns its operation registry. [CEX](src/votli/cex/base.py) specializes it for centralized venues in the [product registry](src/votli/registry.py). Use one async context per exchange, created with `OKX()`, `Binance()` or `create_exchange(name)`. Each owns one aiohttp pool and composes three modules.
 
-Register each adapter once. Its venue name and product jointly identify its API and kind. Never fall back to another product for execution.
+Register each adapter once by venue and product. Derive its command catalog and access level from bound request types. Use `Features` for non-CEX APIs. Declare `public_reads` when public reads differ from the market module. Never classify a write as a read. Never fall back to another product for execution.
 
 The default product is `usdt_perpetual`. Use `create_exchange(name, product="spot")` for cash. Pass `product="usdc_perpetual"` for the registered USDC contracts. Use `coin_perpetual` for inverse perpetuals. Keep USD face values separate from base settlement and require an explicit collateral asset for balance queries. Dated contracts use `coin_futures` or `usdt_futures`. Require a matching active delivery date, collateral and native quantity unit. Preserve the exact series for later lookups. For `option`, verify the underlying, expiry, strike, right, multiplier, premium currency and every applicable price band. Never infer the premium from the index, the strike or an implied volatility. Reconcile numeric order IDs independently of client-defined labels. Check the product-specific registry before using any operation. Keep product selectors, native symbols, quantities and settlement currencies in sync through preview and receipt lookup. All products share the CEX session and operation descriptor. [Spot](src/votli/cex/spot/base.py) has a separate registry, [models](src/votli/cex/spot/models.py) and one `spot.py` in each adapter. Keep official REST paths and private adapters separate by product. Tests must check both cash and perpetual routing in the same process. Every spot receipt lookup includes the product.
 
 | Module | Responsibility |
 | --- | --- |
-| `market` | Public instrument rules, tickers, candles, and applicable reference prices and funding rates |
+| `market` | Instrument rules, tickers, candles, and applicable reference prices and funding rates |
 | `account` | Permissions, fees, available size, margin, balances, positions and history |
 | `trade` | Ordinary and algo orders, fills and their history |
 

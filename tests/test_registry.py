@@ -1,12 +1,17 @@
 """The same platform can route different products through independent APIs."""
 
 import json
+from importlib import import_module
 from typing import TYPE_CHECKING, ClassVar
 
 import pytest
+import typer
+from typer.main import get_command
 
 from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
 from votli import models as m
+from votli.cli.arguments import register
+from votli.cli.capabilities import describe
 from votli.registry import Action, ExchangeRegistry
 
 from tests.helpers import run
@@ -21,7 +26,7 @@ class Example(Exchange):
     kind = 'dex'
     product = 'spot'
     operations: ClassVar[Registry] = {}
-    capabilities = m.Capabilities(native_unit=m.QuantityUnit.BASE)
+    capabilities = m.Features()
 
     async def execute(self, request: m.Request) -> m.Result:
         raise AssertionError(f'Unexpected registry dispatch of {request.operation}')
@@ -96,3 +101,45 @@ def test_product_specific_bindings() -> None:
     assert (
         REGISTRY.resolve('okx', 'usdt_perpetual').operations['trade']['place_order'] is m.PlaceOrder
     )
+
+
+def test_read_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    class AddressAPI(Example):
+        operations: ClassVar[Registry] = {
+            'account': {'get_balance': m.GetBalance},
+            'market': {'get_ticker': m.GetTicker},
+            'trade': {'cancel_order': m.CancelOrder},
+        }
+        capabilities = m.Features(
+            operations=frozenset({m.GetBalance, m.GetTicker}),
+            public_reads=frozenset({m.GetBalance}),
+        )
+
+    registry = ExchangeRegistry(AddressAPI)
+    monkeypatch.setattr(import_module('votli.cli.capabilities'), 'REGISTRY', registry)
+    meta = describe(AddressAPI)
+    assert set(meta) == {'commands'}
+    assert meta['commands'] == {
+        'account': {
+            'get-balance': {'action': 'get_balance', 'supported': True, 'access': 'public_read'}
+        },
+        'market': {
+            'get-ticker': {'action': 'get_ticker', 'supported': True, 'access': 'private_read'}
+        },
+        'trade': {
+            'cancel-order': {'action': 'cancel_order', 'supported': False, 'access': 'write'}
+        },
+    }
+    app = typer.Typer(add_completion=False)
+    register(app, 'get_balance', m.GetBalance, caps=AddressAPI.capabilities)
+    command = get_command(app)
+    assert command.main(args=['--asset', 'USD'], standalone_mode=False) == m.GetBalance(asset='USD')
+
+    class Invalid(AddressAPI):
+        capabilities = m.Features(
+            operations=frozenset({m.CancelOrder}),
+            public_reads=frozenset({m.CancelOrder}),
+        )
+
+    with pytest.raises(ValueError, match='Invalid public read'):
+        ExchangeRegistry(Invalid)

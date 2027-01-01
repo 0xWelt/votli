@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from pydantic.alias_generators import to_camel
 
 from votli import PRODUCTS, REGISTRY
+from votli import models as m
 from votli.cex.runtime import emit
 from votli.cex.spot import models as s
 
@@ -25,7 +26,7 @@ def describe(adapter: type[Exchange]) -> Row:
             continue
         module = action.module
         model = adapter.operations.get(module, {}).get(name)
-        access = 'public_read' if module == 'market' else 'private_read'
+        access = 'public_read' if caps.public(module, model) else 'private_read'
         commands.setdefault(module, {})[name.replace('_', '-')] = {
             'action': name,
             'access': 'write' if action.write else access,
@@ -81,11 +82,10 @@ def describe(adapter: type[Exchange]) -> Row:
             'commands': commands,
             **{to_camel(k): v for k, v in caps.model_dump(mode='json', include=names).items()},
         }
-    return {
-        **{to_camel(k): v for k, v in caps.model_dump(mode='json').items()},
-        'unitRequiredForQuantity': caps.explicit_unit or caps.native_unit.requires_explicit,
-        'commands': commands,
-    }
+    fields = {to_camel(k): v for k, v in caps.model_dump(mode='json').items()}
+    if isinstance(caps, m.Capabilities):
+        fields['unitRequiredForQuantity'] = caps.explicit_unit or caps.native_unit.requires_explicit
+    return fields | {'commands': commands}
 
 
 def capabilities(venue: str | None, product: str = 'usdt_perpetual') -> None:
