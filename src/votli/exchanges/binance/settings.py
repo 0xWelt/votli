@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from votli.core.rest import one
 from votli.core.values import positive
 from votli.exchanges.binance import client as api
+from votli.exchanges.binance import market
 from votli.exchanges.binance.fields import flag
 from votli.products.derivatives.positions import net_size
 from votli.products.derivatives.settings import Settings, isolated_state, leverage, margin, state
@@ -36,6 +37,31 @@ class ContractSettings(Settings):
 
 class CoinSettings(ContractSettings):
     endpoint = api.CM_MODE
+
+
+async def symbol_config(auth: api.BinanceAuth, symbol: str) -> Row:
+    return one(api.rows(await api.get(api.SYMBOL, auth, symbol=symbol), symbol))
+
+
+class LinearSettings(ContractSettings):
+    async def config(self, symbol: str) -> tuple[Row, str]:
+        contract = await market.product(symbol)
+        settle = str(contract['marginAsset'])
+        config = await symbol_config(self.auth, symbol)
+        if (
+            config.get('marginAsset', settle) != settle
+            or config.get('contractType', contract['contractType']) != contract['contractType']
+        ):
+            raise ValueError('Unexpected Binance symbol configuration')
+        return config, settle
+
+    async def margin_info(self, symbol: str) -> Row:
+        info, settle = await self.config(symbol)
+        return {
+            'marginMode': margin(info.get('marginType'), 'CROSSED', 'ISOLATED'),
+            'settle': settle,
+            'source': api.SYMBOL.path,
+        }
 
 
 class NativeSettings(Settings):
@@ -104,7 +130,7 @@ class NativeSettings(Settings):
         return 'hedge' if flag else 'one-way'
 
     async def config(self, symbol: str) -> Row:
-        return one(api.rows(await api.get(api.SYMBOL, self.auth, symbol=symbol), symbol))
+        return await symbol_config(self.auth, symbol)
 
     async def leverage(self, symbol: str, _margin_mode: str) -> Row:
         position = await self.position_mode()
