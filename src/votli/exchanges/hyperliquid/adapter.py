@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
-from votli.exchanges.hyperliquid import market, read, trade
+from votli.exchanges.hyperliquid import history, market, read, trade
 from votli.exchanges.hyperliquid.client import NETWORK
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -23,6 +23,7 @@ OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 class Features(BaseFeatures):
     network: str = 'mainnet'
     account_scope: str = 'address'
+    order_window: int = history.ORDER_WINDOW
     fill_window: int = 2000
     native_unit: str = 'base'
     book_limit: int = 20
@@ -65,6 +66,7 @@ class Account(Module):
 class Trade(Module):
     _registry = OPERATIONS
     get_order = Operation(read.GetOrder)
+    get_order_history = Operation(history.GetOrderHistory)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
     place_order = Operation(trade.PlaceOrder)
@@ -80,6 +82,7 @@ SHARED = frozenset(
         m.GetMarkPrice,
         read.GetBalance,
         read.GetOrder,
+        history.GetOrderHistory,
         read.GetOpenOrders,
         read.GetFills,
     }
@@ -118,6 +121,16 @@ class Hyperliquid(Native):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, history.GetOrderHistory):
+            return await history.orders(req, cash=self.cash)
+        if isinstance(
+            req,
+            (read.GetBalance, read.GetPositions, read.GetOrder, read.GetOpenOrders, read.GetFills),
+        ):
+            return await read.read(req, cash=self.cash)
+        return await self._market(req)
+
+    async def _market(self, req: m.Request) -> Row:
         if isinstance(req, market.GetInstruments):
             markets = await market.instruments(cash=self.cash)
             items = [
@@ -147,11 +160,6 @@ class Hyperliquid(Native):
             if field not in data:
                 raise ValueError('Missing native market field')
             return {'instId': req.symbol, field: data[field]}
-        if isinstance(
-            req,
-            (read.GetBalance, read.GetPositions, read.GetOrder, read.GetOpenOrders, read.GetFills),
-        ):
-            return await read.read(req, cash=self.cash)
         raise ValueError('Unknown Hyperliquid read')
 
 

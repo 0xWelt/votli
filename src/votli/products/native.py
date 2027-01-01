@@ -9,6 +9,7 @@ from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import Exit, emit, receipt_exit
 from votli.core.exchange import Exchange
 from votli.core.values import Row
+from votli.products.history import export_history
 
 
 type Send = Callable[[], Awaitable[Row]]
@@ -26,6 +27,12 @@ class Native(Exchange):
         """Verify scope and signing without dispatch. Return the single native request."""
         del plan
         raise UnsupportedError('Native submission unavailable', capability=req.operation)
+
+    def _event(self, request: m.Request, data: Row, /) -> Row:
+        event = super()._event(request, data)
+        if isinstance(request, m.Archive):
+            return export_history(event, request.export_dir)
+        return event
 
     async def _dispatch(self, request: m.Request) -> int:
         if isinstance(request, m.Write):
