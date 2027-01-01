@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.exchange import Module, Operation, Registry
 from votli.prediction import base
-from votli.prediction.forecastex import client, market
+from votli.prediction.forecastex import account, client, market, quotes
 from votli.transport import Network
 
 
@@ -25,6 +25,9 @@ class Features(m.Features):
     market_id: str = 'contract_conid'
     outcome_id: str = 'contract_conid'
     event_id: str = 'underlying_conid'
+    snapshot_scope: str = 'subscription'
+    account_scope: str = 'selected'
+    cash_scope: str = 'brokerage_usd'
     native_unit: str = 'contract'
 
 
@@ -36,6 +39,7 @@ class Market(Module['ForecastEx']):
         with self._exchange.scope():
             return await market.resolve(client.Session.load(), symbol)
 
+    get_ticker = Operation(m.GetTicker)
     get_events = Operation(market.GetEvents)
     get_event = Operation(base.GetEvent)
     get_instruments = Operation(market.GetInstruments)
@@ -45,6 +49,9 @@ class Market(Module['ForecastEx']):
 
 class Account(Module):
     _registry = OPERATIONS
+    get_permissions = Operation(account.GetPermissions)
+    get_balance = Operation(account.GetBalance)
+    get_positions = Operation(account.GetPositions)
 
 
 class Trade(Module):
@@ -55,7 +62,8 @@ class ForecastEx(base.Prediction):
     name = 'forecastex'
     operations = OPERATIONS
     capabilities = Features(
-        public_reads=frozenset(), operations=frozenset(OPERATIONS['market'].values())
+        public_reads=frozenset(),
+        operations=frozenset(v for group in OPERATIONS.values() for v in group.values()),
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -66,7 +74,16 @@ class ForecastEx(base.Prediction):
 
     @classmethod
     def network(cls) -> Network:
-        return Network(frozenset({client.HOST}), account=cls.name, min_interval=0.105)
+        return Network(
+            frozenset({client.HOST}),
+            account=cls.name,
+            min_interval=0.105,
+            path_intervals=((client.PREFIX + '/portfolio/accounts', 5.01),),
+        )
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, m.GetTicker):
+            return await quotes.ticker(req)
+        if isinstance(req, (account.GetPermissions, account.GetPositions, account.GetBalance)):
+            return await account.read(req)
         return await market.read(req)
