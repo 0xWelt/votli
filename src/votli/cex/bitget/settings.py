@@ -53,10 +53,7 @@ class NativeSettings(Settings):
         return Ack()
 
     async def config(self, symbol: str) -> Row:
-        item = row(await self.api.get('account/account', symbol=symbol, marginCoin='USDT'))
-        if item.get('marginCoin') != 'USDT' or item.get('symbol', symbol) != symbol:
-            raise ValueError('Wrong Bitget account scope')
-        return item
+        return await read.config(self.api, symbol)
 
     async def leverage(self, symbol: str, _margin_mode: str) -> Row:
         data = await self.config(symbol)

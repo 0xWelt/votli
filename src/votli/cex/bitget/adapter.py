@@ -177,7 +177,23 @@ class BitgetUSDC(Bitget):
     settlement = 'USDC'
     capabilities = native_contract(
         Bitget.capabilities,
-        extra=(m.GetFillHistory, m.GetBills, m.GetPositionHistory, m.GetOrderHistory),
+        multi_cancel=True,
+        extra=(
+            m.GetFillHistory,
+            m.GetBills,
+            m.GetPositionHistory,
+            m.GetOrderHistory,
+            m.AmendOrder,
+            m.PlaceBatchOrders,
+            m.CancelAllOrders,
+            m.ClosePosition,
+            m.PlaceAlgoOrder,
+            m.GetAlgoOrder,
+            m.AmendAlgoOrder,
+            m.CancelAlgoOrder,
+            m.PlaceTriggerOrder,
+            m.PlaceTrailingStop,
+        ),
     )
 
     @staticmethod

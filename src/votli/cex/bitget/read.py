@@ -56,6 +56,18 @@ def scoped(data: object, symbol: str) -> list[Row]:
     return items
 
 
+async def config(api: Client, symbol: str) -> Row:
+    item = row(await api.get('account/account', symbol=symbol, marginCoin=api.settle))
+    if (
+        item.get('marginCoin') != api.settle
+        or item.get('symbol', symbol) != symbol
+        or api.settle != currency(symbol)
+        or str(item.get('productType', api.settle + '-FUTURES')).upper() != api.settle + '-FUTURES'
+    ):
+        raise ValueError('Wrong Bitget account scope')
+    return item
+
+
 async def positions(api: Client, symbol: str) -> list[Row]:
     return scoped(
         await api.get('position/single-position', symbol=symbol, marginCoin=api.settle), symbol

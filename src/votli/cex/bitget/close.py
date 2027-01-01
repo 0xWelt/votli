@@ -2,8 +2,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from votli.cex.bitget import read
-from votli.cex.bitget.client import ORIGIN, PREFIX, PRODUCT
-from votli.cex.bitget.settings import NativeSettings
+from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
 from votli.cex.bitget.trade import reject
 from votli.cex.close import Close
 from votli.cex.common import number
@@ -22,20 +21,20 @@ class NativeClose(Close):
         self.client_id = None
         self.mode = 'one_way_mode' if req.one_way else 'hedge_mode'
         self.margin = 'crossed' if req.margin_mode == 'cross' else 'isolated'
-        self.payload = {'symbol': self.symbol, 'productType': PRODUCT}
+        self.payload = {'symbol': self.symbol, 'productType': product_type(self.symbol)}
         if not req.one_way:
             self.payload['holdSide'] = self.side
 
     async def authorize(self) -> None:
-        self.settings = NativeSettings()
-        if (await read.permissions(self.settings.api))['canTrade'] is not True:
+        self.api = Client(currency(self.symbol))
+        if (await read.permissions(self.api))['canTrade'] is not True:
             raise ValueError('Missing Bitget order permission')
-        config = await self.settings.config(self.symbol)
+        config = await read.config(self.api, self.symbol)
         if config.get('posMode') != self.mode or config.get('marginMode') != self.margin:
             raise ValueError('Bitget settings mismatch')
 
     async def position(self) -> Decimal:
-        items = await read.positions(self.settings.api, self.symbol)
+        items = await read.positions(self.api, self.symbol)
         for item in items:
             if (
                 item.get('posMode') != self.mode
@@ -51,7 +50,7 @@ class NativeClose(Close):
     async def send(self) -> Ack:
         status, raw = await Call(
             PREFIX + 'order/close-positions', method='POST', payload=self.payload
-        ).send(ORIGIN, self.settings.api.sign)
+        ).send(ORIGIN, self.api.sign)
         data = row(raw)
         if status != 200 or data.get('code') != '00000':
             return reject(data.get('code')) if status < 500 else Ack()

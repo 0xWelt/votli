@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from votli.cex.bitget.client import PRODUCT
+from votli.cex.bitget.client import currency, product_type
 from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.common import positive
 from votli.cex.orders import Ack, amount
@@ -26,8 +26,8 @@ class NativeTrailing(Trailing):
         self.payload = {
             'planType': 'moving_plan',
             'symbol': req.symbol,
-            'productType': PRODUCT,
-            'marginCoin': 'USDT',
+            'productType': product_type(self.symbol),
+            'marginCoin': currency(self.symbol),
             'holdSide': ('buy' if req.position_side == 'long' else 'sell')
             if req.one_way
             else req.position_side,
@@ -41,7 +41,7 @@ class NativeTrailing(Trailing):
         self.orders.data = self.payload
 
     async def check(self) -> str:
-        terms = await self.orders.check()
+        terms = await self.terms(self.orders)
         instrument = row(terms['instrument'])
         ticker = row(terms['ticker'])
         return self.validate_prices(
