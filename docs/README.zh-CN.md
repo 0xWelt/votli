@@ -26,7 +26,8 @@
   <a href="https://www.coinbase.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.coinbase.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Coinbase</kbd></a> &nbsp;
   <a href="https://www.kraken.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.kraken.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Kraken</kbd></a> &nbsp;
   <a href="https://hyperliquid.xyz/"><kbd><img src="https://www.google.com/s2/favicons?domain=hyperliquid.xyz&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Hyperliquid</kbd></a> &nbsp;
-  <a href="https://www.asterdex.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.asterdex.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Aster</kbd></a>
+  <a href="https://www.asterdex.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.asterdex.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Aster</kbd></a> &nbsp;
+  <a href="https://dydx.trade/"><kbd><img src="https://www.google.com/s2/favicons?domain=dydx.trade&amp;sz=64" alt="" width="16" height="16" valign="middle" /> dYdX</kbd></a>
 </p>
 
 ## 安装
