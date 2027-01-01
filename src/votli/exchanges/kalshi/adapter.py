@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.kalshi import client, market, read, trade
+from votli.exchanges.kalshi import candles, client, market, read, trade
 from votli.products import prediction
 
 
@@ -34,6 +34,8 @@ class Features(BaseFeatures):
     historical_data: bool = True
     time_in_force: tuple[str, ...] = tuple(trade.TIMES)
     price_basis: str = 'YES'
+    candle_period_minutes: tuple[int, ...] = candles.PERIODS
+    candle_max_periods: int = candles.MAX_SPAN
     order_sides: tuple[str, ...] = ('bid', 'ask')
     self_trade_prevention: tuple[str, ...] = ('taker_at_cross', 'maker')
     reduce_only: bool = True
@@ -59,6 +61,7 @@ class Market(Module['Kalshi']):
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
     get_open_interest = Operation(m.GetOpenInterest)
+    get_candles = Operation(candles.GetCandles)
     get_recent_trades = Operation(market.GetRecentTrades)
     get_resolution = Operation(market.GetResolution)
 
@@ -109,6 +112,8 @@ class Kalshi(prediction.Prediction):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, candles.GetCandles):
+            return await candles.history(req)
         if isinstance(req, (read.Account, read.GetPermissions)):
             return await read.read(req)
         return await market.read(req)
