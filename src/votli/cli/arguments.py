@@ -476,8 +476,11 @@ def arguments(venue: Exchange, args: list[str]) -> SimpleNamespace | m.Request:
         fail()
     if len(args) >= 2 and REGISTRY.action(args[0], args[1]):
         op = args[1].replace('-', '_')
-        if op not in venue.operations.get(args[0], {}):
+        model = venue.operations.get(args[0], {}).get(op)
+        if model is None:
             raise UnsupportedError('Unavailable for the selected product', capability=op)
+        if args[2:] not in (['-h'], ['--help']):
+            venue.capabilities.require(model)
     for flag in ('--version', '--skill-path'):
         if flag in args and args != [flag]:
             fail()

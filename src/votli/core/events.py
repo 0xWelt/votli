@@ -1,7 +1,5 @@
 """Exit classifications and result events for exchange operations."""
 
-import json
-import sys
 from contextvars import ContextVar
 from enum import IntEnum
 from typing import TYPE_CHECKING
@@ -32,18 +30,8 @@ def receipt_exit(status: object) -> Exit:
     return Exit.UNKNOWN
 
 
-capture: ContextVar[Callable[[dict[str, object]], None] | None] = ContextVar(
-    'capture', default=None
-)
+capture: ContextVar[Callable[[dict[str, object]], None]] = ContextVar('capture')
 
 
 def emit(**fields: object) -> None:
-    if sink := capture.get():
-        sink(fields)
-        return
-    output(fields)
-
-
-def output(fields: dict[str, object]) -> None:
-    sys.stdout.write(json.dumps(fields, ensure_ascii=False, allow_nan=False, indent=2) + '\n')
-    sys.stdout.flush()
+    capture.get()(fields)

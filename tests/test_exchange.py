@@ -309,11 +309,14 @@ def test_unsafe_copy_is_revalidated(wire: Mock) -> None:
 def test_closing_side_cannot_drop_protection_or_open(
     venue: str, symbol: str, unit: str, tail: str, exchange: Fake, wire: Mock
 ) -> None:
-    with pytest.raises(SystemExit) as exc:
-        run(
-            f'--venue {venue} trade {tail} --side buy --position-side short --margin-mode cross --symbol {symbol} --unit {unit}'
-        )
-    assert exc.value.code == 2
+    command = f'--venue {venue} trade {tail} --side buy --position-side short --margin-mode cross --symbol {symbol} --unit {unit}'
+    action = tail.split(maxsplit=1)[0].replace('-', '_')
+    if not VENUES[venue].capabilities.supports(OPERATIONS['trade'][action]):
+        assert run(command) == 3
+    else:
+        with pytest.raises(SystemExit) as exc:
+            run(command)
+        assert exc.value.code == 2
     assert not exchange.calls
     wire.credentials.assert_not_called()
     wire.connect.assert_not_called()
@@ -324,6 +327,7 @@ def test_shared_lifecycle_and_independent_operations() -> None:
         for product_key, venues in PRODUCTS.items():
             for name, cls in venues.items():
                 assert issubclass(cls, Exchange)
+                assert cls.execute is Exchange.execute
                 assert (cls.name, cls.product) == (name, product_key)
                 assert not hasattr(cls, 'kind')
                 session = cls()

@@ -5,7 +5,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from votli.core.events import Exit, output, receipt_exit
+from votli.core.events import Exit, receipt_exit
 
 
 if TYPE_CHECKING:
@@ -17,6 +17,11 @@ MESSAGES = {
     Exit.PARTIAL: '仅部分委托受理，请逐笔核对。',
     Exit.INTERRUPTED: '操作中断，请先核对终端记录。',
 }
+
+
+def output(fields: dict[str, object]) -> None:
+    sys.stdout.write(json.dumps(fields, ensure_ascii=False, allow_nan=False, indent=2) + '\n')
+    sys.stdout.flush()
 
 
 @dataclass

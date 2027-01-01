@@ -4,7 +4,7 @@ Development never authorizes account access or live trading. Use a temporary HOM
 
 ## Architecture
 
-The [Exchange](src/votli/exchange.py) base owns a session and provides typed module bindings. Products bind only native operations. [CEX](src/votli/cex/base.py) specializes it for centralized venues in the [product registry](src/votli/registry.py). Use one async context per exchange, created with `OKX()`, `Binance()` or `create_exchange(name)`. Each owns one aiohttp pool and composes three modules.
+The [Exchange](src/votli/exchange.py) base owns a session and provides typed module bindings. Products bind only native operations. [CEX](src/votli/cex/base.py) specializes it for centralized venues in the [product registry](src/votli/registry.py). Use one async context per exchange, created with `OKX()`, `Binance()` or `create_exchange(name)`. Each owns one aiohttp pool and composes three modules. Use the shared `Exchange.execute()` lifecycle. Keep local checks in `_validate_request`, product-specific dispatch in `_dispatch` and receipt enrichment in `_event`. Only the CLI serializes output.
 
 Register each adapter once by venue and product. Derive its command catalog and access level from bound request types. Derive each product catalog from the union of enabled operations across its venues. Never branch on a venue category. Use `Features` for custom operations. Cash and derivative order books extend `OrderFeatures` separately. Keep the visible fields, choices, extra requirements and serialized metadata with the capability model. Declare `public_reads` when public reads differ from the market module. Never classify a write as a read. Never fall back to another product for execution.
 

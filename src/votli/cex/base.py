@@ -1,7 +1,6 @@
 """Centralized exchange modules and request validation."""
 
 from abc import abstractmethod
-from copy import deepcopy
 from decimal import localcontext
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
@@ -9,8 +8,8 @@ from votli import models as m
 from votli.auth.terminal import require_terminal
 from votli.cex.common import export_history, order_id, side
 from votli.cex.network import network
-from votli.core.errors import InvalidRequestError, UnsupportedError
-from votli.core.events import capture
+from votli.core.errors import UnsupportedError
+from votli.core.events import emit
 from votli.core.values import Row, positive
 from votli.exchange import Exchange, Module, Operation, Registry
 
@@ -197,8 +196,6 @@ class Derivative(CEX):
             request.validate_terms()
         if isinstance(request, m.GetPositionHistory):
             request.window()
-        if isinstance(request, m.Write) and request.submit and request.check:
-            raise ValueError('Cannot submit and check together')
         if isinstance(request, m.LimitPolicy) and request.post_only and request.time_in_force:
             raise ValueError('Choose post-only or time in force')
         if isinstance(request, m.PlaceOrder):
@@ -208,7 +205,7 @@ class Derivative(CEX):
         ):
             raise ValueError('Only opening orders are supported for batches and ladders')
         if isinstance(request, m.Sized):
-            request.validate_unit(
+            request.quantities(
                 self.capabilities.native_unit, explicit=self.capabilities.explicit_unit
             )
         self._validate_ids(request)
@@ -303,19 +300,23 @@ class Derivative(CEX):
 
         return discover(self._parse_instrument, request, await self._instruments())
 
-    async def _dispatch(self, request: m.Request, record: Callable[[Row], None]) -> int:
+    async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, m.GetInstrument):
+            spec = await self._instrument(request.symbol)
+            emit(**spec.model_dump(mode='json'))
+            return 0
         if isinstance(request, m.SettingRequest):
             from votli.cex.settings import setting
 
             return await setting(self, request)
         if isinstance(request, m.GetInstruments):
-            record(await self._catalog(request))
+            emit(**await self._catalog(request))
             code = 0
         elif isinstance(request, m.MarketRead):
-            record(await self._market_read(request))
+            emit(**await self._market_read(request))
             code = 0
         elif isinstance(request, (m.GetFeeRates, m.GetMaxOrderSize)):
-            record(await self._account_read(request))
+            emit(**await self._account_read(request))
             code = 0
         elif isinstance(request, m.GetPermissions):
             code = await self._permissions()
@@ -352,58 +353,34 @@ class Derivative(CEX):
             elif request.time_in_force:
                 event['timeInForce'] = request.time_in_force
 
-    async def execute(self, request: m.Request) -> m.Result:
-        # Pydantic model_copy and model_construct intentionally skip field validation.
-        request = type(request).model_validate(request)
-        try:
-            self.validate(request)
-            if isinstance(request, m.Symbol):
-                request = request.model_copy(
-                    update={'symbol': self.normalize_symbol(request.symbol)}
-                )
-            self.capabilities.check(request)
-        except UnsupportedError:
-            raise
-        except ValueError as exc:
-            raise InvalidRequestError(str(exc)) from None
+    def _validate_request(self, request: m.Request) -> m.Request:
+        self.validate(request)
+        if isinstance(request, m.Symbol):
+            request = request.model_copy(update={'symbol': self.normalize_symbol(request.symbol)})
+        self.capabilities.check(request)
         if (
             isinstance(request, m.PositionedWrite)
             and request.position_mode not in self.capabilities.position_modes
         ):
             raise UnsupportedError('Unsupported position mode', capability='position_mode')
+        return request
+
+    def _event(self, request: m.Request, event: Row) -> Row:
         if isinstance(request, m.GetInstrument):
-            with self.scope(), localcontext(prec=80):
-                spec = await self._instrument(request.symbol)
-            data = spec.model_dump(mode='json')
-            if self.sink:
-                self.sink(deepcopy(data))
-            return m.Result(venue=self.name, action=request.operation, code=0, events=(data,))
-        if isinstance(request, m.Sized):
-            request.quantities(self.capabilities.native_unit)
-        events: list[Row] = []
+            return event
+        if self.product != 'usdt_perpetual':
+            event['product'] = self.product
+        if not isinstance(
+            request, (m.GetPermissions, m.GetFeeRates, m.SettingRequest, m.CancelAllOrders)
+        ):
+            event['quantityUnit'] = self.capabilities.native_unit.value
+        if 'action' in event:
+            event['action'] = request.operation
+        self._order_context(request, event)
+        if isinstance(request, m.Archive):
+            if isinstance(request, m.GetPositionHistory):
+                from votli.cex.positions import position_history
 
-        def record(event: Row) -> None:
-            if self.product != 'usdt_perpetual':
-                event['product'] = self.product
-            if not isinstance(
-                request, (m.GetPermissions, m.GetFeeRates, m.SettingRequest, m.CancelAllOrders)
-            ):
-                event['quantityUnit'] = self.capabilities.native_unit.value
-            if 'action' in event:
-                event['action'] = request.operation
-            self._order_context(request, event)
-            if isinstance(request, m.Archive):
-                if isinstance(request, m.GetPositionHistory):
-                    from votli.cex.positions import position_history
-
-                    event = position_history(
-                        request, event, self.capabilities.position_history_kind
-                    )
-                event = export_history(event, request.export_dir)
-            events.append(deepcopy(event))
-            if self.sink:
-                self.sink(deepcopy(event))
-
-        with self.scope(), capture.set(record), localcontext(prec=80):
-            code = await self._dispatch(request, record)
-        return m.Result(venue=self.name, action=request.operation, code=code, events=tuple(events))
+                event = position_history(request, event, self.capabilities.position_history_kind)
+            event = export_history(event, request.export_dir)
+        return event
