@@ -62,6 +62,7 @@ class Account(Module['Spot']):
     _registry = OPERATIONS
     get_fee_rates = Operation(m.GetFeeRates)
     get_balance = Operation(s.GetBalance)
+    get_permissions = Operation(m.GetPermissions)
     get_bills = Operation(s.GetBills)
 
 
@@ -97,6 +98,7 @@ class Features(TypedDict, total=False):
     candle_window: bool
     candle_retention_limit: int
     candle_page_limit: int | None
+    permissions: s.PermissionScope
     fees: bool
     fill_history: bool
     order_history: bool
@@ -151,6 +153,7 @@ def supported(
                 m.GetCandles,
                 *([m.GetFeeRates] if features.get('fees', True) else []),
                 s.GetBalance,
+                *([m.GetPermissions] if features.get('permissions') else []),
                 *([s.GetBills] if features.get('bills') else []),
                 s.PlaceOrder,
                 *([s.PlaceAlgoOrder] if features.get('exits') else []),
@@ -173,6 +176,7 @@ def supported(
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
+        permission_scope=features.get('permissions'),
         cash_algo_types=features.get('algo_types', ()),
         algo_client_lookup=features.get('algo_client', False),
         order_client_input=features.get('order_client_input', False),
@@ -278,6 +282,9 @@ class Spot(Exchange, BookReads):
     @abstractmethod
     async def orders(self, req: m.GetOrder | s.GetOpenOrders | m.GetFills) -> list[Row]: ...
 
+    async def permissions(self) -> Row:
+        raise NotImplementedError
+
     async def bills(self, asset: str) -> Row:
         raise NotImplementedError
 
@@ -367,11 +374,39 @@ class Spot(Exchange, BookReads):
             }
         return await self._private_read(req)
 
-    async def _private_read(self, req: m.Request) -> Row:
-        require_terminal()
+    async def _account_terms(self, req: m.GetPermissions | m.GetFeeRates) -> Row:
         if isinstance(req, m.GetFeeRates):
             await self.instrument(req.symbol)
             return await self._fees(req.symbol, spot=True)
+        self.authorize()
+        # Never forward key identity, account IDs, IP restrictions or arbitrary metadata.
+        flags = await self.permissions()
+        result: Row = {
+            'scope': 'api_key',
+            'authenticated': True,
+            'tradeScope': self.capabilities.permission_scope,
+            'productEligibilityVerified': False,
+            'canTrade': None,
+        }
+        for name in (
+            'active',
+            'readOnly',
+            'canRead',
+            'canReadOrders',
+            'canTrade',
+            'canWithdraw',
+            'canTransfer',
+            'canCancel',
+        ):
+            if name in flags:
+                value = flags[name]
+                result[name] = value if isinstance(value, bool) else None
+        return result
+
+    async def _private_read(self, req: m.Request) -> Row:
+        require_terminal()
+        if isinstance(req, (m.GetPermissions, m.GetFeeRates)):
+            return await self._account_terms(req)
         self.authorize()
         if isinstance(req, s.GetBills):
             return await self.bills(req.asset.upper())

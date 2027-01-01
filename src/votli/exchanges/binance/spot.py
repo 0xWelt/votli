@@ -43,6 +43,7 @@ class BinanceSpot(Spot):
     network_scope = api.SPOT_NETWORK
     _fees = staticmethod(fees)
     capabilities = supported(
+        permissions='spot_and_margin',
         order_client_input=True,
         exits=('market', 'limit'),
         oco=True,
@@ -70,6 +71,14 @@ class BinanceSpot(Spot):
     validate_client = staticmethod(client_id)
     validate_algo_id = staticmethod(spot_lists.list_id)
     auth: BinanceAuth
+
+    async def permissions(self) -> Row:
+        flags = api.row(await api.get(api.KEY, self.auth))
+        return {
+            'canRead': flags.get('enableReading'),
+            'canTrade': flags.get('enableSpotAndMarginTrading'),
+            'canWithdraw': flags.get('enableWithdrawals'),
+        }
 
     def authorize(self) -> None:
         self.auth = api.credentials()

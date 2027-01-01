@@ -3,7 +3,7 @@
 from votli.core import models as m
 from votli.core.rest import decimal_string, one, row, rows, text
 from votli.core.values import Row, epoch_ms, number, positive
-from votli.exchanges.htx import market
+from votli.exchanges.htx import market, read
 from votli.exchanges.htx.client import SPOT_NETWORK, Client, envelope, public
 from votli.products.fees import rates, schedule
 from votli.products.market.catalog import CatalogExclusionError
@@ -112,6 +112,7 @@ class HTXSpot(Spot):
         return value
 
     capabilities = supported(
+        permissions='parent_key',
         order_client_input=True,
         exits=('limit',),
         fill_history=True,
@@ -130,6 +131,9 @@ class HTXSpot(Spot):
     )
     api: Client
     fill_warning = 'Verify the account source on each HTX fill. Margin fills are excluded.'
+
+    async def permissions(self) -> Row:
+        return await read.permissions(self.api)
 
     def authorize(self) -> None:
         self.api = Client(spot=True)

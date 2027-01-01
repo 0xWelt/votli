@@ -26,9 +26,9 @@ ALGO = (
 )
 
 
-async def permissions() -> Row:
+async def permissions(api: Client | None = None) -> Row:
     # This is a key-wide read on the account API, never a futures eligibility check.
-    api = Client(spot=True)
+    api = api or Client(spot=True)
     item = one(rows(await api.get('/v2/user/api-key', accessKey=api.key)))
     if item.get('accessKey') != api.key or item.get('status') not in ('normal', 'expired'):
         raise ValueError('Unexpected HTX key status')

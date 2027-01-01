@@ -42,21 +42,12 @@ NOTICE = (
 UNKNOWN = '提交结果未知，勿重复提交，请按订单标识核查订单、成交及保护状态。'
 
 
-def account_permissions(value: object) -> str:
-    if not isinstance(value, str):
-        return 'unknown'
-    permissions = [part.strip() for part in value.split(',')]
-    if not set(permissions) <= {'read_only', 'trade', 'withdraw'}:
-        return 'unknown'
-    return ','.join(dict.fromkeys(permissions))
-
-
 async def check_account() -> int:
     config = okx.one(await okx.get(okx.CONFIG, okx.credentials('只读核验')))
     mode = config.get('posMode')
     emit(
         authenticated=True,
-        perm=account_permissions(config.get('perm')),
+        perm=okx.account_permissions(config.get('perm')),
         posMode=mode if mode in ('long_short_mode', 'net_mode') else 'unknown',
         supported=mode in ('long_short_mode', 'net_mode'),
     )

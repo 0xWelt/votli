@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.rest import Call, fields, one, row, rows, text
 from votli.core.values import epoch_ms, positive
-from votli.exchanges.bitget import market
+from votli.exchanges.bitget import market, read
 from votli.exchanges.bitget.client import NETWORK, ORIGIN, Client, get
 from votli.exchanges.bitget.fees import fees
 from votli.exchanges.bitget.trade import correlate, reject
@@ -71,6 +71,7 @@ class BitgetSpot(Spot):
     batch_read_delay = 0.11
     _fees = staticmethod(fees)
     capabilities = supported(
+        permissions='spot',
         order_client_input=True,
         exits=('market', 'limit'),
         algo_types=('plan',),
@@ -97,6 +98,9 @@ class BitgetSpot(Spot):
         sell=('base',),
     )
     api: Client
+
+    async def permissions(self) -> Row:
+        return await read.permissions(self.api, spot=True)
 
     def authorize(self) -> None:
         self.api = Client()

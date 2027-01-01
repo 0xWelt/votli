@@ -88,6 +88,15 @@ class Auth:
         }
 
 
+def account_permissions(value: object) -> str:
+    if not isinstance(value, str):
+        return 'unknown'
+    permissions = [part.strip() for part in value.split(',')]
+    if not set(permissions) <= {'read_only', 'trade', 'withdraw'}:
+        return 'unknown'
+    return ','.join(dict.fromkeys(permissions))
+
+
 def credentials(label: str | None = None) -> Auth:
     return Auth(*credential('okx', label=label))
 

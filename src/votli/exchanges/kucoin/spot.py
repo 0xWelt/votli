@@ -6,7 +6,7 @@ from decimal import Decimal
 from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, row, rows, text
 from votli.core.values import Row, number, positive
-from votli.exchanges.kucoin import market
+from votli.exchanges.kucoin import market, read
 from votli.exchanges.kucoin.client import SPOT_NETWORK, Client, public, rejection
 from votli.exchanges.kucoin.read import fees
 from votli.products.market.candles import Grid
@@ -59,6 +59,7 @@ class KuCoinSpot(Spot):
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)
     capabilities = supported(
+        permissions='spot',
         order_client_input=True,
         exits=('market', 'limit'),
         bracket_sides=('buy', 'sell'),
@@ -81,6 +82,10 @@ class KuCoinSpot(Spot):
         sell=('base', 'quote'),
     )
     api: Client
+
+    async def permissions(self) -> Row:
+        info = await read.permissions(self.api)
+        return {'canRead': info['canRead'], 'canTrade': info['canTradeSpot']}
 
     def authorize(self) -> None:
         self.api = Client(spot=True)
