@@ -1,20 +1,18 @@
-"""Shared asynchronous CEX lifecycle and request validation."""
+"""Centralized exchange modules and request validation."""
 
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from copy import deepcopy
 from decimal import localcontext
-from inspect import signature
-from typing import TYPE_CHECKING, ClassVar, Protocol, Self, overload
+from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from votli import models as m
-from votli import transport
 from votli.cex.common import Row, export_history, positive, side
 from votli.cex.runtime import UnsupportedError, capture, order_id, require_terminal
+from votli.exchange import Exchange, InvalidRequestError, Module, Operation, Registry
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-    from contextvars import Token
+    from collections.abc import Callable
 
     from votli.cex.cancel import CancelAll
     from votli.cex.close import Close
@@ -23,36 +21,15 @@ if TYPE_CHECKING:
     from votli.cex.trigger import Trigger
 
 
-class InvalidRequestError(ValueError):
-    """A command-level validation failure before any requests are sent."""
-
-
-Registry = dict[str, dict[str, type[m.Request]]]
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 
-class CEX(ABC):
-    """A session belongs to one exchange. Opening it performs no account lookup."""
+class CEX(Exchange):
+    """Centralized exchanges with API-key authenticated account access."""
 
-    name: ClassVar[str]
-    capabilities: ClassVar[m.Capabilities]
-    product: ClassVar[str] = 'usdt_perpetual'
-    operations: ClassVar[Registry] = OPERATIONS
-
-    def __init__(self, *, sink: Callable[[Row], None] | None = None):
-        self.sink = sink
-        self.pool: transport.Pool | None = None
-
-    async def __aenter__(self) -> Self:
-        if self.pool is not None:
-            raise RuntimeError('Already open')
-        self.pool = transport.Pool(self.name)
-        return self
-
-    async def __aexit__(self, *_exc: object) -> None:
-        if self.pool is not None:
-            await self.pool.session.close()
-            self.pool = None
+    kind = 'cex'
+    product = 'usdt_perpetual'
+    operations = OPERATIONS
 
     @staticmethod
     async def _fees(symbol: str, *, spot: bool) -> Row:
@@ -64,55 +41,9 @@ class CEX(ABC):
     async def _book(self, req: m.GetOrderBook) -> Row:
         raise NotImplementedError
 
-    def scope(self) -> Token[transport.Pool]:
-        if self.pool is None:
-            raise RuntimeError('Open the exchange with async with')
-        return transport.bind(self.pool)
-
-    @abstractmethod
-    async def execute(self, request: m.Request) -> m.Result: ...
-
-
-class Module[T: CEX = CEX]:
-    _registry: ClassVar[Registry] = OPERATIONS
-
-    def __init__(self, exchange: T):
-        self._exchange = exchange
-
-
-class Operation[**P]:
-    """Expose a validated request as an async method with the same keyword arguments."""
-
-    def __init__(self, model: Callable[P, m.Request]):
-        if not isinstance(model, type) or not issubclass(model, m.Request):
-            raise TypeError('Expected a request model')
-        self.model = model
-
-    def __set_name__(self, owner: type[Module], name: str) -> None:
-        self.name = name
-        owner._registry.setdefault(owner.__name__.lower(), {})[name] = self.model
-
-    @overload
-    def __get__(self, module: None, owner: type[Module]) -> Self: ...
-
-    @overload
-    def __get__(self, module: Module, owner: type[Module]) -> Callable[P, Awaitable[m.Result]]: ...
-
-    def __get__(
-        self, module: Module | None, owner: type[Module]
-    ) -> Self | Callable[P, Awaitable[m.Result]]:
-        if module is None:
-            return self
-
-        async def call(*args: P.args, **kwargs: P.kwargs) -> m.Result:
-            return await module._exchange.execute(self.model(*args, **kwargs))
-
-        call.__name__ = self.name
-        vars(call)['__signature__'] = signature(self.model).replace(return_annotation=m.Result)
-        return call
-
 
 class Market(Module['Derivative']):
+    _registry = OPERATIONS
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_recent_trades = Operation(m.GetRecentTrades)
@@ -132,6 +63,7 @@ class Market(Module['Derivative']):
 
 
 class Account(Module):
+    _registry = OPERATIONS
     adjust_isolated_margin = Operation(m.AdjustIsolatedMargin)
     get_position_mode = Operation(m.GetPositionMode)
     set_position_mode = Operation(m.SetPositionMode)
@@ -149,6 +81,7 @@ class Account(Module):
 
 
 class Trade(Module):
+    _registry = OPERATIONS
     close_position = Operation(m.ClosePosition)
     cancel_all_orders = Operation(m.CancelAllOrders)
     place_trailing_stop = Operation(m.PlaceTrailingStop)

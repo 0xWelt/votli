@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from votli import ALL_VENUES, CEX, PRODUCTS, envfile
 from votli import models as m
-from votli.cex.base import OPERATIONS, InvalidRequestError
+from votli.cex.base import OPERATIONS
 from votli.cex.runtime import (
     Exit,
     RejectedError,
@@ -21,6 +21,7 @@ from votli.cli.arguments import arguments, fail
 from votli.cli.capabilities import DEFAULT_VENUE, capabilities
 from votli.cli.protocol import Response
 from votli.cli.skill import manage
+from votli.exchange import InvalidRequestError
 
 
 if TYPE_CHECKING:

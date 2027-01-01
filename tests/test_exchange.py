@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 from pydantic.alias_generators import to_snake
 
-from votli import CEX, OKX, VENUES, Binance, UnsupportedError, create_exchange
+from votli import CEX, OKX, PRODUCTS, VENUES, Binance, Exchange, UnsupportedError, create_exchange
 from votli import models as m
 from votli.cex.base import OPERATIONS
 
@@ -316,3 +316,31 @@ def test_closing_side_cannot_drop_protection_or_open(
     assert not exchange.calls
     wire.credentials.assert_not_called()
     wire.connect.assert_not_called()
+
+
+def test_shared_lifecycle_and_independent_operations() -> None:
+    async def verify() -> None:
+        for product_key, venues in PRODUCTS.items():
+            for name, cls in venues.items():
+                assert issubclass(cls, Exchange)
+                assert (cls.name, cls.product) == (name, product_key)
+                assert (cls.kind == 'cex') == issubclass(cls, CEX)
+                session = cls()
+                with pytest.raises(RuntimeError, match='async with'):
+                    session.scope()
+                async with session as opened:
+                    assert opened is session
+                    assert session.pool is not None
+                    pool = session.pool
+                    with pytest.raises(RuntimeError, match='Already open'):
+                        await session.__aenter__()
+                    for group in ('market', 'account', 'trade'):
+                        assert getattr(session, group)._registry is session.operations
+                assert pool.session.closed
+                assert session.pool is None
+        assert (
+            PRODUCTS['spot']['okx'].operations is not PRODUCTS['usdt_perpetual']['okx'].operations
+        )
+
+    assert inspect.isabstract(Exchange)
+    asyncio.run(verify())
