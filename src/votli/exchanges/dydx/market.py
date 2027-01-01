@@ -13,8 +13,10 @@ from votli.exchanges.dydx.indexer import amount, epoch, get, iso, uint
 from votli.products.market import candles, prints
 from votli.products.market.book import snapshot
 from votli.products.market.catalog import catalog_snapshot
+from votli.products.market.funding import report as funding_report
 
 
+FUNDING_LIMIT = 1000
 INTERVALS = {
     '1m': '1MIN',
     '5m': '5MINS',
@@ -131,30 +133,37 @@ async def depth(req: m.GetOrderBook) -> Row:
 
 
 async def funding(req: m.GetFundingRateHistory) -> Row:
+    window = req.window()
+    bounds = {'effectiveBeforeOrAt': iso(window[1] - 1)} if window else {}
     raw = row(
         await get(
             'historicalFunding/' + quote(req.symbol, safe=''),
-            {'limit': recent_limit(req.limit, 1000)},
+            {'limit': recent_limit(req.limit, FUNDING_LIMIT), **bounds},
         )
     )
-    data = []
-    for item in rows(raw.get('historicalFunding')):
+    native = rows(raw.get('historicalFunding'))
+    if len(native) > req.limit:
+        raise ValueError('Excess funding rows')
+    data: list[Row] = []
+    previous = None
+    for item in native:
         if item.get('ticker') != req.symbol:
             raise ValueError('Unexpected funding symbol')
+        stamp = epoch(item.get('effectiveAt'))
+        if window:
+            if stamp >= window[1] or (previous is not None and stamp >= previous):
+                raise ValueError('Unexpected Indexer settlement time or order')
+            previous = stamp
+            if stamp < window[0]:
+                continue
         data.append(
             {
                 'rate': amount(item.get('rate'), signed=True),
-                'fundingTime': epoch(item.get('effectiveAt')),
+                'fundingTime': stamp,
                 'kind': 'settled',
             }
         )
-    if len(data) > req.limit or len({v['fundingTime'] for v in data}) != len(data):
-        raise ValueError('Duplicate or excess funding rows')
-    return {
-        'instId': req.symbol,
-        'count': len(data),
-        'data': sorted(data, key=lambda v: int(str(v['fundingTime']))),
-    }
+    return funding_report(req, data, origin='newest')
 
 
 async def history(req: m.GetCandles) -> Row:

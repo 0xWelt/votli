@@ -13,6 +13,7 @@ from votli.products.market.book import snapshot
 from votli.products.market.prices import reference_price
 
 
+FUNDING_LIMIT = 1000
 DEPTHS = (5, 10, 20, 50, 100, 500, 1000)
 INTERVALS = (
     '1m',
@@ -247,7 +248,11 @@ async def derivatives(req: m.Symbol) -> Row:
     if isinstance(req, m.GetFundingRateHistory):
         entries = rows(
             await public(
-                'fundingRate', cash=False, symbol=req.symbol, limit=recent_limit(req.limit, 1000)
+                'fundingRate',
+                cash=False,
+                symbol=req.symbol,
+                limit=recent_limit(req.limit, FUNDING_LIMIT),
+                **windows.inclusive(req, 'startTime', 'endTime'),
             )
         )
         return funding.report(
@@ -258,5 +263,6 @@ async def derivatives(req: m.Symbol) -> Row:
                 )
                 for i in entries
             ],
+            origin='oldest',
         )
     raise ValueError('Unexpected market query')

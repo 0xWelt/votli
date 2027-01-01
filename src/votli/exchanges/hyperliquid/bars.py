@@ -103,19 +103,22 @@ async def rates(req: m.GetFundingRateHistory) -> Row:
     spec = await instrument(req.symbol, cash=False)
     now = time.time_ns() // 1_000_000
     # Include one earlier hour in case this hour has not settled yet.
-    start = (now // HOUR - req.limit) * HOUR
+    window = req.window()
+    start, end = window or ((now // HOUR - req.limit) * HOUR, now + 1)
     cursor = start
     data: list[Row] = []
     previous = start // HOUR - 1
-    while cursor <= now:
-        page = rows(await info('fundingHistory', coin=spec.symbol, startTime=cursor, endTime=now))
+    while cursor < end:
+        page = rows(
+            await info('fundingHistory', coin=spec.symbol, startTime=cursor, endTime=end - 1)
+        )
         if len(page) > FUNDING_PAGE:
             raise ValueError('Unexpected Hyperliquid funding page size')
         for item in page:
             stamp = epoch_ms(item.get('time'))
             if (
                 item.get('coin') != req.symbol
-                or not cursor <= stamp <= now
+                or not cursor <= stamp < end
                 or stamp // HOUR <= previous
             ):
                 raise ValueError('Unexpected or repeated hourly settlement')
@@ -126,15 +129,18 @@ async def rates(req: m.GetFundingRateHistory) -> Row:
             )
             previous = stamp // HOUR
             cursor = stamp + 1
-        if len(page) < FUNDING_PAGE:
+        if window or len(page) < FUNDING_PAGE:
             break
-    selected = data[-req.limit :]
-    span = previous - epoch_ms(selected[0]['fundingTime']) // HOUR + 1 if selected else 0
-    return funding.report(req, selected) | {
+    selected = data[: req.limit] if window else data[-req.limit :]
+    span = 0
+    if selected:
+        first = epoch_ms(selected[0]['fundingTime']) // HOUR
+        span = epoch_ms(selected[-1]['fundingTime']) // HOUR - first + 1
+    return funding.report(req, selected, origin='oldest') | {
         'source': 'fundingHistory',
         'assetId': spec.asset_id,
         'intervalMs': HOUR,
         'startMs': start,
-        'endMs': now + 1,
-        'missingIntervals': max(span, req.limit) - len(selected),
+        'endMs': end,
+        'missingIntervals': (span if window else max(span, req.limit)) - len(selected),
     }

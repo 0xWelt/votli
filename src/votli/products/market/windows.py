@@ -1,6 +1,9 @@
 """One native market page, with UTC millisecond bounds on observation times."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+
+type Origin = Literal['oldest', 'newest']
 
 
 if TYPE_CHECKING:
@@ -14,7 +17,12 @@ def inclusive(req: m.TimeBounds, start: str, end: str) -> dict[str, int]:
 
 
 def page(
-    req: m.TimeBounds, times: list[int], *, limit: int, adjacent: tuple[int, int] | None = None
+    req: m.TimeBounds,
+    times: list[int],
+    *,
+    limit: int,
+    adjacent: tuple[int, int] | None = None,
+    origin: Origin | None = None,
 ) -> Row:
     """The venue may select from either end. Only reopen ranges outside this page."""
     window = req.window()
@@ -27,9 +35,9 @@ def page(
     remaining = []
     if full:
         previous, following = adjacent or (times[0] - 1, times[-1] + 1)
-        if previous >= start:
+        if origin != 'oldest' and previous >= start:
             remaining.append({'startMs': start, 'endMs': times[0]})
-        if following < end:
+        if origin != 'newest' and following < end:
             remaining.append({'startMs': following, 'endMs': end})
     return {
         'startMs': start,

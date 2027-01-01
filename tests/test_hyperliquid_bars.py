@@ -243,3 +243,17 @@ def test_no_openings(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert result['data'] == []
     assert not result['remainingWindows']
     assert len(api.calls) == 1
+
+
+def test_settled_cursor(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    first = OPEN - HOUR + 39
+    api.reply(META, [RATE | {'time': first}, RATE])
+    cmd = PERP + RATES + f' --limit 1 --start-time {OPEN - HOUR} --end-time {NOW}'
+    assert run(cmd, '') == 0
+    assert api.body()['endTime'] == NOW - 1
+    result = json.loads(capsys.readouterr().out)
+    assert result['data'][0]['fundingTime'] == first
+    assert result['remainingWindows'] == [{'startMs': first + 1, 'endMs': NOW}]
+    assert result['missingIntervals'] == 0
+    api.reply(META, [RATE | {'time': NOW}])
+    assert run(cmd, '') == 1
