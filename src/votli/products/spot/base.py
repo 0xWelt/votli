@@ -112,6 +112,7 @@ class Features(TypedDict, total=False):
     algo_types: tuple[str, ...]
     algo_operations: tuple[type[s.AlgoQuery | s.CancelAlgoOrder | s.GetAlgoOrderHistory], ...]
     algo_client: bool
+    order_precheck: m.OrderPrecheck
     order_client_input: bool
     attached: Literal['market-or-limit', 'limit']
     attached_tif: tuple[m.TimeInForce, ...]
@@ -179,6 +180,7 @@ def supported(
         permission_scope=features.get('permissions'),
         cash_algo_types=features.get('algo_types', ()),
         algo_client_lookup=features.get('algo_client', False),
+        order_precheck=features.get('order_precheck'),
         order_client_input=features.get('order_client_input', False),
         exit_order_types=features.get('exits', ()),
         exit_trigger_types=('last',) if features.get('exits') else (),
@@ -497,7 +499,7 @@ class Spot(Exchange, BookReads):
         return current
 
     async def preflight(self, req: SingleWrite, plan: Row) -> None:
-        if not (req.submit or req.check):
+        if not (req.submit or req.check or (isinstance(req, s.PlaceOrder) and req.precheck)):
             return
         spec = await self.instrument(req.symbol)
         plan.update(base=spec.base, quote=spec.quote)
@@ -780,7 +782,24 @@ class Spot(Exchange, BookReads):
                 event['protectionVerified'] = False
         return event
 
+    async def _precheck(self, _request: s.PlaceOrder, /) -> Row:
+        raise UnsupportedError('order_precheck')
+
     async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, s.PlaceOrder) and request.precheck:
+            require_terminal()
+            plan: Row = {'scope': 'cash', 'instId': request.symbol}
+            await self.preflight(request, plan)
+            if request.attached:
+                plan['protectionVerified'] = False
+            emit(
+                status='prechecked',
+                submitted=False,
+                precheckKind=self.capabilities.order_precheck,
+                **plan,
+                **await self._precheck(request),
+            )
+            return 0
         if isinstance(request, m.CancelAllOrders):
             return await cancel_all(self, request)
         if isinstance(request, s.CancelAlgoOrder):

@@ -63,9 +63,7 @@ class Features(m.Model):
 class OrderFeatures(Features):
     """Order book and execution policies shared by cash and derivative products."""
 
-    order_precheck: Literal['margin_change'] | None = Field(
-        default=None, exclude_if=lambda v: v is None
-    )
+    order_precheck: m.OrderPrecheck | None = Field(default=None, exclude_if=lambda v: v is None)
     order_client_lookup: bool = True
     order_client_input: bool = False
     recent_trades_limit: int = Field(default=0, ge=0)
