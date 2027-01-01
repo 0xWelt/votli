@@ -1,6 +1,6 @@
 # Products and sizing
 
-Read `products` on the selected venue in `vt capabilities`. Each product maps to an API kind. Repeat discovery with the exact venue and product before preparing a request. A shared venue name does not imply shared account access.
+Read `products` on the selected venue in `vt capabilities`. Each product maps to an API kind. Repeat discovery with the exact venue and product before preparing a request. A shared venue name does not imply shared account access. Check each command’s `access` even for market data. Use `vt login` only for an adapter with a local credential profile. Keep an address, account or subaccount tied to its original platform and network.
 
 Before sizing, check the native `--symbol`, base, quote, settlement and trading status against the current instrument rules. Respect tick size, quantity step and bounds. Never carry approval, quantities or IDs across products, even if the symbol matches.
 

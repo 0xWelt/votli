@@ -3,7 +3,7 @@
 import re
 from typing import TYPE_CHECKING
 
-from votli.cex.book import decimal_text
+from votli.book import decimal_text
 from votli.cex.prices import epoch_ms
 
 

@@ -3,8 +3,8 @@
 import re
 
 from votli import models as m
+from votli.book import snapshot
 from votli.cex.bitget.client import PREFIX, get, product_type
-from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, positive
 from votli.cex.funding import entry

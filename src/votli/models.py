@@ -29,11 +29,21 @@ class Quantity(Model):
     value: Decimal = Field(gt=0, allow_inf_nan=False)
 
 
-class Instrument(Model):
+class Product(Model):
+    """A native market identifier belongs to one venue and product family."""
+
     venue: str
-    product: str = Field(default='usdt_perpetual', exclude_if=lambda v: v == 'usdt_perpetual')
+    product: str
     symbol: str
+
+
+class Pair(Product):
     base: str
+    quote: str
+
+
+class Instrument(Pair):
+    product: str = Field(default='usdt_perpetual', exclude_if=lambda v: v == 'usdt_perpetual')
     expires_at: int | None = Field(default=None, exclude_if=lambda v: v is None)
     trading_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
     inverse: bool = Field(default=False, exclude_if=lambda v: not v)

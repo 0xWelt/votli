@@ -4,9 +4,9 @@ import re
 import time
 from typing import TYPE_CHECKING
 
+from votli.book import snapshot
 from votli.cex.binance import client as api
 from votli.cex.binance.fields import milliseconds, token
-from votli.cex.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.expiry import calendar, expiry

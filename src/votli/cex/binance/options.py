@@ -3,11 +3,11 @@
 from pydantic.alias_generators import to_camel
 
 from votli import models as m
+from votli.book import snapshot
 from votli.cex import options
 from votli.cex.binance import client as api
 from votli.cex.binance import market, option_history, receipt
 from votli.cex.binance.fields import client_id, flag, identifier
-from votli.cex.book import snapshot
 from votli.cex.cancel import CancelAll
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive

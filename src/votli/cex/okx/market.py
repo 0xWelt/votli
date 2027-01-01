@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from votli.cex.book import snapshot
+from votli.book import snapshot
 from votli.cex.candles import arrays
 from votli.cex.funding import entry
 from votli.cex.interest import observation

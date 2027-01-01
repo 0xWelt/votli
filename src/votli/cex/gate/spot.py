@@ -4,7 +4,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from votli import models as m
-from votli.cex.book import snapshot
+from votli.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, number, positive
 from votli.cex.gate.client import ORIGIN, Client, client_id

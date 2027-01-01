@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from votli.cex.book import snapshot
+from votli.book import snapshot
 from votli.models import GetOrderBook
 
 from tests import spot_fixtures as fx

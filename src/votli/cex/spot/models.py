@@ -408,12 +408,8 @@ def within(
         raise ValueError('Quantity, price or amount violates spot rules')
 
 
-class Instrument(m.Model):
-    venue: str
+class Instrument(m.Pair):
     product: Literal['spot'] = 'spot'
-    symbol: str
-    base: str
-    quote: str
     price_tick: Decimal = Field(gt=0)
     price_min: Decimal | None = None
     price_max: Decimal | None = None

@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from votli.cex.book import snapshot
+from votli.book import snapshot
 from votli.cex.candles import candle
 from votli.cex.common import Row, positive
 from votli.cex.kraken.client import public
