@@ -151,3 +151,64 @@ def test_mismatch(wire: Mock, monkeypatch: pytest.MonkeyPatch, query: str, reply
     api.reply(catalog(), reply)
     assert run(PERP + query + ASSET + sign(wire), '') == 1
     assert len(api.calls) == 2
+
+
+FEES = {
+    'symbol': SYMBOL,
+    'makerCommissionRate': '-0.00001',
+    'takerCommissionRate': '0.000700',
+    'user': USER,
+}
+
+
+@pytest.mark.parametrize('cash', [True, False])
+def test_fee_rates(
+    wire: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, cash: bool
+) -> None:
+    api = connect(monkeypatch, cash=cash)
+    api.reply(catalog(cash=cash), FEES | {'referrer': 'unrelated'})
+    selector = sign(wire)
+    assert run(prefix(cash) + 'account get-fee-rates' + ASSET + selector, '') == 0
+    raw = capsys.readouterr().out
+    result = json.loads(raw)
+    assert result['scope'] == 'instrument'
+    assert result['positiveMeans'] == 'charge'
+    assert result['instId'] == SYMBOL
+    assert result['data'] == [{'maker': '-0.00001', 'taker': '0.000700'}]
+    assert len(api.calls) == 2
+    method, url, _, body = api.calls[-1]
+    assert method == 'GET'
+    assert not body
+    assert url.startswith(endpoint(cash) + 'commissionRate?')
+    assert api.params()['symbol'] == [SYMBOL]
+    assert api.params()['user'] == [USER]
+    assert api.params()['signer'] == [selector.split()[3]]
+    assert all(s not in raw for s in ('unrelated', USER, api.params()['signature'][0]))
+    wire.credentials.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'symbol': 'ETHUSDT'},
+        {'user': '0x' + '8' * 40},
+        {'signer': USER},
+        {'makerCommissionRate': '--1'},
+        {'takerCommissionRate': None},
+        {'takerCommissionRate': 1},
+    ],
+)
+def test_invalid_schedule(
+    wire: Mock, monkeypatch: pytest.MonkeyPatch, change: dict[str, object]
+) -> None:
+    api = connect(monkeypatch, cash=False)
+    api.reply(catalog(), FEES | change)
+    assert run(PERP + 'account get-fee-rates' + ASSET + sign(wire), '') == 1
+
+
+def test_market_before_signature(wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    api = connect(monkeypatch, cash=True)
+    api.reply(catalog(cash=True))
+    assert run(CASH + 'account get-fee-rates --symbol OTHERUSDT' + sign(wire), '') == 1
+    wire.credentials.assert_not_called()
+    assert len(api.calls) == 1

@@ -79,6 +79,7 @@ class Market(Module['Aster']):
 class Account(Module):
     _registry = OPERATIONS
     get_balance = Operation(read.GetBalance)
+    get_fee_rates = Operation(read.GetFeeRates)
     get_positions = Operation(read.GetPositions)
     get_position_mode = Operation(read.GetPositionMode)
 
@@ -103,6 +104,7 @@ CASH = frozenset(
         m.GetRecentTrades,
         m.GetCandles,
         read.GetBalance,
+        read.GetFeeRates,
         read.GetOrder,
         history.GetOrderHistory,
         read.GetOpenOrders,
