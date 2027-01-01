@@ -85,7 +85,7 @@ jobs:
             fi
             vt --version
             "$UV_TOOL_DIR/votli/bin/python" -c 'import votli; assert all(issubclass(cls, votli.CEX) and votli.VENUES[cls.name] is cls for cls in (votli.OKX, votli.Binance, votli.Bybit, votli.Bitget, votli.Gate, votli.MEXC, votli.KuCoin, votli.HTX))'
-            vt capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "gate", "htx", "kucoin", "mexc", "okx"])'
+            vt capabilities | jq -e '.ok and (.venues | keys == ["aster", "binance", "bitget", "bybit", "gate", "htx", "kucoin", "mexc", "okx"])'
             for venue in okx binance bybit bitget gate mexc kucoin htx; do
               case "$venue" in
                 okx) symbol=BTC-USDT-SWAP; unit=contract ;;
@@ -118,6 +118,9 @@ jobs:
             vt --venue kraken --product spot trade place-order --symbol XBTUSD --side buy --unit quote --quantity 20 --order-type market | \
               jq -e '.ok and .status == "preview" and .product == "spot" and .venue == "kraken" and .quantityUnit == "quote"'
             vt --product usdc_perpetual capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "hyperliquid", "kucoin", "mexc"])'
+            for product in usdt_perpetual spot; do
+              vt --venue aster --product "$product" capabilities | jq -e '.ok and .venues.aster.kind == "dex" and .venues.aster.apiVersion == 3'
+            done
             for product in usdc_perpetual spot; do
               vt --venue hyperliquid --product "$product" capabilities | jq -e '.ok and .venues.hyperliquid.kind == "dex" and .venues.hyperliquid.commands.market["get-order-book"].supported'
             done

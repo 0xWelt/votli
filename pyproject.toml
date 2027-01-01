@@ -200,7 +200,7 @@ suppress-dummy-args = true
 suppress-none-returning = true
 
 [tool.ruff.lint.flake8-type-checking]
-runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "votli.models.Pair", "votli.models.Product", "votli.models.Request", "votli.models.Write", "votli.models.Features"]
 runtime-evaluated-decorators = ["pydantic.validate_call"]
 
 [tool.ruff.lint.flake8-quotes]
