@@ -74,7 +74,7 @@ def test_identity(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
             assert info.outcomes[1].asset_id == ASSET
             assert info.outcomes[1].coin == COIN
             assert info.outcomes[1].token == '+951'
-            assert exchange.kind == 'prediction'
+            assert exchange.product == 'prediction'
             assert exchange.network() == create_exchange('hyperliquid', product='spot').network()
 
     asyncio.run(check())

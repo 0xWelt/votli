@@ -22,7 +22,7 @@ def describe(adapter: type[Exchange]) -> Row:
     caps = adapter.capabilities
     commands: dict[str, dict[str, Row]] = {}
     for name, action in REGISTRY.actions.items():
-        if name not in REGISTRY.families[adapter.kind]:
+        if name not in REGISTRY.catalogs[adapter.product]:
             continue
         module = action.module
         model = adapter.operations.get(module, {}).get(name)
@@ -85,6 +85,9 @@ def describe(adapter: type[Exchange]) -> Row:
     fields = {to_camel(k): v for k, v in caps.model_dump(mode='json').items()}
     if isinstance(caps, m.Capabilities):
         fields['unitRequiredForQuantity'] = caps.explicit_unit or caps.native_unit.requires_explicit
+        default = m.PositionedWrite.model_fields['position_mode'].default
+        if default in caps.position_modes and caps.supports(m.PlaceOrder):
+            fields['defaultPositionMode'] = default
     return fields | {'commands': commands}
 
 
@@ -94,11 +97,10 @@ def capabilities(venue: str | None, product: str = 'usdt_perpetual') -> None:
         scope='adapter',
         defaultVenue=DEFAULT_VENUE if DEFAULT_VENUE in PRODUCTS[product] else None,
         product=product,
-        **({'defaultPositionMode': 'hedge'} if product == 'usdt_perpetual' else {}),
         accountChecked=False,
         instrumentChecked=False,
         venues={
-            name: describe(adapter) | {'kind': adapter.kind, 'products': REGISTRY.routes(name)}
+            name: describe(adapter) | {'products': REGISTRY.routes(name)}
             for name, adapter in PRODUCTS[product].items()
             if venue is None or name == venue
         },

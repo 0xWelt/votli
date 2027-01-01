@@ -553,7 +553,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
         label = model.__doc__ or COMMANDS.get(action)
     else:
         label = '不支持此操作'
-    app.command(action.replace('_', '-'), help=label)(parse)
+    app.command(action.replace('_', '-'), help=label, hidden=not caps.supports(model))(parse)
 
 
 @cache

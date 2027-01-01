@@ -90,7 +90,6 @@ PERP = SHARED | {market.GetFundingRate, m.GetOpenInterest, read.GetPositions}
 
 
 class Hyperliquid(Native):
-    kind = 'dex'
     name = 'hyperliquid'
     product = 'usdc_perpetual'
     operations = OPERATIONS

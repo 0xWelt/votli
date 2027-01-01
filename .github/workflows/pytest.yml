@@ -121,20 +121,20 @@ jobs:
             vt --product prediction capabilities | jq -e '
               .ok and (.accountChecked == false) and (.instrumentChecked == false) and
               (.venues | keys == ["forecastex", "hyperliquid", "kalshi", "limitless", "opinion", "polymarket"]) and
-              all(.venues[]; .kind == "prediction" and .commands.market["get-instrument"].supported) and
+              all(.venues[]; (has("kind") | not) and .commands.market["get-instrument"].supported) and
               (.venues.forecastex.commands.market["get-instrument"].access == "private_read") and
               (.venues.opinion.commands.market["get-instrument"].access == "public_read") and
               .venues.polymarket.commands.market["get-resolution"].supported and
-              (.venues.hyperliquid.products == {"spot":"dex", "usdc_perpetual":"dex", "prediction":"prediction"})'
+              (.venues.hyperliquid.products | sort == ["prediction", "spot", "usdc_perpetual"])'
             vt --venue forecastex --product prediction trade place-order --account U101 --symbol 409 --outcome yes \
               --quantity 3 --unit contract --side buy --order-type limit --price 0.62 --time-in-force day --client-id sample | \
               jq -e '.ok and .status == "preview" and .venue == "forecastex" and .product == "prediction" and .limitNotional == "1.86"'
             vt --venue uniswap --product swap capabilities | jq -e '.ok and .venues.uniswap.commands.market["get-quote"].access == "private_read" and (.venues.uniswap.broadcast | not)'
             for product in usdt_perpetual spot; do
-              vt --venue aster --product "$product" capabilities | jq -e '.ok and .venues.aster.kind == "dex" and .venues.aster.apiVersion == 3'
+              vt --venue aster --product "$product" capabilities | jq -e '.ok and (.venues.aster | has("defaultPositionMode") | not) and .venues.aster.apiVersion == 3 and (.venues.aster.positionSideRequired == (.product == "usdt_perpetual"))'
             done
             for product in usdc_perpetual spot; do
-              vt --venue hyperliquid --product "$product" capabilities | jq -e '.ok and .venues.hyperliquid.kind == "dex" and .venues.hyperliquid.commands.market["get-order-book"].supported'
+              vt --venue hyperliquid --product "$product" capabilities | jq -e '.ok and (.venues.hyperliquid.products | index("prediction") != null) and .venues.hyperliquid.commands.market["get-order-book"].supported'
             done
             vt --venue hyperliquid --product spot trade place-order --symbol '@107' --asset-id 10107 --address 0x1111111111111111111111111111111111111111 --quantity 1 --side buy --unit base --price 10 | \
               jq -e '.ok and .status == "preview" and .payload.action.orders[0].a == 10107'

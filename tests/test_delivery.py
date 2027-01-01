@@ -249,8 +249,8 @@ def test_native_capabilities(p: str, capsys: pytest.CaptureFixture[str]) -> None
     assert caps.keys() == SYMBOLS[p].keys() == PRODUCTS[p].keys()
     for value in caps.values():
         assert value['commands']['trade']['place-order']['supported']
-        assert not value['commands']['market']['get-funding-rate']['supported']
-        assert not value['commands']['account']['set-position-mode']['supported']
+        assert 'get-funding-rate' not in value['commands']['market']
+        assert 'set-position-mode' not in value['commands']['account']
 
 
 def test_discovery_does_not_cross_series(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -51,7 +51,6 @@ class Trade(Module):
 
 class Uniswap(Native):
     name = 'uniswap'
-    kind = 'dex'
     product = 'swap'
     operations = OPERATIONS
     capabilities = Features(

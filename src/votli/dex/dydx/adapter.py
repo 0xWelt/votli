@@ -102,7 +102,6 @@ READS = MARKET | {
 
 
 class Dydx(Native):
-    kind = 'dex'
     name = 'dydx'
     product = 'usdc_perpetual'
     operations = OPERATIONS

@@ -31,12 +31,18 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
         for name, model in actions.items():
             assert model.__pydantic_complete__, (venue, product, name)
             key = name.replace('_', '-')
-            command_meta = metadata['commands'][group][key]
             route = app.commands[group].commands[key]
+            assert route.hidden == (not caps.supports(model))
+            command_meta = metadata['commands'].get(group, {}).get(key)
             params = {param.name: param for param in route.params}
             assert set(params) == set(model.model_fields)
             assert set(signature(getattr(getattr(exchange, group), name)).parameters) == set(params)
-            assert caps.supports(model) == command_meta['supported']
+            flags = {n for n, v in params.items() if not v.hidden}
+            if not caps.supports(model):
+                assert not flags
+                assert command_meta is None or not command_meta['supported']
+                continue
+            assert command_meta['supported']
             assert command_meta['access'] == (
                 'write'
                 if issubclass(model, m.Write)
@@ -44,10 +50,6 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
                 if (group == 'market' if caps.public_reads is None else model in caps.public_reads)
                 else 'private_read'
             )
-            flags = {n for n, v in params.items() if not v.hidden}
-            if not command_meta['supported']:
-                assert not flags
-                continue
             assert ('submit' in flags) == issubclass(model, m.Write)
             if not isinstance(caps, m.Capabilities):
                 continue

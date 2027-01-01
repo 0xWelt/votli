@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from inspect import signature
-from typing import TYPE_CHECKING, ClassVar, Literal, Self, overload
+from typing import TYPE_CHECKING, ClassVar, Self, overload
 
 from votli import models as m
 from votli import transport
@@ -13,9 +13,6 @@ if TYPE_CHECKING:
     from contextvars import Token
 
     from votli.cex.common import Row
-
-
-type ExchangeKind = Literal['cex', 'dex', 'prediction']
 
 
 class InvalidRequestError(ValueError):
@@ -30,7 +27,6 @@ class Exchange(ABC):
 
     name: ClassVar[str]
     capabilities = m.Features()
-    kind: ClassVar[ExchangeKind]
     product: ClassVar[str]
     operations: ClassVar[Registry]
 
