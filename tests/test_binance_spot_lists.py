@@ -605,3 +605,70 @@ def test_cancel_list_python_preview(api: Wire) -> None:
 
     asyncio.run(preview())
     assert not api.calls
+
+
+def iceberg_spec(limit: int = 5, *, allowed: bool = True) -> object:
+    filters = SPEC['filters']
+    assert isinstance(filters, list)
+    return fx.catalog(
+        V,
+        SPEC
+        | {
+            'icebergAllowed': allowed,
+            'filters': [*filters, {'filterType': 'ICEBERG_PARTS', 'limit': limit}],
+        },
+    )
+
+
+DISPLAY = fx.place(V) + ' --display-quantity 0.1'
+
+
+@pytest.mark.parametrize(('shown', 'code'), [('0.1', 0), ('0.2', 6), (None, 6)])
+def test_display(
+    api: Wire, capsys: pytest.CaptureFixture[str], shown: str | None, code: int
+) -> None:
+    api.login()
+    assert run(DISPLAY, '') == 0
+    assert json.loads(capsys.readouterr().out)['order']['icebergQty'] == '0.1'
+    assert not api.calls
+    api.reply(iceberg_spec(), fx.record(V) | {'icebergQty': shown})
+    assert run(DISPLAY) == code
+    assert api.params()['icebergQty'] == ['0.1']
+    assert api.params()['quantity'] == ['0.5']
+    assert len(api.calls) == 2
+
+
+def test_visible_entry_only(api: Wire) -> None:
+    api.login()
+    reply = response(both=False)
+    reports = reply['orderReports']
+    assert isinstance(reports, list)
+    for record in reports:
+        if record['clientOrderId'] == CLIENT:
+            record['icebergQty'] = '0.1'
+    api.reply(iceberg_spec(), reply)
+    assert run(CMD + ' --post-only --display-quantity 0.1') == 0
+    assert api.params()['workingIcebergQty'] == ['0.1']
+    assert not any('Iceberg' in k and k.startswith('pending') for k in api.params())
+
+
+def test_display_guards(api: Wire) -> None:
+    assert run(DISPLAY + ' --time-in-force ioc', '') == 3
+    for qty in ('0', '0.5', '0.6'):
+        with pytest.raises(SystemExit) as err:
+            run(fx.place(V) + ' --display-quantity ' + qty, '')
+        assert err.value.code == 2
+    assert not api.calls
+    api.reply(iceberg_spec(allowed=False), iceberg_spec(4), iceberg_spec())
+    assert run(DISPLAY, '--check') == 3
+    assert run(DISPLAY, '--check') == 1
+    assert run(DISPLAY + '005', '--check') == 1
+    assert all(call[0] == 'GET' for call in api.calls)
+
+
+def test_display_precheck(api: Wire) -> None:
+    api.login()
+    api.reply(iceberg_spec(), {})
+    assert run(DISPLAY, '--precheck') == 0
+    assert api.calls[-1][1].split('?')[0].endswith('/order/test')
+    assert api.params()['icebergQty'] == ['0.1']

@@ -940,3 +940,59 @@ def test_invalid_key_metadata(api: Wire, data: dict[str, object]) -> None:
     login()
     api.reply(good(data))
     assert run(P + 'account get-permissions', '') == 1
+
+
+ICE = (
+    P
+    + 'trade place-order --symbol XBTUSD --side sell --unit base --quantity 1.5 --order-type limit --price 100 --display-quantity 0.1'
+)
+
+
+def test_iceberg(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    login()
+    assert run(ICE, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['displayQuantity'] == '0.1'
+    assert result['quantity'] == '1.5'
+    assert result['order']['ordertype'] == 'iceberg'
+    assert not api.calls
+    api.reply(SPEC, good({'txid': [OID]}))
+    assert run(ICE) == 0
+    assert api.body()['displayvol'] == '0.1'
+    assert api.body()['volume'] == '1.5'
+    assert api.calls[-1][1].endswith('/AddOrder')
+    assert len(api.calls) == 2
+    verify(api)
+
+
+def test_iceberg_guard(api: Wire) -> None:
+    assert run(ICE + ' --post-only', '') == 3
+    assert run(ICE + ' --sl 110', '') == 3
+    assert not api.calls
+    for cmd in (
+        ICE.replace('1.5', '1.50000001'),
+        ICE.replace('1.5', '0.0006').replace('0.1', '0.00004'),
+        ICE.replace('0.1', '0.100000001'),
+    ):
+        api.reply(SPEC)
+        assert run(cmd, '--check') == 1
+    assert not api.queue
+
+
+def test_iceberg_python(api: Wire) -> None:
+    async def invoke() -> None:
+        async with KrakenSpot() as ex:
+            result = await ex.trade.place_order(
+                symbol=SYM,
+                side='buy',
+                order_type='limit',
+                price='100',
+                quantity='1',
+                unit='base',
+                display_quantity='0.2',
+                check=True,
+            )
+            assert result.final['displayQuantity'] == '0.2'
+
+    api.reply(SPEC)
+    asyncio.run(invoke())

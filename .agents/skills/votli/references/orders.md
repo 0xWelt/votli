@@ -32,6 +32,8 @@ When `orderClientInput` is true, pass a fresh `--client-id` to name a single par
 
 Check how the selected route combines `--time-in-force` and `--post-only`. Use only supported combinations. GTC stays open until filled or cancelled. IOC cancels any unfilled remainder. FOK requires a full fill or expires. A crossing post-only order can be cancelled or rejected.
 
+For a native iceberg, check `displayQuantityField` and the pair’s `displayAllowed` and `displayMaxParts`. Set `--display-quantity` in base units on a GTC limit. `--quantity` remains the total. Verify `displayPostOnly` and `displayAttached` separately. Do not replenish slices locally.
+
 Offline example of discovering the arguments and previewing a cash order. Never submit the example.
 
 ```sh

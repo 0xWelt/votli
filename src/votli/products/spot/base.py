@@ -95,6 +95,9 @@ class GroupAck(Ack):
 
 
 class Features(TypedDict, total=False):
+    display: Literal['icebergQty', 'displayvol']
+    display_post_only: bool
+    display_attached: bool
     candle_window: bool
     candle_retention_limit: int
     candle_page_limit: int | None
@@ -178,6 +181,9 @@ def supported(
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
+        display_quantity_field=features.get('display'),
+        display_post_only=features.get('display_post_only', False),
+        display_attached=features.get('display_attached', False),
         permission_scope=features.get('permissions'),
         cash_algo_types=features.get('algo_types', ()),
         algo_client_lookup=features.get('algo_client', False),
@@ -641,6 +647,8 @@ class Spot(Exchange, BookReads):
             )
         else:
             payload = self.payload(req, client)
+            if req.display_quantity is not None:
+                plan['displayQuantity'] = req.display_quantity
             plan['protection'] = (
                 'bracket' if req.bracket else 'attached' if req.attached else 'none'
             )

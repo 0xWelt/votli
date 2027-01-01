@@ -88,6 +88,8 @@ def payload(req: s.PlaceOrder, client: str) -> Row:
     }
     if not req.post_only:
         data['working_time_in_force'] = req.tif.upper()
+    if req.display_quantity is not None:
+        data['working_iceberg_qty'] = req.display_quantity
     # OPO sizes sells from the acquired asset. OTO buys back the same base quantity.
     if req.side == 'sell':
         data['pending_quantity'] = req.quantity
@@ -158,7 +160,11 @@ def matches(reply: Row, key: str, data: Row) -> bool:
         )
     ):
         return False
-    for suffix, field in (('_price', 'price'), ('_stop_price', 'stopPrice')):
+    for suffix, field in (
+        ('_price', 'price'),
+        ('_stop_price', 'stopPrice'),
+        ('_iceberg_qty', 'icebergQty'),
+    ):
         if key + suffix in data and positive(reply.get(field)) != positive(data[key + suffix]):
             return False
     qty = (
