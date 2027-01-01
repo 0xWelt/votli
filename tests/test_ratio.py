@@ -164,6 +164,7 @@ def test_single_long(wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:
 @pytest.mark.parametrize(
     'command',
     [
+        SPLIT.replace('ANTUSDT', 'OPENAI-USDT-SWAP').replace('1 2', '0 3'),
         SPLIT.replace('last', 'mark'),
         SPLIT.replace('--trigger-type last', ''),
         SPLIT.replace('--order-type market', '--order-type limit --price 100'),
@@ -176,8 +177,9 @@ def test_single_long(wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:
     ],
 )
 def test_bad_combinations(wire: Mock, command: str) -> None:
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as exc:
         run(command)
+    assert exc.value.code == 2
     wire.connect.assert_not_called()
     wire.credentials.assert_not_called()
 
@@ -197,7 +199,6 @@ def test_bad_combinations(wire: Mock, command: str) -> None:
         SPLIT.replace('--tp-quantities 1 2', ''),
         SINGLE + ' --tp-quantities 3',
         SINGLE.replace('1.5', '100'),
-        SPLIT.replace('ANTUSDT', 'OPENAI-USDT-SWAP').replace('1 2', '0 3'),
         BASE + ' --tp-pct 1 2 3 4 5 6 7 8 9 10 11 --sl-pct 3',
     ],
 )

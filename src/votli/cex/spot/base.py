@@ -3,9 +3,7 @@
 import asyncio
 import re
 from abc import abstractmethod
-from copy import deepcopy
 from dataclasses import dataclass
-from decimal import localcontext
 from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 from uuid import uuid4
 
@@ -19,8 +17,8 @@ from votli.cex.orders import Ack, Leg
 from votli.cex.spot import algos, batch
 from votli.cex.spot import models as s
 from votli.cex.spot.cancel import CashCancel
-from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
-from votli.core.events import capture, emit, receipt_exit
+from votli.core.errors import RejectedError, UnsupportedError
+from votli.core.events import emit, receipt_exit
 from votli.core.rest import identifier, one, row, text
 from votli.core.values import Row, number, positive
 from votli.exchange import Module, Operation
@@ -293,8 +291,6 @@ class Spot(CEX):
     def validate(self, req: m.Request) -> None:
         if isinstance(req, m.Symbol):
             self.normalize(req.symbol)
-        if isinstance(req, m.Write) and req.submit and req.check:
-            raise ValueError('Cannot submit and check together')
         if isinstance(req, (s.GetOpenAlgoOrders, s.GetAlgoOrder, s.CancelAlgoOrder)):
             algos.validate(self, req)
         if isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder)):
@@ -681,47 +677,38 @@ class Spot(CEX):
         )
         return receipt_exit(ack.status)
 
-    async def execute(self, request: m.Request) -> m.Result:
-        request = type(request).model_validate(request)
-        self.capabilities.require(type(request))
-        try:
-            self.validate(request)
-        except ValueError as exc:
-            raise InvalidRequestError(str(exc)) from None
+    def _validate_request(self, request: m.Request) -> m.Request:
+        self.validate(request)
         self.capabilities.check(request)
-        events = []
+        return request
 
-        def record(event: Row) -> None:
-            event.update(venue=self.name, product=self.product, action=request.operation)
-            if isinstance(request, (m.Archive, s.GetBills)):
-                event = export_history(event, request.export_dir)
-            if isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder)):
-                event['quantityUnit'] = request.unit
-            if isinstance(request, s.PlaceBatchOrders):
-                requested = [i.attached for i in request.rows()]
-                if event.get('status') == 'preview':
-                    event['attachedByRow'] = requested
-                elif any(requested):
-                    event['protectionVerified'] = False
-            events.append(deepcopy(event))
-            if self.sink:
-                self.sink(deepcopy(event))
+    def _event(self, request: m.Request, data: Row) -> Row:
+        event = super()._event(request, data)
+        if isinstance(request, (m.Archive, s.GetBills)):
+            event = export_history(event, request.export_dir)
+        if isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder)):
+            event['quantityUnit'] = request.unit
+        if isinstance(request, s.PlaceBatchOrders):
+            requested = [i.attached for i in request.rows()]
+            if event.get('status') == 'preview':
+                event['attachedByRow'] = requested
+            elif any(requested):
+                event['protectionVerified'] = False
+        return event
 
-        with self.scope(), capture.set(record), localcontext(prec=80):
-            if isinstance(request, m.CancelAllOrders):
-                code = await cancel_all(self, request)
-            elif isinstance(request, s.CancelAlgoOrder):
-                code = await algos.cancel(self, request)
-            elif isinstance(request, (s.PlaceBatchOrders, s.AmendBatchOrders)) or (
-                isinstance(request, s.CancelOrder) and len(request.order_ids) > 1
-            ):
-                code = await batch.run(self, request)
-            elif isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder, s.CancelOrder, s.AmendOrder)):
-                code = await self.write(request)
-            else:
-                record(await self.read(request))
-                code = 0
-        return m.Result(venue=self.name, action=request.operation, code=code, events=tuple(events))
+    async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, m.CancelAllOrders):
+            return await cancel_all(self, request)
+        if isinstance(request, s.CancelAlgoOrder):
+            return await algos.cancel(self, request)
+        if isinstance(request, (s.PlaceBatchOrders, s.AmendBatchOrders)) or (
+            isinstance(request, s.CancelOrder) and len(request.order_ids) > 1
+        ):
+            return await batch.run(self, request)
+        if isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder, s.CancelOrder, s.AmendOrder)):
+            return await self.write(request)
+        emit(**await self.read(request))
+        return 0
 
 
 def verify(item: Row, req: m.GetOrder) -> None:

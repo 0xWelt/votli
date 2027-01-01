@@ -2,13 +2,11 @@
 
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable
-from copy import deepcopy
-from decimal import localcontext
 
 from votli import models as m
 from votli.auth.terminal import require_terminal
-from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
-from votli.core.events import Exit, receipt_exit
+from votli.core.errors import RejectedError, UnsupportedError
+from votli.core.events import Exit, emit, receipt_exit
 from votli.core.values import Row
 from votli.exchange import Exchange
 
@@ -29,44 +27,23 @@ class Native(Exchange):
         del plan
         raise UnsupportedError('Native submission unavailable', capability=req.operation)
 
-    async def execute(self, request: m.Request) -> m.Result:
-        self.capabilities.require(type(request))
-        req = type(request).model_validate(request)
-        events: list[Row] = []
+    async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, m.Write):
+            return await self._write(request)
+        module = next(
+            group for group, actions in self.operations.items() if type(request) in actions.values()
+        )
+        if not self.capabilities.public(module, type(request)):
+            require_terminal()
+        data = await self._read(request)
+        emit(**data)
+        return Exit.UNKNOWN if data.get('status') == 'unknown' else Exit.OK
 
-        def record(data: Row) -> None:
-            event = deepcopy(data) | {
-                'venue': self.name,
-                'product': self.product,
-                'action': req.operation,
-            }
-            events.append(event)
-            if self.sink:
-                self.sink(deepcopy(event))
-
-        with self.scope(), localcontext(prec=80):
-            if isinstance(req, m.Write):
-                code = await self._write(req, record)
-            else:
-                module = next(
-                    group
-                    for group, actions in self.operations.items()
-                    if type(req) in actions.values()
-                )
-                if not self.capabilities.public(module, type(req)):
-                    require_terminal()
-                data = await self._read(req)
-                record(data)
-                code = Exit.UNKNOWN if data.get('status') == 'unknown' else Exit.OK
-        return m.Result(venue=self.name, action=req.operation, code=code, events=tuple(events))
-
-    async def _write(self, req: m.Write, record: Callable[[Row], None]) -> Exit:
-        if req.submit and req.check:
-            raise InvalidRequestError('Choose --check or --submit')
+    async def _write(self, req: m.Write) -> Exit:
         if req.submit:
             require_terminal()
         plan = await self._prepare(req)
-        record(plan | {'status': 'preview'})
+        emit(**(plan | {'status': 'preview'}))
         if not req.submit:
             return Exit.OK
         lookup = {'lookup': plan['lookup']} if 'lookup' in plan else {}
@@ -75,7 +52,7 @@ class Native(Exchange):
         except UnsupportedError:
             raise
         except ValueError, RejectedError, OSError, EOFError:
-            record({'status': 'not_sent', 'warning': 'Authorization or preflight failed.'})
+            emit(status='not_sent', warning='Authorization or preflight failed.')
             return Exit.FAILED
         try:
             result = await send()
@@ -84,5 +61,5 @@ class Native(Exchange):
         code = receipt_exit(result.get('status'))
         if code == Exit.UNKNOWN:
             result = result | {'status': 'unknown'}
-        record(lookup | result)
+        emit(**(lookup | result))
         return code

@@ -1,11 +1,15 @@
 """Session lifecycle and typed module bindings shared across trading venues."""
 
 from abc import ABC, abstractmethod
+from copy import deepcopy
+from decimal import localcontext
 from inspect import signature
 from typing import TYPE_CHECKING, ClassVar, Self, overload
 
 from votli import models as m
 from votli.core import transport
+from votli.core.errors import InvalidRequestError, UnsupportedError
+from votli.core.events import capture
 
 
 if TYPE_CHECKING:
@@ -50,8 +54,41 @@ class Exchange(ABC):
             raise RuntimeError('Open the exchange with async with')
         return transport.bind(self.pool)
 
+    def _validate_request(self, request: m.Request) -> m.Request:
+        """Apply only local product rules. Authentication belongs to the adapter."""
+        return request
+
+    def _event(self, request: m.Request, data: Row, /) -> Row:
+        return data | {'venue': self.name, 'product': self.product, 'action': request.operation}
+
     @abstractmethod
-    async def execute(self, request: m.Request) -> m.Result: ...
+    async def _dispatch(self, request: m.Request) -> int:
+        """Execute a validated native request once, emitting its result in the current scope."""
+
+    async def execute(self, request: m.Request) -> m.Result:
+        self.capabilities.require(type(request))
+        # model_copy and model_construct can bypass Pydantic field validation.
+        request = type(request).model_validate(request)
+        if isinstance(request, m.Write) and request.submit and request.check:
+            raise InvalidRequestError('Choose --check or --submit')
+        try:
+            request = self._validate_request(request)
+        except UnsupportedError:
+            raise
+        except ValueError as exc:
+            raise InvalidRequestError(str(exc)) from None
+
+        events: list[Row] = []
+
+        def record(data: Row) -> None:
+            event = self._event(request, deepcopy(data))
+            events.append(event)
+            if self.sink is not None:
+                self.sink(deepcopy(event))
+
+        with self.scope(), capture.set(record), localcontext(prec=80):
+            code = await self._dispatch(request)
+        return m.Result(venue=self.name, action=request.operation, code=code, events=tuple(events))
 
 
 class Module[T: Exchange = Exchange]:

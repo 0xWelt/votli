@@ -1,6 +1,8 @@
 """The same platform can route different products through independent APIs."""
 
+import asyncio
 import json
+from decimal import getcontext
 from importlib import import_module
 from typing import TYPE_CHECKING, ClassVar, get_args
 
@@ -14,12 +16,14 @@ from votli.cex.base import CEX
 from votli.cex.spot import models as spot
 from votli.cli.arguments import register
 from votli.cli.capabilities import describe
+from votli.core.events import capture, emit
 from votli.registry import Action, CEXName, ExchangeRegistry
 
 from tests.helpers import run
 
 
 if TYPE_CHECKING:
+    from votli.core.values import Row
     from votli.exchange import Registry
 
 
@@ -29,12 +33,60 @@ class Example(Exchange):
     operations: ClassVar[Registry] = {}
     capabilities = m.Features()
 
-    async def execute(self, request: m.Request) -> m.Result:
+    async def _dispatch(self, request: m.Request) -> int:
         raise AssertionError(f'Unexpected registry dispatch of {request.operation}')
 
 
 class Outcomes(Example):
     product = 'prediction'
+
+
+def test_concurrent_results_are_isolated(capsys: pytest.CaptureFixture[str]) -> None:
+    class Probe(Example):
+        operations: ClassVar[Registry] = {'market': {'get_ticker': m.GetTicker}}
+        capabilities = m.Features(operations=frozenset({m.GetTicker}))
+
+        async def _dispatch(self, request: m.Request) -> int:
+            assert isinstance(request, m.GetTicker)
+            assert getcontext().prec == 80
+            payload = {'symbol': request.symbol}
+            emit(snapshot=payload)
+            payload.clear()
+            await asyncio.sleep(0)
+            if request.symbol == 'cancel':
+                raise asyncio.CancelledError
+            emit(complete=True)
+            return 0
+
+    def mutate(data: Row) -> None:
+        if 'snapshot' in data:
+            assert isinstance(data['snapshot'], dict)
+            data['snapshot'].clear()
+        data.clear()
+
+    async def verify() -> None:
+        outer: list[Row] = []
+        prec = getcontext().prec
+        async with Probe(sink=mutate) as session:
+            with capture.set(outer.append):
+                a, b = await asyncio.gather(
+                    session.execute(m.GetTicker(symbol='A')),
+                    session.execute(m.GetTicker(symbol='B')),
+                )
+                for key, result in [('A', a), ('B', b)]:
+                    first, last = result.events
+                    assert first['snapshot'] == {'symbol': key}
+                    assert last['complete'] is True
+                    assert first['product'] == 'spot'
+                with pytest.raises(asyncio.CancelledError):
+                    await session.execute(m.GetTicker(symbol='cancel'))
+                emit(outer=True)
+        assert outer == [{'outer': True}]
+        assert getcontext().prec == prec
+        assert capture.get(None) is None
+
+    asyncio.run(verify())
+    assert capsys.readouterr().out == ''
 
 
 def test_multimarket_platform() -> None:

@@ -161,6 +161,26 @@ def no_access(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> Iterator[None]:
     wire.connect.assert_not_called()
 
 
+@pytest.mark.parametrize('product', PRODUCTS)
+def test_unavailable_commands_never_start_a_session(
+    product: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(f'--product {product} capabilities', '') == 0
+    venues = json.loads(capsys.readouterr().out)['venues']
+    for venue, meta in venues.items():
+        for module, commands in meta['commands'].items():
+            for command, flags in commands.items():
+                if flags['supported']:
+                    continue
+                prefix = f'--venue {venue} --product {product} {module} {command}'
+                write = flags['access'] == 'write'
+                assert run(prefix, '--submit' if write else '') == 3
+                data = json.loads(capsys.readouterr().out)
+                assert data['error']['capability'] == flags['action']
+                assert data['status'] == ('not_sent' if write else 'unsupported')
+                assert data['events'] == []
+
+
 def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
     assert run('capabilities', '') == 0
     streams = capsys.readouterr()
