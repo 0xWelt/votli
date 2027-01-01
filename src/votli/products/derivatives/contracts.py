@@ -3,10 +3,12 @@
 from votli.core import models as m
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.strategies import GetStrategy
 
 
 # Only copy limits for operations verified on the selected book.
 _TERMS: dict[type[m.Request], tuple[str, ...]] = {
+    GetStrategy: ('strategy',),
     m.GetOrderHistory: ('order_history_window_days', 'order_history_retention_days'),
     m.GetFillHistory: ('fill_history_window_days', 'fill_history_retention_months'),
     dm.GetLongShortRatio: ('long_short_samples', 'long_short_periods', 'long_short_limit'),

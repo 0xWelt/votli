@@ -18,6 +18,7 @@ from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import client_id
 from votli.exchanges.binance.ratios import PERIODS, long_short
 from votli.exchanges.binance.settings import LinearSettings, NativeSettings
+from votli.exchanges.binance.strategy import BinanceStrategy
 from votli.exchanges.binance.trailing import NativeTrailing
 from votli.exchanges.binance.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
@@ -27,6 +28,7 @@ from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active
 from votli.products.receipts import references
+from votli.products.strategies import GetStrategy
 
 
 if TYPE_CHECKING:
@@ -141,11 +143,13 @@ async def trade(args: dm.WriteRequest, *, product: str = 'usdt_perpetual') -> in
 
 class Binance(Contract):
     name = 'binance'
+    strategy = BinanceStrategy
     network_scope = api.CONTRACT_NETWORK
     settings = NativeSettings
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        strategy=BinanceStrategy.support,
         order_precheck='test_order',
         long_short_samples=tuple(api.RATIOS),
         long_short_periods=PERIODS,
@@ -202,6 +206,7 @@ class Binance(Contract):
                 m.CancelAllOrders,
                 dm.PlaceAlgoOrder,
                 dm.GetAlgoOrder,
+                GetStrategy,
                 dm.GetOpenAlgoOrders,
                 dm.CancelAlgoOrder,
                 m.GetFills,
@@ -343,6 +348,7 @@ LINEAR_MANAGEMENT = (
     m.CancelAllOrders,
     dm.PlaceAlgoOrder,
     dm.GetAlgoOrder,
+    GetStrategy,
     dm.CancelAlgoOrder,
     dm.PlaceTriggerOrder,
     dm.PlaceTrailingStop,

@@ -10,6 +10,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.exchange import Exchange, Module, Operation, Registry
 from votli.core.values import Row, positive
+from votli.products import strategies
 from votli.products.derivatives import account as accounts
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
@@ -68,6 +69,7 @@ class Trade(Module):
     cancel_all_orders = Operation(m.CancelAllOrders)
     place_trailing_stop = Operation(dm.PlaceTrailingStop)
     place_trigger_order = Operation(dm.PlaceTriggerOrder)
+    get_strategy = Operation(strategies.GetStrategy)
     place_order = Operation(dm.PlaceOrder)
     place_batch_orders = Operation(dm.PlaceBatchOrders)
     place_ladder = Operation(dm.PlaceLadder)
@@ -101,6 +103,7 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
     capabilities: DerivativeCapabilities
     algo_batch: ClassVar[Callable[[dm.PlaceBatchAlgoOrders], NativeBatch]]
     amend_batch: ClassVar[Callable[[dm.AmendBatchOrders], NativeBatch]]
+    strategy: ClassVar[type[strategies.Strategy]]
     settings: ClassVar[type[Settings]]
     cancellation: ClassVar[type[CancelAll]]
     closing: ClassVar[type[Close]]
@@ -327,6 +330,8 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
         raise UnsupportedError('order_precheck')
 
     async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, strategies.GetStrategy):
+            return await self.strategy(self.product).run(request)
         if isinstance(request, dm.PlaceOrder) and request.precheck:
             require_terminal()
             emit(

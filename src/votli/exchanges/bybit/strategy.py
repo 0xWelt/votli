@@ -1,0 +1,121 @@
+"""Bybit UTA execution strategies carry product-specific categories and paged children."""
+
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from votli.core.rest import fields, one, rows, text
+from votli.core.values import Row, number
+from votli.exchanges.bybit.client import Client
+from votli.products.strategies import Strategy, Support, next_cursor, progress
+
+
+if TYPE_CHECKING:
+    from votli.products.strategies import GetStrategy
+
+
+CATEGORIES = {
+    'spot': 'UTA_SPOT',
+    'usdt_perpetual': 'UTA_USDT',
+    'usdc_perpetual': 'UTA_USDC',
+    'coin_perpetual': 'UTA_INVERSE',
+    'coin_futures': 'UTA_INVERSE_FUTURE',
+    'usdt_futures': 'UTA_USDT_FUTURE',
+}
+STATES = {2: 'running', 3: 'terminated', 4: 'terminated_unfilled', 5: 'paused', 6: 'untriggered'}
+
+
+def strategy_id(value: object) -> str:
+    uid = text(value)
+    if str(UUID(uid)) != uid:
+        raise ValueError('Expected a canonical Bybit strategy ID')
+    return uid
+
+
+def verify(item: Row, query: Row) -> None:
+    if any(item.get(k) != v for k, v in query.items()) or (
+        query['category'] == 'UTA_SPOT' and item.get('leverageType') != 0
+    ):
+        raise ValueError('Bybit strategy scope mismatch')
+
+
+async def parent(client: Client, query: Row) -> Row:
+    page = await client.get('strategy/list', **query)
+    item = one(rows(page.get('list')))
+    verify(item, query)
+    status = item.get('status')
+    if (
+        page.get('nextCursor')
+        or item.get('strategyType') not in ('twap', 'iceberg')
+        or item.get('side') not in ('Buy', 'Sell')
+        or type(status) is not int
+        or status not in STATES
+    ):
+        raise ValueError('Unexpected Bybit strategy')
+    return {
+        'strategyId': item['strategyId'],
+        'type': item['strategyType'],
+        'state': STATES[status],
+        'nativeStatus': status,
+        **fields(
+            item,
+            'side reduceOnly duration interval createdTimeE3 updatedTimeE3 executedAvgPrice executedStartTimeE3 executedEndTimeE3 terminateType',
+        ),
+        **progress(item.get('size'), item.get('executedSize')),
+    }
+
+
+def child(item: Row, query: Row, side: object) -> Row:
+    verify(item, query)
+    status = str(item.get('status'))
+    if (
+        status not in ('2', '3', '4', '5', '6', '7')
+        or item.get('side') != side
+        or type(item.get('code')) is not int
+    ):
+        raise ValueError('Invalid Bybit strategy child')
+    data = progress(item.get('size'), item.get('executedSize'))
+    done, left = number(data['filled']), number(data['remaining'])
+    if (
+        (status == '5' and left)
+        or (status == '4' and not (done and left))
+        or (status in ('3', '6') and done)
+    ):
+        raise ValueError('Contradictory execution quantity')
+    return (
+        data
+        | fields(
+            item,
+            'orderId parentOrderId price code createdTimeE3 updatedTimeE3 dealTimeE3 positionIdx',
+        )
+        | {'nativeStatus': status}
+    )
+
+
+class BybitStrategy(Strategy):
+    venue = 'bybit'
+    support = Support(types=('twap', 'iceberg'), children='cursor')
+
+    async def inspect(self, req: GetStrategy) -> Row:
+        query: Row = {
+            'symbol': req.symbol,
+            'category': CATEGORIES[self.product],
+            'strategyId': strategy_id(req.strategy_id),
+        }
+        api = Client()
+        result = await parent(api, query)
+        page = await api.get(
+            'strategy/order-list',
+            strategyId=req.strategy_id,
+            symbol=req.symbol,
+            strategyType=result['type'],
+            **({'cursor': req.cursor} if req.cursor else {}),
+        )
+        orders = [child(r, query, result['side']) for r in rows(page.get('list'))]
+        ids = [
+            text(r.get('orderId'))
+            for r in orders
+            if r.get('orderId') or r['nativeStatus'] not in ('3', '6')
+        ]
+        if len(set(ids)) != len(ids):
+            raise ValueError('Duplicate Bybit child')
+        return result | {'children': orders, 'nextCursor': next_cursor(req, page.get('nextCursor'))}

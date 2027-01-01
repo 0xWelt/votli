@@ -7,10 +7,10 @@ from typing import ClassVar, Literal, NamedTuple
 from pydantic import Field
 
 from votli.core import models as m
-from votli.core.capabilities import OrderFeatures
 from votli.core.errors import UnsupportedError
 from votli.core.rest import text
 from votli.core.values import positive
+from votli.products.strategies import StrategyFeatures
 
 
 Unit = Literal['base', 'quote']
@@ -235,7 +235,7 @@ type Batch = PlaceBatchOrders | AmendBatchOrders | CancelOrder
 type PermissionScope = Literal['key_wide', 'spot_and_margin', 'spot', 'parent_key', 'portfolio']
 
 
-class Capabilities(OrderFeatures):
+class Capabilities(StrategyFeatures):
     display_quantity_field: Literal['icebergQty', 'displayvol'] | None = None
     display_post_only: bool = False
     display_attached: bool = False

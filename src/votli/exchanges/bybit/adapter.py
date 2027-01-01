@@ -12,6 +12,7 @@ from votli.exchanges.bybit.client import NETWORK, Client
 from votli.exchanges.bybit.close import NativeClose
 from votli.exchanges.bybit.fees import fees
 from votli.exchanges.bybit.settings import ContractSettings, InverseSettings, NativeSettings
+from votli.exchanges.bybit.strategy import BybitStrategy
 from votli.exchanges.bybit.trade import BybitOrders
 from votli.exchanges.bybit.trailing import NativeTrailing
 from votli.exchanges.bybit.trigger import NativeTrigger
@@ -20,6 +21,7 @@ from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
+from votli.products.strategies import GetStrategy
 
 
 if TYPE_CHECKING:
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
 
 class Bybit(Contract):
     name = 'bybit'
+    strategy = BybitStrategy
     network_scope = NETWORK
     quote_currency = 'USDT'
     dated = False
@@ -36,6 +39,7 @@ class Bybit(Contract):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        strategy=BybitStrategy.support,
         order_precheck='margin_rates',
         precheck_margin_modes=('cross', 'portfolio'),
         long_short_samples=('accounts',),
@@ -80,6 +84,7 @@ class Bybit(Contract):
                 m.GetOrder,
                 m.GetOpenOrders,
                 dm.GetAlgoOrder,
+                GetStrategy,
                 dm.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
@@ -244,6 +249,7 @@ CONTRACT_MANAGEMENT = (
     dm.ClosePosition,
     dm.PlaceAlgoOrder,
     dm.GetAlgoOrder,
+    GetStrategy,
     dm.AmendAlgoOrder,
     dm.CancelAlgoOrder,
     dm.PlaceBatchAlgoOrders,

@@ -6,12 +6,13 @@ from typing import Literal
 from pydantic import Field
 
 from votli.core import models as m
-from votli.core.capabilities import OrderFeatures, require_feature
+from votli.core.capabilities import require_feature
 from votli.core.values import positive
 from votli.products.derivatives import models as dm
+from votli.products.strategies import StrategyFeatures
 
 
-class DerivativeCapabilities(OrderFeatures):
+class DerivativeCapabilities(StrategyFeatures):
     """Contract, margin, position and settlement policies."""
 
     native_unit: m.QuantityUnit

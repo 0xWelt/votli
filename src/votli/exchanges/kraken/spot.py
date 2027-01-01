@@ -8,6 +8,7 @@ from votli.core.rest import identifier, row, rows, text
 from votli.core.values import Row, positive
 from votli.exchanges.kraken import market, read
 from votli.exchanges.kraken.client import NETWORK, Client
+from votli.exchanges.kraken.strategy import KrakenStrategy
 from votli.products.market.candles import Grid
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
@@ -45,12 +46,14 @@ def failure(status: int, errors: object) -> Ack:
 
 class KrakenSpot(Spot):
     name = 'kraken'
+    strategy = KrakenStrategy
     candle_grid = Grid(week_offset_days=0)
     network_scope = NETWORK
     validate_id = staticmethod(read.txid)
     validate_client = staticmethod(read.client_id)
     validate_algo_id = staticmethod(read.txid)
     capabilities = supported(
+        strategy=KrakenStrategy.support,
         display='displayvol',
         permissions='spot_and_margin',
         order_client_input=True,
