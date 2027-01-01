@@ -12,89 +12,11 @@ import pytest
 from votli.exchanges.mexc import read
 from votli.exchanges.mexc.client import decode
 
+from tests.fixtures.mexc import CASH, LEVEL, MS, ORDER, POS, SO, SPEC, SYM, TICK, F, S, good
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
 
-F = '--venue mexc '
-S = F + '--product spot '
-SYM = 'BTC_USDT'
-MS = 1700000000000
-
-
-def good(value: object) -> dict[str, object]:
-    return {'code': 0, 'success': True, 'data': value}
-
-
-SPEC = {
-    'symbol': SYM,
-    'baseCoin': 'BTC',
-    'quoteCoin': 'USDT',
-    'settleCoin': 'USDT',
-    'contractSize': 0.0001,
-    'priceUnit': 0.1,
-    'volUnit': 1,
-    'minVol': 1,
-    'maxVol': 5000,
-    'limitMaxVol': 8000,
-    'apiAllowed': True,
-    'positionOpenType': 3,
-    'futureType': 1,
-    'state': 0,
-}
-TICK = {
-    'symbol': SYM,
-    'lastPrice': 50000,
-    'fairPrice': 50001,
-    'indexPrice': 50002,
-    'holdVol': 42,
-    'timestamp': MS,
-}
-SPOT = {
-    'symbol': 'BTCUSDT',
-    'status': '1',
-    'baseAsset': 'BTC',
-    'quoteAsset': 'USDT',
-    'tradeSideType': 1,
-    'orderTypes': ['LIMIT', 'MARKET', 'LIMIT_MAKER'],
-    'isSpotTradingAllowed': True,
-    'baseSizePrecision': '0.000001',
-    'baseAssetPrecision': 8,
-    'quoteAssetPrecision': 2,
-    'quotePrecision': 2,
-    'quoteAmountPrecisionMarket': '1',
-}
-CASH = {'symbols': [SPOT]}
-ORDER = {
-    'symbol': SYM,
-    'orderId': '1234',
-    'state': 2,
-    'side': 3,
-    'positionMode': 1,
-    'orderType': 1,
-    'dealVol': 1,
-    'vol': 5,
-}
-SO = {
-    'symbol': 'BTCUSDT',
-    'type': 'LIMIT',
-    'orderId': 'abc12',
-    'status': 'NEW',
-    'side': 'BUY',
-    'clientOrderId': 'abc',
-    'Qty': '1',
-    'executedQty': '0',
-}
-POS = {
-    'symbol': SYM,
-    'positionId': 9,
-    'state': 1,
-    'holdVol': 5,
-    'frozenVol': 1,
-    'openType': 2,
-    'positionType': 2,
-}
-LEVEL = {'positionType': 2, 'openType': 2, 'leverage': 7}
 ENTRY = (
     F
     + 'trade place-order --symbol BTC_USDT --margin-mode cross --position-side short --quantity 3 --unit contract --order-type limit --price 52000 --side sell --tp 48000 --tp-type mark --sl 56000'

@@ -8,23 +8,16 @@ import pytest
 from votli import PRODUCTS, create_exchange
 from votli.products.derivatives.orders import Orders
 
-from tests import test_bitget as bg
-from tests import test_bybit as by
-from tests import test_kucoin as ku
-from tests import test_mexc as mx
-from tests.binance_fixtures import product
+from tests.fixtures import bitget as bg
+from tests.fixtures import bybit as by
+from tests.fixtures import kucoin as ku
+from tests.fixtures import mexc as mx
+from tests.fixtures.binance import product
+from tests.fixtures.usdc import HOSTS, P, prefix
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
 
-P = '--product usdc_perpetual '
-HOSTS = {
-    'binance': 'fapi.binance.com',
-    'bybit': 'api.bybit.com',
-    'bitget': 'api.bitget.com',
-    'mexc': 'api.mexc.com',
-    'kucoin': 'api-futures.kucoin.com',
-}
 SYMBOLS = {
     'binance': 'BTCUSDC',
     'bybit': 'BTCPERP',
@@ -64,10 +57,6 @@ CONTRACT = {'kucoin', 'mexc'}
 def api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wire:
     monkeypatch.setattr(Orders, 'new_id', staticmethod(lambda: 'order1'))
     return Wire(monkeypatch, request.param, HOSTS[request.param])
-
-
-def prefix(v: str) -> str:
-    return P + '--venue ' + v + ' '
 
 
 def test_discovery(capsys: pytest.CaptureFixture[str]) -> None:

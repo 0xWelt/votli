@@ -8,50 +8,32 @@ import pytest
 
 from votli import create_exchange
 
+from tests.fixtures.hyperliquid import (
+    ARG,
+    BAL,
+    CASH,
+    CLIENT,
+    FILL,
+    META,
+    ORDER,
+    PERP,
+    SPOT,
+    STATE,
+    USER,
+)
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_hyperliquid import CASH, META, PERP, SPOT
 
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-USER = '0x' + '1' * 40
-CLIENT = '0x' + '2' * 32
-ARG = ' --address ' + USER
-ORDER = {
-    'coin': '@107',
-    'oid': 9384,
-    'cloid': CLIENT,
-    'side': 'A',
-    'timestamp': 1777777777777,
-    'sz': '0.0',
-    'origSz': '2.0',
-    'limitPx': '10.0',
-    'reduceOnly': False,
-}
-STATE = {
-    'status': 'order',
-    'order': {'order': ORDER, 'status': 'filled', 'statusTimestamp': 1777777777888},
-}
-FILL = {
-    'coin': 'BTC',
-    'side': 'B',
-    'tid': 20,
-    'oid': 38,
-    'time': 1777777777777,
-    'fee': '-0.001',
-    'feeToken': 'USDC',
-    'sz': '1',
-    'px': '120',
-}
 POS = {
     'coin': 'BTC',
     'szi': '-1.50',
     'unrealizedPnl': '0',
     'leverage': {'type': 'cross', 'value': 10},
 }
-BAL = {'coin': 'USDC', 'token': 0, 'total': '8.80', 'hold': '2.5'}
 
 
 @pytest.fixture

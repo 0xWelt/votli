@@ -8,35 +8,12 @@ import pytest
 from votli import create_exchange
 from votli.exchanges.hyperliquid import market
 
+from tests.fixtures.hyperliquid import BOOK, BTC, CASH, LEVEL, META, PAIR, PERP, SPOT, TOKENS
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
 
-PERP = '--venue hyperliquid --product usdc_perpetual '
-CASH = '--venue hyperliquid --product spot '
-BTC = {'name': 'BTC', 'szDecimals': 5}
-META = {
-    'collateralToken': 0,
-    'universe': [
-        BTC,
-        {'name': 'OLD', 'szDecimals': 1, 'isDelisted': True},
-        {'name': 'kTEST', 'szDecimals': 0},
-    ],
-}
-PAIR = {'name': '@107', 'index': 107, 'tokens': [150, 0]}
-TOKENS = [
-    {'name': 'HYPE', 'index': 150, 'szDecimals': 2},
-    {'name': 'USDC', 'index': 0, 'szDecimals': 8},
-    {'name': 'PURR', 'index': 1, 'szDecimals': 0},
-]
-SPOT = {'tokens': TOKENS, 'universe': [PAIR, {'name': 'PURR/USDC', 'index': 0, 'tokens': [1, 0]}]}
 CTX = {'markPx': '13.34', 'midPx': '13.33', 'openInterest': '901.1', 'funding': '-0.00013'}
-LEVEL = {'px': '110.01', 'sz': '0.4', 'n': 1}
-BOOK = {
-    'coin': '@107',
-    'time': 1777777777777,
-    'levels': [[LEVEL, LEVEL | {'px': '110'}], [LEVEL | {'px': '110.02'}]],
-}
 
 
 @pytest.fixture

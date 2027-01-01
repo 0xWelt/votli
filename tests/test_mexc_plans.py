@@ -7,16 +7,11 @@ import pytest
 
 from votli.exchanges.mexc import plans
 
+from tests.fixtures.mexc import BASE, LEVEL, OPEN, POS, SPEC, SYM, TICK, TRAIL, F, good
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_mexc import LEVEL, POS, SPEC, SYM, TICK, F, good
 
 
-BASE = (
-    F
-    + 'trade place-trigger-order --symbol BTC_USDT --quantity 2 --unit contract --margin-mode cross --position-side short --trigger-direction up --trigger-price 52000 --trigger-type mark '
-)
-OPEN = BASE + '--side sell --order-type market --validity-hours 24'
 CLOSE = BASE + '--side buy --reduce-only --order-type limit --price 52200 --validity-hours 168'
 LOOKUP = F + 'trade get-algo-order --symbol BTC_USDT --algo-id 81 --trigger'
 CANCEL = F + 'trade cancel-algo-order --symbol BTC_USDT --algo-id 81 --trigger'
@@ -143,10 +138,6 @@ def test_wrong_target(api: Wire, other: dict[str, object]) -> None:
     assert all(c[0] == 'GET' for c in api.calls)
 
 
-TRAIL = (
-    F
-    + 'trade place-trailing-stop --symbol BTC_USDT --quantity 2 --unit contract --margin-mode cross --position-side short --trigger-type index --callback-distance 52.1'
-)
 T_CANCEL = CANCEL.replace('--trigger', '--trailing')
 T_LOOKUP = LOOKUP.replace('--trigger', '--trailing')
 

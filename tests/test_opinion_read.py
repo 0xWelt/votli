@@ -7,8 +7,26 @@ import pytest
 
 from votli.core import transport
 
+from tests.fixtures.opinion import (
+    BALANCE,
+    COIN,
+    FILL,
+    KEY,
+    MAKER,
+    MARKET,
+    ORDER,
+    POSITION,
+    PREFIX,
+    REF,
+    SIGNER,
+    TOKEN,
+    TRADE,
+    connect,
+    detail,
+    listing,
+    ok,
+)
 from tests.helpers import run
-from tests.test_opinion import CONDITION, KEY, MARKET, PREFIX, QUOTE, TOKEN, connect, detail, ok
 
 
 if TYPE_CHECKING:
@@ -18,67 +36,7 @@ if TYPE_CHECKING:
 
 
 ACCOUNT = PREFIX + 'account '
-TRADE = PREFIX + 'trade '
-SIGNER = '0x' + 'ab' * 20
-MAKER = '0x' + '34' * 20
-REF = 'l0123456-1234-0012'
 CHECK = TRADE + 'get-order' + KEY + ' --order-id ' + REF
-COIN: Row = {
-    'quoteToken': QUOTE,
-    'tokenDecimals': 18,
-    'availableBalance': '8.000000000000000001',
-    'totalBalance': '9.000000000000000001',
-    'frozenBalance': '1',
-    'personal': 'private',
-}
-BALANCE: Row = {
-    'chainId': '56',
-    'walletAddress': SIGNER,
-    'multiSignAddress': MAKER,
-    'balances': [COIN],
-    'apiKey': 'fake-key',
-}
-COMMON: Row = {
-    'marketId': 23,
-    'outcomeSide': 1,
-    'outcomeSideEnum': 'Yes',
-    'outcome': 'Cold',
-    'quoteToken': QUOTE,
-    'signature': 'private',
-}
-POSITION: Row = COMMON | {
-    'sharesOwned': '50',
-    'sharesFrozen': '5',
-    'conditionId': CONDITION,
-    'tokenId': TOKEN,
-    'claimStatus': 1,
-}
-FILL: Row = COMMON | {
-    'tradeNo': 'f-27',
-    'status': 2,
-    'statusEnum': 'Filled',
-    'price': '0.2',
-    'shares': '5',
-    'amount': '1',
-    'feeFormatted': '0.001',
-    'chainId': '56',
-    'side': 'BUY',
-}
-ORDER: Row = COMMON | {
-    'orderId': REF,
-    'status': 1,
-    'statusEnum': 'Pending',
-    'side': 1,
-    'sideEnum': 'Buy',
-    'tradingMethod': 2,
-    'tradingMethodEnum': 'Limit',
-    'postOnly': False,
-    'price': '0.2',
-    'orderShares': '10',
-    'filledShares': '5',
-    'filledAmount': '1',
-    'trades': [FILL],
-}
 
 
 def login(monkeypatch: pytest.MonkeyPatch) -> Wire:
@@ -90,10 +48,6 @@ def login(monkeypatch: pytest.MonkeyPatch) -> Wire:
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     return login(monkeypatch)
-
-
-def listing(*records: Row) -> Row:
-    return ok({'list': list(records), 'total': len(records)})
 
 
 def test_wallet(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:

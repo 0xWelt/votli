@@ -4,9 +4,9 @@ import json
 
 import pytest
 
+from tests.fixtures.kucoin import MARGIN, MODE, POS, SPEC, SYM, F, good
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_kucoin import MARGIN, MODE, POS, SPEC, SYM, F, good
 
 
 GET = F + 'account get-leverage --symbol XBTUSDTM --margin-mode '

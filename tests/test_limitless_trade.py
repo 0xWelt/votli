@@ -9,32 +9,30 @@ from eth_account.messages import encode_typed_data
 
 from votli.core import transport
 
-from tests.helpers import run
-from tests.test_limitless import (
+from tests.fixtures.limitless import (
+    ADDR,
     AMM,
     DATA,
     EXCHANGE,
     EXPIRY,
     KEY,
     NO,
+    OID,
+    ORDER,
     PREFIX,
+    PROFILE,
     SLOT,
     SYMBOL,
     TIMELINE,
-    YES,
-)
-from tests.test_limitless_approval import connect, funds
-from tests.test_limitless_read import (
-    ADDR,
-    OID,
-    ORDER,
-    PROFILE,
     TOKENS,
     TOTALS,
+    YES,
     found,
     login,
     verify,
 )
+from tests.fixtures.limitless_approval import connect, funds
+from tests.helpers import run
 
 
 if TYPE_CHECKING:

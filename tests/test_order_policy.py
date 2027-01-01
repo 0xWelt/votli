@@ -9,8 +9,8 @@ from votli.exchanges.gate import trade as gt
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.orders import legs
 
+from tests.fixtures.public import SYMBOLS
 from tests.helpers import PERPETUAL_ADAPTERS, run
-from tests.public import SYMBOLS
 
 
 if TYPE_CHECKING:

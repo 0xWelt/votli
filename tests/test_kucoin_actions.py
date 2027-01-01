@@ -1,24 +1,29 @@
 """One native write, followed by an independent read of the selected scope."""
 
 import json
-from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.fixtures.kucoin import (
+    CANCEL,
+    CLOSE,
+    HEDGE,
+    MARGIN,
+    MODE,
+    ORDER,
+    POS,
+    SPEC,
+    SYM,
+    active,
+    good,
+    page,
+    signed,
+)
+from tests.fixtures.kucoin_stops import ALGO
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_kucoin import MARGIN, MODE, ORDER, POS, SPEC, SYM, F, good, signed
-from tests.test_kucoin_history import page
-from tests.test_kucoin_stops import ALGO
 
 
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-
-CANCEL = F + 'trade cancel-all-orders --symbol XBTUSDTM --order-kind '
-CLOSE = F + 'trade close-position --symbol XBTUSDTM --position-side short --margin-mode cross'
-HEDGE = POS | {'positionSide': 'SHORT'}
 LONG = POS | {'positionSide': 'LONG', 'currentQty': 3}
 CANCELED = good({'cancelledOrderIds': ['1234']})
 ACCEPTED = good({'orderId': '12'})
@@ -29,10 +34,6 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     conn = Wire(monkeypatch, 'kucoin', 'api-futures.kucoin.com')
     conn.login()
     return conn
-
-
-def active(*items: Mapping[str, object]) -> dict[str, object]:
-    return page(*(dict(i) for i in items), pageSize=100)
 
 
 def test_preview(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:

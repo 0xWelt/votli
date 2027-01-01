@@ -6,13 +6,11 @@ import pytest
 
 from votli.exchanges.htx.trade import HTXOrders
 
+from tests.fixtures.htx import CANCEL, CLOSE, MODE, NET, ORDER, POS, SPEC, SYM, ok, v5
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import MODE, NET, ORDER, POS, SPEC, SYM, P, ok, v5
 
 
-CANCEL = P + 'trade cancel-all-orders --symbol BTC-USDT --order-kind '
-CLOSE = P + 'trade close-position --symbol BTC-USDT --margin-mode cross --position-side long'
 LONG = POS | {'position_side': 'long'}
 SHORT = POS | {'position_side': 'short', 'direction': 'sell'}
 OTHER = LONG | {'margin_mode': 'isolated'}

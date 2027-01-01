@@ -4,9 +4,9 @@ import json
 
 import pytest
 
+from tests.fixtures.htx import MODE, NET, POS, SPEC, SYM, P, ok, v5
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import MODE, NET, POS, SPEC, SYM, P, ok, v5
 
 
 LEVEL = P + 'account set-leverage --symbol BTC-USDT --leverage 5 --margin-mode '

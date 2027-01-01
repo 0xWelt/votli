@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from tests import test_options as o
+from tests.fixtures import options as o
+from tests.fixtures.options import by_ack
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_option_batch import by_ack
 
 
 OK = o.TRADES['okx'] | {

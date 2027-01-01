@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from tests import test_bybit as by
-from tests import test_inverse as inv
+from tests.fixtures import bybit as by
+from tests.fixtures import inverse as inv
+from tests.fixtures.usdc import bybit_cases
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_usdc_management import bybit_cases
 
 
 PREFIX = inv.P + '--venue bybit '

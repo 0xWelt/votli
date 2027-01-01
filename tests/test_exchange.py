@@ -15,14 +15,14 @@ from votli.core import models as m
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import OPERATIONS, Derivative
 
-from tests.binance_fixtures import product
+from tests.fixtures.binance import product
 from tests.helpers import PERPETUAL_ADAPTERS, PRODUCT, reply, run, success
 
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from tests.binance_fixtures import Exchange as Fake
+    from tests.fixtures.binance import Exchange as Fake
 
 
 def test_three_modules() -> None:

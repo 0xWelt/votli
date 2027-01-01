@@ -10,19 +10,25 @@ from eth_account.messages import encode_typed_data
 from votli.core import transport
 from votli.exchanges.opinion.order import EXCHANGE, USDT
 
-from tests.helpers import run
-from tests.test_opinion import KEY, OUTCOME, RECORD, TOKEN, connect, detail, ok
-from tests.test_opinion_read import (
+from tests.fixtures.opinion import (
     BALANCE,
     COIN,
+    KEY,
     MAKER,
     ORDER,
+    OUTCOME,
     POSITION,
+    RECORD,
     REF,
     SIGNER,
+    TOKEN,
     TRADE,
+    connect,
+    detail,
     listing,
+    ok,
 )
+from tests.helpers import run
 
 
 if TYPE_CHECKING:

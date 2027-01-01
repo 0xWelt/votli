@@ -9,38 +9,14 @@ import pytest
 
 from votli import create_exchange
 
+from tests.fixtures.dydx import ASSET, DATE, META, PREFIX, SYMBOL, TICK, connect
 from tests.helpers import run
-from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
-
-PREFIX = '--venue dydx --product usdc_perpetual '
-SYMBOL = 'BTC-USD'
-ASSET = ' --symbol ' + SYMBOL
-TICK: Row = {
-    'clobPairId': '0',
-    'ticker': SYMBOL,
-    'status': 'ACTIVE',
-    'oraclePrice': '91234.55',
-    'marketType': 'CROSS',
-    'atomicResolution': -10,
-    'quantumConversionExponent': -9,
-    'tickSize': '1',
-    'stepSize': '0.0001',
-    'stepBaseQuantums': 1000000,
-    'subticksPerTick': 100000,
-    'nextFundingRate': '0.00000002840909090909',
-    'openInterest': '1.333',
-}
-META = {'markets': {SYMBOL: TICK}}
-DATE = '2026-12-30T12:00:00.123Z'
-
-
-def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    return Wire(monkeypatch, 'dydx', 'indexer.dydx.trade')
+    from tests.rest_helpers import Wire
 
 
 @pytest.fixture

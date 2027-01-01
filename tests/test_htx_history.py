@@ -11,9 +11,9 @@ import pytest
 from votli import HTX
 from votli.exchanges.htx import history
 
+from tests.fixtures.htx import MS, SYM, v5
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import MS, SYM, v5
 
 
 COMMAND = '--venue htx trade get-fill-history --symbol BTC-USDT'

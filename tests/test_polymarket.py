@@ -9,66 +9,26 @@ import pytest
 from votli import create_exchange
 from votli.core import transport
 
+from tests.fixtures.polymarket import (
+    ASK,
+    ASSET,
+    BID,
+    BOOK,
+    CONDITION,
+    KEY,
+    LEGACY,
+    MARKET,
+    OUTCOME,
+    RECORD,
+    connect,
+)
 from tests.helpers import run
-from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
-
-PREFIX = '--venue polymarket --product prediction '
-MARKET = PREFIX + 'market '
-KEY = ' --symbol 27'
-CONDITION = '0x' + '12' * 32
-LEGACY = str(2**250)
-ASSET = str(2**249)
-OUTCOME = ' --outcome ' + ASSET
-RECORD: Row = {
-    'id': '27',
-    'version': 'v2',
-    'conditionId': CONDITION,
-    'positionIds': [ASSET, '42'],
-    'clobTokenIds': json.dumps([LEGACY, '14']),
-    'question': 'Which direction?',
-    'outcomes': '["Up","Down"]',
-    'outcomePrices': '["0.4","0.6"]',
-    'negRisk': False,
-    'active': True,
-    'closed': False,
-    'acceptingOrders': True,
-    'enableOrderBook': True,
-    'orderPriceMinTickSize': 0.01,
-    'orderMinSize': 5,
-    'resolutionStatus': 'active',
-    'umaResolutionStatus': 'disputed',
-    'description': 'Based on the close.',
-}
-BID = {'price': '0.41', 'size': '8.25'}
-ASK = {'price': '0.61', 'size': '9'}
-BOOK: Row = {
-    'market': CONDITION,
-    'asset_id': ASSET,
-    'version': 'v2',
-    'neg_risk': False,
-    'timestamp': '1798776800000',
-    'bids': [{'price': '0.1', 'size': '1'}, BID],
-    'asks': [{'price': '0.9', 'size': '5'}, ASK],
-    'tick_size': '0.01',
-    'min_order_size': '5',
-    'last_trade_price': '0.44',
-}
-
-
-def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    return Wire(
-        monkeypatch,
-        'polymarket',
-        'gamma-api.polymarket.com',
-        'clob.polymarket.com',
-        'data-api.polymarket.com',
-        'polymarket.com',
-    )
+    from tests.rest_helpers import Wire
 
 
 @pytest.fixture

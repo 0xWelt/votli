@@ -3,7 +3,7 @@
 import json
 from typing import TYPE_CHECKING
 
-from tests import test_options as opt
+from tests.fixtures import options as opt
 from tests.helpers import run
 from tests.rest_helpers import Wire
 

@@ -4,10 +4,10 @@ import json
 
 import pytest
 
+from tests.fixtures.delivery import DATA, HTX_USDT
+from tests.fixtures.htx import SPEC, SYM, P, ok, v5, verify
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_delivery import DATA, HTX_USDT
-from tests.test_htx import SPEC, SYM, P, ok, v5, verify
 
 
 KEY = {

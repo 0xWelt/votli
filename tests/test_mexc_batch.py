@@ -7,16 +7,11 @@ import pytest
 from votli.exchanges.mexc import read
 from votli.exchanges.mexc.batch import NativeBatch
 
+from tests.fixtures.mexc import BATCH, CANCEL, CMD, LEVEL, ORDER, PENDING, SPEC, SYM, TICK, good
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_mexc import LEVEL, ORDER, SPEC, SYM, TICK, F, good
 
 
-BATCH = (
-    F
-    + 'trade place-batch-orders --symbol BTC_USDT --unit contract --side sell --margin-mode cross --position-side short --order 51000 1 --order 52000 2'
-)
-CMD = BATCH + ' --self-trade-prevention cancel-maker'
 A = {'errorCode': 0, 'orderId': '111'}
 B = {'errorCode': 0, 'orderId': '222'}
 D = {
@@ -126,9 +121,7 @@ def test_net_conflict(api: Wire) -> None:
     assert all(c[0] == 'GET' for c in api.calls)
 
 
-CANCEL = F + 'trade cancel-all-orders --symbol BTC_USDT --order-kind '
 OTHER = ORDER | {'symbol': 'ETH_USDT', 'orderId': '85'}
-PENDING = {'id': '8', 'symbol': SYM, 'state': 1, 'isFinished': 0}
 ACCEPTED = {'success': True, 'code': 0}
 
 

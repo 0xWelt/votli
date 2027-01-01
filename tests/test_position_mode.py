@@ -2,13 +2,13 @@ import json
 
 import pytest
 
-from tests import test_bitget as bg
-from tests import test_bybit as by
-from tests import test_htx as ht
-from tests import test_kucoin as ku
-from tests import test_mexc as mx
+from tests.fixtures import bitget as bg
+from tests.fixtures import bybit as by
+from tests.fixtures import htx as ht
+from tests.fixtures import kucoin as ku
+from tests.fixtures import mexc as mx
+from tests.fixtures.public import HOSTS, public
 from tests.helpers import run
-from tests.public import HOSTS, public
 from tests.rest_helpers import Wire
 
 

@@ -9,7 +9,7 @@ import pytest
 SOURCE = Path(__file__).resolve().parents[1] / 'src' / 'votli'
 
 
-def dependencies(path: Path, *, runtime: bool = False) -> set[str]:
+def dependencies(path: Path, *, runtime: bool = False, package: str = 'votli') -> set[str]:
     tree = ast.parse(path.read_text(encoding='utf-8'))
     if runtime:
         for branch in ast.walk(tree):
@@ -19,9 +19,11 @@ def dependencies(path: Path, *, runtime: bool = False) -> set[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(item.name for item in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            modules.update(f'{node.module}.{item.name}' for item in node.names)
-    return {name for name in modules if name.split('.')[0] == 'votli'}
+        elif isinstance(node, ast.ImportFrom):
+            prefix = f'{package}.' if node.level else ''
+            parent = f'{node.module}.' if node.module else ''
+            modules.update(f'{prefix}{parent}{item.name}' for item in node.names)
+    return {name for name in modules if name.split('.')[0] == package}
 
 
 @pytest.mark.parametrize(
@@ -64,3 +66,9 @@ def test_exchange_implementations_are_isolated() -> None:
                     continue
                 case _:
                     pytest.fail(f'{path} imports {module}')
+
+
+def test_suites_do_not_import_other_test_modules() -> None:
+    for path in Path(__file__).parent.rglob('*.py'):
+        for module in dependencies(path, package='tests'):
+            assert not module.partition('.')[2].startswith('test_'), (path, module)

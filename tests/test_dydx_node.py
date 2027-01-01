@@ -7,13 +7,12 @@ import pytest
 from votli.core import transport
 from votli.exchanges.dydx import node
 
+from tests.fixtures.dydx import DATE, HEADER, PREFIX
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_dydx import DATE, PREFIX
 
 
 HASH = 'AB' * 32
-HEADER = {'chain_id': 'dydx-mainnet-1', 'height': '120000000', 'time': DATE}
 TX = {'txhash': HASH, 'height': '119999999', 'code': 0, 'timestamp': DATE, 'raw_log': 'untrusted'}
 CMD = PREFIX + 'trade get-transaction --tx-hash ' + HASH.lower()
 

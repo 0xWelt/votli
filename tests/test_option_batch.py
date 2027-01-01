@@ -6,7 +6,8 @@ import pytest
 
 from votli.products.derivatives.orders import Orders
 
-from tests import test_options as o
+from tests.fixtures import options as o
+from tests.fixtures.options import by_ack
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -109,26 +110,6 @@ def test_exact_cancel(okx: Wire, *, bad: bool) -> None:
 @pytest.fixture
 def bybit(monkeypatch: pytest.MonkeyPatch) -> Wire:
     return api_for('bybit', monkeypatch)
-
-
-def by_ack(case: str) -> object:
-    if case == 'timeout':
-        return TimeoutError()
-    details = [{'code': 0}, {'code': 110007 if case == 'partial' else 0}]
-    entries = [
-        {'orderId': '12', 'orderLinkId': 'option1', 'category': 'option', 'symbol': o.BY},
-        {
-            'orderId': '12' if case == 'duplicate' else '13',
-            'orderLinkId': 'option2',
-            'symbol': o.BY,
-            'category': 'linear' if case == 'other' else 'option',
-        },
-    ]
-    if case == 'swapped':
-        entries.reverse()
-    if case == 'short':
-        details.pop()
-    return o.reply({'list': entries}) | {'retExtInfo': {'list': details}}
 
 
 @pytest.mark.parametrize(

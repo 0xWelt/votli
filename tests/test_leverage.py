@@ -2,11 +2,11 @@ import json
 
 import pytest
 
-from tests import test_bitget as bg
-from tests import test_bybit as by
-from tests import test_gate as gt
+from tests.fixtures import bitget as bg
+from tests.fixtures import bybit as by
+from tests.fixtures import gate as gt
+from tests.fixtures.public import HOSTS, SYMBOLS, public
 from tests.helpers import ID, run
-from tests.public import HOSTS, SYMBOLS, public
 from tests.rest_helpers import Wire
 
 

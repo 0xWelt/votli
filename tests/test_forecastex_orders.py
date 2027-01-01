@@ -7,9 +7,8 @@ import pytest
 
 from votli.core import transport
 
+from tests.fixtures.forecastex import ACC, DETAIL, INFO, KEY, REPORT, STATUS, TRADE, login
 from tests.helpers import run
-from tests.test_forecastex import DETAIL, KEY, PREFIX, login
-from tests.test_forecastex_account import ACC, INFO, STATUS
 
 
 if TYPE_CHECKING:
@@ -18,7 +17,6 @@ if TYPE_CHECKING:
     from tests.rest_helpers import Wire
 
 
-TRADE = PREFIX + 'trade '
 ORDER = TRADE + 'get-order' + ACC + KEY
 DIRECT = ORDER + ' --order-id 89'
 CLIENT = ORDER + ' --client-id ref45'
@@ -38,20 +36,6 @@ LIVE: Row = {
     'filledQuantity': 2.0,
     'totalSize': 5.0,
     'order_ref': 'ref45',
-}
-REPORT: Row = {
-    'order_id': '89',
-    'conid': 409,
-    'account': 'U101',
-    'listing_exchange': 'FORECASTX',
-    'side': 'B',
-    'order_status': 'Submitted',
-    'total_size': '5.0',
-    'cum_fill': '2.0',
-    'cannot_cancel_order': False,
-    'order_type': 'LIMIT',
-    'tif': 'DAY',
-    'server_id': 'private',
 }
 FILL: Row = {
     'conid': 409,

@@ -5,19 +5,19 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from tests import test_delivery as d
-from tests import test_inverse as inv
-from tests import test_kucoin as ku
-from tests import test_kucoin_actions as ka
-from tests import test_kucoin_batch as kb
-from tests import test_kucoin_stops as ks
-from tests import test_mexc as mx
-from tests import test_mexc_batch as mb
-from tests import test_mexc_plans as mp
-from tests import test_mexc_stops as ms
+from tests.fixtures import delivery as d
+from tests.fixtures import inverse as inv
+from tests.fixtures import kucoin as ka
+from tests.fixtures import kucoin as kb
+from tests.fixtures import kucoin as ku
+from tests.fixtures import kucoin_stops as ks
+from tests.fixtures import mexc as mb
+from tests.fixtures import mexc as mp
+from tests.fixtures import mexc as mx
+from tests.fixtures import mexc_stops as ms
+from tests.fixtures.usdc import HOSTS, P
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_usdc import HOSTS, P
 
 
 def kucoin_cases() -> list[tuple[str, list[object], str]]:

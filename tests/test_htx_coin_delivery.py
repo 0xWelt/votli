@@ -8,13 +8,13 @@ import pytest
 
 from votli.exchanges.htx import coin_algo, coin_history
 
-from tests import test_delivery as d
-from tests import test_htx_coin_algo as a
-from tests import test_htx_coin_batch as batch
-from tests import test_htx_coin_history as h
-from tests import test_htx_coin_strategy as strategy
+from tests.fixtures import delivery as d
+from tests.fixtures import htx_coin as a
+from tests.fixtures import htx_coin as batch
+from tests.fixtures import htx_coin as strategy
+from tests.fixtures import htx_coin_history as h
+from tests.fixtures.htx import BAR, TICK, ok, v5
 from tests.helpers import run
-from tests.test_htx import BAR, TICK, ok, v5
 
 
 if TYPE_CHECKING:

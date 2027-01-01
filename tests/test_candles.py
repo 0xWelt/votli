@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from tests import test_bitget, test_bybit
+from tests.fixtures import bitget, bybit
+from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import run
-from tests.public import SYMBOLS, public
 
 
 START = 1700000000000
@@ -41,8 +41,8 @@ def test_candles(
             'okx': {'code': '0', 'data': data},
             'binance': data,
             'gate': data,
-            'bitget': test_bitget.reply(data),
-            'bybit': test_bybit.reply({'category': 'linear', 'symbol': symbol, 'list': data}),
+            'bitget': bitget.reply(data),
+            'bybit': bybit.reply({'category': 'linear', 'symbol': symbol, 'list': data}),
         }[venue]
     )
     cmd = f'--venue {venue} market get-candles --symbol {symbol} --interval 1d --limit 2'

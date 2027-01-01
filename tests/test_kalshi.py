@@ -9,45 +9,14 @@ import pytest
 from votli import create_exchange
 from votli.core import transport
 
+from tests.fixtures.kalshi import DATA, EVENT, KEY, ONE, PREFIX, SYMBOL, connect
 from tests.helpers import run
-from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
-    from votli.core.values import Row
+    from tests.rest_helpers import Wire
 
-PREFIX = '--venue kalshi --product prediction '
 MARKET = PREFIX + 'market '
-SYMBOL = 'KXEXAMPLE-27JAN01-T60.5'
-EVENT = 'KXEXAMPLE-27JAN01'
-KEY = ' --symbol ' + SYMBOL
-DATA: Row = {
-    'ticker': SYMBOL,
-    'event_ticker': EVENT,
-    'title': 'Will the threshold be exceeded?',
-    'status': 'active',
-    'market_type': 'binary',
-    'notional_value_dollars': '1.0000',
-    'exchange_index': 2,
-    'yes_sub_title': 'Above',
-    'no_sub_title': 'Above',
-    'close_time': '2032-01-01T00:00:00Z',
-    'can_close_early': True,
-    'result': '',
-    'rules_primary': 'Test rules',
-    'settlement_bounds_type': 'default',
-    'price_ranges': [
-        {'start': '0.0000', 'end': '0.1000', 'step': '0.0020'},
-        {'start': '0.1000', 'end': '1.0000', 'step': '0.0100'},
-    ],
-    'yes_bid_dollars': '0.6100',
-    'yes_ask_dollars': '0.7900',
-    'no_bid_dollars': '0.2100',
-    'no_ask_dollars': '0.3900',
-    'last_price_dollars': '0.6500',
-    'open_interest_fp': '12.25',
-}
-ONE = {'market': DATA}
 INFO = {'event_ticker': EVENT, 'series_ticker': 'KXEXAMPLE', 'title': 'Test event'}
 BOOK = {
     'yes_dollars': [['0.6100', '7.25'], ['0.6500', '2.50']],
@@ -62,10 +31,6 @@ PRINT = {
     'taker_book_side': 'ask',
     'taker_outcome_side': 'no',
 }
-
-
-def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    return Wire(monkeypatch, 'kalshi', 'external-api-read.kalshi.com', 'external-api.kalshi.com')
 
 
 @pytest.fixture

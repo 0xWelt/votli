@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from tests import test_bybit as by
+from tests.fixtures import bybit as by
+from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import run
-from tests.public import SYMBOLS, public
 
 
 def command(v: str, one_way: bool = False, direction: str = 'add') -> str:

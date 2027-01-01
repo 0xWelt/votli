@@ -9,9 +9,9 @@ import pytest
 from votli.exchanges.binance import option_history as ehistory
 from votli.exchanges.gate import dated_history as ghistory
 
-from tests import test_bybit as by
-from tests import test_options as o
-from tests import test_order_history as orders
+from tests.fixtures import bybit as by
+from tests.fixtures import options as o
+from tests.fixtures import order_history as orders
 from tests.helpers import run
 from tests.rest_helpers import Wire
 

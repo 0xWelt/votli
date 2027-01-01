@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from tests import test_bitget, test_bybit
+from tests.fixtures import bitget, bybit
+from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import run
-from tests.public import SYMBOLS, public
 
 
 MS = 1700000000000
@@ -40,8 +40,8 @@ def test_funding(
             'binance': [common]
             if history
             else common | {'lastFundingRate': '-0.00012', 'fundingRate': '0'},
-            'bybit': test_bybit.page(common | {'fundingRateTimestamp': str(MS)}),
-            'bitget': test_bitget.reply([common | {'nextUpdate': str(MS)}]),
+            'bybit': bybit.page(common | {'fundingRateTimestamp': str(MS)}),
+            'bitget': bitget.reply([common | {'nextUpdate': str(MS)}]),
             'gate': [{'r': '-0.00012', 't': MS // 1000}]
             if history
             else {'name': symbol, 'funding_rate': '-0.00012', 'funding_next_apply': MS // 1000},

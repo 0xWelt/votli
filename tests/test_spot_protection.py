@@ -7,7 +7,7 @@ import pytest
 
 from votli.core import transport
 
-from tests import spot_fixtures as fx
+from tests.fixtures import spot as fx
 from tests.helpers import SPOT_ADAPTERS, run
 from tests.rest_helpers import Wire
 

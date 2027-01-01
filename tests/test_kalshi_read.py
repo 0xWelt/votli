@@ -6,14 +6,13 @@ import sys
 from typing import TYPE_CHECKING
 
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from votli.auth import profiles
 from votli.core import transport
 
+from tests.fixtures.kalshi import LIVE, OID, PREFIX, SCOPE, SYMBOL, connect, login
 from tests.helpers import run
-from tests.test_kalshi import KEY, PREFIX, SYMBOL, connect
 
 
 if TYPE_CHECKING:
@@ -22,50 +21,15 @@ if TYPE_CHECKING:
     from tests.rest_helpers import Wire
 
 
-SCOPE = KEY + ' --subaccount 2'
 PERMISSION = PREFIX + 'account get-permissions'
 BALANCE = PREFIX + 'account get-balance --subaccount 2 --exchange-index 3'
 OPEN = PREFIX + 'trade get-open-orders' + SCOPE
-OID = 'd38ac21d-8a54-45d3-aed7-cedc42fc9fc2'
 ORDER = PREFIX + 'trade get-order' + SCOPE + ' --order-id ' + OID
 POSITIONS = PREFIX + 'account get-positions' + SCOPE
 SETTLED = PREFIX + 'account get-position-history' + SCOPE
 FILLS = PREFIX + 'trade get-fills' + SCOPE
-LIVE: Row = {
-    'ticker': SYMBOL,
-    'order_id': OID,
-    'client_order_id': 'test',
-    'status': 'resting',
-    'outcome_side': 'no',
-    'book_side': 'ask',
-    'initial_count_fp': '8.00',
-    'remaining_count_fp': '2.50',
-    'fill_count_fp': '5.50',
-    'yes_price_dollars': '0.5200',
-    'no_price_dollars': '0.4800',
-    'subaccount_number': 2,
-    'exchange_index': 2,
-    'user_id': 'private',
-}
 POS = {'ticker': SYMBOL, 'position_fp': '-2.75', 'exchange_index': 2, 'extra': 'private'}
 FILL = LIVE | {'market_ticker': SYMBOL, 'fill_id': 'f1', 'count_fp': '5.50', 'fee_cost': '0.0150'}
-
-
-def login(*, use_rsa: bool = False) -> ed25519.Ed25519PublicKey | rsa.RSAPublicKey:
-    key = (
-        rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        if use_rsa
-        else ed25519.Ed25519PrivateKey.generate()
-    )
-    raw = key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.TraditionalOpenSSL
-        if use_rsa
-        else serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    )
-    profiles.save('kalshi', lambda: ('fake-id', raw.decode().replace('\n', '\\n')))
-    return key.public_key()
 
 
 @pytest.fixture

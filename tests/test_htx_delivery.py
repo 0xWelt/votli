@@ -4,13 +4,15 @@ import json
 
 import pytest
 
-from tests import test_delivery as d
-from tests import test_htx_actions as actions
-from tests import test_htx_batch as batch
-from tests import test_htx_strategies as algo
+from votli.exchanges.htx.trade import HTXOrders
+
+from tests.fixtures import delivery as d
+from tests.fixtures import htx as actions
+from tests.fixtures import htx as batch
+from tests.fixtures import htx_strategies as algo
+from tests.fixtures.htx import BAR, MODE, ORDER, TICK, ok, v5
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import BAR, MODE, ORDER, TICK, HTXOrders, ok, v5
 
 
 SYM = d.HTX_USDT

@@ -11,27 +11,20 @@ from votli.exchanges.binance import client as api
 from votli.exchanges.binance import intent as binance_intent
 from votli.exchanges.binance import preflight as binance_preflight
 
-from tests.binance_fixtures import ALGO, MARGIN, ORDER, POSITION, STAMP, SYMBOL, product, quote
+from tests.fixtures.binance import ALGO, MARGIN, ORDER, POSITION, STAMP, SYMBOL, product, quote
+from tests.fixtures.binance_orders import AMEND, BATCH, CANCEL, CONFIG, INFO, PROTECT, REMOVE, SHORT
 from tests.helpers import CLIENT_ID, FAKES, run
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
-    from tests.binance_fixtures import Exchange
+    from tests.fixtures.binance import Exchange
 
 BIN = '--venue binance '
-SHORT = 'BTCUSDT --position-side short --margin-mode cross --unit base --quantity 0.005 '
 LIMIT = 'trade place-order --side sell --symbol ' + SHORT + '--order-type limit --price 95000'
-BATCH = 'trade place-batch-orders --side sell --symbol BTCUSDT --position-side short --margin-mode cross --unit base --order 95000 0.005 --order 96000 0.002'
 CLOSE = 'trade place-order --side buy --symbol ' + SHORT + '--order-type market'
-PROTECT = 'trade place-algo-order --symbol ' + SHORT + '--sl 100000 --sl-type mark'
 TAKE = 'trade place-algo-order --symbol ' + SHORT + '--tp 85000 --tp-type last'
-AMEND = 'trade amend-order --symbol BTCUSDT --order-id 123 --price 95300'
-CANCEL = 'trade cancel-order --symbol BTCUSDT --order-ids 123'
-REMOVE = 'trade cancel-algo-order --symbol BTCUSDT --algo-id 456'
-CONFIG = {'dualSidePosition': True, 'canTrade': True, 'multiAssetsMargin': False}
-INFO = {'symbols': [product()]}
 ACK = ORDER | {'clientOrderId': CLIENT_ID}
 FILL = ACK | {
     'type': 'MARKET',

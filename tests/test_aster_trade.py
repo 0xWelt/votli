@@ -8,9 +8,8 @@ import pytest
 
 from votli.core import transport
 
+from tests.fixtures.aster import ASSET, CASH, ORDER, PERP, catalog, connect, endpoint, prefix, sign
 from tests.helpers import run
-from tests.test_aster import ASSET, CASH, PERP, catalog, connect, endpoint, prefix
-from tests.test_aster_read import ORDER, sign
 
 
 if TYPE_CHECKING:

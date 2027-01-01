@@ -4,30 +4,26 @@ import json
 
 import pytest
 
-from tests import test_inverse as inv
+from tests.fixtures import inverse as inv
+from tests.fixtures.htx import ok
+from tests.fixtures.htx_coin import (
+    CANCEL,
+    PRE,
+    SIZE,
+    TP,
+    TP_REQ,
+    TRACK,
+    TRAIL,
+    TRIGGER,
+    UP,
+    P,
+    page,
+)
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import ok
-from tests.test_htx_coin_algo import SYM, TP, TRACK, TRIGGER, P, page
-from tests.test_htx_coin_batch import PRE
 
 
-SIZE = SYM + ' --quantity 2 --unit contract --margin-mode native --position-side long'
-TP_REQ = P + 'place-algo-order' + SIZE + ' --tp 120 --tp-limit 119'
 SL_REQ = P + 'place-algo-order' + SIZE + ' --sl 85 --sl-limit 80'
-UP = (
-    P
-    + 'place-trigger-order'
-    + SIZE
-    + ' --side buy --order-type limit --price 109 --trigger-direction up --trigger-type last --trigger-price 110'
-)
-TRAIL = (
-    P
-    + 'place-trailing-stop'
-    + SIZE
-    + ' --activation-price 110 --trigger-type native --price-match optimal_5 --callback-pct 1.75'
-)
-CANCEL = P + 'cancel-algo-order' + SYM + ' --algo-id 22'
 ID = {'order_id': 22, 'order_id_str': '22'}
 POS = inv.HT | {'available': 2, 'direction': 'buy'}
 ACCOUNT = ok([inv.HT | {'lever_rate': 3, 'positions': [POS]}])

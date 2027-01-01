@@ -9,8 +9,8 @@ import pytest
 
 from votli.core.rest import json_body
 
-from tests import test_kucoin as ku
-from tests import test_mexc as mx
+from tests.fixtures import kucoin as ku
+from tests.fixtures import mexc as mx
 from tests.helpers import run
 from tests.rest_helpers import Wire
 

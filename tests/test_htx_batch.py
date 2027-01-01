@@ -6,16 +6,21 @@ import pytest
 
 from votli.exchanges.htx.trade import HTXOrders
 
+from tests.fixtures.htx import (
+    CMD,
+    MODE,
+    NET,
+    POS,
+    PREFLIGHT,
+    SYM,
+    P,
+    v5,
+    verify,
+)
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import BAR, MODE, NET, POS, SPEC, SYM, TICK, P, ok, v5, verify
 
 
-CMD = (
-    P
-    + 'trade place-batch-orders --symbol BTC-USDT --unit contract --margin-mode cross --side buy --position-side long --order 100 1 103 97 --order 99 2'
-)
-PREFLIGHT = [ok([SPEC]), TICK, ok([BAR])]
 A = {'order_id': '1001', 'client_order_id': '45', 'code': 200}
 B = {'order_id': 1002, 'client_order_id': '46', 'code': 200}
 FAILED = {'client_order_id': '46', 'code': 1067}

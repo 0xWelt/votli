@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from tests import test_bitget, test_bybit
+from tests.fixtures import bitget, bybit
+from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import ID, run
-from tests.public import SYMBOLS, public
 
 
 @pytest.mark.parametrize('venue', list(SYMBOLS))
@@ -36,8 +36,8 @@ def test_exact_source(
                 ],
             },
             'binance': quote | {'time': int(stamp)},
-            'bybit': test_bybit.page(quote),
-            'bitget': test_bitget.reply([quote | {'ts': stamp}]),
+            'bybit': bybit.page(quote),
+            'bitget': bitget.reply([quote | {'ts': stamp}]),
             'gate': [
                 {
                     'contract': symbol,

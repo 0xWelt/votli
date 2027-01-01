@@ -2,15 +2,22 @@
 
 from typing import TYPE_CHECKING
 
-from tests import test_bitget, test_bybit, test_gate
-from tests.binance_fixtures import product
+from tests.fixtures import bitget, bybit, gate
+from tests.fixtures.binance import product
 from tests.helpers import ID, PRODUCT
 from tests.rest_helpers import Wire
-from tests.test_catalog import HOSTS
 
 
 if TYPE_CHECKING:
     import pytest
+
+HOSTS = {
+    'okx': 'openapi.okx.com',
+    'binance': 'fapi.binance.com',
+    'bybit': 'api.bybit.com',
+    'gate': 'api.gateio.ws',
+    'bitget': 'api.bitget.com',
+}
 
 SYMBOLS = {
     'okx': ID,
@@ -27,9 +34,9 @@ def public(monkeypatch: pytest.MonkeyPatch, venue: str) -> Wire:
         {
             'okx': {'code': '0', 'data': [PRODUCT]},
             'binance': {'symbols': [product()]},
-            'bybit': test_bybit.page(test_bybit.PRODUCT),
-            'bitget': test_bitget.reply([test_bitget.PRODUCT]),
-            'gate': test_gate.PRODUCT,
+            'bybit': bybit.page(bybit.PRODUCT),
+            'bitget': bitget.reply([bitget.PRODUCT]),
+            'gate': gate.PRODUCT,
         }[venue]
     )
     return wire

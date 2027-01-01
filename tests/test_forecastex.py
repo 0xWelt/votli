@@ -10,17 +10,17 @@ import pytest
 from votli import create_exchange
 from votli.core import transport
 
+from tests.fixtures.forecastex import DETAIL, KEY, PREFIX, RULES, connect, login
 from tests.helpers import run
-from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
+    from tests.rest_helpers import Wire
 
-PREFIX = '--venue forecastex --product prediction '
+
 MARKET = PREFIX + 'market '
-KEY = ' --symbol 409'
 EVENT = ' --event-id 206'
 PARENT: Row = {
     'name': 'Regional Weather',
@@ -31,20 +31,6 @@ PARENT: Row = {
 }
 TREE: Row = {
     'categories': {'a12': {'name': 'Winter', 'markets': [PARENT, PARENT | {'exchange': 'CME'}]}}
-}
-DETAIL: Row = {
-    'conid_yes': 409,
-    'conid_no': 410,
-    'side': 'Y',
-    'strike': 2,
-    'strike_label': 'Cold',
-    'expiration': '20301218',
-    'exchange': 'FORECASTX',
-    'symbol': 'RWT',
-    'underlying_conid': 206,
-    'measured_period': 'Dec30',
-    'question': 'Will it freeze in December?',
-    'market_name': 'Regional Weather',
 }
 CONTRACT: Row = {
     'conid': 409,
@@ -60,34 +46,12 @@ EVENT_DATA: Row = {
     'market_name': 'Regional Weather',
     'contracts': [CONTRACT, CONTRACT | {'conid': 410, 'side': 'N'}],
 }
-RULES: Row = {
-    'product_code': 'RWT',
-    'market_name': 'Regional Weather',
-    'measured_period': 'Dec30',
-    'threshold': 'Cold',
-    'asset_class': 'OPT',
-    'price_increment': '$0.01',
-    'payout': '$1.00',
-    'last_trade_time': 1923840000,
-    'payout_time': 1923850000,
-    'source_agency': 'Bureau',
-}
 SCHEDULE: Row = {
     'timezone': 'US/Central',
     'trading_schedules': [
         {'day_of_week': 'Friday', 'trading_times': [{'open': '12:00 AM', 'close': '4:15 PM'}]}
     ],
 }
-
-
-def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    return Wire(monkeypatch, 'forecastex', 'api.ibkr.com')
-
-
-def login(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    api = connect(monkeypatch)
-    api.login()
-    return api
 
 
 @pytest.fixture

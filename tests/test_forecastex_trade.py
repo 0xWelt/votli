@@ -7,10 +7,19 @@ import pytest
 
 from votli.core import transport
 
+from tests.fixtures.forecastex import (
+    ACC,
+    DETAIL,
+    INFO,
+    KEY,
+    PREFIX,
+    REPORT,
+    RULES,
+    STATUS,
+    TRADE,
+    login,
+)
 from tests.helpers import run
-from tests.test_forecastex import DETAIL, KEY, PREFIX, RULES, login
-from tests.test_forecastex_account import ACC, INFO, STATUS
-from tests.test_forecastex_orders import REPORT, TRADE
 
 
 if TYPE_CHECKING:

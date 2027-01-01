@@ -6,16 +6,11 @@ import pytest
 
 from votli.exchanges.kucoin.trade import KuCoinOrders, NativeBatchStops
 
+from tests.fixtures.kucoin import CMD, MARGIN, MODE, OPEN, POS, SPEC, STOPS, SYM, F, good, signed
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_kucoin import MARGIN, MODE, POS, SPEC, SYM, F, good, signed
 
 
-CMD = (
-    F
-    + 'trade place-batch-orders --symbol XBTUSDTM --side sell --position-side short --margin-mode cross --unit contract --order 100 2 --order 101 1'
-)
-OPEN = CMD + ' --leverage 3'
 A = {'clientOid': 'a', 'orderId': '91', 'code': '200000', 'symbol': SYM}
 B = A | {'clientOid': 'b', 'orderId': '92'}
 FAIL = {'clientOid': 'b', 'symbol': SYM, 'code': '400100'}
@@ -125,10 +120,6 @@ def test_net_position(api: Wire) -> None:
     )
 
 
-STOPS = (
-    F
-    + 'trade place-batch-algo-orders --symbol XBTUSDTM --unit contract --margin-mode cross --position-side short --trigger-type mark --order tp 92 1 --order sl 104 2 105'
-)
 HELD = POS | {'positionSide': 'SHORT'}
 
 

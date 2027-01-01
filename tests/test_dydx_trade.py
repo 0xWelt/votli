@@ -16,10 +16,8 @@ from votli.core import transport
 from votli.exchanges.dydx import node
 from votli.exchanges.dydx.sign import encode
 
+from tests.fixtures.dydx import ADDRESS, HEADER, META, PREFIX
 from tests.helpers import run
-from tests.test_dydx import META, PREFIX
-from tests.test_dydx_node import HEADER
-from tests.test_dydx_read import ADDRESS
 
 
 if TYPE_CHECKING:
