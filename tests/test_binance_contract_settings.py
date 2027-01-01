@@ -139,3 +139,53 @@ def test_margin_no_writes(api: Wire, product: str) -> None:
         cmd = prefix(product) + 'get-margin-mode --symbol BTCUSD_PERP'
     assert run(cmd, '') == 3
     assert not api.calls
+
+
+@pytest.mark.parametrize('product', LINEAR)
+@pytest.mark.parametrize('hedge', [True, False])
+def test_symbol_leverage(
+    api: Wire, product: str, capsys: pytest.CaptureFixture[str], *, hedge: bool
+) -> None:
+    spec = CONTRACTS[product]
+    cmd = margin_cmd(product).replace('get-margin-mode', 'get-leverage') + ' --margin-mode isolated'
+    api.reply(
+        {'symbols': [spec]},
+        [{'symbol': spec['symbol'], 'marginType': 'ISOLATED', 'leverage': 17}],
+        {'dualSidePosition': hedge},
+    )
+    assert run(cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['product'] == product
+    assert result['symbol'] == spec['symbol']
+    (row,) = result['data']
+    assert row['long'] == row['short'] == '17'
+    assert row['sharedAcrossSides']
+    assert row['leverageSource'] == 'symbolConfig'
+    assert row['positionMode'] == ('hedge' if hedge else 'one-way')
+    assert row['settle'] == spec['marginAsset']
+    assert api.params(1)['symbol'] == [spec['symbol']]
+    assert [urlsplit(url).path for _, url, _, _ in api.calls] == [
+        '/fapi/v1/exchangeInfo',
+        '/fapi/v1/symbolConfig',
+        '/fapi/v1/positionSide/dual',
+    ]
+
+
+@pytest.mark.parametrize('product', LINEAR)
+def test_no_default_leverage(api: Wire, product: str) -> None:
+    spec = CONTRACTS[product]
+    cmd = margin_cmd(product).replace('get-margin-mode', 'get-leverage') + ' --margin-mode cross'
+    assert run(cmd.replace('get-leverage', 'set-leverage') + ' --leverage 4', '') == 3
+    assert not api.calls
+    item = {'symbol': spec['symbol'], 'marginType': 'CROSSED', 'leverage': 12}
+    for bad in (
+        {'marginType': 'ISOLATED'},
+        {'leverage': None},
+        {'leverage': True},
+        {'leverage': 0},
+        {'leverage': '5'},
+        {'symbol': 'BTCUSDT'},
+    ):
+        api.reply({'symbols': [spec]}, [item | bad])
+        assert run(cmd, '') == 1
+    assert not api.queue
