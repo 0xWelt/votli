@@ -15,10 +15,13 @@ if TYPE_CHECKING:
 
 
 class Wire:
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, venue: str, host: str) -> None:
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, venue: str, host: str, *extra_hosts: str
+    ) -> None:
         self.calls: list[tuple[str, str, dict[str, str], bytes]] = []
         self.queue: deque[object] = deque()
         self.host = host
+        self.extra_hosts = extra_hosts
         self.venue = venue
         monkeypatch.setattr(transport, 'send', self.send)
 
@@ -32,7 +35,7 @@ class Wire:
     async def send(
         self, method: str, url: str, headers: dict[str, str], body: bytes = b''
     ) -> transport.Response:
-        assert url.startswith('https://' + self.host + '/')
+        assert url.startswith(tuple('https://' + h + '/' for h in (self.host, *self.extra_hosts)))
         assert self.queue, 'Unexpected exchange request'
         self.calls.append((method, url, headers, body))
         data = self.queue.popleft()

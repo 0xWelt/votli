@@ -40,6 +40,7 @@ from votli.dex.dydx.adapter import Dydx
 from votli.dex.hyperliquid.adapter import Hyperliquid, HyperliquidSpot
 from votli.dex.uniswap.adapter import Uniswap
 from votli.exchange import Exchange
+from votli.prediction.polymarket.adapter import Polymarket
 
 
 if TYPE_CHECKING:
@@ -160,6 +161,7 @@ REGISTRY = ExchangeRegistry(
     AsterSpot,
     Dydx,
     Uniswap,
+    Polymarket,
 )
 PRODUCTS = REGISTRY.products
 ALL_VENUES = REGISTRY.venues
@@ -170,6 +172,12 @@ SPOT_VENUES = {k: v for k, v in PRODUCTS['spot'].items() if issubclass(v, Spot)}
 type CEXName = Literal[
     'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'coinbase', 'kraken'
 ]
+
+
+@overload
+def create_exchange(
+    name: Literal['polymarket'], *, product: Literal['prediction']
+) -> Polymarket: ...
 
 
 @overload
