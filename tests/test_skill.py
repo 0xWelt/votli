@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import PRODUCTS, __version__, cli
-from votli.cex.base import OPERATIONS
+from votli import PRODUCTS, REGISTRY, __version__, cli
 
 from tests.helpers import run
 
@@ -37,7 +36,8 @@ def test_skill_covers_products_and_commands() -> None:
     guides = '\n'.join(path.read_text() for path in references)
     for product in PRODUCTS:
         assert f'`{product}`' in guides
-    for module, operations in OPERATIONS.items():
+    for module in {a.module for a in REGISTRY.actions.values()}:
+        operations = {n for n, a in REGISTRY.actions.items() if a.module == module}
         documented = set(re.findall(rf'`{module} ([a-z-]+)`', guides))
         assert documented == {name.replace('_', '-') for name in operations}
 

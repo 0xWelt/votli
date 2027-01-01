@@ -5,36 +5,32 @@ from typing import TYPE_CHECKING
 from pydantic.alias_generators import to_camel
 
 from votli import PRODUCTS, REGISTRY
-from votli import models as m
-from votli.cex.base import OPERATIONS
 from votli.cex.runtime import emit
 from votli.cex.spot import models as s
-from votli.cex.spot.base import OPERATIONS as SPOT
 
 
 if TYPE_CHECKING:
     from votli.cex.common import Row
+    from votli.exchange import Exchange
 
 
 DEFAULT_VENUE = 'okx'
 
 
-def describe(caps: m.Capabilities) -> Row:
+def describe(adapter: type[Exchange]) -> Row:
+    caps = adapter.capabilities
     commands: dict[str, dict[str, Row]] = {}
-    for module, operations in OPERATIONS.items():
-        commands[module] = {}
-        for action, default_model in operations.items():
-            model = (
-                SPOT.get(module, {}).get(action, default_model)
-                if isinstance(caps, s.Capabilities)
-                else default_model
-            )
-            access = 'public_read' if module == 'market' else 'private_read'
-            commands[module][action.replace('_', '-')] = {
-                'action': action,
-                'access': 'write' if issubclass(model, m.Write) else access,
-                'supported': caps.supports(model),
-            }
+    for name, action in REGISTRY.actions.items():
+        if name not in REGISTRY.families[adapter.kind]:
+            continue
+        module = action.module
+        model = adapter.operations.get(module, {}).get(name)
+        access = 'public_read' if module == 'market' else 'private_read'
+        commands.setdefault(module, {})[name.replace('_', '-')] = {
+            'action': name,
+            'access': 'write' if action.write else access,
+            'supported': model is not None and caps.supports(model),
+        }
 
     if isinstance(caps, s.Capabilities):
         names = {
@@ -102,8 +98,7 @@ def capabilities(venue: str | None, product: str = 'usdt_perpetual') -> None:
         accountChecked=False,
         instrumentChecked=False,
         venues={
-            name: describe(adapter.capabilities)
-            | {'kind': adapter.kind, 'products': REGISTRY.routes(name)}
+            name: describe(adapter) | {'kind': adapter.kind, 'products': REGISTRY.routes(name)}
             for name, adapter in PRODUCTS[product].items()
             if venue is None or name == venue
         },

@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pytest
 
-from votli import ALL_VENUES, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
+from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
 from votli import models as m
-from votli.registry import ExchangeRegistry
+from votli.registry import Action, ExchangeRegistry
 
 from tests.helpers import run
 
@@ -61,3 +61,38 @@ def test_discovery_and_factory(capsys: pytest.CaptureFixture[str]) -> None:
             assert type(session) is cls
             assert session.kind == kind
             assert session.pool is None
+
+
+def test_validate_actions() -> None:
+    class Mismatch(Example):
+        operations: ClassVar[Registry] = {'trade': {'get_orders': m.GetTicker}}
+
+    class Reused(Example):
+        operations: ClassVar[Registry] = {'trade': {'get_ticker': m.GetTicker}}
+
+    class Unbound(Example):
+        capabilities = Example.capabilities.model_copy(
+            update={'operations': frozenset({m.GetTicker})}
+        )
+
+    class GetTicker(m.Write):
+        pass
+
+    class Mutation(Example):
+        operations: ClassVar[Registry] = {'market': {'get_ticker': GetTicker}}
+
+    for bad in (Mismatch, Reused, Unbound, Mutation):
+        with pytest.raises(ValueError, match=r'Conflicting|Unbound'):
+            ExchangeRegistry(OKX, bad)
+
+
+def test_product_specific_bindings() -> None:
+    assert REGISTRY.action('trade', 'place-order') == Action('trade', True)
+    assert REGISTRY.action('market', 'get-ticker') == Action('market', False)
+    assert REGISTRY.action('market', 'place-order') is None
+    assert REGISTRY.action('trade', 'place_order') is None
+    assert REGISTRY.action('trade', 'unknown') is None
+    assert REGISTRY.resolve('okx', 'spot').operations['trade']['place_order'] is not m.PlaceOrder
+    assert (
+        REGISTRY.resolve('okx', 'usdt_perpetual').operations['trade']['place_order'] is m.PlaceOrder
+    )

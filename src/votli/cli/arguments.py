@@ -1,4 +1,4 @@
-"""Typer bindings generated from the same request fields used by CEX."""
+"""Typer bindings generated from the same request fields used by every exchange."""
 
 import sys
 from functools import cache
@@ -9,9 +9,8 @@ from typing import TYPE_CHECKING, Any, Literal, Never
 import typer
 from typer.main import get_command
 
-from votli import ALL_VENUES, PRODUCTS, __version__
+from votli import ALL_VENUES, PRODUCTS, REGISTRY, __version__
 from votli import models as m
-from votli.cex.base import OPERATIONS
 from votli.cex.runtime import UnsupportedError
 from votli.cex.spot import models as s
 from votli.exchange import InvalidRequestError
@@ -587,9 +586,9 @@ def command(venue: str, product: str = 'usdt_perpetual') -> Any:
 def arguments(venue: Exchange, args: list[str]) -> SimpleNamespace | m.Request:
     if not args:
         fail()
-    if len(args) >= 2 and args[0] in OPERATIONS:
+    if len(args) >= 2 and REGISTRY.action(args[0], args[1]):
         op = args[1].replace('-', '_')
-        if op in OPERATIONS[args[0]] and op not in venue.operations.get(args[0], {}):
+        if op not in venue.operations.get(args[0], {}):
             raise UnsupportedError('Unavailable for the selected product', capability=op)
     for flag in ('--version', '--skill-path'):
         if flag in args and args != [flag]:

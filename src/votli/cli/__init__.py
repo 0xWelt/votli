@@ -5,9 +5,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from votli import ALL_VENUES, PRODUCTS, Exchange, envfile
+from votli import ALL_VENUES, PRODUCTS, REGISTRY, Exchange, envfile
 from votli import models as m
-from votli.cex.base import OPERATIONS
 from votli.cex.runtime import (
     Exit,
     RejectedError,
@@ -59,10 +58,8 @@ def select(argv: list[str], response: Response) -> tuple[Exchange, list[str]]:
         response.action = argv[0]
         if argv[0] == 'skill' or not explicit:
             response.venue = None
-    if len(argv) >= 2 and argv[0] in OPERATIONS:
-        verb = argv[1].replace('-', '_')
-        if verb in OPERATIONS[argv[0]] and argv[1] == verb.replace('_', '-'):
-            response.action = verb
+    if len(argv) >= 2 and REGISTRY.action(argv[0], argv[1]):
+        response.action = argv[1].replace('-', '_')
     adapter = PRODUCTS[product].get(name)
     if adapter is None:
         local_action = response.action in ('login', 'logout', 'status', 'skill') or argv in (
@@ -194,11 +191,8 @@ def main() -> int:
     except InvalidRequestError as exc:
         raise SystemExit(response.finish(Exit.INVALID_ARGUMENTS, str(exc))) from None
     except UnsupportedError as exc:
-        write = any(
-            name == response.action and issubclass(model, m.Write)
-            for group in OPERATIONS.values()
-            for name, model in group.items()
-        )
+        action = REGISTRY.actions.get(response.action or '')
+        write = action is not None and action.write
         response.capability = exc.capability or response.action
         message = f'不支持：{exc}'
         response.result.update(
