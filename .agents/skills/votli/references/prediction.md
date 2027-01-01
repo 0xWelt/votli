@@ -30,3 +30,5 @@ For a trading Safe, verify both the owner and funding address. Confirm external 
 Broker sessions can require authentication even for discovery. For an SSO bearer, only the owner supplies the existing session credential at login. Check access before any lookup. When each outcome has its own contract ID, use the selected ID as `--symbol`. Confirm the side and question. `market get-contract-rules` gives the source and expected times. `market get-trading-schedule` gives regular hours in exchange time. Neither proves a final outcome.
 
 Use only the selected broker account. Check data entitlements and quote timestamps. A previous close, delayed feed, halt or incomplete snapshot cannot establish a live execution price. Brokerage cash covers the entire account and cannot establish trading permission.
+
+A broker can automatically offset opposite purchases. Separate purchase reports from netting reports for both outcomes. Never count netting as additional buys or infer a flat position from one report. Check final positions and the session history window.
