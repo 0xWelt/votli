@@ -45,7 +45,7 @@ class BinanceSpot(Spot):
         exits=('market', 'limit'),
         oco=True,
         algo_types=('order_list',),
-        algo_operations=(s.GetAlgoOrder, s.GetOpenAlgoOrders),
+        algo_operations=(s.GetAlgoOrder, s.GetOpenAlgoOrders, s.GetAlgoOrderHistory),
         algo_client=True,
         attached='market-or-limit',
         recent_trades_limit=1000,
@@ -177,6 +177,15 @@ class BinanceSpot(Spot):
                 await api.get(api.SPOT_OPEN, self.auth, symbol=req.symbol), req.symbol
             )[: req.limit]
         return [normalize(i, req.symbol) for i in items]
+
+    def validate(self, req: m.Request) -> None:
+        super().validate(req)
+        if isinstance(req, s.GetAlgoOrderHistory):
+            spot_lists.filters(req)
+
+    async def algo_history(self, req: s.GetAlgoOrderHistory) -> Row:
+        result = await api.get(api.SPOT_LIST_HISTORY, self.auth, **spot_lists.filters(req))
+        return spot_lists.history(req, api.rows(result))
 
     async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
         if isinstance(req, s.GetAlgoOrder):

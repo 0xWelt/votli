@@ -70,6 +70,7 @@ class Trade(Module['Spot']):
     place_order = Operation(s.PlaceOrder)
     place_algo_order = Operation(s.PlaceAlgoOrder)
     get_algo_order = Operation(s.GetAlgoOrder)
+    get_algo_order_history = Operation(s.GetAlgoOrderHistory)
     get_open_algo_orders = Operation(s.GetOpenAlgoOrders)
     cancel_algo_order = Operation(s.CancelAlgoOrder)
     place_batch_orders = Operation(s.PlaceBatchOrders)
@@ -104,7 +105,7 @@ class Features(TypedDict, total=False):
     oco: bool
     oco_buy_limit_required: bool
     algo_types: tuple[str, ...]
-    algo_operations: tuple[type[s.AlgoQuery | s.CancelAlgoOrder], ...]
+    algo_operations: tuple[type[s.AlgoQuery | s.CancelAlgoOrder | s.GetAlgoOrderHistory], ...]
     algo_client: bool
     attached: Literal['market-or-limit', 'limit']
     attached_tif: tuple[m.TimeInForce, ...]
@@ -371,6 +372,8 @@ class Spot(Exchange, BookReads):
         return await self._order_read(req)
 
     async def _order_read(self, req: m.Request) -> Row:
+        if isinstance(req, s.GetAlgoOrderHistory):
+            return await self.algo_history(req)
         if isinstance(req, (s.GetOpenAlgoOrders, s.GetAlgoOrder)):
             return await algos.read(self, req)
         if isinstance(req, (m.GetOrder, s.GetOpenOrders, m.GetFills)):
@@ -547,6 +550,9 @@ class Spot(Exchange, BookReads):
 
     def algo_kind(self, _req: s.PlaceAlgoOrder, /) -> str | None:
         return None
+
+    async def algo_history(self, req: s.GetAlgoOrderHistory, /) -> Row:
+        raise NotImplementedError
 
     async def algo_orders(self, req: s.AlgoQuery, /) -> list[Row]:
         raise NotImplementedError

@@ -184,6 +184,7 @@ def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
         return {
             'get_open_algo_orders': '查询指定类型的现货策略单',
             'get_algo_order': '核对单笔现货策略单',
+            'get_algo_order_history': '按组编号或最近状态变更时间查询现货订单组，时间范围最长 24 小时',
             'cancel_algo_order': '撤销一笔现货策略单',
             'place_algo_order': '独立现货止盈止损，方向是实际买卖方向，仅用基础币数量',
             'place_order': '现货买卖，显式指定基础币或计价币数量',
@@ -290,6 +291,7 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
         else 'LIMIT STOP，挂出限价单，止损触发后由交易所重新定价，方向见 bracketSides',
         (s.PlaceOrder, 'tp_type'): '现货止盈触发依据',
         (s.PlaceOrder, 'sl_type'): '现货止损触发依据',
+        (s.GetAlgoOrderHistory, 'from_id'): '起始订单组编号，不能同时使用时间范围',
         (s.GetAlgoOrder, 'algo_type'): '现货策略类型，须与原委托一致',
         (s.GetOpenAlgoOrders, 'algo_type'): '现货策略类型',
         (s.CancelAlgoOrder, 'algo_type'): '现货策略类型，须与原委托一致',

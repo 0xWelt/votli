@@ -397,3 +397,81 @@ def test_open_lists_python(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
             assert result.final['possiblyTruncated'] is False
 
     asyncio.run(check())
+
+
+HISTORY = TRADE + 'get-algo-order-history --symbol ' + fx.SYMBOLS[V]
+TIME = 1777777777777
+WINDOW = f' --start-time {TIME} --end-time {TIME + 86400000}'
+
+
+def test_history_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.login()
+    other = LIST | {'symbol': 'OTHER', 'orderListId': 1}
+    done = LIST | {'listStatusType': 'ALL_DONE', 'listOrderStatus': 'ALL_DONE'}
+    api.reply([other, done], [other])
+    assert run(HISTORY + WINDOW + ' --limit 2', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert api.calls[-1][1].split('?')[0].endswith('/api/v3/allOrderList')
+    assert api.params()['startTime'] == [str(TIME)]
+    assert api.params()['endTime'] == [str(TIME + 86400000 - 1)]
+    assert 'symbol' not in api.params()
+    assert result['windowField'] == 'transactionTime'
+    assert result['accountCount'] == 2
+    assert result['count'] == 1
+    assert result['data'][0]['state'] == 'finished'
+    assert run(HISTORY + ' --from-id 0 --limit 1', '') == 0
+    page = json.loads(capsys.readouterr().out)
+    assert api.params()['fromId'] == ['0']
+    assert 'startTime' not in api.params()
+    assert page['possiblyTruncated']
+    assert page['data'] == []
+
+
+def test_history_python(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    api.login()
+    api.reply([])
+
+    async def check() -> None:
+        async with create_exchange(V, product='spot') as session:
+            res = await session.trade.get_algo_order_history(symbol=fx.SYMBOLS[V])
+            assert res.final['count'] == 0
+            assert res.final['accountWindow'] == 500
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    'extra',
+    [
+        WINDOW + ' --from-id 0',
+        f' --start-time {TIME}',
+        f' --end-time {TIME}',
+        ' --from-id -1',
+        f' --start-time {TIME} --end-time {TIME + 86400001}',
+        ' --limit 1001',
+    ],
+)
+def test_invalid_history_range(api: Wire, extra: str) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run(HISTORY + extra, '')
+    assert exc.value.code == 2
+    assert not api.calls
+
+
+@pytest.mark.parametrize(
+    ('extra', 'page'),
+    [
+        (' --from-id 1', [LIST]),
+        (' --limit 1', [LIST, LIST]),
+        ('', [LIST, LIST]),
+        (WINDOW, [LIST | {'transactionTime': TIME + 86400000}]),
+        (WINDOW, [LIST | {'transactionTime': TIME - 1}]),
+    ],
+)
+def test_inconsistent_list_history(api: Wire, extra: str, page: list[object]) -> None:
+    api.login()
+    api.reply(page)
+    assert run(HISTORY + extra, '') == 1
+    assert len(api.calls) == 1
