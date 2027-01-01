@@ -51,6 +51,7 @@ class Market(Module['Polymarket']):
 
     get_recent_trades = Operation(data.GetRecentTrades)
     get_price_history = Operation(prices.GetPriceHistory)
+    get_open_interest = Operation(m.GetOpenInterest)
     get_events = Operation(market.GetEvents)
     get_event = Operation(prediction.GetEvent)
     get_instruments = Operation(market.GetInstruments)
@@ -103,6 +104,8 @@ class Polymarket(prediction.Prediction):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, m.GetOpenInterest):
+            return await data.interest(req)
         if isinstance(req, prices.GetPriceHistory):
             return await prices.history(req)
         if isinstance(req, data.Page):

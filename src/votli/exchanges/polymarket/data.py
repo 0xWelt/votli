@@ -1,12 +1,13 @@
 """Public Data API v2 reads with explicit wallet and condition scoping."""
 
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
 from votli.auth.eip712 import Address
 from votli.core import models as m
-from votli.core.rest import decimal_string, fields, row, rows, text
+from votli.core.rest import decimal_string, fields, one, row, rows, text
 from votli.core.values import number
 from votli.exchanges.polymarket import market
 from votli.exchanges.polymarket.client import asset_id, condition, get
@@ -90,3 +91,33 @@ async def read(req: Page) -> Row:
         'data': result,
         'nextCursor': continuation(data, req.cursor),
     }
+
+
+async def interest(req: m.GetOpenInterest) -> Row:
+    spec = await market.resolve(req.symbol)
+    page = await get(HOST, '/v2/oi', condition=spec.condition_id)
+    items = rows(page.get('data'))
+    result: Row = {
+        'instId': spec.symbol,
+        'conditionId': spec.condition_id,
+        'source': '/v2/oi',
+        'scope': 'condition',
+        'basis': 'priced_gross',
+        'quantityUnit': 'USDC',
+    }
+    if not items:
+        return result | {
+            'available': False,
+            'openInterest': None,
+            'warning': 'Condition unavailable from the Data API',
+        }
+    item = one(items)
+    value = item.get('value')
+    if condition(item.get('condition_id')) != spec.condition_id or type(value) not in (
+        int,
+        Decimal,
+    ):
+        raise ValueError('Unverified Polymarket open interest')
+    amount = decimal_string(value)
+    number(amount)
+    return result | {'available': True, 'openInterest': amount}
