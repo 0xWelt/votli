@@ -1,5 +1,6 @@
 import hmac
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -487,3 +488,103 @@ def test_wrong_batch_intent(api: Wire) -> None:
             run(invalid)
         assert error.value.code == 2
     assert not api.calls
+
+
+BYBIT_END = 1_800_000_000_000
+PAST: Row = ORDER | {
+    'qty': '2',
+    'cumExecQty': '1',
+    'side': 'Sell',
+    'orderStatus': 'PartiallyFilled',
+    'createdTime': str(BYBIT_END - 2),
+    'updatedTime': str(BYBIT_END - 1),
+    'extra': 'hidden',
+}
+
+
+@pytest.fixture
+def timeline(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api.login()
+    monkeypatch.setattr(
+        'votli.cex.order_history.recent', lambda: (BYBIT_END - 7 * 86_400_000, BYBIT_END)
+    )
+    return api
+
+
+@pytest.mark.parametrize(
+    ('product', 'symbol', 'settle'),
+    [('usdt_perpetual', 'BTCUSDT', 'USDT'), ('usdc_perpetual', 'BTCPERP', 'USDC')],
+)
+@pytest.mark.parametrize('algo', [False, True])
+def test_history_families(
+    timeline: Wire,
+    product: str,
+    symbol: str,
+    settle: str,
+    algo: bool,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    item = PAST | {
+        'symbol': symbol,
+        'settleCoin': settle,
+        'stopOrderType': 'StopLoss' if algo else 'UNKNOWN',
+    }
+    timeline.reply(
+        page(item, cursor='a%2Bb'),
+        page(item | {'orderId': 'b'}),
+        page(
+            item
+            | {'orderId': 'c', 'orderStatus': 'Cancelled', 'createdTime': str(BYBIT_END - 86400000)}
+        ),
+    )
+    cmd = 'get-algo-order-history' if algo else 'get-order-history'
+    assert run(PREFIX + f'--product {product} trade {cmd} --symbol {symbol}', '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 3
+    assert report['settle'] == settle
+    assert report['data'][-1]['algoId' if algo else 'ordId'] == 'c'
+    assert report['data'][0]['state'] == 'PartiallyFilled'
+    assert 'hidden' not in str(report)
+    assert '24 hours' in report['warning']
+    assert all(
+        m == 'GET' and urlsplit(u).path == '/v5/order/history' for m, u, _, _ in timeline.calls
+    )
+    assert timeline.params(1)['cursor'] == ['a+b']
+    assert timeline.params(0)['orderFilter'] == ['StopOrder' if algo else 'Order']
+    assert 'orderStatus' not in timeline.params(0)
+    assert timeline.params(2)['orderStatus'] == ['Cancelled,Rejected,Deactivated']
+    assert 'cursor' not in timeline.params(2)
+    assert timeline.params(2)['startTime'] == [str(BYBIT_END - 86_400_000)]
+
+
+@pytest.mark.parametrize(
+    'pages',
+    [
+        [page(PAST, PAST)],
+        [page(PAST | {'symbol': 'BTCPERP'})],
+        [page(PAST | {'settleCoin': 'USDC'})],
+        [page(PAST | {'stopOrderType': 'StopLoss'})],
+        [page(PAST | {'createdTime': str(BYBIT_END)})],
+        [page(PAST | {'updatedTime': 'invalid'}), page()],
+        [page(PAST | {'cumExecQty': '3'})],
+        [page(PAST | {'orderStatus': '???'})],
+        [
+            page(PAST),
+            page(
+                PAST
+                | {
+                    'orderId': 'c',
+                    'orderStatus': 'Rejected',
+                    'createdTime': str(BYBIT_END - 86_400_001),
+                }
+            ),
+        ],
+        [page(PAST), page(PAST | {'orderStatus': 'Cancelled'})],
+        [page(PAST), page(PAST | {'orderId': 'c'})],
+        [page(PAST, cursor='c'), page(PAST | {'orderId': 'c'}, cursor='c')],
+    ],
+)
+def test_refuse_inconsistent_order_timeline(timeline: Wire, pages: list[Row]) -> None:
+    timeline.reply(*pages)
+    assert run(PREFIX + 'trade get-order-history --symbol BTCUSDT --export-dir .', '') == 1
+    assert not list(Path('.').glob('vt-*.json'))

@@ -6,7 +6,7 @@ from votli import models as m
 from votli.cex.bybit import market
 from votli.cex.bybit.client import ORIGIN, Client, get
 from votli.cex.bybit.fees import fees
-from votli.cex.bybit.read import next_cursor
+from votli.cex.bybit.read import ORDER_WARNING, next_cursor, order_rows
 from votli.cex.bybit.trade import receipt, rejected
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
@@ -227,38 +227,20 @@ class BybitSpot(Spot):
         )
 
     async def order_history(self, symbol: str) -> Row:
-        path = 'order/history'
-        archive = records.OrderHistory(symbol, '/v5/' + path, 'createdTime')
-        params: Row = {
-            'category': 'spot',
-            'symbol': symbol,
-            'orderFilter': 'Order',
-            'startTime': archive.start,
-            'endTime': archive.end - 1,
-            'limit': 50,
-        }
-        seen: set[str] = set()
+        archive = records.OrderHistory(symbol, '/v5/order/history', 'createdTime')
         excluded = 0
-        for _ in range(256):
-            page = await self.api.get(path, **params)
-            items = records.scoped(spot(page), symbol)
-            if len(items) > 50:
-                raise ValueError('Oversized Bybit order page')
-            for item in items:
-                if item.get('isLeverage') == '1':
-                    excluded += 1
-                    continue
-                archive.add(normalize(item, symbol))
-            cursor = next_cursor(page, seen)
-            if not cursor:
-                return archive.report() | {
-                    'scope': 'Order',
-                    'excluded': excluded,
-                    'warning': 'Margin orders excluded. Order history can lag. Check realtime orders for current status.',
-                }
-            params['cursor'] = cursor
-            await sleep(0.1)
-        raise ValueError('Incomplete Bybit spot order history')
+        async for item in order_rows(
+            self.api, symbol, 'spot', 'Order', (archive.start, archive.end)
+        ):
+            if item.get('isLeverage') == '1':
+                excluded += 1
+                continue
+            archive.add(normalize(item, symbol))
+        return archive.report() | {
+            'scope': 'Order',
+            'excluded': excluded,
+            'warning': 'Margin orders excluded. ' + ORDER_WARNING,
+        }
 
     async def fill_history(self, symbol: str) -> Row:
         path = 'execution/list'

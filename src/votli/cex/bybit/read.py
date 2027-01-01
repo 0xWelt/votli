@@ -1,17 +1,22 @@
 """Bybit V5 signed reads. Limit account output to the requested market and fields."""
 
 import time
+from asyncio import sleep
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
 from votli import models as m
+from votli.cex import order_history
 from votli.cex.bybit.client import Client, category, records
-from votli.cex.common import history_records
+from votli.cex.common import history_records, number
 from votli.cex.positions import bounds
-from votli.cex.rest import fields, one, recent_limit, row, rows, text
+from votli.cex.prices import epoch_ms
+from votli.cex.rest import fields, identifier, one, recent_limit, row, rows, text
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from votli.cex.common import Row
 
 ORDER = (
@@ -94,7 +99,112 @@ def next_cursor(page: Row, seen: set[str]) -> str:
     return cursor
 
 
+SHORT_STATES = ('Cancelled', 'Rejected', 'Deactivated')
+ORDER_WARNING = 'Cancelled, Rejected and Deactivated are limited to the latest 10,000 records in 24 hours. History may lag. Check realtime orders and fills separately.'
+
+
+async def order_rows(
+    api: Client, symbol: str, series: str, family: str, window: tuple[int, int]
+) -> AsyncIterator[Row]:
+    start, end = window
+    # A filtered request for canceled orders drops partly filled orders. Read both scopes.
+    for short in (False, True):
+        lo = max(start, end - 86_400_000) if short else start
+        params: Row = {
+            'category': series,
+            'symbol': symbol,
+            'orderFilter': family,
+            'startTime': lo,
+            'endTime': end - 1,
+            'limit': 50,
+        }
+        if short:
+            params['orderStatus'] = ','.join(SHORT_STATES)
+        seen: set[str] = set()
+        count = 0
+        for _ in range(256):
+            page = await api.get('order/history', **params)
+            items = records(page, series)
+            if len(items) > 50 or page.get('category') != series:
+                raise ValueError('Invalid Bybit history page')
+            count += len(items)
+            if short and count >= 10_000:
+                raise ValueError('Bybit cancellation history may be truncated')
+            for item in items:
+                status = text(item.get('orderStatus'))
+                if (
+                    item.get('symbol') != symbol
+                    or item.get('category', series) != series
+                    or (status in SHORT_STATES) != short
+                    or not lo <= epoch_ms(item.get('createdTime')) < end
+                    or (item.get('stopOrderType') not in (None, '', 'UNKNOWN'))
+                    != (family == 'StopOrder')
+                ):
+                    raise ValueError('Bybit order outside requested history')
+                yield item
+            cursor = next_cursor(page, seen)
+            if not cursor:
+                break
+            if not items:
+                raise ValueError('Empty Bybit history page with cursor')
+            params['cursor'] = cursor
+            await sleep(0.1)
+        else:
+            raise ValueError('Incomplete Bybit order history')
+
+
+async def orders(api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, settle: str) -> Row:
+    window = order_history.recent()
+    algo = isinstance(req, m.GetAlgoOrderHistory)
+    family = 'StopOrder' if algo else 'Order'
+    data: dict[str, Row] = {}
+    async for item in order_rows(api, req.symbol, category(req.symbol), family, window):
+        key = identifier(text(item.get('orderId')))
+        size = number(item.get('qty'))
+        executed = number(item.get('cumExecQty'))
+        status = text(item.get('orderStatus'))
+        if (
+            key in data
+            or item.get('settleCoin', settle) != settle
+            or item.get('side') not in ('Buy', 'Sell')
+            or status
+            not in (
+                *SHORT_STATES,
+                'New',
+                'PartiallyFilled',
+                'Filled',
+                'Untriggered',
+                'Triggered',
+                'PartiallyFilledCanceled',
+                'Created',
+                'Active',
+            )
+            or (size and executed > size)
+            or (status == 'New' and executed)
+            or (status == 'Filled' and size and executed != size)
+            or (status == 'PartiallyFilled' and not 0 < executed < size)
+        ):
+            raise ValueError('Inconsistent Bybit order history')
+        data[key] = fields(item, ORDER) | {
+            'algoId' if algo else 'ordId': key,
+            'state': status,
+            'cTime': item['createdTime'],
+            'uTime': item.get('updatedTime'),
+        }
+    return order_history.report(
+        req.symbol,
+        list(data.values()),
+        window,
+        kind=req.kind,
+        source='/v5/order/history',
+        scope=family,
+        warning=ORDER_WARNING,
+    ) | {'windowField': 'createdTime'}
+
+
 async def history(api: Client, req: m.Archive, settle: str) -> Row:
+    if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+        return await orders(api, req, settle)
     product = category(req.symbol)
     query: Row = {'category': product, 'symbol': req.symbol, 'limit': 100}
     if isinstance(req, m.GetBills):
