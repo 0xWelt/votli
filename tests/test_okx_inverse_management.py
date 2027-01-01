@@ -248,3 +248,34 @@ def test_oco_and_detail(series: Series, api: Wire, capsys: pytest.CaptureFixture
 def test_wrong_delivery_book(api: Wire, bad: dict[str, object]) -> None:
     api.reply(history.page({'instId': d.OKX, 'instType': 'FUTURES', 'billId': '42'} | bad))
     assert run(d.prefix(d.OKX) + 'account get-bills --symbol ' + d.OKX, '') == 1
+
+
+@pytest.mark.parametrize(
+    ('native', 'expected'), [('long_short_mode', 'hedge'), ('net_mode', 'one-way')]
+)
+def test_read_position_mode(
+    api: Wire, series: Series, capsys: pytest.CaptureFixture[str], native: str, expected: str
+) -> None:
+    api.reply(inv.ok({'posMode': native, 'uid': 'hidden'}))
+    assert run(series.prefix + 'account get-position-mode', '') == 0
+    output = capsys.readouterr().out
+    assert 'hidden' not in output
+    result = json.loads(output)
+    assert result['product'] == series.product
+    assert result['scope'] == 'account'
+    assert result['data'] == [{'positionMode': expected}]
+    ((method, url, headers, body),) = api.calls
+    assert method == 'GET'
+    assert url.endswith('/api/v5/account/config')
+    assert not body
+    assert headers['OK-ACCESS-SIGN']
+
+
+def test_account_scope_only(api: Wire, series: Series) -> None:
+    account = series.prefix + 'account '
+    assert run(account + 'get-position-mode --symbol ' + series.symbol, '') == 3
+    assert run(account + 'set-position-mode --position-mode one-way --scope account', '') == 3
+    assert not api.calls
+    api.reply(inv.ok({'posMode': 'unknown'}))
+    assert run(account + 'get-position-mode', '') == 3
+    assert len(api.calls) == 1

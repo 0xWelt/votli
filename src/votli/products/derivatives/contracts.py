@@ -10,6 +10,7 @@ _TERMS: dict[type[m.Request], tuple[str, ...]] = {
     m.GetOrderHistory: ('order_history_window_days', 'order_history_retention_days'),
     m.GetFillHistory: ('fill_history_window_days', 'fill_history_retention_months'),
     dm.GetLongShortRatio: ('long_short_samples', 'long_short_periods', 'long_short_limit'),
+    dm.GetPositionMode: ('position_mode_scope', 'position_mode_reference'),
     dm.GetPositionTiers: ('tier_margin_mode',),
     dm.GetPositionHistory: ('position_history_kind',),
     dm.GetAlgoOrder: ('algo_client_lookup', 'algo_lookup_types'),
