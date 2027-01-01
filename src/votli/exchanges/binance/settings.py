@@ -63,6 +63,19 @@ class LinearSettings(ContractSettings):
             'source': api.SYMBOL.path,
         }
 
+    async def leverage(self, symbol: str, margin_mode: str) -> Row:
+        info, settle = await self.config(symbol)
+        active = margin(info.get('marginType'), 'CROSSED', 'ISOLATED')
+        value = info.get('leverage')
+        if active != margin_mode or type(value) is not int or value <= 0:
+            raise ValueError('Incomplete or mismatched Binance leverage configuration')
+        return state(await self.position_mode(), active, value, value) | {
+            'settle': settle,
+            'leverageSource': 'symbolConfig',
+            'leverageScope': 'symbol',
+            'sharedAcrossSides': True,
+        }
+
 
 class NativeSettings(Settings):
     position_warning = ' The setting can apply to both USD-M and COIN-M across all symbols.'

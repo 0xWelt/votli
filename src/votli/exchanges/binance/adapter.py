@@ -309,6 +309,7 @@ class Binance(Derivative):
 
 
 LINEAR_MANAGEMENT = (
+    dm.GetLeverage,
     dm.GetMarginMode,
     dm.GetPositionMode,
     dm.GetLongShortRatio,

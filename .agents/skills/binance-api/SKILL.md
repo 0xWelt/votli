@@ -9,7 +9,7 @@ Query [USDⓈ-M](https://developers.binance.com/en/docs/catalog/core-trading-der
 
 Use [USDⓈ-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account#get-current-position-mode) or [COIN-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/account#get-current-position-mode) for signed `positionSide/dual` reads. The result applies across symbols. Separate route names do not imply independent settings.
 
-For [symbol configuration](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account#symbol-configuration), verify the settlement and use the complete dated symbol. A pair name cannot identify a delivery contract. Missing entries leave the margin mode unknown.
+For [symbol configuration](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account#symbol-configuration), verify the settlement and use the complete dated symbol. A pair name cannot identify a delivery contract. Missing entries leave the margin mode unknown. The configured leverage is shared across sides. Check leverage brackets separately for limits.
 
 Read [USDⓈ-M ratios](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data) by symbol. [COIN-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/market-data) groups by pair and current contract type, which can roll across expiries. Top traders are the highest 20% by margin balance. Use the endpoint to distinguish account and position shares.
 
