@@ -4,7 +4,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_snake
 
 from votli.cex.common import positive, side
@@ -246,6 +246,14 @@ class GetAlgoOrder(Symbol):
 class Write(Request):
     submit: bool = False
     check: bool = False
+
+    @field_validator('quantity', check_fields=False)
+    @classmethod
+    def positive_quantity(cls, value: str | None) -> str | None:
+        """Validate explicit sizes before any native preflight, preserving their spelling."""
+        if value is not None:
+            positive(value)
+        return value
 
 
 class PositionedWrite(Write, Symbol):

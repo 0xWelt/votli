@@ -37,6 +37,33 @@ def document(capsys: pytest.CaptureFixture[str], code: int, error: str | None) -
         ('--venue binance trade place-order --quantity DO_NOT_ECHO', 'binance', 'place_order'),
         ('market get-ticker --symbol DO_NOT_ECHO', 'okx', 'get_ticker'),
         ('trade get-order --symbol BTC-USDT-SWAP --order-id DO_NOT_ECHO', 'okx', 'get_order'),
+        (LONG.replace('0.001', '0'), 'okx', 'place_order'),
+        (
+            (
+                '--product spot trade place-order --symbol BTC-USDT --side buy --unit base'
+                ' --quantity 0 --order-type market'
+            ),
+            'okx',
+            'place_order',
+        ),
+        (
+            (
+                '--venue hyperliquid --product spot trade place-order --symbol @107 --asset-id 10107'
+                ' --address 0x1111111111111111111111111111111111111111 --side buy --unit base'
+                ' --quantity 0 --price 10'
+            ),
+            'hyperliquid',
+            'place_order',
+        ),
+        (
+            (
+                '--venue forecastex --product prediction trade place-order --account U101'
+                ' --symbol 409 --side buy --outcome yes --quantity 0 --unit contract'
+                ' --order-type limit --price 0.62 --time-in-force day'
+            ),
+            'forecastex',
+            'place_order',
+        ),
         ('status --key DO_NOT_ECHO', None, 'status'),
         ('login --secret DO_NOT_ECHO', None, 'login'),
     ],
@@ -110,6 +137,7 @@ def test_write_outcome(
     assert data['events'][0]['order']['clOrdId'] == CLIENT_ID
     assert data['events'][0]['status'] == 'preview'
     if error == 'unknown':
+        assert data['error']['nextAction'] == 'reconcile'
         assert data['lookup'].endswith(f'--client-id {CLIENT_ID}')
     if error == 'rejected':
         assert data['rawResponse']['code'] == '1'

@@ -155,6 +155,18 @@ def test_multiple(capsys: pytest.CaptureFixture[str]) -> None:
     [
         LIMIT.replace('0.002', '0'),
         MARKET.replace('0.002', '0.0000000000000000001'),
+    ],
+)
+def test_invalid_quantity(cmd: str) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run(BIN + cmd, '--check')
+    assert exc.value.code == 2
+
+
+@pytest.mark.usefixtures('local')
+@pytest.mark.parametrize(
+    'cmd',
+    [
         LIMIT.replace('95000', '1e9'),
         PROTECT + '--sl 0',
         PROTECT + '--sl 1 --tp-type mark',

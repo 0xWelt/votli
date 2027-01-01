@@ -315,7 +315,6 @@ def test_delisting_does_not_bypass_other_checks(ready: Mock, change: dict) -> No
         BATCH.replace('88', '103'),
         'trade cancel-order --symbol ANTUSDT --order-ids 1 1',
         'trade amend-order --symbol ANTUSDT --order-id 123',
-        CLOSE.replace('2', '0'),
         LADDER.replace('ANTUSDT', 'ETH-USDT-SWAP'),
     ],
 )
@@ -328,6 +327,7 @@ def test_invalid_before_auth(wire: Mock, command: str) -> None:
 @pytest.mark.parametrize(
     'command',
     [
+        CLOSE.replace('2', '0'),
         'trade cancel-order --symbol ANTUSDT',
         'trade cancel-order --symbol ANTUSDT --order-ids all',
         'trade get-order --symbol ANTUSDT --client-id a&b',
@@ -338,9 +338,11 @@ def test_invalid_before_auth(wire: Mock, command: str) -> None:
     ],
 )
 def test_required_identifiers_and_modes(wire: Mock, command: str) -> None:
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as exc:
         run(command, '')
+    assert exc.value.code == 2
     wire.connect.assert_not_called()
+    wire.credentials.assert_not_called()
 
 
 def test_batch_lookup_cancel_roundtrip(ready: Mock, capsys: pytest.CaptureFixture[str]) -> None:

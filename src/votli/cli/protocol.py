@@ -15,7 +15,6 @@ if TYPE_CHECKING:
 MESSAGES = {
     Exit.REJECTED: '交易所明确拒绝委托。',
     Exit.PARTIAL: '仅部分委托受理，请逐笔核对。',
-    Exit.UNKNOWN: '提交结果未知，请先查单核对，禁止直接重试。',
     Exit.INTERRUPTED: '操作中断，请先核对终端记录。',
 }
 
@@ -39,6 +38,22 @@ class Response:
             sys.stderr.flush()
         else:
             self.result = event
+
+    def _unknown(self) -> dict[str, str]:
+        if self.result.get('replyRequired') is True:
+            return {
+                'nextAction': 'owner_review',
+                'message': '等待本人复核。立即停止所有请求，包括只读查询。',
+            }
+        if self.submitting:
+            return {
+                'nextAction': 'reconcile',
+                'message': '提交结果未知，先只读核对相关记录。禁止直接重试。',
+            }
+        return {
+            'nextAction': 'inspect_read',
+            'message': '查询结果不完整或暂不可用，无法据此确认状态。',
+        }
 
     def finish(self, code: int, message: str | None = None) -> int:
         status = self.result.get('status')
@@ -72,6 +87,8 @@ class Response:
                 else outcome.name.lower()
             )
             error = {'code': reason, 'message': message or MESSAGES.get(outcome, '操作失败。')}
+            if outcome == Exit.UNKNOWN:
+                error.update(self._unknown())
             if outcome == Exit.UNSUPPORTED and self.capability:
                 error['capability'] = self.capability
         output(
