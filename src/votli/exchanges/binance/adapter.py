@@ -28,7 +28,7 @@ from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active
 from votli.products.receipts import references
-from votli.products.strategies import GetStrategy
+from votli.products.strategies import CancelStrategy, GetStrategy
 
 
 if TYPE_CHECKING:
@@ -207,6 +207,7 @@ class Binance(Contract):
                 dm.PlaceAlgoOrder,
                 dm.GetAlgoOrder,
                 GetStrategy,
+                CancelStrategy,
                 dm.GetOpenAlgoOrders,
                 dm.CancelAlgoOrder,
                 m.GetFills,
@@ -349,6 +350,7 @@ LINEAR_MANAGEMENT = (
     dm.PlaceAlgoOrder,
     dm.GetAlgoOrder,
     GetStrategy,
+    CancelStrategy,
     dm.CancelAlgoOrder,
     dm.PlaceTriggerOrder,
     dm.PlaceTrailingStop,

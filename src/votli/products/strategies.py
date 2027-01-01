@@ -1,15 +1,29 @@
 """Native execution strategies. A parent state alone cannot establish child fills."""
 
+import asyncio
 from abc import ABC, abstractmethod
-from typing import Literal
+from shlex import quote
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
 from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.capabilities import OrderFeatures, require_feature
-from votli.core.events import emit
+from votli.core.errors import RejectedError, UnsupportedError
+from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, number, positive
+from votli.products.market.expiry import active
+from votli.products.receipts import trade_prefix
+
+
+if TYPE_CHECKING:
+    from votli.products.derivatives.base import Derivative
+    from votli.products.spot.base import Spot
+
+
+class CancelStrategy(m.Write, m.Symbol):
+    strategy_id: str = Field(min_length=1, max_length=64)
 
 
 class GetStrategy(m.Symbol):
@@ -88,3 +102,95 @@ class Strategy(ABC):
             data['quantityUnit'] = 'base'
         emit(venue=self.venue, action=req.operation, instId=req.symbol, **data)
         return 0
+
+
+class Managed(Strategy):
+    active_states: tuple[str, ...]
+    final_states: tuple[str, ...]
+
+    @staticmethod
+    @abstractmethod
+    def validate_id(value: str) -> str: ...
+
+    @abstractmethod
+    async def current(self, req: GetStrategy) -> Row: ...
+
+    @abstractmethod
+    async def stop(self, sid: str) -> Row: ...
+
+
+async def execute(venue: Derivative | Spot, req: GetStrategy | CancelStrategy) -> int:
+    api = venue.strategy(venue.product)
+    if isinstance(req, GetStrategy):
+        return await api.run(req)
+    if not isinstance(api, Managed):
+        raise UnsupportedError('Cannot manage this strategy')
+    sid = api.validate_id(req.strategy_id)
+    ref = GetStrategy(symbol=req.symbol, strategy_id=sid)
+    plan: Row = {
+        'venue': api.venue,
+        'action': req.operation,
+        'instId': req.symbol,
+        'strategyId': sid,
+        'warning': 'Stopping the strategy can cancel open children. Check in-flight fills separately.',
+        'lookup': f'{trade_prefix(api.venue, api.product)} get-strategy --symbol {quote(req.symbol)} --strategy-id {quote(sid)}',
+        'productChecked': req.submit or req.check,
+    }
+    if req.submit:
+        require_terminal()
+    deadline = None
+    if req.submit or req.check:
+        spec = await venue.market.get_instrument(req.symbol)
+        deadline = getattr(spec, 'expires_at', None)
+    if not req.submit:
+        emit(**plan, status='preview')
+        return 0
+    before = await api.current(ref)
+    if before.get('strategyId') != sid or before.get('state') not in api.active_states:
+        raise ValueError('Strategy is not active')
+    if before != await api.current(ref):
+        raise ValueError('Strategy changed during preflight')
+    if deadline is not None:
+        active(deadline)
+    require_terminal()
+    emit(**plan, status='preview', before=before)
+    ack: Row = {}
+    after: Row | None = None
+    status = 'unknown'
+    try:
+        ack = await api.stop(sid)
+        if ack.get('status') == 'rejected':
+            status = 'rejected'
+        elif ack.get('status') == 'accepted':
+            after = await api.current(ref)
+            if (
+                after.get('state') in api.final_states
+                and all(
+                    after.get(key) == before.get(key)
+                    for key in ('strategyId', 'type', 'side', 'quantity')
+                )
+                and number(after.get('filled')) >= number(before.get('filled'))
+            ):
+                status = 'accepted'
+    except (
+        ValueError,
+        TypeError,
+        ArithmeticError,
+        KeyError,
+        IndexError,
+        RejectedError,
+        OSError,
+        EOFError,
+        KeyboardInterrupt,
+        asyncio.CancelledError,
+    ):
+        status = 'unknown'
+    emit(
+        **plan,
+        status=status,
+        before=before,
+        ack=ack,
+        after=after,
+        terminalVerified=status == 'accepted',
+    )
+    return receipt_exit(status)

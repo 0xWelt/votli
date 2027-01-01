@@ -80,6 +80,13 @@ KPAIR: Row = {
             'wsname': 'XBT/USD',
             'aclass_base': 'currency',
             'aclass_quote': 'currency',
+            'lot_multiplier': 1,
+            'ordermin': '0.00006',
+            'costmin': '0.5',
+            'tick_size': '0.1',
+            'lot_decimals': 8,
+            'cost_decimals': 5,
+            'status': 'online',
         }
     },
     'error': [],

@@ -1,12 +1,13 @@
 """Match Kraken TWAP children by strategy_id on cursor-paged ClosedOrders."""
 
 import re
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from votli.core.rest import fields, one, row, signed_metric, text
 from votli.exchanges.kraken import market, read
-from votli.exchanges.kraken.client import Client
-from votli.products.strategies import Strategy, Support, next_cursor, progress
+from votli.exchanges.kraken.client import Client, failure
+from votli.products.strategies import Managed, Support, next_cursor, progress
 
 
 if TYPE_CHECKING:
@@ -55,14 +56,42 @@ async def parent(api: Client, sid: str, asset: str) -> Row:
     }
 
 
-class KrakenStrategy(Strategy):
+class KrakenStrategy(Managed):
     venue = 'kraken'
     support = Support(types=('twap',), children='cursor')
+
+    active_states = ('pending', 'open')
+    final_states = ('cancelled', 'expired', 'closed')
+    validate_id = staticmethod(strategy_id)
+
+    @cached_property
+    def client(self) -> Client:
+        return Client()
+
+    _asset: str | None = None
+
+    async def current(self, req: GetStrategy) -> Row:
+        if self._asset is None:
+            _, self._asset = await pair(req.symbol)
+        return await parent(self.client, strategy_id(req.strategy_id), self._asset)
+
+    async def stop(self, sid: str) -> Row:
+        status, reply = await self.client.request('CancelStrategy', strategy_id=sid)
+        if status != 200 or reply.get('error') != []:
+            ack = failure(status, reply.get('error'))
+            return (
+                {'status': 'unknown'}
+                if reply.get('result')
+                else {'status': ack.status, 'code': ack.code}
+            )
+        if row(reply.get('result')).get('strategy_id') != sid:
+            raise ValueError('Mismatched Kraken stop')
+        return {'status': 'accepted', 'strategyId': sid}
 
     async def inspect(self, req: GetStrategy) -> Row:
         sid = strategy_id(req.strategy_id)
         key, asset = await pair(req.symbol)
-        api = Client()
+        api = self.client
         result = await parent(api, sid, asset)
         page = await api.get(
             'ClosedOrders', with_cursor=True, **({'cursor': req.cursor} if req.cursor else {})

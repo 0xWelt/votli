@@ -70,6 +70,7 @@ class Account(Module['Spot']):
 class Trade(Module['Spot']):
     _registry = OPERATIONS
     get_strategy = Operation(strategies.GetStrategy)
+    cancel_strategy = Operation(strategies.CancelStrategy)
     place_order = Operation(s.PlaceOrder)
     place_algo_order = Operation(s.PlaceAlgoOrder)
     get_algo_order = Operation(s.GetAlgoOrder)
@@ -98,6 +99,7 @@ class GroupAck(Ack):
 
 class Features(TypedDict, total=False):
     strategy: strategies.Support
+    strategy_actions: tuple[type[strategies.CancelStrategy], ...]
     display: Literal['icebergQty', 'displayvol']
     display_post_only: bool
     display_attached: bool
@@ -165,6 +167,7 @@ def supported(
                 *([s.GetBills] if features.get('bills') else []),
                 s.PlaceOrder,
                 *([strategies.GetStrategy] if features.get('strategy') else []),
+                *features.get('strategy_actions', ()),
                 *([s.PlaceAlgoOrder] if features.get('exits') else []),
                 *(
                     features.get(
@@ -805,8 +808,8 @@ class Spot(Exchange, BookReads):
         raise UnsupportedError('amend_precheck')
 
     async def _dispatch(self, request: m.Request) -> int:
-        if isinstance(request, strategies.GetStrategy):
-            return await self.strategy(self.product).run(request)
+        if isinstance(request, (strategies.GetStrategy, strategies.CancelStrategy)):
+            return await strategies.execute(self, request)
         if isinstance(request, (s.PlaceOrder, s.AmendOrder)) and request.precheck:
             require_terminal()
             plan: Row = {'scope': 'cash', 'instId': request.symbol}

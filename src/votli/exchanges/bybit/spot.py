@@ -18,6 +18,7 @@ from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import models as s
 from votli.products.spot import records
 from votli.products.spot.base import Spot, supported
+from votli.products.strategies import CancelStrategy
 
 
 STATES = {
@@ -80,6 +81,7 @@ class BybitSpot(Spot):
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     _fees = staticmethod(fees)
     capabilities = supported(
+        strategy_actions=(CancelStrategy,),
         strategy=BybitStrategy.support,
         permissions='spot',
         order_client_input=True,

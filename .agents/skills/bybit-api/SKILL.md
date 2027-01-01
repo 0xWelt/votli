@@ -7,7 +7,7 @@ description: Use for Bybit V5 cash spot and USDT perpetual orders, market rules,
 
 [Pre Check Order](https://bybit-exchange.github.io/docs/v5/order/pre-check-order) quotes initial and maintenance margin rates as E4 integers. Divide by 10,000 for fractional rates. Only use verified UTA cross or portfolio margin. Inverse requires portfolio on UTA 2.0. The support list excludes cash, isolated margin and conditional orders. Never use simulated IDs for reconciliation.
 
-Use the [strategy ID](https://bybit-exchange.github.io/docs/v5/strategy/strategy-list) and category to verify [children](https://bybit-exchange.github.io/docs/v5/strategy/order-list). Preserve failed attempts and retry parent IDs. A terminated strategy can have unfilled quantity.
+Use the [strategy ID](https://bybit-exchange.github.io/docs/v5/strategy/strategy-list) and category to verify [children](https://bybit-exchange.github.io/docs/v5/strategy/order-list). Preserve failed attempts and retry parent IDs. [Stopping](https://bybit-exchange.github.io/docs/v5/strategy/stop-strategy) is irreversible. A terminated strategy can have unfilled quantity.
 
 ## Cash spot
 
