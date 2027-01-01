@@ -74,7 +74,7 @@ def json_body(value: object) -> str:
 @dataclass(frozen=True)
 class Call:
     path: str
-    query: Row = field(default_factory=dict)
+    query: Row | tuple[tuple[str, str], ...] = field(default_factory=dict)
     method: str = 'GET'
     payload: object = None
 

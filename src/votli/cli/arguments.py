@@ -134,7 +134,7 @@ def normalize(args: list[str]) -> list[str]:
         i += 1
         flag, sep, attached = value.partition('=')
         if flag.startswith('--'):
-            if flag in seen and flag != '--order':
+            if flag in seen and flag not in ('--order', '--statuses'):
                 fail('选项重复，请只指定一次')
             seen.add(flag)
             if flag in {
