@@ -45,16 +45,11 @@ DOMAIN_FIELDS = (
 )
 
 
-class PlaceOrder(read.Scope, m.Write):
-    """Place one price-bounded order. Market buys spend quote, other orders use shares."""
-
-    outcome: str
+class Policy(read.Scope, m.Write):
     signature_type: int = Field(ge=0, le=3, description='0 EOA, 1 proxy, 2 Safe, 3 deposit wallet')
     side: Literal['buy', 'sell']
     order_type: Literal['limit', 'market']
-    quantity: str
     unit: Literal['share', 'quote']
-    price: str = Field(description='Limit price, maximum buy price or minimum sell price')
     time_in_force: Literal['gtc', 'gtd', 'fak', 'fok']
     post_only: bool = False
     expiration: int | None = Field(
@@ -66,6 +61,14 @@ class PlaceOrder(read.Scope, m.Write):
     submit: bool = Field(
         default=False, description='Verify the external signature and submit once.'
     )
+
+
+class PlaceOrder(Policy):
+    """Place one price-bounded order. Market buys spend quote, other orders use shares."""
+
+    outcome: str
+    quantity: str
+    price: str = Field(description='Limit price, maximum buy price or minimum sell price')
 
 
 CANCEL_LIMIT = 1000

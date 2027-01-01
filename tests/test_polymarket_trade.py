@@ -151,7 +151,10 @@ def test_inconsistent(api: Wire, cmd: str, record: Row, book: Row) -> None:
     assert run(cmd + EOA, '--check') != 0
 
 
-def signer(api: Wire, wire: Mock, kind: int, *, wrong: bool = False) -> str:
+def signer(
+    api: Wire, wire: Mock, kind: int, *, wrong: bool = False, batch: str | None = None
+) -> str:
+    hashes: list[str] = []
     account = Account.create()
     maker = account.address if not kind else OTHER
 
@@ -174,7 +177,11 @@ def signer(api: Wire, wire: Mock, kind: int, *, wrong: bool = False) -> str:
             assert data['primaryType'] == 'Order'
             assert msg['signer'] == account.address
             inner = data
-        if not api.queue:
+        if batch:
+            hashes.append(order.digest(inner))
+            if len(hashes) == 2 and not api.queue:
+                responses(api, hashes, batch, maker)
+        elif not api.queue:
             api.reply(OK | {'orderID': order.digest(inner)})
         if wrong:
             data['domain']['chainId'] = 1
@@ -382,3 +389,157 @@ def test_python_batch_cancel(api: Wire) -> None:
     api.reply(RECORD)
     asyncio.run(check())
     assert len(api.calls) == 1
+
+
+BATCH = (
+    PREFIX
+    + 'trade place-batch-orders --order-type limit --unit share --side buy --time-in-force gtc'
+    + f' --order {ASSET} 0.41 10 --order 42 0.45 10'
+)
+BOOK2 = BOOK | {'asset_id': '42'}
+
+
+def responses(api: Wire, ids: list[str], mode: str, maker: str) -> None:
+    a, b = ids
+    first = OK | {'orderID': a, 'status': 'live', 'tradeIDs': []}
+    second = OK | {'orderID': b}
+    rejected = {'success': False, 'orderID': '', 'errorMsg': 'private'}
+    entry = LIVE | {'id': a, 'maker_address': maker, 'size_matched': '0'}
+    filled = entry | {
+        'id': b,
+        'asset_id': '42',
+        'price': '0.45',
+        'size_matched': '10',
+        'status': 'MATCHED',
+    }
+    if mode == 'impossible':
+        api.reply([first, second], entry | {'size_matched': '10'}, filled)
+    elif mode == 'truncated':
+        api.reply([first])
+    elif mode == 'timeout':
+        api.reply(TimeoutError())
+    elif mode == 'swapped':
+        api.reply([second, first])
+    elif mode == 'mixed':
+        api.reply([first, rejected], entry)
+    elif mode == 'missing':
+        api.reply([first, second], None, filled)
+    elif mode == 'partial':
+        api.reply([first, second], entry | {'size_matched': '3.1'}, filled)
+    elif mode == 'rejected':
+        api.reply([rejected, rejected])
+    elif mode == 'mismatch':
+        api.reply([first, second], entry, filled | {'asset_id': ASSET})
+    else:
+        api.reply([first, second], entry, filled)
+
+
+@pytest.mark.parametrize(
+    ('kind', 'mode', 'code'),
+    [
+        (0, 'complete', 0),
+        (1, 'complete', 0),
+        (2, 'complete', 0),
+        (3, 'complete', 0),
+        (0, 'timeout', 6),
+        (0, 'missing', 6),
+        (3, 'mismatch', 6),
+        (0, 'mixed', 5),
+        (0, 'partial', 5),
+        (0, 'swapped', 6),
+        (0, 'rejected', 4),
+        (0, 'truncated', 6),
+        (0, 'impossible', 6),
+    ],
+)
+def test_clob_batch(
+    api: Wire, wire: Mock, capsys: pytest.CaptureFixture[str], kind: int, mode: str, code: int
+) -> None:
+    login(api)
+    cmd = BATCH + signer(api, wire, kind, batch=mode)
+    assert run(cmd, '') == 0
+    assert not api.calls
+    assert len(json.loads(capsys.readouterr().out)['orders']) == 2
+    api.reply(RECORD, BOOK, BOOK2, GEO, PERM, ALLOW, RECORD)
+    assert run(cmd) == code
+    streams = capsys.readouterr()
+    result = json.loads(streams.out)
+    assert 'private' not in streams.out
+    assert 'fake-key' not in streams.out + streams.err
+    assert not api.queue
+    assert wire.credentials.call_count == 2
+    assert sum(c[0] == 'POST' for c in api.calls) == 1
+    _, url, headers, body = api.calls[7]
+    assert url == 'https://clob.polymarket.com/orders'
+    orders = json.loads(body)
+    assert [k['order']['tokenId'] for k in orders] == [ASSET, '42']
+    assert all(k['order']['signature'] not in streams.out + streams.err for k in orders)
+    assert all(k['owner'] == 'fake-key' for k in orders)
+    assert [r.split()[-1] for r in result['lookups']] == result['events'][0]['orderIds']
+    signed = (headers['POLY_TIMESTAMP'] + 'POST/orders').encode() + body
+    assert (
+        headers['POLY_SIGNATURE']
+        == base64.urlsafe_b64encode(hmac.digest(b'fake-secret', signed, 'sha256')).decode()
+    )
+    if code == 0:
+        assert result['results'][1]['matchedSize'] == '10'
+        assert not result['results'][1]['settlementVerified']
+    if mode == 'partial':
+        assert result['results'][0]['status'] == 'partial'
+    if mode == 'missing':
+        assert [r['status'] for r in result['results']] == ['unknown', 'accepted']
+
+
+def test_clob_batch_funding(api: Wire, wire: Mock) -> None:
+    login(api)
+    cmd = BATCH + EOA
+    api.reply(RECORD, BOOK, BOOK2, GEO, PERM, ALLOW | {'balance': '5000000'})
+    assert run(cmd) == 1
+    api.reply(RECORD, BOOK, BOOK2, GEO, PERM, ALLOW | {'allowances': {order.V2: '5500000'}})
+    assert run(cmd) == 1
+    api.reply(RECORD, BOOK, GEO, PERM, RECORD, ALLOW)
+    assert run(cmd.replace('buy', 'sell').replace('42 0.45', ASSET + ' 0.45')) == 1
+    assert api.params()['token_id'] == [ASSET]
+    api.reply(RECORD, BOOK, BOOK2, GEO, PERM, RECORD, ALLOW, RECORD, ALLOW | {'balance': '1'})
+    assert run(cmd.replace('buy', 'sell')) == 1
+    assert api.params()['token_id'] == ['42']
+    assert not api.queue
+    assert all(v[0] == 'GET' for v in api.calls)
+    wire.credentials.assert_not_called()
+
+
+def test_order_count_and_hash(api: Wire, wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    cmd = BATCH + EOA
+    with pytest.raises(SystemExit):
+        run(cmd + ' --order 42 0.40 5' * 14)
+    assert run(cmd.replace('42 0.45 10', '42 0.45')) == 1
+    assert not api.calls
+    monkeypatch.setattr(order, 'digest', lambda _data: OID)
+    api.reply(RECORD, BOOK, BOOK2)
+    assert run(cmd, '--check') == 1
+    wire.credentials.assert_not_called()
+
+
+def test_python_batch_orders(api: Wire) -> None:
+    async def invoke() -> None:
+        async with create_exchange('polymarket', product='prediction') as ex:
+            result = await ex.trade.place_batch_orders(
+                symbol='27',
+                maker=SIGNER,
+                signer=SIGNER,
+                signature_type=0,
+                order_type='market',
+                side='buy',
+                time_in_force='fak',
+                unit='quote',
+                order=((ASSET, '0.52', '10'), (ASSET, '0.48', '11')),
+                check=True,
+            )
+            assert result.final['instrumentChecked'] is True
+            payloads = result.final['typedData']
+            assert isinstance(payloads, list)
+            assert len(payloads) == 2
+
+    api.reply(RECORD, BOOK)
+    asyncio.run(invoke())
+    assert len(api.calls) == 2

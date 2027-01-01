@@ -172,8 +172,14 @@ def side(raw: object, limit: int, *, bid: bool) -> list[list[str]]:
 
 
 async def book(req: GetOrderBook | GetTicker, *, trading: bool = False) -> Row:
+    asset_id(req.outcome)
+    return await scoped_book(req, await resolve(req.symbol), trading=trading)
+
+
+async def scoped_book(req: GetOrderBook | GetTicker, market: Instrument, *, trading: bool) -> Row:
+    if market.symbol != req.symbol:
+        raise ValueError('Mismatched order market')
     key = asset_id(req.outcome)
-    market = await resolve(req.symbol)
     selected = market.select(key)
     result = await get(CLOB, '/book', token_id=key)
     if condition(result.get('market')) != market.condition_id or result.get('asset_id') != key:
