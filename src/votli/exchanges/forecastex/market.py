@@ -8,6 +8,7 @@ from votli.core import models as m
 from votli.core.rest import decimal_string, fields, row, rows, text
 from votli.exchanges.forecastex.client import VENUE, Session, identifier
 from votli.products import prediction
+from votli.products.market.catalog import catalog_snapshot
 
 
 if TYPE_CHECKING:
@@ -130,7 +131,11 @@ async def contracts(session: Session, req: prediction.GetEvent | GetInstruments)
         'eventId': key,
         'marketName': text(data.get('market_name')),
         'productCode': product,
-        'data': output,
+        **(
+            catalog_snapshot(output, len(seen))
+            if isinstance(req, GetInstruments)
+            else {'data': output}
+        ),
     }
 
 

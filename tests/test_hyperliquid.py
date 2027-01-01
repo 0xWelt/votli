@@ -52,7 +52,10 @@ def test_sparse_symbol_and_contract_ids(api: Wire, capsys: pytest.CaptureFixture
     assert run(CASH + 'market get-instruments --base purr', '') == 0
     assert json.loads(capsys.readouterr().out)['data'][0]['asset_id'] == 10000
     assert run(PERP + 'market get-instruments', '') == 0
-    assert [i['asset_id'] for i in json.loads(capsys.readouterr().out)['data']] == [0, 2]
+    result = json.loads(capsys.readouterr().out)
+    assert [i['asset_id'] for i in result['data']] == [0, 2]
+    assert result['sourceCount'] == 3
+    assert result['exclusionReasons'] == {'unavailable': 1}
     assert [api.body(i)['type'] for i in range(4)] == ['spotMeta', 'meta'] * 2
     for method, url, headers, _ in api.calls:
         assert method == 'POST'

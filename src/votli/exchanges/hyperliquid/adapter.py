@@ -7,6 +7,7 @@ from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.exchanges.hyperliquid import market, read, trade
 from votli.exchanges.hyperliquid.client import NETWORK
+from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
 
 
@@ -126,7 +127,8 @@ class Hyperliquid(Native):
                 and (not req.base or req.base.casefold() == v.base.casefold())
                 and (not req.search or req.search.casefold() in v.symbol.casefold())
             ]
-            return {'data': items}
+            delisted = sum(v.delisted for v in markets.values())
+            return catalog_snapshot(items, len(markets) - delisted, unavailable=delisted)
         if isinstance(req, m.GetInstrument):
             return (await self.market.get_instrument(req.symbol)).model_dump(mode='json')
         if isinstance(req, m.GetOrderBook):

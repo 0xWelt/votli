@@ -58,7 +58,12 @@ def test_group_and_single(api: Wire, capsys: pytest.CaptureFixture[str]) -> None
     assert run(MARKET + 'get-event --event-id group', '') == 0
     assert json.loads(capsys.readouterr().out)['markets'][0]['slug'] == SYMBOL
     assert run(MARKET + 'get-instruments', '') == 0
-    result = json.loads(capsys.readouterr().out)['data'][0]
+    page = json.loads(capsys.readouterr().out)
+    assert page['firstPage']
+    assert not page['hasNextPage']
+    assert page['count'] == 1
+    assert not page['possiblyTruncated']
+    result = page['data'][0]
     assert result['symbol'] == SYMBOL
     assert result['outcomes'][0]['id'] == YES
     assert result['price_unit'] == 'probability'

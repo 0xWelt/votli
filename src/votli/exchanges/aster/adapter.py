@@ -10,6 +10,7 @@ from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
 from votli.exchanges.aster import client, market, read, trade
 from votli.exchanges.aster.auth import Auth
+from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
 
 
@@ -146,9 +147,10 @@ class Aster(Native):
         if isinstance(req, Auth):
             return await read.read(req, cash=self.cash)
         if isinstance(req, m.GetInstruments):
+            items, unavailable, other = await market.universe(cash=self.cash)
             data = [
                 market.parse(item, cash=self.cash).model_dump(mode='json')
-                for item in await market.universe(cash=self.cash)
+                for item in items
                 if (
                     not req.base
                     or market.token(item.get('baseAsset')).casefold() == req.base.casefold()
@@ -158,7 +160,7 @@ class Aster(Native):
                     or req.search.casefold() in market.token(item.get('symbol')).casefold()
                 )
             ]
-            return {'data': data}
+            return catalog_snapshot(data, len(items), unavailable=unavailable, product=other)
         if not isinstance(req, m.Symbol):
             raise TypeError('Expected a validated market request')
         spec = await self.market.get_instrument(req.symbol)

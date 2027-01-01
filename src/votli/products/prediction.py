@@ -1,13 +1,42 @@
 """Common contracts without assuming binary prices, a chain, or a YES/NO event."""
 
+from typing import TYPE_CHECKING
+
 from pydantic import Field
 
 from votli.core import models as m
+from votli.core.rest import rows
 from votli.products.native import Native
+
+
+if TYPE_CHECKING:
+    from votli.core.values import Row
 
 
 class Prediction(Native):
     product = 'prediction'
+
+    def _event(self, request: m.Request, data: Row, /) -> Row:
+        event = super()._event(request, data)
+        if request.operation != 'get_instruments' or 'catalogScope' in event:
+            return event
+        if 'nextCursor' in event:
+            first = getattr(request, 'cursor', None) is None
+            more = bool(event['nextCursor'])
+        elif 'nextPage' in event:
+            first = event['page'] == 1
+            more = event['nextPage'] is not None
+        else:
+            return event
+        count = len(rows(event['data']))
+        total = event.get('total')
+        return event | {
+            'catalogScope': 'page',
+            'count': count,
+            'firstPage': first,
+            'hasNextPage': more,
+            'possiblyTruncated': not first or more or (isinstance(total, int) and total > count),
+        }
 
 
 class GetEvent(m.Request):

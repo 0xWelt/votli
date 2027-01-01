@@ -134,19 +134,20 @@ def parse(item: Row, *, cash: bool) -> Instrument:
     return spec
 
 
-async def universe(*, cash: bool) -> list[Row]:
+async def universe(*, cash: bool) -> tuple[list[Row], int, int]:
     catalog = row(await public('exchangeInfo', cash=cash))
-    items = [item for item in rows(catalog.get('symbols')) if eligible(item, cash=cash)]
+    source = rows(catalog.get('symbols'))
+    items = [item for item in source if eligible(item, cash=cash)]
+    unavailable = sum(item.get('status') != 'TRADING' for item in source)
     if len({token(v.get('symbol')) for v in items}) != len(items):
         raise ValueError('Ambiguous Aster symbol')
-    return items
+    return items, unavailable, len(source) - len(items) - unavailable
 
 
 async def instrument(symbol: str, *, cash: bool) -> Instrument:
     token(symbol)
-    return parse(
-        one([item for item in await universe(cash=cash) if item['symbol'] == symbol]), cash=cash
-    )
+    items, _, _ = await universe(cash=cash)
+    return parse(one([item for item in items if item['symbol'] == symbol]), cash=cash)
 
 
 def match(data: object, symbol: str) -> Row:
