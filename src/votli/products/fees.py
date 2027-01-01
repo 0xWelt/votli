@@ -27,7 +27,7 @@ def rates(maker: object, taker: object, **other: object) -> Row:
 
 
 def schedule(
-    symbol: str,
+    symbol: str | None,
     entries: list[Row],
     *,
     positive: str = 'charge',
@@ -37,7 +37,7 @@ def schedule(
     if not entries:
         raise ValueError('No account fee rates returned')
     return {
-        'instId': symbol,
+        **({'instId': symbol} if symbol is not None else {}),
         'scope': scope,
         'rateUnit': 'fraction',
         'positiveMeans': positive,

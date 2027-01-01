@@ -11,7 +11,7 @@ Keep public [fundingHistory](https://hyperliquid.gitbook.io/hyperliquid-docs/for
 
 Read [asset IDs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids) before using the numeric order asset. Check [tick and lot rules](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/tick-and-lot-size) independently. Never derive a constant tick from the current quote.
 
-Use the trading address as `user`. Keep [margin summaries](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from spot balances, especially in unified or portfolio accounts. An order lookup can return `unknownOid`. Never retry a submission on this basis. The user fill window spans products.
+Use the trading address as `user`. Read the user’s add and cross rates from `userFees` for the selected product. [Fee tiers and pair discounts](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees) are separate from actual fills. Keep [margin summaries](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from spot balances, especially in unified or portfolio accounts. An order lookup can return `unknownOid`. Never retry a submission on this basis. The user fill window spans products.
 
 Use `historicalOrders` with the trading address. Its 2,000-order cap applies across products before filtering by native coin. Preserve open and trigger states. Use `userFillsByTime` for an explicit window. The native bounds are inclusive. Each response can stop at 500 blocks or 2,000 fills, with only 10,000 recent account fills retained. Keep the last timestamp in the next query. Never advance past a saturated millisecond.
 
