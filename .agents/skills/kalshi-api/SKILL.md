@@ -1,0 +1,11 @@
+---
+name: kalshi-api
+description: Verify Kalshi event markets, native order book direction, fixed-point units and resolution when developing Votli.
+---
+
+# Kalshi Predictions
+
+Use the [read and trading hosts](https://docs.kalshi.com/getting_started/api_environments) and the current [OpenAPI specification](https://docs.kalshi.com/openapi.yaml).
+
+- Preserve distinct event and market tickers. Check [market lifecycle](https://docs.kalshi.com/getting_started/market_lifecycle) and [historical data](https://docs.kalshi.com/getting_started/historical_data). A disputed result can still change.
+- Expose [both bid ladders](https://docs.kalshi.com/getting_started/orderbook_responses) separately. Follow [order direction](https://docs.kalshi.com/getting_started/order_direction) and [fixed-point units](https://docs.kalshi.com/getting_started/fixed_point_migration). Never infer a NO bid from a YES bid.
