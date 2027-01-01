@@ -98,7 +98,7 @@ HELP = {
     'trigger_direction': 'up 上穿，down 下穿',
     'algo_type': '选择止盈、止损或原生双保护类型。与 --trigger、--trailing 互斥',
     'trailing': '使用追踪止损专用接口核对原生策略 ID',
-    'self_trade_prevention': '自成交防护模式，须确认账户有批量委托资格',
+    'self_trade_prevention': '自成交防护模式，按当前委托类型和有效期核对',
     'price_match': '跟踪委托触发后的原生最优成交档位',
     'trigger': '选择独立触发单，查询和撤销时须匹配原策略类型',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',

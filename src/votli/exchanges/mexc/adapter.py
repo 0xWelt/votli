@@ -106,6 +106,7 @@ class MEXC(Contract):
         cancel_all_kinds=('ordinary', 'tp-sl'),
         batch_limit=50,
         batch_stp_modes=tuple(STP),
+        batch_stp_required=True,
         batch_account='market-maker',
         candle_window=True,
         candle_intervals=tuple(market.INTERVALS),

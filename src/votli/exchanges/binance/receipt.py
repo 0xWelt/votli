@@ -156,12 +156,13 @@ def ordinary(action: str, expected: Row, actual: Row) -> Row:
         tif = expected.get('timeInForce')
         if tif == 'FOK' and 0 < done < size:
             raise ValueError('Unexpected partial fill on FOK')
-        # IOC/FOK can expire without filling the entire quantity.
-        if (
-            tif in ('IOC', 'FOK')
-            and done < size
-            and state in ('expired', 'expired_in_match', 'canceled')
-        ):
+        stp_expiry = state == 'expired_in_match' and 'selfTradePreventionMode' in expected
+        immediate_expiry = tif in ('IOC', 'FOK') and state in (
+            'expired',
+            'expired_in_match',
+            'canceled',
+        )
+        if done < size and (stp_expiry or immediate_expiry):
             correct = state
         if state != correct or (action != 'close' and actual['reduceOnly']):
             raise ValueError('受理状态与成交数量不符')

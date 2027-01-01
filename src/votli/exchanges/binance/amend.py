@@ -22,6 +22,12 @@ class NativeAmend(Orders[dm.AmendBatchOrders]):
     auth: BinanceAuth
     changes: list[Row]
 
+    def add_warning(self, result: Row) -> None:
+        super().add_warning(result)
+        result['warning'] = (
+            f'{result["warning"]} Binance resets self-trade prevention on amendment.'
+        )
+
     async def check(self) -> Row:
         self.changes = [intent.amendment(change) for change in self.req.changes()]
         self.terms = await market.check(self.symbol, 'amend', self.changes)

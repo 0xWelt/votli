@@ -231,6 +231,9 @@ class Binance(Contract):
         post_only=True,
         reduce_only=True,
         hedge_reduce_only_via='position-side',
+        order_stp_modes=intent.STP_MODES,
+        batch_stp_modes=intent.STP_MODES,
+        stp_time_in_force=('gtc', 'ioc', 'gtd'),
         limit_price_matches=(
             'opponent',
             'opponent_5',

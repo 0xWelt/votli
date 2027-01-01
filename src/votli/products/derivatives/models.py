@@ -234,6 +234,17 @@ class PlaceTriggerOrder(Single):
         )
 
 
+SelfTradePrevention = Literal[
+    'none',
+    'cancel-both',
+    'cancel-maker',
+    'cancel-taker',
+    'expire_taker',
+    'expire_maker',
+    'expire_both',
+]
+
+
 LimitPriceMatch = Literal[
     'opponent',
     'opponent_5',
@@ -249,6 +260,7 @@ LimitPriceMatch = Literal[
 class PlaceOrder(Single, m.Precheck, m.ClientReference, m.LimitPolicy, m.FixedProtection):
     protect_full_position: bool = False
     price_match: LimitPriceMatch | None = None
+    self_trade_prevention: SelfTradePrevention | None = None
     good_till_date: int | None = Field(
         default=None,
         gt=0,
@@ -353,9 +365,6 @@ class PlaceLadder(Single, m.LimitPolicy):
     tp: m.Amount | None = None
     sl: m.Amount | None = None
     lot: m.Amount | None = None
-
-
-SelfTradePrevention = Literal['none', 'cancel-both', 'cancel-maker', 'cancel-taker']
 
 
 class PlaceBatchOrders(Directional, m.LimitPolicy):
