@@ -203,6 +203,105 @@ def test_order_history_rejects_wrong_market_and_repeats(api: Wire) -> None:
     assert len(api.calls) == 5
 
 
+START = 1777777777777
+FILL_QUERY = PERP + 'trade get-fill-history --symbol BTC' + ARG
+WINDOW = f' --start-time {START} --end-time {START + 10001}'
+
+
+def test_fills_preserve_native_identity_across_pages(
+    api: Wire, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    boundary = FILL | {'time': START + 1}
+    others = [FILL | {'coin': '@107', 'tid': tid} for tid in range(498)]
+    api.reply(
+        META,
+        [FILL, *others, boundary],
+        [boundary, boundary | {'tid': 21}, FILL | {'time': START + 10000}],
+    )
+    assert run(FILL_QUERY + WINDOW, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['accountCount'] == 502
+    assert result['count'] == 4
+    assert result['pages'] == 2
+    assert not result['possiblyTruncated']
+    assert [(row['time'] - START, row['tradeId']) for row in result['data']] == [
+        (0, '20'),
+        (1, '20'),
+        (1, '21'),
+        (10000, '20'),
+    ]
+    for offset in (0, 1):
+        assert api.body(offset + 1) == {
+            'type': 'userFillsByTime',
+            'user': USER,
+            'startTime': START + offset,
+            'endTime': START + 10000,
+            'aggregateByTime': False,
+        }
+    wire.credentials.assert_not_called()
+
+
+@pytest.mark.parametrize('size', [0, 2000])
+def test_stalled_fill_cursor(api: Wire, size: int) -> None:
+    api.reply(SPOT, [FILL | {'coin': '@107', 'tid': idx} for idx in range(size)])
+
+    async def check() -> None:
+        async with create_exchange('hyperliquid', product='spot') as client:
+            result = await client.trade.get_fill_history(
+                symbol='@107', address=USER, start_time=START, end_time=START + 1
+            )
+            assert result.final['stalledAtMs'] == (START if size else None)
+            assert result.final['count'] == size
+            assert result.final['possiblyTruncated'] == bool(size)
+            assert result.final['assetId'] == 10107
+
+    asyncio.run(check())
+    assert len(api.calls) == 2
+
+
+def test_account_retention(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    records = [FILL | {'coin': '@107', 'time': START + idx} for idx in range(10000)]
+    api.reply(META, *(records[i : i + 2000] for i in range(0, 10000, 1999)))
+    assert run(FILL_QUERY + WINDOW, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 0
+    assert result['accountCount'] == result['accountWindow'] == 10000
+    assert result['possiblyTruncated']
+    assert not api.queue
+
+
+@pytest.mark.parametrize(
+    'page',
+    [
+        [FILL] * 2001,
+        [FILL, FILL],
+        [FILL | {'asset': 10107}],
+        [FILL | {'time': START - 1}],
+        [FILL | {'time': START + 10001}],
+        [FILL | {'user': '0x' + '2' * 40}],
+    ],
+)
+def test_inconsistent_fill_page(api: Wire, page: list[object]) -> None:
+    api.reply(META, page)
+    assert run(FILL_QUERY + WINDOW, '') == 1
+
+
+@pytest.mark.parametrize('missing', [True, False])
+def test_boundary_must_match(api: Wire, *, missing: bool) -> None:
+    batch = [FILL | {'time': START + idx} for idx in range(500)]
+    api.reply(META, batch, [] if missing else [batch[-1] | {'fee': '2'}])
+    assert run(FILL_QUERY + WINDOW, '') == 1
+    assert len(api.calls) == 3
+
+
+@pytest.mark.parametrize('start', [0, START, START + 1])
+def test_invalid_fill_window(api: Wire, start: int) -> None:
+    with pytest.raises(SystemExit) as problem:
+        run(FILL_QUERY + f' --start-time {start} --end-time {START}', '')
+    assert problem.value.code == 2
+    assert not api.calls
+
+
 def test_order_lists_and_fills(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     api.reply(
         SPOT,

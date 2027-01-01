@@ -25,6 +25,7 @@ class Features(BaseFeatures):
     account_scope: str = 'address'
     order_window: int = history.ORDER_WINDOW
     fill_window: int = 2000
+    fill_history_window: int = history.FILL_RETENTION
     native_unit: str = 'base'
     book_limit: int = 20
     signature: str = 'external_l1'
@@ -69,6 +70,7 @@ class Trade(Module):
     get_order_history = Operation(history.GetOrderHistory)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
+    get_fill_history = Operation(history.GetFillHistory)
     place_order = Operation(trade.PlaceOrder)
     cancel_order = Operation(trade.CancelOrder)
 
@@ -83,6 +85,7 @@ SHARED = frozenset(
         read.GetBalance,
         read.GetOrder,
         history.GetOrderHistory,
+        history.GetFillHistory,
         read.GetOpenOrders,
         read.GetFills,
     }
@@ -123,6 +126,8 @@ class Hyperliquid(Native):
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, history.GetOrderHistory):
             return await history.orders(req, cash=self.cash)
+        if isinstance(req, history.GetFillHistory):
+            return await history.fills(req, cash=self.cash)
         if isinstance(
             req,
             (read.GetBalance, read.GetPositions, read.GetOrder, read.GetOpenOrders, read.GetFills),
