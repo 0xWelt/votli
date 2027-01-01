@@ -67,6 +67,10 @@ def action(req: PlaceOrder | CancelOrder, spec: market.Instrument | None) -> Row
         if req.order_id is not None:
             return {'type': 'cancel', 'cancels': [{'a': req.asset_id, 'o': req.oid}]}
         return {'type': 'cancelByCloid', 'cancels': [{'asset': req.asset_id, 'cloid': req.oid}]}
+    return {'type': 'order', 'orders': [limit(req, spec)], 'grouping': 'na'}
+
+
+def limit(req: PlaceOrder, spec: market.Instrument | None) -> Row:
     px = positive(req.price).normalize()
     size = positive(req.quantity).normalize()
     if px != px.to_integral_value() and len(px.as_tuple().digits) > 5:
@@ -86,7 +90,7 @@ def action(req: PlaceOrder | CancelOrder, spec: market.Instrument | None) -> Row
     }
     if req.client_id:
         order['c'] = req.client_id.lower()
-    return {'type': 'order', 'orders': [order], 'grouping': 'na'}
+    return order
 
 
 def lookup(req: PlaceOrder | CancelOrder, product: str) -> str:
@@ -228,6 +232,8 @@ def order_receipt(req: PlaceOrder, value: Row) -> Row:
     if set(value) not in ({'resting'}, {'filled'}):
         return {}
     key = next(iter(value))
+    if key == 'resting' and req.time_in_force == 'ioc':
+        return {}
     native = row(value[key])
     oid = market.uint(native.get('oid'))
     if not 0 < oid < 1 << 64 or (

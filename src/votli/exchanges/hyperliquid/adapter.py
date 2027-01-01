@@ -41,6 +41,7 @@ class Features(BaseFeatures):
     reduce_only: bool = False
     order_client_lookup: bool = True
     cancel_limit: int | None = None
+    batch_limit: int | None = None
 
     def visible(self, model: type[m.Request], field: str) -> bool:
         if field == 'reduce_only':
@@ -83,6 +84,7 @@ class Trade(Module):
     get_fills = Operation(read.GetFills)
     get_fill_history = Operation(history.GetFillHistory)
     place_order = Operation(trade.PlaceOrder)
+    place_batch_orders = Operation(batch.PlaceBatchOrders)
     cancel_order = Operation(batch.CancelOrder)
 
 
@@ -106,7 +108,7 @@ SHARED = frozenset(
 )
 
 
-WRITES = frozenset({trade.PlaceOrder, batch.CancelOrder})
+WRITES = frozenset({trade.PlaceOrder, batch.PlaceBatchOrders, batch.CancelOrder})
 PERP = SHARED | {
     market.GetFundingRate,
     m.GetFundingRateHistory,
@@ -152,6 +154,8 @@ class Hyperliquid(Native):
         return request
 
     async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, batch.PlaceBatchOrders):
+            return await batch.placement(req, cash=self.cash)
         if isinstance(req, batch.CancelOrder) and req.many:
             return await batch.prepare(req, cash=self.cash)
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
@@ -159,6 +163,8 @@ class Hyperliquid(Native):
         return await super()._prepare(req)
 
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, batch.PlaceBatchOrders):
+            return await batch.place(req, plan)
         if isinstance(req, batch.CancelOrder) and req.many:
             return await batch.authorize(req, plan)
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):

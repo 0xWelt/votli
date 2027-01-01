@@ -1,11 +1,15 @@
 """Per-product HyperCore action vectors. A batch has one external signature."""
 
-from typing import TYPE_CHECKING, ClassVar
+from decimal import Decimal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from pydantic import Field
 
-from votli.core.rest import row
+from votli.core.errors import UnsupportedError
+from votli.core.rest import one, row, rows, text
+from votli.core.values import number, positive
 from votli.exchanges.hyperliquid import read, trade
+from votli.exchanges.hyperliquid.client import info
 from votli.products.native import batch_result
 
 
@@ -119,3 +123,104 @@ async def authorize(req: CancelOrder, plan: Row) -> Send:
         return batch_result(results)
 
     return await trade.signed_send(req, plan, report)
+
+
+class PlaceBatchOrders(trade.Action):
+    """One native group of ordinary limits. IOC always has a price bound."""
+
+    execution: ClassVar[m.Execution] = 'native_batch'
+    side: Literal['buy', 'sell']
+    unit: Literal['base']
+    reduce_only: bool = False
+    time_in_force: Literal['gtc', 'ioc', 'alo'] = 'gtc'
+    order: tuple[tuple[str, ...], ...] = Field(
+        min_length=2,
+        description='Repeat PRICE SIZE [CLIENT_ID] with optional unique 16-byte client IDs.',
+    )
+
+    def legs(self) -> list[trade.PlaceOrder]:
+        base = self.model_dump(exclude={'submit', 'check', 'order'})
+        legs = []
+        for fields in self.order:
+            if len(fields) not in (2, 3):
+                raise ValueError('Expected price, size and optional client ID')
+            legs.append(
+                trade.PlaceOrder(
+                    **base,
+                    price=fields[0],
+                    quantity=fields[1],
+                    client_id=fields[2] if len(fields) == 3 else None,
+                )
+            )
+        clients = [leg.client_id.lower() for leg in legs if leg.client_id]
+        if len(set(clients)) != len(clients):
+            raise ValueError('Duplicate client ID')
+        return legs
+
+
+async def placement(req: PlaceBatchOrders, *, cash: bool) -> Row:
+    if req.reduce_only and cash:
+        raise UnsupportedError('Spot has no reduce-only flag', capability='reduce_only')
+    legs = req.legs()
+    spec = await trade.resolve(req, cash=cash)
+    action: Row = {
+        'type': 'order',
+        'orders': [trade.limit(leg, spec) for leg in legs],
+        'grouping': 'na',
+    }
+    product = 'spot' if cash else 'usdc_perpetual'
+    return trade.packet(req, action, spec is not None) | {
+        'lookups': [trade.lookup(leg, product) for leg in legs],
+        'warning': 'Verify every row and fill before any further action. Never replay the batch.',
+    }
+
+
+async def closing_size(req: trade.Action, side: str, total: Decimal, opened: list[Row]) -> None:
+    account = row(await info('clearinghouseState', user=req.address))
+    position = one(rows(read.positions(account, req.symbol)['data']))
+    size = Decimal(text(position['szi']))
+    if not size or (size > 0) != (side == 'sell'):
+        raise ValueError('Wrong direction for Hyperliquid reduction')
+    available = abs(size)
+    for item in opened:
+        if item['side'] == ('A' if side == 'sell' else 'B'):
+            available -= number(item['sz'])
+    if total > available:
+        raise ValueError('Insufficient unreserved exposure')
+
+
+def orders_report(legs: list[trade.PlaceOrder], code: int, reply: Row) -> Row:
+    states = statuses(code, reply, 'order', len(legs))
+    results: list[Row] = []
+    seen = set()
+    for leg, state in zip(legs, states, strict=True):
+        result: Row = {'status': 'unknown'}
+        if leg.client_id:
+            result['clientId'] = leg.client_id.lower()
+        if rejected(state):
+            result['status'] = 'rejected'
+        else:
+            try:
+                result.update(trade.order_receipt(leg, row(state)))
+            except ValueError:
+                pass
+        if (key := result.get('orderId')) is not None:
+            if key in seen:
+                return {}
+            seen.add(key)
+        results.append(result)
+    return batch_result(results)
+
+
+async def place(req: PlaceBatchOrders, plan: Row) -> Send:
+    legs = req.legs()
+    clients = {leg.client_id.lower() for leg in legs if leg.client_id}
+    if clients or req.reduce_only:
+        query = read.GetOpenOrders(address=req.address, symbol=req.symbol)
+        opened = rows((await read.orders(query))['data'])
+        if any(item.get('clientId') in clients for item in opened):
+            raise ValueError('Client ID already open')
+        if req.reduce_only:
+            total = sum((positive(leg.quantity) for leg in legs), Decimal(0))
+            await closing_size(req, req.side, total, opened)
+    return await trade.signed_send(req, plan, lambda code, reply: orders_report(legs, code, reply))

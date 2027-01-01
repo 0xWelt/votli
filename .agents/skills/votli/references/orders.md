@@ -16,7 +16,7 @@ An estimate cannot confirm acceptance, fills or protection. For options, verify 
 
 ## Externally signed requests
 
-Check the selected route’s `signature` field. For `external_l1`, pass the trading user’s `--address`, the exact `--symbol` and its numeric `--asset-id`. Use `--unit base` and a unique `--client-id` when placing an order. Keep `--nonce` (signer timestamp in milliseconds) and any `--expires-after` unchanged between preview, check and submission. The signer must allocate a fresh nonce for each new action.
+Check the selected route’s `signature` field. For `external_l1`, pass the trading user’s `--address`, the exact `--symbol` and its numeric `--asset-id`. Use `--unit base` and a unique `--client-id` when placing an order. For batches, attach distinct client IDs to each row when the command accepts them. Keep the signed row order intact. Keep `--nonce` (signer timestamp in milliseconds) and any `--expires-after` unchanged between preview, check and submission. The signer must allocate a fresh nonce for each new action.
 
 After explicit approval, the owner signs the exact mainnet `payload.action` with the same nonce, optional expiration and no vault. Preserve field order and decimal strings. The owner enters the resulting JSON signature (`r`, `s`, `v`) in the hidden terminal prompt. Never ask for keys, enter secrets in arguments or relay a signed payload. Stop if the signer or terms cannot be verified.
 

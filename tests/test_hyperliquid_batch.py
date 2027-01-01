@@ -143,3 +143,134 @@ def test_python_cancel(api: Wire) -> None:
     api.reply(SPOT)
     asyncio.run(invoke())
     assert len(api.calls) == 1
+
+
+ENTRIES = (
+    f' --side buy --unit base --time-in-force gtc --order 100.10 1.3 {CLIENT} --order 99 2 {SECOND}'
+)
+FIRST = {'filled': {'oid': 10, 'totalSz': '1.3', 'avgPx': '100', 'cloid': CLIENT}}
+LAST = {'resting': {'oid': 11, 'cloid': SECOND}}
+
+
+def order_action(asset: int, *, ioc: bool = False) -> Row:
+    from hyperliquid.utils.signing import order_request_to_order_wire, order_wires_to_order_action
+    from hyperliquid.utils.types import Cloid
+
+    return dict(
+        order_wires_to_order_action(
+            [
+                order_request_to_order_wire(
+                    {
+                        'coin': 'BTC',
+                        'is_buy': True,
+                        'sz': size,
+                        'limit_px': price,
+                        'order_type': {'limit': {'tif': 'Ioc' if ioc else 'Gtc'}},
+                        'reduce_only': False,
+                        'cloid': Cloid.from_str(client),
+                    },
+                    asset,
+                )
+                for price, size, client in ((100.1, 1.3, CLIENT), (99.0, 2.0, SECOND))
+            ]
+        )
+    )
+
+
+@pytest.mark.parametrize('cash', [True, False])
+@pytest.mark.parametrize(
+    ('states', 'code'),
+    [
+        ([FIRST, LAST], 0),
+        ([FIRST, {'error': 'private'}], 5),
+        ([{'error': 'private'}], 4),
+        ([FIRST], 6),
+        ([FIRST, {'resting': {'oid': 10}}], 6),
+        ([LAST, FIRST], 6),
+        ([{'filled': {'oid': 10, 'totalSz': '0.1', 'avgPx': '100'}}, LAST], 5),
+        ([{'filled': {'oid': 10, 'totalSz': '2', 'avgPx': '100'}}, LAST], 6),
+        ([FIRST, {'filled': {'oid': 11, 'totalSz': '2', 'avgPx': '100'}}], 6),
+    ],
+)
+def test_place(
+    api: Wire,
+    wire: Mock,
+    capsys: pytest.CaptureFixture[str],
+    states: list[object],
+    code: int,
+    *,
+    cash: bool,
+) -> None:
+    cmd = base(cash, 'place-batch-orders') + ENTRIES
+    native = order_action(10107 if cash else 0)
+    assert run(cmd, '') == 0
+    assert json.loads(capsys.readouterr().out)['payload']['action'] == native
+    assert not api.calls
+    signed(wire, native)
+    api.reply(SPOT if cash else META, [], ROLE, answer('order', states))
+    assert run(cmd) == code
+    data = json.loads(capsys.readouterr().out)
+    assert len(data['lookups']) == 2
+    assert 'private' not in str(data)
+    assert api.body()['action'] == native
+    assert len(api.calls) == 4
+    assert sum(c[1].endswith('/exchange') for c in api.calls) == 1
+    if not code:
+        assert [r['orderId'] for r in data['results']] == ['10', '11']
+
+
+def test_place_scope(api: Wire, wire: Mock) -> None:
+    cmd = base(True, 'place-batch-orders') + ENTRIES
+    assert run(cmd + ' --reduce-only') == 3
+    assert run(cmd.replace(SECOND, CLIENT)) == 1
+    assert not api.calls
+    api.reply(SPOT)
+    assert run(cmd.replace('1.3 ', '1.333 '), '--check') == 1
+    api.reply(SPOT, [ORDER | {'sz': '1'}])
+    assert run(cmd) == 1
+    cmd = base(False, 'place-batch-orders') + ENTRIES + ' --reduce-only'
+    api.reply(
+        META,
+        [],
+        {
+            'assetPositions': [
+                {
+                    'position': {
+                        'coin': 'BTC',
+                        'szi': '-3',
+                        'leverage': {'type': 'cross', 'value': 5},
+                    }
+                }
+            ]
+        },
+    )
+    assert run(cmd) == 1
+    assert not api.queue
+    wire.credentials.assert_not_called()
+
+
+def test_python_place_batch(api: Wire) -> None:
+    async def invoke() -> None:
+        async with create_exchange('hyperliquid', product='usdc_perpetual') as ex:
+            result = await ex.trade.place_batch_orders(
+                symbol='BTC',
+                address=USER,
+                asset_id=0,
+                side='sell',
+                unit='base',
+                order=(('120', '1'), ('110', '1.1')),
+                check=True,
+            )
+            assert result.final['instrumentChecked'] is True
+
+    api.reply(META)
+    asyncio.run(invoke())
+    assert len(api.calls) == 1
+
+
+def test_ioc_no_rest(api: Wire, wire: Mock) -> None:
+    cmd = base(False, 'place-batch-orders') + ENTRIES.replace('gtc', 'ioc')
+    signed(wire, order_action(0, ioc=True))
+    api.reply(META, [], ROLE, answer('order', [FIRST, LAST]))
+    assert run(cmd) == 6
+    assert len(api.calls) == 4
