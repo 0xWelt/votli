@@ -9,4 +9,6 @@ Use the [V3 signing guide](https://github.com/asterdex/aster-skills-hub/blob/mai
 
 Query `allOrders` once per V3 signature. Use an order ID or a time range of up to seven days. Spot excludes older orders. Futures can omit older unfilled cancelled and expired orders. The futures order ID is a lower bound.
 
+For `userTrades`, `orderId` filters fills of a single order. Futures gives that filter priority. Use `fromId` for a trade cursor without time bounds. Each result is a single signed page. Preserve trade IDs even when order and timestamp match.
+
 Send a signed order as a form POST, a cancellation as a form DELETE. Check `positionSide` before any perpetual order. Hedge mode forbids `reduceOnly`. Check cash `quoteOrderQty` independently of base lots. Treat backend timeouts as unknown and reconcile using the original order reference.
