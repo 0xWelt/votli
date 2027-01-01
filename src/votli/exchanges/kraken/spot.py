@@ -51,6 +51,7 @@ class KrakenSpot(Spot):
     validate_client = staticmethod(read.client_id)
     validate_algo_id = staticmethod(read.txid)
     capabilities = supported(
+        display='displayvol',
         permissions='spot_and_margin',
         order_client_input=True,
         exits=('market', 'limit'),
@@ -137,6 +138,8 @@ class KrakenSpot(Spot):
             min_notional=s.optional(entry.get('costmin')),
             market_min_notional=s.optional(entry.get('costmin')),
             order_types=kinds,
+            display_allowed=status != 'post_only',
+            display_max_parts=15,
         )
 
     async def ticker(self, symbol: str) -> Row:
@@ -180,6 +183,8 @@ class KrakenSpot(Spot):
             'volume': req.quantity,
             'cl_ord_id': client,
         }
+        if req.display_quantity is not None:
+            data.update(ordertype='iceberg', displayvol=req.display_quantity)
         if req.unit == 'quote':
             data['oflags'] = 'viqc'
         if req.price:

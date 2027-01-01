@@ -97,7 +97,7 @@ def parse(item: Row, symbol: str, key: str, oid: str) -> Row:
         states=states,
         unit='quote' if 'viqc' in flags else 'base',
         validate=txid,
-        extra='price cost fee oflags opentm closetm group_id group_type group_role',
+        extra='price cost fee oflags displayvol opentm closetm group_id group_type group_role',
     ) | {
         'orderType': text(description['ordertype']) if 'ordertype' in description else None,
         'limitPrice': text(limit) if limit else None,

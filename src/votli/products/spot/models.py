@@ -95,6 +95,10 @@ class PlaceOrder(
     order_type: Literal['market', 'limit']
     quantity: m.Amount
     unit: Unit
+    display_quantity: m.Amount | None = Field(
+        default=None,
+        description='Visible base amount of a native iceberg. Quantity remains the total.',
+    )
     price: m.Amount | None = None
     bracket: tuple[m.Amount, m.Amount] | None = None
 
@@ -114,6 +118,12 @@ class PlaceOrder(
         if self.bracket and (self.tp is not None or self.sl is not None):
             raise ValueError('Choose a native bracket or explicit trigger legs')
         self.check_triggers(self.price)
+        if self.display_quantity is not None and (
+            self.order_type != 'limit'
+            or self.unit != 'base'
+            or positive(self.display_quantity) >= positive(self.quantity)
+        ):
+            raise ValueError('Visible size must be below the total of a base limit')
         if self.order_type == 'market':
             if self.price is not None or self.post_only or self.time_in_force is not None:
                 raise ValueError('Market orders take no limit price or limit policy')
@@ -226,6 +236,9 @@ type PermissionScope = Literal['key_wide', 'spot_and_margin', 'spot', 'parent_ke
 
 
 class Capabilities(OrderFeatures):
+    display_quantity_field: Literal['icebergQty', 'displayvol'] | None = None
+    display_post_only: bool = False
+    display_attached: bool = False
     permission_scope: PermissionScope | None = Field(default=None, exclude_if=lambda v: v is None)
     candle_retention_limit: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
     market_buy_units: tuple[Unit, ...]
@@ -267,6 +280,8 @@ class Capabilities(OrderFeatures):
         if not super().visible(model, name):
             return False
         if model is PlaceOrder:
+            if name == 'display_quantity':
+                return self.display_quantity_field is not None
             return self.buy_bracket if name == 'bracket' else self.attachment_field(name)
         if model is PlaceAlgoOrder:
             return {
@@ -406,6 +421,15 @@ class Capabilities(OrderFeatures):
             self.check_placement(request)
 
     def check_placement(self, request: PlaceOrder) -> None:
+        if request.display_quantity is not None and (
+            not self.display_quantity_field
+            or request.tif != 'gtc'
+            or (request.post_only and not self.display_post_only)
+            or (request.attached and not self.display_attached)
+        ):
+            raise UnsupportedError(
+                'Unsupported display size or limit policy', capability='display_quantity_field'
+            )
         if request.attached:
             self.check_exits(request)
         units = self.market_buy_units if request.side == 'buy' else self.market_sell_units
@@ -453,6 +477,10 @@ class Instrument(m.Pair):
     price_max: Decimal | None = None
     step: Decimal = Field(gt=0)
     minimum: Decimal | None = Field(gt=0)
+    display_allowed: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    display_max_parts: int | None = Field(
+        default=None, gt=0, strict=True, exclude_if=lambda v: v is None
+    )
     order_rule_gap: str | None = Field(default=None, exclude_if=lambda v: v is None)
     limit_max: Decimal | None = None
     maker_max: Decimal | None = None
@@ -492,6 +520,15 @@ class Instrument(m.Pair):
             within(qty, self.market_min_notional, self.market_max_notional, self.quote_step)
             return
         within(qty, self.minimum, None, self.step)
+        if order.display_quantity is not None:
+            if not self.display_allowed:
+                raise UnsupportedError(
+                    'No native display size for this pair', capability='display_allowed'
+                )
+            display = positive(order.display_quantity)
+            within(display, self.minimum, self.limit_max, self.step)
+            if self.display_max_parts and qty > display * self.display_max_parts:
+                raise ValueError('Too many visible slices')
         if market:
             within(qty, self.market_min, self.market_max, self.market_step)
         else:

@@ -43,6 +43,9 @@ class BinanceSpot(Spot):
     network_scope = api.SPOT_NETWORK
     _fees = staticmethod(fees)
     capabilities = supported(
+        display='icebergQty',
+        display_post_only=True,
+        display_attached=True,
         permissions='spot_and_margin',
         order_precheck='test_order',
         order_client_input=True,
@@ -109,7 +112,14 @@ class BinanceSpot(Spot):
         types = entry.get('orderTypes')
         if not isinstance(types, list) or not types:
             raise ValueError('Missing spot order types')
+        parts = None
+        if 'ICEBERG_PARTS' in by_type:
+            parts = by_type['ICEBERG_PARTS'].get('limit')
+            if type(parts) is not int or parts <= 0:
+                raise ValueError('Invalid iceberg parts filter')
         return spot_lists.Pair(
+            display_allowed=entry.get('icebergAllowed') is True,
+            display_max_parts=parts,
             oto_allowed=entry.get('otoAllowed') is True,
             opo_allowed=entry.get('opoAllowed') is True,
             oco_allowed=entry.get('ocoAllowed') is True,
@@ -347,6 +357,8 @@ class BinanceSpot(Spot):
         }
         if req.order_type == 'limit':
             result['price'] = req.price
+            if req.display_quantity is not None:
+                result['iceberg_qty'] = req.display_quantity
             if not req.post_only:
                 result['time_in_force'] = req.tif.upper()
         return result
@@ -374,6 +386,10 @@ class BinanceSpot(Spot):
             != positive(req.quantity)
             or (req.price is not None and positive(raw.get('price')) != positive(req.price))
             or ('time_in_force' in payload and raw.get('timeInForce') != payload['time_in_force'])
+            or (
+                req.display_quantity is not None
+                and positive(raw.get('icebergQty')) != positive(req.display_quantity)
+            )
         ):
             return Ack()
         return Ack('accepted', order_id(str(raw.get('orderId'))))
@@ -484,6 +500,6 @@ def normalize(item: Row, symbol: str) -> Row:
         quantity='origQuoteOrderQty' if quoted else 'origQty',
         filled='executedQty',
         states=STATES | {'PENDING_NEW': 'pending'},
-        extra='price stopPrice type timeInForce origQuoteOrderQty cummulativeQuoteQty time updateTime orderListId',
+        extra='price stopPrice type timeInForce icebergQty origQuoteOrderQty cummulativeQuoteQty time updateTime orderListId',
         unit='quote' if quoted else 'base',
     )
