@@ -3,17 +3,18 @@
 import json
 from typing import TYPE_CHECKING
 
-from votli.cex.common import net_size, positive
+from votli.cex.common import net_size
 from votli.cex.okx import client as api
 from votli.cex.okx import queries
 from votli.cex.orders import Ack
-from votli.cex.rest import one, rows
 from votli.cex.settings import Settings, isolated_state, leverage, margin, mode, order_margin, state
+from votli.core.rest import one, rows
+from votli.core.values import positive
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class NativeSettings(Settings):

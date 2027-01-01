@@ -7,15 +7,15 @@ from pydantic import Field
 
 from votli import models as m
 from votli.auth.eip712 import Address
-from votli.cex.common import number, positive
-from votli.cex.rest import Call, fields, row, rows, text
+from votli.core.rest import Call, fields, row, rows, text
+from votli.core.values import number, positive
 from votli.prediction.polymarket import market
 from votli.prediction.polymarket.auth import Session
 from votli.prediction.polymarket.client import asset_id, condition
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Auth(m.Request):

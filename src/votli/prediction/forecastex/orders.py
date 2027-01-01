@@ -5,14 +5,14 @@ from typing import TYPE_CHECKING, Annotated, Self
 from pydantic import Field, model_validator
 
 from votli import models as m
-from votli.cex.rest import fields, row, rows, text
+from votli.core.rest import fields, row, rows, text
 from votli.prediction.forecastex.account import AccountId, contracts
 from votli.prediction.forecastex.client import Session, identifier
 from votli.prediction.forecastex.market import Instrument, resolve
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 ClientId = Annotated[str, Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')]
 ACTIVE = ('Submitted', 'PreSubmitted', 'PendingSubmit', 'PendingCancel', 'PreCancelled')

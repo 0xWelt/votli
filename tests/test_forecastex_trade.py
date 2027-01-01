@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import transport
+from votli.core import transport
 
 from tests.helpers import run
 from tests.test_forecastex import DETAIL, KEY, PREFIX, RULES, login
@@ -14,7 +14,7 @@ from tests.test_forecastex_orders import REPORT, TRADE
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 

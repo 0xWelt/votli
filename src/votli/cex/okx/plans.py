@@ -1,10 +1,10 @@
 """Build order previews and route trade requests."""
 
 from votli import models as m
-from votli.cex.common import Row, positive
 from votli.cex.okx import algos
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import RatioProtection, check_size, ladder, order, price
+from votli.core.values import Row, positive
 
 
 def targets(args: m.WriteRequest, terms: Row) -> list[Row]:

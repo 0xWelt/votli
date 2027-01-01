@@ -4,11 +4,11 @@ from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
 from votli.cex.fees import rate, rates, schedule
-from votli.cex.rest import identifier, text
+from votli.core.rest import identifier, text
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 def component(raw: object) -> Row:

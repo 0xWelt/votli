@@ -5,13 +5,12 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.cex.common import Row, number
 from votli.cex.fees import rate, rates, schedule
 from votli.cex.kraken import market
 from votli.cex.kraken.client import Client, public
-from votli.cex.prices import epoch_ms
-from votli.cex.rest import decimal_string, one, row, text
 from votli.cex.spot import records
+from votli.core.rest import decimal_string, one, row, text
+from votli.core.values import Row, epoch_ms, number
 
 
 if TYPE_CHECKING:

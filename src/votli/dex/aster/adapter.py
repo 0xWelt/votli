@@ -5,17 +5,17 @@ from typing import TYPE_CHECKING
 from pydantic import computed_field
 
 from votli import models as m
+from votli.core.transport import Network
 from votli.dex.aster import client, market, read, trade
 from votli.dex.aster.auth import Auth
 from votli.exchange import Module, Operation, Registry
 from votli.native import Native, Send
-from votli.transport import Network
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 

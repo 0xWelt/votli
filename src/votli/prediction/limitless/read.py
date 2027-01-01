@@ -6,16 +6,16 @@ from typing import TYPE_CHECKING, Self
 from pydantic import Field, model_validator
 
 from votli import models as m
-from votli.cex.common import number
-from votli.cex.rest import Call, decimal_string, fields, one, row, rows, text
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
+from votli.core.values import number
 from votli.prediction.limitless import market
 from votli.prediction.limitless.auth import Session
 from votli.prediction.limitless.client import uint
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class GetPermissions(m.Request):

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli.cex.rest import json_body
+from votli.core.rest import json_body
 
 from tests import test_kucoin as ku
 from tests import test_mexc as mx

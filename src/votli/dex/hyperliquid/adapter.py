@@ -12,8 +12,8 @@ from votli.native import Native, Send
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.common import Row
-    from votli.transport import Network
+    from votli.core.transport import Network
+    from votli.core.values import Row
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}

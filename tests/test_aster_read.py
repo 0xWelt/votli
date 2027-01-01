@@ -16,7 +16,7 @@ from tests.test_aster import ASSET, CASH, PERP, SYMBOL, TIME, catalog, connect, 
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 USER = '0x' + '4' * 40

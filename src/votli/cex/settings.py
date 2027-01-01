@@ -5,9 +5,10 @@ from typing import TYPE_CHECKING, ClassVar
 
 from votli import models as m
 from votli.auth.terminal import require_terminal
-from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack
-from votli.cex.runtime import RejectedError, UnsupportedError, emit, receipt_exit
+from votli.core.errors import RejectedError, UnsupportedError
+from votli.core.events import emit, receipt_exit
+from votli.core.values import Row, number, positive
 
 
 if TYPE_CHECKING:
@@ -190,7 +191,7 @@ async def operate(venue: Derivative, req: m.GetLeverage | m.SetLeverage) -> int:
 
 
 def scoped_symbol(venue: Derivative, scope: str | None, symbol: str | None) -> str:
-    from votli.exchange import InvalidRequestError
+    from votli.core.errors import InvalidRequestError
 
     if scope in ('symbol', 'order'):
         if not symbol:

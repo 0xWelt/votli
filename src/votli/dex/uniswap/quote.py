@@ -8,13 +8,13 @@ from pydantic import Field, model_validator
 
 from votli import models as m
 from votli.auth.eip712 import Address
-from votli.cex.rest import fields, row, rows, text
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import fields, row, rows, text
 from votli.dex.uniswap.client import encode, request
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 NATIVE = '0x' + '0' * 40

@@ -3,12 +3,12 @@
 import time
 from typing import TYPE_CHECKING
 
-from votli.cex.prices import epoch_ms
 from votli.cex.products import trade_prefix
+from votli.core.values import epoch_ms
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 def recent() -> tuple[int, int]:

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli.cex.cancel import CancelAll
 from votli.cex.mexc import read, stops
 from votli.cex.mexc.client import Client, rejection
-from votli.cex.rest import row
+from votli.core.rest import row
 
 
 if TYPE_CHECKING:

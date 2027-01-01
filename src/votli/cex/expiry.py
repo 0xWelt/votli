@@ -4,7 +4,7 @@ import re
 import time
 from datetime import UTC, date, datetime
 
-from votli.cex.prices import epoch_ms
+from votli.core.values import epoch_ms
 
 
 MONTHS = ('JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC')

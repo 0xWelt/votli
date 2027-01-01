@@ -9,9 +9,9 @@ from pydantic import Field
 
 from votli import models as m
 from votli.auth.eip712 import Address
-from votli.cex.common import positive
-from votli.cex.rest import one, rows
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import one, rows
+from votli.core.values import positive
 from votli.prediction import base
 from votli.prediction.opinion import market
 from votli.prediction.opinion.client import address, get, identifier, token
@@ -19,7 +19,7 @@ from votli.prediction.opinion.read import CHAIN
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 USDT = '0x55d398326f99059ff775485246999027b3197955'

@@ -7,19 +7,18 @@ from votli.cex.bitget import market
 from votli.cex.bitget.client import ORIGIN, Client, get
 from votli.cex.bitget.fees import fees
 from votli.cex.bitget.trade import correlate, reject
-from votli.cex.candles import arrays
-from votli.cex.common import positive
+from votli.cex.common import order_id
 from votli.cex.orders import Ack, Leg
-from votli.cex.prices import epoch_ms
-from votli.cex.rest import Call, fields, one, row, rows, text
-from votli.cex.runtime import order_id
 from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
+from votli.core.rest import Call, fields, one, row, rows, text
+from votli.core.values import epoch_ms, positive
+from votli.products.market.candles import arrays
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 PREFIX = '/api/v2/spot/'

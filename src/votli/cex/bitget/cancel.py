@@ -4,13 +4,13 @@ from votli.cex.bitget import read
 from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
 from votli.cex.bitget.trade import reject
 from votli.cex.cancel import CancelAll
-from votli.cex.rest import Call, row, rows, text
-from votli.cex.runtime import order_id
+from votli.cex.common import order_id
+from votli.core.rest import Call, row, rows, text
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class NativeCancel(CancelAll):

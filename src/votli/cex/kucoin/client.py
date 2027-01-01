@@ -6,9 +6,10 @@ import time
 from urllib.parse import unquote_plus
 
 from votli.auth.profiles import credential
+from votli.cex.common import order_id
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, identifier, row, rows, text
-from votli.cex.runtime import RejectedError, order_id
+from votli.core.errors import RejectedError
+from votli.core.rest import Call, identifier, row, rows, text
 
 
 FUTURES = 'https://api-futures.kucoin.com'

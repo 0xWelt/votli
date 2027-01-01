@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from votli.book import snapshot
 from votli.models import GetOrderBook
+from votli.products.market.book import snapshot
 
 from tests import spot_fixtures as fx
 from tests.helpers import run

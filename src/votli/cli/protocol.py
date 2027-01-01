@@ -5,11 +5,11 @@ import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from votli.cex.runtime import Exit, output, receipt_exit
+from votli.core.events import Exit, output, receipt_exit
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 MESSAGES = {

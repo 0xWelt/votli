@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import transport
+from votli.core import transport
 
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -14,7 +14,7 @@ from tests.test_limitless_read import ADDR
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 BALANCE = PREFIX + 'account get-balance --address ' + ADDR
 APPROVAL = PREFIX + 'account check-approval' + KEY + ' --address ' + ADDR + ' --outcome ' + YES

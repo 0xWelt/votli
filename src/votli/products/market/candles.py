@@ -3,8 +3,7 @@
 import re
 from typing import TYPE_CHECKING
 
-from votli.cex.common import Row, positive
-from votli.cex.prices import epoch_ms
+from votli.core.values import Row, epoch_ms, positive
 
 
 if TYPE_CHECKING:

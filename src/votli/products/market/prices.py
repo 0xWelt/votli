@@ -3,14 +3,7 @@
 import time
 
 from votli import models as m
-from votli.cex.common import Row, positive
-
-
-def epoch_ms(value: object) -> int:
-    raw = str(value)
-    if len(raw) != 13 or not raw.isascii() or not raw.isdigit():
-        raise ValueError('Expected an exchange timestamp in milliseconds')
-    return int(raw)
+from votli.core.values import Row, epoch_ms, positive
 
 
 def reference_price(req: m.GetIndexPrice | m.GetMarkPrice, price: object, stamp: object) -> Row:

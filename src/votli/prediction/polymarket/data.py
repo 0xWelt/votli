@@ -6,14 +6,14 @@ from pydantic import Field
 
 from votli import models as m
 from votli.auth.eip712 import Address
-from votli.cex.common import number
-from votli.cex.rest import decimal_string, fields, row, rows, text
+from votli.core.rest import decimal_string, fields, row, rows, text
+from votli.core.values import number
 from votli.prediction.polymarket import market
 from votli.prediction.polymarket.client import asset_id, condition, get
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 HOST = 'data-api.polymarket.com'

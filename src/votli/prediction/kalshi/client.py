@@ -3,11 +3,11 @@
 import re
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import Call, row, rows, text
+from votli.core.rest import Call, row, rows, text
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 HOST = 'external-api-read.kalshi.com'

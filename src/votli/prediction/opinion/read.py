@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 from pydantic import Field
 
 from votli import models as m
-from votli.cex.common import number
-from votli.cex.rest import decimal_string, fields, row, rows, text
+from votli.core.rest import decimal_string, fields, row, rows, text
+from votli.core.values import number
 from votli.prediction.opinion.client import Session, address, digest, identifier, page_info, token
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 CHAIN = '56'

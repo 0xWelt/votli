@@ -4,11 +4,11 @@ from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
 from votli.cex.binance.fields import identifier
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 def ordinary(item: Row, *, batch: bool = False) -> Row:

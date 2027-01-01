@@ -5,8 +5,8 @@ import hmac
 import time
 
 from votli.auth.profiles import credential
-from votli.cex.rest import Call, row
-from votli.cex.runtime import RejectedError
+from votli.core.errors import RejectedError
+from votli.core.rest import Call, row
 
 
 ORIGIN = 'https://api.bitget.com'

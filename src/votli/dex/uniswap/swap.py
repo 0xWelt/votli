@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING
 from pydantic import Field
 
 from votli.auth.eip712 import Address
-from votli.cex.rest import decode, fields, one, row, rows, text
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import decode, fields, one, row, rows, text
 from votli.dex.uniswap.client import request
 from votli.dex.uniswap.quote import NATIVE, GetQuote, OnChain, Units, address, chain, units, verify
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class CheckApproval(OnChain):

@@ -16,7 +16,7 @@ from tests.helpers import FAKES
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.binance_fixtures import Exchange
 

@@ -4,15 +4,15 @@ import time
 from typing import TYPE_CHECKING
 
 from votli.auth.eip712 import signature
-from votli.cex.common import number, positive
-from votli.cex.rest import Call, one, row, rows, text
+from votli.core.rest import Call, one, row, rows, text
+from votli.core.values import number, positive
 from votli.prediction.opinion import market, order, read
 from votli.prediction.opinion.client import ORIGIN, PREFIX, Session, address, identifier, result
 from votli.prediction.opinion.order import SCALE, USDT, CancelOrder, PlaceOrder
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
     from votli.native import Send
 
 

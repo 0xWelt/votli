@@ -15,7 +15,7 @@ from tests.test_hyperliquid_trade import EXPIRES, NOW, ROLE, response, signed
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 BINDING = SIDE + ARG + f' --asset-id {ASSET} --nonce {NOW} --expires-after {EXPIRES}'

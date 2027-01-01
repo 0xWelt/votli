@@ -1,6 +1,6 @@
 """CEX network and credential scopes. Signing stays with each native client."""
 
-from votli.transport import Network
+from votli.core.transport import Network
 
 
 _SHARED = {

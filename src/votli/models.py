@@ -7,8 +7,9 @@ from typing import Annotated, ClassVar, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_snake
 
-from votli.cex.common import positive, side
-from votli.cex.runtime import UnsupportedError
+from votli.cex.common import side
+from votli.core.errors import UnsupportedError
+from votli.core.values import positive
 
 
 class Model(BaseModel):

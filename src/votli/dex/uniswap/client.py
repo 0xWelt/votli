@@ -5,13 +5,13 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from votli import transport
 from votli.auth.profiles import credential
-from votli.cex.rest import decode, row, text
+from votli.core import transport
+from votli.core.rest import decode, row, text
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 HOST = 'trade-api.gateway.uniswap.org'

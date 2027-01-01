@@ -6,20 +6,20 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex import order_history
-from votli.cex.common import number
+from votli.cex.common import order_id
 from votli.cex.fees import rates, schedule
 from votli.cex.mexc import plans, stops
 from votli.cex.mexc.client import PRIVATE, Client
 from votli.cex.positions import bounds
-from votli.cex.prices import epoch_ms
-from votli.cex.rest import decimal_string, fields, recent_limit, row, rows, text
-from votli.cex.runtime import UnsupportedError, order_id
+from votli.core.errors import UnsupportedError
+from votli.core.rest import decimal_string, fields, recent_limit, row, rows, text
+from votli.core.values import epoch_ms, number
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 ORDER = 'symbol orderId positionId price vol leverage side category orderType dealAvgPrice dealVol makerFee takerFee feeCurrency openType externalOid state stopLossPrice takeProfitPrice createTime updateTime positionMode reduceOnly'

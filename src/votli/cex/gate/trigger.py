@@ -4,8 +4,8 @@ from votli.cex.gate.client import ORIGIN
 from votli.cex.gate.read import order_id
 from votli.cex.gate.trade import GateOrders, reject, trigger_size
 from votli.cex.orders import Ack, amount
-from votli.cex.rest import Call, row
 from votli.cex.trigger import CheckedTrigger
+from votli.core.rest import Call, row
 
 
 if TYPE_CHECKING:

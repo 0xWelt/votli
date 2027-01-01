@@ -5,17 +5,17 @@ import time
 from decimal import Decimal
 
 from votli import models as m
-from votli.book import snapshot
 from votli.cex.bybit.client import category as contract_category
 from votli.cex.bybit.client import get, records
-from votli.cex.candles import arrays
-from votli.cex.common import Row, positive
 from votli.cex.expiry import calendar, expiry
-from votli.cex.funding import entry
 from votli.cex.interest import observation
-from votli.cex.prints import report, trade
-from votli.cex.rest import Call, fields, one, row, rows
-from votli.cex.runtime import UnsupportedError
+from votli.core.errors import UnsupportedError
+from votli.core.rest import Call, fields, one, row, rows
+from votli.core.values import Row, positive
+from votli.products.market.book import snapshot
+from votli.products.market.candles import arrays
+from votli.products.market.funding import entry
+from votli.products.market.prints import report, trade
 
 
 def normalize(symbol: str, *, quote_currency: str = 'USDT', dated: bool = False) -> str:
@@ -107,7 +107,7 @@ async def ticker(symbol: str) -> Row:
 async def instruments(*, category: str = 'linear', base: str | None = None) -> list[Row]:
     from urllib.parse import unquote
 
-    from votli.cex.rest import text
+    from votli.core.rest import text
 
     query: Row = {'category': category, 'limit': 1000}
     if base:

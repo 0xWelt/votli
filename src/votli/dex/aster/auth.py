@@ -8,14 +8,14 @@ from urllib.parse import urlencode
 from pydantic import Field
 
 from votli import models as m
-from votli import transport
 from votli.auth import eip712
-from votli.cex.rest import decode
+from votli.core import transport
+from votli.core.rest import decode
 from votli.dex.aster.client import host, prefix
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Auth(m.Request):

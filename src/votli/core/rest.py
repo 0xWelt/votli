@@ -7,13 +7,13 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from votli import transport
+from votli.core import transport
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 def row(value: object) -> Row:

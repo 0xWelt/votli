@@ -10,7 +10,7 @@ from votli.auth.terminal import hidden_input, require_terminal
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 Address = Annotated[str, Field(pattern=r'^0x[a-fA-F0-9]{40}$')]
 

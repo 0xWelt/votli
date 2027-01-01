@@ -3,15 +3,16 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.binance import client as api
-from votli.cex.common import net_size, positive
+from votli.cex.common import net_size
 from votli.cex.orders import Ack
-from votli.cex.rest import one
 from votli.cex.settings import Settings, isolated_state, leverage, margin, state
+from votli.core.rest import one
+from votli.core.values import positive
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class NativeSettings(Settings):

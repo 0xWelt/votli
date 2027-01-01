@@ -4,8 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from votli import VENUES, transport
+from votli import VENUES
 from votli.cex.orders import Orders
+from votli.core import transport
 
 from tests import test_bitget as bg
 from tests import test_bybit as by

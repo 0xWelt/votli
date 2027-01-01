@@ -1,7 +1,7 @@
 """HyperCore info queries. No wallet or authentication required."""
 
-from votli.cex.rest import Call
-from votli.transport import Network
+from votli.core.rest import Call
+from votli.core.transport import Network
 
 
 HOST = 'api.hyperliquid.xyz'

@@ -6,8 +6,8 @@ from uuid import UUID, uuid5
 from pydantic import Field, field_validator, model_validator
 
 from votli import models as m
-from votli.cex.common import Row, number, positive
-from votli.cex.rest import Call, fields, row, rows, text
+from votli.core.rest import Call, fields, row, rows, text
+from votli.core.values import Row, number, positive
 from votli.dex.dydx import indexer, market
 from votli.dex.dydx.indexer import amount, epoch, get, uint
 

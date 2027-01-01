@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from votli import transport
+from votli.core import transport
 
 from tests.helpers import run
 from tests.test_kalshi import DATA, KEY, ONE, PREFIX, SYMBOL, connect
@@ -16,7 +16,7 @@ from tests.test_kalshi_read import LIVE, OID, SCOPE, login
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 

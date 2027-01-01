@@ -5,14 +5,14 @@ from collections import deque
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
-from votli import transport
 from votli.auth import profiles
+from votli.core import transport
 
 
 if TYPE_CHECKING:
     import pytest
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Wire:

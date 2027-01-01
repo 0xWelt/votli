@@ -3,18 +3,18 @@
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from votli.book import snapshot
-from votli.cex.candles import arrays
-from votli.cex.funding import entry
 from votli.cex.interest import observation
 from votli.cex.okx import client as api
 from votli.cex.okx.order import instrument_type
-from votli.cex.prints import report, trade
+from votli.products.market.book import snapshot
+from votli.products.market.candles import arrays
+from votli.products.market.funding import entry
+from votli.products.market.prints import report, trade
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:

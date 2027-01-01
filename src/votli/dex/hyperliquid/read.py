@@ -6,9 +6,8 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 
 from votli import models as m
-from votli.cex.common import Row, number, positive
-from votli.cex.prices import epoch_ms
-from votli.cex.rest import fields, row, rows, text
+from votli.core.rest import fields, row, rows, text
+from votli.core.values import Row, epoch_ms, number, positive
 from votli.dex.hyperliquid.client import info
 from votli.dex.hyperliquid.market import instruments, resolve, uint
 

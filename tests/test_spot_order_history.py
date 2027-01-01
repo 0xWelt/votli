@@ -23,7 +23,7 @@ from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 END = 1_800_000_000_000

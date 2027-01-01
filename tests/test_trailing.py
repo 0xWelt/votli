@@ -7,7 +7,7 @@ import pytest
 from votli import PRODUCTS
 from votli import models as m
 from votli.cex.orders import Orders
-from votli.transport import Response
+from votli.core.transport import Response
 
 from tests import test_bybit as by
 from tests import test_triggers as tr

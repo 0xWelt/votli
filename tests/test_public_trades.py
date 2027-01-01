@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from votli.cex.prints import report, trade
 from votli.models import GetRecentTrades
+from votli.products.market.prints import report, trade
 
 from tests import spot_fixtures as fx
 from tests.helpers import run

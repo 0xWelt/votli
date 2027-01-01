@@ -16,14 +16,16 @@ from votli.cex.binance.fields import client_id
 from votli.cex.binance.settings import NativeSettings
 from votli.cex.binance.trailing import NativeTrailing
 from votli.cex.binance.trigger import NativeTrigger
-from votli.cex.common import number, positive, references
+from votli.cex.common import references
 from votli.cex.expiry import active
 from votli.cex.products import native_contract
-from votli.cex.runtime import UnsupportedError, emit
+from votli.core.errors import UnsupportedError
+from votli.core.events import emit
+from votli.core.values import number, positive
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 def instrument(symbol: str, *, settle: str = 'USDT') -> str:

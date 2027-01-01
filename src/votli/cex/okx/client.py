@@ -9,14 +9,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from votli import transport as http
 from votli.auth.profiles import credential
 from votli.cex.okx.order import INSTRUMENT
-from votli.cex.runtime import RejectedError
+from votli.core import transport as http
+from votli.core.errors import RejectedError
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 OPTION_BANDS = '/api/v5/public/instrument-tick-bands'

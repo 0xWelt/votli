@@ -4,11 +4,11 @@ from typing import TYPE_CHECKING
 
 from votli.cex.fees import rates, schedule
 from votli.cex.gate.client import Client, get
-from votli.cex.rest import Call, row
+from votli.core.rest import Call, row
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 async def fees(symbol: str, *, spot: bool) -> Row:

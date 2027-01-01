@@ -5,14 +5,14 @@ from typing import TYPE_CHECKING, Annotated
 from pydantic import Field
 
 from votli import models as m
-from votli.cex.common import number
-from votli.cex.rest import decimal_string, fields, one, row, rows
+from votli.core.rest import decimal_string, fields, one, row, rows
+from votli.core.values import number
 from votli.prediction.forecastex.client import Session, identifier
 from votli.prediction.forecastex.market import Instrument, resolve
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 AccountId = Annotated[
     str,

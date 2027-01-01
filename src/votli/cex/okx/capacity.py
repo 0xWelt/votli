@@ -2,9 +2,9 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.common import Row, number
 from votli.cex.okx import client as api
-from votli.cex.rest import text
+from votli.core.rest import text
+from votli.core.values import Row, number
 
 
 if TYPE_CHECKING:

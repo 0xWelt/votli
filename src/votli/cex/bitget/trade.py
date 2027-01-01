@@ -5,10 +5,11 @@ from dataclasses import replace
 from votli import models as m
 from votli.cex.bitget import market, read
 from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
-from votli.cex.common import Row, number, positive
+from votli.cex.common import order_id
 from votli.cex.orders import Ack, Leg, Orders
-from votli.cex.rest import Call, one, row, rows, text
-from votli.cex.runtime import UnsupportedError, order_id
+from votli.core.errors import UnsupportedError
+from votli.core.rest import Call, one, row, rows, text
+from votli.core.values import Row, number, positive
 
 
 def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:

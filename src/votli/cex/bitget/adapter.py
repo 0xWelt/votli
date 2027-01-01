@@ -16,12 +16,12 @@ from votli.cex.bitget.trade import BitgetOrders
 from votli.cex.bitget.trailing import NativeTrailing
 from votli.cex.bitget.trigger import NativeTrigger
 from votli.cex.products import native_contract
-from votli.cex.rest import identifier
-from votli.cex.runtime import emit
+from votli.core.events import emit
+from votli.core.rest import identifier
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 class Bitget(Derivative):

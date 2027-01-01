@@ -4,13 +4,13 @@ from asyncio import sleep
 from time import time_ns
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import fields, rows
-from votli.cex.runtime import order_id
+from votli.cex.common import order_id
+from votli.core.rest import fields, rows
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
     from votli.cex.mexc.client import Client
+    from votli.core.values import Row
 
 TRIGGER_FIELDS = (
     'id symbol vol side openType positionMode triggerPrice price triggerType state orderType '

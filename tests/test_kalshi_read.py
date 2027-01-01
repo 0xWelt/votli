@@ -9,15 +9,15 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
-from votli import transport
 from votli.auth import profiles
+from votli.core import transport
 
 from tests.helpers import run
 from tests.test_kalshi import KEY, PREFIX, SYMBOL, connect
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 

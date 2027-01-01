@@ -3,8 +3,8 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
-from votli.cex.rest import rows
 from votli.cex.spot import records
+from votli.core.rest import rows
 
 
 if TYPE_CHECKING:

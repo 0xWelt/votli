@@ -182,7 +182,7 @@ CANCEL = command('trade cancel-algo-order') + NET + ' --algo-id 27'
 def test_native_price_entry(
     api: Wire, cmd: str, size: int, price: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from votli import transport
+    from votli.core import transport
 
     api.reply(*PRE, d.ACCOUNT, d.POSITION)
     if cmd == UP:

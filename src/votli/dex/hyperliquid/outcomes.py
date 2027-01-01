@@ -7,15 +7,15 @@ from typing import TYPE_CHECKING
 from pydantic import Field
 
 from votli import models as m
-from votli.cex.common import number, positive
-from votli.cex.rest import fields, row, rows, text
+from votli.core.rest import fields, row, rows, text
+from votli.core.values import number, positive
 from votli.dex.hyperliquid import market
 from votli.dex.hyperliquid.client import info
 from votli.prediction import base
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
 
 OFFSET = 100_000_000

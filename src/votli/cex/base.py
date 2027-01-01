@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from votli import models as m
 from votli.auth.terminal import require_terminal
-from votli.cex.common import Row, export_history, positive, side
+from votli.cex.common import export_history, order_id, side
 from votli.cex.network import network
-from votli.cex.runtime import UnsupportedError, capture, order_id
-from votli.exchange import Exchange, InvalidRequestError, Module, Operation, Registry
+from votli.core.errors import InvalidRequestError, UnsupportedError
+from votli.core.events import capture
+from votli.core.values import Row, positive
+from votli.exchange import Exchange, Module, Operation, Registry
 
 
 if TYPE_CHECKING:
@@ -21,7 +23,7 @@ if TYPE_CHECKING:
     from votli.cex.settings import Settings
     from votli.cex.trailing import Trailing
     from votli.cex.trigger import Trigger
-    from votli.transport import Network
+    from votli.core.transport import Network
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
@@ -235,9 +237,9 @@ class Derivative(CEX):
                 self.validate_client_id(client)
 
     async def _market_read(self, request: m.MarketRead) -> Row:
-        from votli.cex.candles import series
-        from votli.cex.funding import report
-        from votli.cex.prices import reference_price
+        from votli.products.market.candles import series
+        from votli.products.market.funding import report
+        from votli.products.market.prices import reference_price
 
         spec = await self._instrument(request.symbol)
         if isinstance(request, m.GetOpenInterest):

@@ -10,7 +10,7 @@ import pytest
 from eth_account import Account
 from eth_account.messages import encode_typed_data
 
-from votli import transport
+from votli.core import transport
 from votli.prediction.polymarket import order
 
 from tests.helpers import run
@@ -21,7 +21,7 @@ from tests.test_polymarket_read import LIVE, OID, OTHER, SCOPE, login
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 

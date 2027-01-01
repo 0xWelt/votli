@@ -7,8 +7,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from votli import models as m
-    from votli.cex.common import Row
     from votli.cex.spot.models import Instrument as SpotInstrument
+    from votli.core.values import Row
 
 
 def discover[T: m.Instrument | SpotInstrument](

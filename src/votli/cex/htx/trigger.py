@@ -2,20 +2,20 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.common import positive
 from votli.cex.htx import read
 from votli.cex.htx.client import Client
 from votli.cex.htx.trade import HTXOrders, check_position, submit_strategy
 from votli.cex.orders import amount
-from votli.cex.rest import row
 from votli.cex.trailing import Trailing
 from votli.cex.trigger import CheckedTrigger
+from votli.core.rest import row
+from votli.core.values import positive
 
 
 if TYPE_CHECKING:
     from votli import models as m
-    from votli.cex.common import Row
     from votli.cex.orders import Ack
+    from votli.core.values import Row
 
 
 class NativeTrigger(CheckedTrigger[HTXOrders]):

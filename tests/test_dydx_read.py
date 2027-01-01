@@ -6,14 +6,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import create_exchange, transport
+from votli import create_exchange
+from votli.core import transport
 
 from tests.helpers import run
 from tests.test_dydx import ASSET, DATE, META, PREFIX, SYMBOL, connect
 
 
 if TYPE_CHECKING:
-    from votli.cex.common import Row
+    from votli.core.values import Row
 
     from tests.rest_helpers import Wire
 
