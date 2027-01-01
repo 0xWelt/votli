@@ -175,3 +175,97 @@ def test_indexed_lists(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(PREFIX + 'trade get-fills' + ASSET + SCOPE + ' --limit 1', '') == 0
     assert json.loads(capsys.readouterr().out)['possiblyTruncated']
     assert run(PREFIX + 'trade get-fills' + ASSET + SCOPE, '') == 1
+
+
+FILL_PAGE = PREFIX + 'trade get-fill-history' + ASSET + SCOPE
+BOUNDS = f' --created-before-or-at {DATE} --created-before-or-at-height 80'
+ROW = FILL | {'type': 'LIMIT', 'liquidity': 'TAKER', 'createdAtHeight': '80', 'orderId': OID}
+PAGE = {'offset': 0, 'pageSize': 100, 'totalResults': 1, 'fills': [ROW]}
+
+
+def test_indexer_fill_page(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(META, PAGE | {'offset': 1, 'pageSize': 1, 'totalResults': 3})
+    assert run(FILL_PAGE + BOUNDS + ' --page 2 --limit 1', '') == 0
+    assert api.calls[1][1].split('?')[0] == 'https://indexer.dydx.trade/v4/fills'
+    assert api.params() == {
+        'address': [ADDRESS],
+        'subaccountNumber': ['3'],
+        'market': [SYMBOL],
+        'marketType': ['PERPETUAL'],
+        'limit': ['1'],
+        'page': ['2'],
+        'createdBeforeOrAt': [DATE],
+        'createdBeforeOrAtHeight': ['80'],
+    }
+    result = json.loads(capsys.readouterr().out)
+    assert result['indexerLagPossible']
+    assert result['hasMore']
+    assert result['clobPairId'] == 0
+    assert result['data'][0]['tradeId'] == 'trade1'
+    assert result['data'][0]['createdAtHeight'] == 80
+    assert result['data'][0]['createdAt'] == DATE
+
+
+def test_empty_fill_history(api: Wire) -> None:
+    api.reply(META, PAGE | {'fills': [], 'totalResults': 0})
+
+    async def check() -> None:
+        async with create_exchange('dydx', product='usdc_perpetual') as client:
+            report = await client.trade.get_fill_history(
+                symbol=SYMBOL, address=ADDRESS, subaccount=3
+            )
+            assert report.final['count'] == 0
+            assert not report.final['hasMore']
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'address': 'other'},
+        {'subaccountId': 'other'},
+        {'subaccountNumber': 2},
+        {'market': 'ETH-USD'},
+        {'marketType': 'SPOT'},
+        {'clobPairId': '1'},
+        {'createdAtHeight': '81'},
+        {'createdAt': DATE.replace('.123Z', '.123001Z')},
+        {'liquidity': 'unknown'},
+        {'type': None},
+    ],
+)
+def test_mismatched_fill_history(api: Wire, change: Row) -> None:
+    api.reply(META, PAGE | {'fills': [ROW | change]})
+    assert run(FILL_PAGE + BOUNDS, '') == 1
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'totalResults': 2, 'fills': [ROW, ROW]},
+        {'pageSize': 20},
+        {'offset': 1},
+        {'totalResults': 2},
+        {'offset': None},
+    ],
+)
+def test_missing_or_duplicate_fills(api: Wire, change: Row) -> None:
+    api.reply(META, PAGE | change)
+    assert run(FILL_PAGE, '') == 1
+
+
+@pytest.mark.parametrize(
+    'extra',
+    [
+        ' --created-before-or-at 2026-01-01',
+        ' --created-before-or-at-height -1',
+        ' --limit 1000 --page 27',
+        ' --page 0',
+    ],
+)
+def test_bad_fill_page_args(api: Wire, extra: str) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run(FILL_PAGE + extra, '')
+    assert exc.value.code == 2
+    assert not api.calls

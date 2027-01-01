@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.dydx import indexer, market, node, read, sign, trade
+from votli.exchanges.dydx import history, indexer, market, node, read, sign, trade
 from votli.products.native import Native, Send
 
 
@@ -71,6 +71,7 @@ class Trade(Module):
     get_order = Operation(read.GetOrder)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
+    get_fill_history = Operation(history.GetFillHistory)
     get_transaction = Operation(node.GetTransaction)
     place_order = Operation(trade.PlaceOrder)
     cancel_order = Operation(trade.CancelOrder)
@@ -99,6 +100,7 @@ READS = MARKET | {
     read.GetOrder,
     read.GetOpenOrders,
     read.GetFills,
+    history.GetFillHistory,
 }
 
 
@@ -128,10 +130,16 @@ class Dydx(Native):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, history.GetFillHistory):
+            return await history.fills(req)
         if isinstance(req, node.GetChainHead):
             return await node.latest()
         if isinstance(req, node.GetTransaction):
             return await node.transaction(req)
+        return await self._indexer(req)
+
+    @staticmethod
+    async def _indexer(req: m.Request) -> Row:
         if isinstance(req, (read.GetBalance, read.GetPositions)):
             return (await read.account(req)) | req.scope
         if isinstance(req, (read.GetOrder, read.GetOpenOrders, read.GetFills)):

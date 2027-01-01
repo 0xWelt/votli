@@ -38,6 +38,6 @@ For a `signed_symbol_page`, check `nativeFilters`, the trading address and the s
 
 Absence from a page cannot establish rejection. If execution or coverage is unclear, pause and report what remains unknown.
 
-For an Indexer query, match the exact network, address, subaccount, ticker and pair ID. A native client ID may require order flags to identify the record. Keep provisional and untriggered states distinct. A missing record can reflect indexing delay. Do not submit again on that basis.
+For an Indexer query, match the exact network, address, subaccount, ticker and pair ID. A native client ID may require order flags to identify the record. Keep provisional and untriggered states distinct. A missing record can reflect indexing delay. For numbered fill pages, keep the page size and creation bounds fixed. `--created-before-or-at` uses UTC and `--created-before-or-at-height` uses a block height. Check `hasMore` before reporting totals. Do not submit again on that basis.
 
 Use `market get-chain-head` for native height and block time. A synchronous broadcast response confirms only the node’s preliminary check. Use `trade get-transaction` with the exact hash to check inclusion and execution when the chain records the transaction. Verify the native order and fills separately. A short-term order may leave no individual transaction to retrieve.
