@@ -18,3 +18,5 @@ When `priceBasis` is YES, both the bid and the ask use a YES price. Do not inser
 If the venue uses a binary side index, pass the exact market number as `--symbol` and the selected side index as `--outcome`. Check both labels and the parent question including the fallback. Keep the order direction separate.
 
 Use `market resolve-series` for discovery and `market get-timeline` to inspect recurring windows. Pin the exact instance and outcome. Verify its start, deadline, trading flag and quote scale. Stop on rollover or expiry. Never carry an approval into the next window.
+
+When capabilities expose `publicRpc`, balance and allowance checks disclose the selected public address to that network endpoint. Confirm the scope covers that disclosure. Match every spender and operator to the current market. Missing or unavailable approvals must never trigger an automatic grant.

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.exchange import Module, Operation, Registry
 from votli.prediction import base
-from votli.prediction.limitless import client, market, read
+from votli.prediction.limitless import approval, client, market, read
 from votli.transport import Network
 
 
@@ -24,6 +24,9 @@ class Features(m.Features):
     network: str = 'base'
     book_sides: tuple[str, ...] = ('yes',)
     book_quantity_unit: str = 'raw'
+    public_rpc: str = approval.HOST
+    chain_id: int = approval.CHAIN
+    wallet_approval: bool = False
     authentication: str = 'scoped_hmac'
     order_client_lookup: bool = True
     group_positions: bool = False
@@ -54,6 +57,8 @@ class Account(Module):
     _registry = OPERATIONS
     get_positions = Operation(read.GetPositions)
     get_permissions = Operation(read.GetPermissions)
+    get_balance = Operation(approval.GetBalance)
+    check_approval = Operation(approval.CheckApproval)
 
 
 class Trade(Module):
@@ -67,7 +72,9 @@ class Limitless(base.Prediction):
     name = 'limitless'
     operations = OPERATIONS
     capabilities = Features(
-        operations=frozenset(v for group in OPERATIONS.values() for v in group.values())
+        operations=frozenset(v for group in OPERATIONS.values() for v in group.values()),
+        public_reads=frozenset(OPERATIONS['market'].values())
+        | {approval.GetBalance, approval.CheckApproval},
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -78,9 +85,11 @@ class Limitless(base.Prediction):
 
     @classmethod
     def network(cls) -> Network:
-        return Network(frozenset({client.HOST}), account=cls.name)
+        return Network(frozenset({client.HOST, approval.HOST}), account=cls.name)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, (approval.GetBalance, approval.CheckApproval)):
+            return await approval.inspect(req)
         if isinstance(
             req,
             (
