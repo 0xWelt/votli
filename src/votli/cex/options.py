@@ -147,7 +147,7 @@ def capabilities(
     *,
     unit: m.QuantityUnit,
     extra: tuple[type[m.Request], ...] = (),
-    position_history: Literal['updates', 'closed_pnl', 'position_close'] | None = None,
+    position_history: Literal['updates', 'position_history', 'position_close'] | None = None,
     client_lookup: bool = True,
     explicit_unit: bool = False,
     native_margin: bool = True,

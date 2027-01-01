@@ -8,7 +8,7 @@ from urllib.parse import unquote
 from votli import models as m
 from votli.cex import order_history
 from votli.cex.bybit.client import Client, category, records
-from votli.cex.common import history_records, number
+from votli.cex.common import history_records, number, positive
 from votli.cex.positions import bounds
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import fields, identifier, one, recent_limit, row, rows, text
@@ -185,7 +185,9 @@ async def orders(api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, se
             or (status == 'PartiallyFilled' and not 0 < executed < size)
         ):
             raise ValueError('Inconsistent Bybit order history')
-        data[key] = fields(item, ORDER) | {
+        data[key] = fields(
+            item, ORDER + (' orderIv' if category(req.symbol) == 'option' else '')
+        ) | {
             'algoId' if algo else 'ordId': key,
             'state': status,
             'cTime': item['createdTime'],
@@ -202,10 +204,86 @@ async def orders(api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, se
     ) | {'windowField': 'createdTime'}
 
 
+async def closed_options(api: Client, req: m.GetPositionHistory) -> Row:
+    start, end = bounds(req, time.time_ns() // 1_000_000)
+    if end - start >= 7 * 86_400_000:
+        raise ValueError('Bybit option position windows cannot exceed seven days')
+    params: Row = {
+        'category': 'option',
+        'symbol': req.symbol,
+        'startTime': start,
+        'endTime': end,
+        'limit': 100,
+    }
+    data: list[Row] = []
+    seen: set[str] = set()
+    identities: set[tuple[object, ...]] = set()
+    path = 'position/get-closed-positions'
+    for _ in range(100):
+        page = await api.get(path, **params)
+        items = scoped(page, req.symbol)
+        if len(items) > 100 or page.get('category') != 'option':
+            raise ValueError('Invalid closed options page')
+        for item in items:
+            opened = epoch_ms(item.get('openTime'))
+            closed = epoch_ms(item.get('closeTime'))
+            qty = positive(item.get('qty'))
+            side = text(item.get('side'))
+            if (
+                not start <= closed <= end
+                or opened > closed
+                or side not in ('Buy', 'Sell')
+                or item.get('settleCoin', 'USDT') != 'USDT'
+            ):
+                raise ValueError('Unexpected Bybit option position')
+            for key in ('totalOpenFee', 'totalCloseFee', 'deliveryFee', 'totalPnl'):
+                number(text(item.get(key)).removeprefix('-'))
+            identity = (opened, closed, side, qty)
+            if identity in identities:
+                raise ValueError('Indistinguishable Bybit option closes')
+            identities.add(identity)
+            data.append(
+                fields(
+                    item,
+                    'symbol side totalOpenFee totalCloseFee deliveryFee qty openTime closeTime avgExitPrice deliveryPrice avgEntryPrice totalPnl',
+                )
+            )
+        cursor = next_cursor(page, seen)
+        if not cursor:
+            return {
+                'kind': req.kind,
+                'source': '/v5/' + path,
+                'startMs': start,
+                'endMs': end + 1,
+                'count': len(data),
+                'data': data,
+                'warning': 'Bybit retains closed options positions for up to six months.',
+            }
+        if not items:
+            raise ValueError('Empty option close page with cursor')
+        params['cursor'] = cursor
+        await sleep(0.1)
+    raise ValueError('Unverified Bybit option close pagination')
+
+
+def check_option_page(page: Row, items: list[Row], start: int, end: int, *, bill: bool) -> None:
+    raw = records(page, 'option')
+    if not bill and page.get('category') != 'option':
+        raise ValueError('Unverified Bybit option history category')
+    if len(raw) > (50 if bill else 100) or (not raw and page.get('nextPageCursor')):
+        raise ValueError('Invalid Bybit option history page')
+    for entry in items:
+        identifier(text(entry.get('id' if bill else 'execId')))
+        if not start <= epoch_ms(entry.get('transactionTime' if bill else 'execTime')) <= end:
+            raise ValueError('Bybit option record outside selected window')
+
+
 async def history(api: Client, req: m.Archive, settle: str) -> Row:
     if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
         return await orders(api, req, settle)
     product = category(req.symbol)
+    if product == 'option' and isinstance(req, m.GetPositionHistory):
+        return await closed_options(api, req)
     query: Row = {'category': product, 'symbol': req.symbol, 'limit': 100}
     if isinstance(req, m.GetBills):
         path, keys = 'account/transaction-log', BILL
@@ -235,6 +313,8 @@ async def history(api: Client, req: m.Archive, settle: str) -> Row:
                 for i in items
             ):
                 raise ValueError('Bybit history product mismatch')
+        if product == 'option':
+            check_option_page(page, items, start, end, bill=isinstance(req, m.GetBills))
         data.extend(fields(i, keys) for i in items)
         cursor = next_cursor(page, seen)
         if not cursor:

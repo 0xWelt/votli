@@ -146,7 +146,8 @@ class BybitOptions(options.Options):
         market_order=True,
         depth=25,
         recent=100,
-        extra=(m.GetPermissions, m.GetFeeRates),
+        extra=(m.GetPermissions, m.GetFeeRates, m.GetOrderHistory, m.GetFillHistory, m.GetBills),
+        position_history='position_history',
     )
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)
@@ -179,7 +180,10 @@ class BybitOptions(options.Options):
             }
         else:
             result = await read.query(Client(), args)
-        emit(venue='bybit', action=args.operation, instId=getattr(args, 'symbol', None), **result)
+        emit(
+            venue='bybit',
+            **({'action': args.operation, 'instId': getattr(args, 'symbol', None)} | result),
+        )
         return 0
 
     @staticmethod
