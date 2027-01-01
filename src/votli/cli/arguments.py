@@ -84,6 +84,7 @@ HELP = {
     'callback_distance': '回撤价差，使用原生价格单位',
     'activation_price': '启动跟踪的价格',
     'full_position': '明确按整个仓位跟踪，数量随仓位变化',
+    'protect_full_position': '确认随单保护覆盖整仓，包括已有持仓。仅支持市价单，默认按标记价触发市价平仓',
     'trigger_price': '条件单触发价，须与委托价格分开指定',
     'trigger_direction': 'up 上穿，down 下穿',
     'algo_type': '选择止盈、止损或原生双保护类型。与 --trigger、--trailing 互斥',
@@ -140,6 +141,7 @@ def normalize(args: list[str]) -> list[str]:
                 '--trigger',
                 '--trailing',
                 '--full-position',
+                '--protect-full-position',
                 '--post-only',
                 '--submit',
                 '--check',
@@ -234,6 +236,7 @@ def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
         (m.PlaceBatchOrders, 'self_trade_prevention'): bool(caps.batch_stp_modes),
         (m.GetOrder, 'client_id'): caps.order_client_lookup,
         (m.PlaceOrder, 'reduce_only'): caps.reduce_only,
+        (m.PlaceOrder, 'protect_full_position'): caps.attached_full_position,
     }
     if (model, name) in flags:
         return flags[model, name]

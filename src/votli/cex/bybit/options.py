@@ -107,8 +107,28 @@ class OptionOrders(options.OptionOrders):
         data.pop('positionIdx')
         return data
 
+    async def mark(self, req: m.PlaceOrder) -> str:
+        mark = positive((await market.product('tickers', self.symbol)).get('markPrice'))
+        self.items[0].check_prices(req.position_side, mark, mark, tp_type='mark', sl_type='mark')
+        return format(mark, 'f')
+
+    async def check(self) -> Row:
+        result = await super().check()
+        req = self.req
+        if isinstance(req, m.PlaceOrder) and req.protect_full_position:
+            leg = self.items[0]
+            for trigger in (leg.tp, leg.sl):
+                if trigger:
+                    options.check_price(self.spec, positive(trigger))
+            result['markPrice'] = await self.mark(req)
+        return result
+
     def preview(self, terms: Row) -> Row:
         result = super().preview(terms)
+        if isinstance(self.req, m.PlaceOrder) and self.req.protect_full_position:
+            result.update(
+                warning='Market exits apply to the entire option position, including earlier fills. Verify each trigger after execution.'
+            )
         if isinstance(self.req, m.PlaceBatchOrders):
             result['nativeOrders'] = [self.entry(self.req, leg) for leg in self.items]
         return result
@@ -182,6 +202,12 @@ class OptionOrders(options.OptionOrders):
         if pos.get('positionIdx', 0) != 0 or (size and pos.get('side') not in ('Buy', 'Sell')):
             raise ValueError('Invalid Bybit option position')
         options.exposure(req, -size if pos.get('side') == 'Sell' else size)
+        if isinstance(req, m.PlaceOrder) and req.protect_full_position:
+            if size and any(
+                pos.get(k) != '' and number(pos.get(k)) for k in ('takeProfit', 'stopLoss')
+            ):
+                raise ValueError('Existing option protection could be replaced')
+            await self.mark(req)
         self.call = self.request('create', [self.entry(req, i) for i in self.items])
 
     async def send(self) -> list[Ack]:
@@ -200,6 +226,10 @@ class BybitOptions(options.Options):
     capabilities = options.capabilities(
         unit=m.QuantityUnit.BASE,
         market_order=True,
+        attached_protection=True,
+        attached_market_only=True,
+        attached_full_position=True,
+        attached_default_trigger='mark',
         depth=25,
         recent=100,
         extra=(

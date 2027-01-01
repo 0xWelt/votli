@@ -151,6 +151,10 @@ def net(value: object) -> Decimal:
 
 class NativeLimits(TypedDict, total=False):
     position_history_kind: Literal['updates', 'position_history', 'position_close']
+    attached_protection: bool
+    attached_market_only: bool
+    attached_full_position: bool
+    attached_default_trigger: Literal['last', 'mark']
     partial_amend: bool
     amend_batch_limit: int
     batch_limit: int
@@ -246,6 +250,14 @@ class Options(Derivative):
                 if event.get('settle', code.premium) != code.premium:
                     raise ValueError('Unexpected option settlement currency')
                 event['settle'] = code.premium
+            if isinstance(request, m.PlaceOrder) and request.protect_full_position:
+                event.update(
+                    protectionScope='position',
+                    protectionVerified=False,
+                    attachedToOrder=True,
+                    triggerBasis=self.capabilities.attached_default_trigger,
+                    protectionOrderType='market',
+                )
             if isinstance(request, m.PlaceOrder) and request.action == 'close':
                 event['nativeReduceOnly'] = self.capabilities.reduce_only
             if isinstance(request, m.GetIndexPrice):

@@ -47,7 +47,12 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     }
     if leg.price:
         data.update(price=leg.price, timeInForce='PostOnly' if req.post_only else req.tif.upper())
-    if leg.tp or leg.sl:
+    if isinstance(req, m.PlaceOrder) and req.protect_full_position:
+        if leg.tp:
+            data['takeProfit'] = leg.tp
+        if leg.sl:
+            data['stopLoss'] = leg.sl
+    elif leg.tp or leg.sl:
         data['tpslMode'] = 'Partial'
         if leg.tp:
             data.update(takeProfit=leg.tp, tpTriggerBy='LastPrice', tpOrderType='Market')

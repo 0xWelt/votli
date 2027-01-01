@@ -80,3 +80,5 @@ For [closed option positions](https://bybit-exchange.github.io/docs/v5/position/
 [Option edits](https://bybit-exchange.github.io/docs/v5/order/amend-order) use price-based orders. Check placeType and cumulative fills. Changing a premium must not silently replace an IV instruction or alter attached stops.
 
 [Cancel all](https://bybit-exchange.github.io/docs/v5/order/cancel-all) can span all options if filters are omitted. Keep both the exact symbol and the ordinary order filter, then verify the same scope.
+
+[Option TP/SL](https://www.bybit.com/en/help-center/article/How-to-Get-Started-with-Options-Trading-on-Bybit) applies to the entire position. Use market entries only and confirm the default mark-price basis. The [order endpoint](https://bybit-exchange.github.io/docs/v5/order/create-order) does not accept futures trigger overrides for options.
