@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli.cex.binance import history as archive
+from votli.exchanges.binance import history as archive
 
 from tests.binance_fixtures import ALGO, BILL, FILL, MARGIN, ORDER, POSITION, STAMP, SYMBOL
 from tests.helpers import FAKES, run

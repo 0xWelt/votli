@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli.cex.okx import client as okx
+from votli.exchanges.okx import client as okx
 
 from tests.helpers import CLIENT_ID, FAKES, ID, LONG, PRODUCT, reply, run
 

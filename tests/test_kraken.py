@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from votli.auth import profiles
-from votli.cex.kraken.spot import KrakenSpot
+from votli.exchanges.kraken.spot import KrakenSpot
 from votli.products.spot import records
 
 from tests.helpers import run

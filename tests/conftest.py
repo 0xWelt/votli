@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from votli.cex.okx import adapter as okx_venue
 from votli.core import transport
+from votli.exchanges.okx import adapter as okx_venue
 
 from tests.binance_fixtures import Exchange
 from tests.helpers import CLIENT_ID, FAKES, reply
@@ -52,8 +52,8 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> Mock:
             conn.close()
 
     monkeypatch.setattr(transport, 'send', intercept)
-    monkeypatch.setattr('votli.cex.okx.history.sleep', AsyncMock())
-    monkeypatch.setattr('votli.cex.binance.history.sleep', AsyncMock())
+    monkeypatch.setattr('votli.exchanges.okx.history.sleep', AsyncMock())
+    monkeypatch.setattr('votli.exchanges.binance.history.sleep', AsyncMock())
     monkeypatch.setattr(okx_venue, 'uuid4', lambda: Mock(hex=CLIENT_ID))
     monkeypatch.setattr('builtins.input', harness.confirm)
     monkeypatch.setattr(getpass, 'getpass', harness.credentials)

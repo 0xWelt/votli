@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from votli.cex.mexc import read
-from votli.cex.mexc.batch import NativeBatch
+from votli.exchanges.mexc import read
+from votli.exchanges.mexc.batch import NativeBatch
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

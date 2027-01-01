@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from votli import OKX
-from votli.cex.okx import order_history as history
+from votli.exchanges.okx import order_history as history
 from votli.products import order_history
 
 from tests.helpers import ID, run

@@ -3,9 +3,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli.cex.bitget import trade as bg
-from votli.cex.bybit import trade as by
-from votli.cex.gate import trade as gt
+from votli.exchanges.bitget import trade as bg
+from votli.exchanges.bybit import trade as by
+from votli.exchanges.gate import trade as gt
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.orders import legs
 

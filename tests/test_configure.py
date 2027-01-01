@@ -15,8 +15,8 @@ import pytest
 
 from votli import ALL_VENUES, PRODUCTS
 from votli.auth import profiles
-from votli.cex.okx import client as okx
 from votli.cli import LOGIN_VENUES
+from votli.exchanges.okx import client as okx
 
 from tests.helpers import CLIENT_ID, FAKES, LONG, PRODUCT, reply, run, success
 

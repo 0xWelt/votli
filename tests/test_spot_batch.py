@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from votli import create_exchange
-from votli.cex.okx.spot import OKXSpot
+from votli.exchanges.okx.spot import OKXSpot
 
 from tests import spot_fixtures as fx
 from tests import test_htx as ht

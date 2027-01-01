@@ -7,7 +7,7 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 
-from votli.cex.htx.trade import HTXOrders
+from votli.exchanges.htx.trade import HTXOrders
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

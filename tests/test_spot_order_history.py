@@ -35,8 +35,8 @@ START = END - 7 * DAY
 def freeze(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(records, 'time', SimpleNamespace(time_ns=lambda: END * 1_000_000))
     monkeypatch.setattr(records, 'sleep', AsyncMock())
-    monkeypatch.setattr('votli.cex.okx.spot.sleep', AsyncMock())
-    monkeypatch.setattr('votli.cex.bybit.spot.sleep', AsyncMock())
+    monkeypatch.setattr('votli.exchanges.okx.spot.sleep', AsyncMock())
+    monkeypatch.setattr('votli.exchanges.bybit.spot.sleep', AsyncMock())
 
 
 def command(venue: str) -> str:

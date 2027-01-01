@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from votli import KuCoin
-from votli.cex.kucoin import read
+from votli.exchanges.kucoin import read
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

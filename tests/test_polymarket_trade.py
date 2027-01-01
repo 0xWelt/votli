@@ -11,7 +11,7 @@ from eth_account import Account
 from eth_account.messages import encode_typed_data
 
 from votli.core import transport
-from votli.prediction.polymarket import order
+from votli.exchanges.polymarket import order
 
 from tests.helpers import run
 from tests.test_polymarket import ASSET, BOOK, KEY, LEGACY, OUTCOME, PREFIX, RECORD, connect

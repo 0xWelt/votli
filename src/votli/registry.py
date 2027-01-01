@@ -2,41 +2,47 @@
 
 from typing import TYPE_CHECKING, Literal, overload
 
-from votli.cex.binance.adapter import Binance, BinanceFutures, BinanceUSDC
-from votli.cex.binance.coin import BinanceCoinFutures, BinanceInverse
-from votli.cex.binance.options import BinanceOptions
-from votli.cex.binance.spot import BinanceSpot
-from votli.cex.bitget.adapter import Bitget, BitgetUSDC
-from votli.cex.bitget.spot import BitgetSpot
-from votli.cex.bybit.adapter import Bybit, BybitCoinFutures, BybitFutures, BybitInverse, BybitUSDC
-from votli.cex.bybit.options import BybitOptions
-from votli.cex.bybit.spot import BybitSpot
-from votli.cex.coinbase.spot import CoinbaseSpot
-from votli.cex.gate.adapter import Gate, GateFutures, GateInverse
-from votli.cex.gate.options import GateOptions
-from votli.cex.gate.spot import GateSpot
-from votli.cex.htx.adapter import HTX, HTXFutures
-from votli.cex.htx.coin import HTXCoinFutures, HTXInverse
-from votli.cex.htx.spot import HTXSpot
-from votli.cex.kraken.spot import KrakenSpot
-from votli.cex.kucoin.adapter import KuCoin, KuCoinFutures, KuCoinInverse, KuCoinUSDC
-from votli.cex.kucoin.spot import KuCoinSpot
-from votli.cex.mexc.adapter import MEXC, MEXCUSDC, MEXCInverse
-from votli.cex.mexc.spot import MEXCSpot
-from votli.cex.okx.adapter import OKX, OKXFutures, OKXInverse
-from votli.cex.okx.options import OKXOptions
-from votli.cex.okx.spot import OKXSpot
 from votli.core.registry import ExchangeRegistry
-from votli.dex.aster.adapter import Aster, AsterSpot
-from votli.dex.dydx.adapter import Dydx
-from votli.dex.hyperliquid.adapter import Hyperliquid, HyperliquidSpot
-from votli.dex.hyperliquid.prediction import HyperliquidOutcomes
-from votli.dex.uniswap.adapter import Uniswap
-from votli.prediction.forecastex.adapter import ForecastEx
-from votli.prediction.kalshi.adapter import Kalshi
-from votli.prediction.limitless.adapter import Limitless
-from votli.prediction.opinion.adapter import Opinion
-from votli.prediction.polymarket.adapter import Polymarket
+from votli.exchanges.aster.adapter import Aster, AsterSpot
+from votli.exchanges.binance.adapter import Binance, BinanceFutures, BinanceUSDC
+from votli.exchanges.binance.coin import BinanceCoinFutures, BinanceInverse
+from votli.exchanges.binance.options import BinanceOptions
+from votli.exchanges.binance.spot import BinanceSpot
+from votli.exchanges.bitget.adapter import Bitget, BitgetUSDC
+from votli.exchanges.bitget.spot import BitgetSpot
+from votli.exchanges.bybit.adapter import (
+    Bybit,
+    BybitCoinFutures,
+    BybitFutures,
+    BybitInverse,
+    BybitUSDC,
+)
+from votli.exchanges.bybit.options import BybitOptions
+from votli.exchanges.bybit.spot import BybitSpot
+from votli.exchanges.coinbase.spot import CoinbaseSpot
+from votli.exchanges.dydx.adapter import Dydx
+from votli.exchanges.forecastex.adapter import ForecastEx
+from votli.exchanges.gate.adapter import Gate, GateFutures, GateInverse
+from votli.exchanges.gate.options import GateOptions
+from votli.exchanges.gate.spot import GateSpot
+from votli.exchanges.htx.adapter import HTX, HTXFutures
+from votli.exchanges.htx.coin import HTXCoinFutures, HTXInverse
+from votli.exchanges.htx.spot import HTXSpot
+from votli.exchanges.hyperliquid.adapter import Hyperliquid, HyperliquidSpot
+from votli.exchanges.hyperliquid.prediction import HyperliquidOutcomes
+from votli.exchanges.kalshi.adapter import Kalshi
+from votli.exchanges.kraken.spot import KrakenSpot
+from votli.exchanges.kucoin.adapter import KuCoin, KuCoinFutures, KuCoinInverse, KuCoinUSDC
+from votli.exchanges.kucoin.spot import KuCoinSpot
+from votli.exchanges.limitless.adapter import Limitless
+from votli.exchanges.mexc.adapter import MEXC, MEXCUSDC, MEXCInverse
+from votli.exchanges.mexc.spot import MEXCSpot
+from votli.exchanges.okx.adapter import OKX, OKXFutures, OKXInverse
+from votli.exchanges.okx.options import OKXOptions
+from votli.exchanges.okx.spot import OKXSpot
+from votli.exchanges.opinion.adapter import Opinion
+from votli.exchanges.polymarket.adapter import Polymarket
+from votli.exchanges.uniswap.adapter import Uniswap
 
 
 if TYPE_CHECKING:

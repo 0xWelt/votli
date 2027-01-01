@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from votli.cex.htx import coin_algo, coin_history
+from votli.exchanges.htx import coin_algo, coin_history
 
 from tests import test_delivery as d
 from tests import test_htx_coin_algo as a
@@ -215,7 +215,7 @@ def test_empty_selected_expiry(api: Wire, capsys: pytest.CaptureFixture[str]) ->
 
 @pytest.mark.parametrize('duplicate', [True, False])
 def test_later_expiry_page(api: Wire, monkeypatch: pytest.MonkeyPatch, *, duplicate: bool) -> None:
-    monkeypatch.setattr('votli.cex.htx.coin.sleep', AsyncMock())
+    monkeypatch.setattr('votli.exchanges.htx.coin.sleep', AsyncMock())
     others = [SIBLING | {'order_id': i + 100} for i in range(50)]
     api.reply(
         PRICES[0],

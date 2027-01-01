@@ -13,8 +13,8 @@ from v4_proto.cosmos.tx.v1beta1.tx_pb2 import AuthInfo, SignDoc, TxBody, TxRaw
 from v4_proto.dydxprotocol.clob.tx_pb2 import MsgCancelOrder, MsgPlaceOrder
 
 from votli.core import transport
-from votli.dex.dydx import node
-from votli.dex.dydx.sign import encode
+from votli.exchanges.dydx import node
+from votli.exchanges.dydx.sign import encode
 
 from tests.helpers import run
 from tests.test_dydx import META, PREFIX

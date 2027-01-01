@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from votli.cex.kucoin.trade import KuCoinOrders, NativeBatchStops
+from votli.exchanges.kucoin.trade import KuCoinOrders, NativeBatchStops
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from votli import PRODUCTS
-from votli.cex.binance import coin
+from votli.exchanges.binance import coin
 
 from tests import test_bybit as by
 from tests import test_gate as ga

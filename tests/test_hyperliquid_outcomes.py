@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli import create_exchange
-from votli.dex.hyperliquid import outcomes
+from votli.exchanges.hyperliquid import outcomes
 
 from tests.helpers import run
 from tests.rest_helpers import Wire

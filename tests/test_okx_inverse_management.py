@@ -61,7 +61,7 @@ MODE = {'posMode': 'long_short_mode', 'acctLv': '2'}
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     wire = Wire(monkeypatch, 'okx', inv.HOSTS['okx'])
     wire.login()
-    monkeypatch.setattr('votli.cex.okx.order_history.sleep', AsyncMock())
+    monkeypatch.setattr('votli.exchanges.okx.order_history.sleep', AsyncMock())
     return wire
 
 

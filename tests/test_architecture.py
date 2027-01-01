@@ -48,3 +48,19 @@ def test_product_dependencies_are_local(product: str) -> None:
             continue
         for module in dependencies(path, runtime=True):
             assert module.split('.')[:3] != ['votli', 'products', product], (path, module)
+
+
+def test_exchange_implementations_are_isolated() -> None:
+    root = SOURCE / 'exchanges'
+    sources = list(root.rglob('*.py'))
+    assert sources
+    for path in sources:
+        venue = path.relative_to(root).parts[0]
+        for module in dependencies(path):
+            match module.split('.'):
+                case ['votli', 'core' | 'products' | 'auth', *_]:
+                    continue
+                case ['votli', 'exchanges', name, *_] if name == venue:
+                    continue
+                case _:
+                    pytest.fail(f'{path} imports {module}')

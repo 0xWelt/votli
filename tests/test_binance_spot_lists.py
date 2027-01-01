@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli.cex.binance import spot_lists
+from votli.exchanges.binance import spot_lists
 
 from tests import spot_fixtures as fx
 from tests.helpers import SPOT_ADAPTERS, run
