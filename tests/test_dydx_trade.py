@@ -1,5 +1,6 @@
 """A single synthetic key signs locally built messages. The network is intercepted."""
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -12,8 +13,9 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 from v4_proto.cosmos.tx.v1beta1.tx_pb2 import AuthInfo, SignDoc, TxBody, TxRaw
 from v4_proto.dydxprotocol.clob.tx_pb2 import MsgCancelOrder, MsgPlaceOrder
 
+from votli import create_exchange
 from votli.core import transport
-from votli.exchanges.dydx import node
+from votli.exchanges.dydx import node, read
 from votli.exchanges.dydx.sign import encode
 
 from tests.fixtures.dydx import ADDRESS, HEADER, META, PREFIX
@@ -48,6 +50,9 @@ class Chain:
         self.calls: list[str] = []
         self.tx_hash = ''
         self.response = 'ok'
+        self.current: Row | None = None
+        self.position = '-0.01'
+        self.last = '91234.0'
         self.tip = TIP
         self.account: Row = {
             '@type': '/cosmos.auth.v1beta1.BaseAccount',
@@ -104,6 +109,44 @@ class Chain:
             }
         elif url == 'https://indexer.dydx.trade/v4/perpetualMarkets?ticker=BTC-USD':
             data = META
+        elif url == 'https://indexer.dydx.trade/v4/trades/perpetualMarket/BTC-USD?limit=1':
+            data = {
+                'trades': [
+                    {
+                        'id': '01',
+                        'price': self.last,
+                        'side': 'SELL',
+                        'size': '1',
+                        'createdAt': '2026-12-30T12:00:00.123Z',
+                    }
+                ]
+            }
+        elif url.startswith('https://indexer.dydx.trade/v4/orders/'):
+            if self.current is None:
+                return transport.Response(404, b'{}')
+            assert url.endswith(str(self.current['id']))
+            data = self.current
+        elif (
+            url == 'https://indexer.dydx.trade/v4/addresses/' + self.address + '/subaccountNumber/3'
+        ):
+            data = {
+                'subaccount': {
+                    'address': self.address,
+                    'subaccountNumber': 3,
+                    'openPerpetualPositions': {
+                        'BTC-USD': {
+                            'market': 'BTC-USD',
+                            'subaccountNumber': 3,
+                            'status': 'OPEN',
+                            'side': 'SHORT',
+                            'size': self.position,
+                        }
+                    },
+                }
+            }
+        elif url.startswith('https://indexer.dydx.trade/v4/orders?'):
+            assert 'ticker=BTC-USD' in url
+            data = []
         elif url == node.ORIGIN + '/cosmos/base/tendermint/v1beta1/blocks/latest':
             data = self.tip
         else:
@@ -121,7 +164,8 @@ def chain(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> Chain:
     'cmd',
     [
         BUY + SHORT,
-        BUY + LONG + ' --time-in-force post-only --reduce-only',
+        BUY + LONG + ' --time-in-force post-only',
+        BUY + SHORT + ' --time-in-force ioc --reduce-only',
         CANCEL + SHORT,
         CANCEL + LONG,
     ],
@@ -223,6 +267,7 @@ def test_invalid_signature(chain: Chain, wire: Mock) -> None:
 
 def test_unsupported_and_unbound_flags(chain: Chain) -> None:
     assert run(BUY + LONG + ' --time-in-force ioc') == 3
+    assert run(BUY + LONG + ' --time-in-force post-only --reduce-only') == 3
     assert run(BUY + SHORT + ' --order-type market') == 3
     assert run(BUY + LONG.replace('flags 64', 'flags 32')) == 3
     with pytest.raises(SystemExit) as err:
@@ -240,3 +285,157 @@ def test_unregistered_public_key(chain: Chain) -> None:
     assert run(command) == 1
     assert not chain.tx_hash
     assert run(command + ' --public-key ' + key.hex()) == 0
+
+
+COND = LONG.replace('flags 64', 'flags 32')
+TRIGGER = (
+    PREFIX
+    + 'trade place-trigger-order'
+    + TERMS
+    + COND
+    + ' --side buy --quantity 0.005 --unit base --trigger-type native --trigger-direction up --trigger-price 93000'
+)
+STOP = TRIGGER + ' --order-type limit --price 93100'
+
+
+def current(chain: Chain, status: str) -> Row:
+    owner = read.Subaccount(address=chain.address, subaccount=3)
+    return {
+        'id': owner.order_uuid(7, 0, 32),
+        'subaccountId': owner.uid,
+        'subaccountNumber': 3,
+        'ticker': 'BTC-USD',
+        'side': 'BUY',
+        'clientId': '7',
+        'clobPairId': '0',
+        'orderFlags': '32',
+        'size': '0.005',
+        'totalFilled': '0' if status == 'UNTRIGGERED' else '0.002',
+        'status': status,
+        'type': 'STOP_LIMIT',
+        'triggerPrice': '93000',
+    }
+
+
+@pytest.mark.parametrize('up', [True, False])
+@pytest.mark.parametrize('buy', [True, False])
+@pytest.mark.parametrize('market', [True, False])
+def test_condition(
+    chain: Chain, capsys: pytest.CaptureFixture[str], *, buy: bool, up: bool, market: bool
+) -> None:
+    cmd = TRIGGER.replace(ADDRESS, chain.address)
+    if not up:
+        cmd = cmd.replace('direction up', 'direction down').replace(
+            'trigger-price 93000', 'trigger-price 90000'
+        )
+    if not buy:
+        cmd = cmd.replace('side buy', 'side sell')
+    cmd += (
+        ' --order-type market --execution-price 93100 --time-in-force ioc'
+        if market
+        else ' --order-type limit --price 93100'
+    )
+    assert run(cmd, '') == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert not chain.calls
+    assert plan['orderId'] == current(chain, 'UNTRIGGERED')['id']
+    assert plan['conditionType'] == ('STOP_LOSS' if up == buy else 'TAKE_PROFIT')
+    assert run(cmd) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['stage'] == 'check_tx'
+    assert not result['executionVerified']
+    assert result['lookup'].endswith(plan['orderId'])
+    body = TxBody.FromString(chain.sign_doc.body_bytes)
+    msg = MsgPlaceOrder()
+    assert len(body.messages) == 1
+    assert body.messages[0].Unpack(msg)
+    o = msg.order
+    assert o.order_id.order_flags == 32
+    assert o.order_id.client_id == 7
+    assert o.condition_type == (1 if buy == up else 2)
+    assert o.good_til_block_time == 1798779600
+    assert not o.good_til_block
+    assert o.subticks == 9310000000
+    assert o.conditional_order_trigger_subticks == (9300000000 if up else 9000000000)
+    assert o.time_in_force == int(market)
+    assert o.client_metadata == int(market)
+    assert not o.reduce_only
+
+
+@pytest.mark.parametrize('status', ['OPEN', 'UNTRIGGERED'])
+def test_cancel_conditional(chain: Chain, capsys: pytest.CaptureFixture[str], status: str) -> None:
+    chain.current = current(chain, status)
+    assert run((CANCEL + COND).replace(ADDRESS, chain.address)) == 0
+    body = TxBody.FromString(chain.sign_doc.body_bytes)
+    msg = MsgCancelOrder()
+    assert body.messages[0].Unpack(msg)
+    assert msg.order_id.order_flags == 32
+    assert msg.good_til_block_time == 1798779600
+    lookup = json.loads(capsys.readouterr().out)['lookup']
+    assert run(lookup.removeprefix('vt '), '') == 0
+    result = json.loads(capsys.readouterr().out)['data'][0]
+    assert result['nativeStatus'] == status
+    assert result['triggerPrice'] == '93000'
+    assert result['orderId'] == chain.current['id']
+    assert result['totalFilled'] == chain.current['totalFilled']
+
+
+def test_invalid_conditional(chain: Chain, wire: Mock) -> None:
+    assert run(STOP.replace('flags 32', 'flags 64')) == 3
+    assert run(STOP + ' --reduce-only') == 3
+    assert run(TRIGGER + ' --order-type market --price 94000') == 1
+    assert run(TRIGGER + ' --order-type market --execution-price 94000') == 1
+    assert not chain.calls
+    assert run(STOP.replace('price 93000', 'price 93000.1'), '--check') == 1
+    chain.last = '94000'
+    assert run(STOP, '--check') == 1
+    chain.last = '91234'
+    chain.current = current(chain, 'FILLED')
+    assert run(STOP.replace(ADDRESS, chain.address)) == 1
+    assert run((CANCEL + COND).replace(ADDRESS, chain.address)) == 1
+    chain.current = None
+    assert run((CANCEL + COND).replace(ADDRESS, chain.address)) == 1
+    assert not chain.tx_hash
+    wire.credentials.assert_not_called()
+
+
+def test_reduce_conditional(chain: Chain) -> None:
+    cmd = STOP.replace(ADDRESS, chain.address) + ' --reduce-only --time-in-force ioc'
+    chain.position = '-0.001'
+    assert run(cmd) == 1
+    assert not chain.tx_hash
+    chain.position = '-0.01'
+    assert run(cmd) == 0
+    body = TxBody.FromString(chain.sign_doc.body_bytes)
+    msg = MsgPlaceOrder()
+    assert body.messages[0].Unpack(msg)
+    assert msg.order.reduce_only
+    assert msg.order.time_in_force == 1
+    assert sum('status=UNTRIGGERED' in url for url in chain.calls) == 2
+
+
+def test_python_conditional(chain: Chain) -> None:
+    async def invoke() -> None:
+        async with create_exchange('dydx', product='usdc_perpetual') as ex:
+            r = await ex.trade.place_trigger_order(
+                address=chain.address,
+                subaccount=3,
+                symbol='BTC-USD',
+                client_id=7,
+                clob_pair_id=0,
+                order_flags=32,
+                good_til_block_time=1798779600,
+                side='sell',
+                quantity='0.005',
+                unit='base',
+                price='95000',
+                trigger_type='native',
+                trigger_price='93000',
+                trigger_direction='up',
+                check=True,
+            )
+            assert r.final['conditionType'] == 'TAKE_PROFIT'
+            assert r.final['conditionalOrderTriggerSubticks'] == 9300000000
+
+    asyncio.run(invoke())
+    assert len(chain.calls) == 3

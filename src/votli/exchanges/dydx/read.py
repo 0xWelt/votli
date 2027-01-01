@@ -193,6 +193,12 @@ def fill(req: Subaccount, entry: Row, *, symbol: str) -> Row:
 
 async def orders(req: GetOpenOrders | GetOrder | GetFills) -> Row:
     spec, _ = await market.instrument(req.symbol)
+    return await page(req, spec)
+
+
+async def page(req: GetOpenOrders | GetOrder | GetFills, spec: market.Instrument) -> Row:
+    if req.symbol != spec.symbol:
+        raise ValueError('Mismatched listing')
     if isinstance(req, GetOrder):
         return await single(req, spec)
     params = req.scope | {'limit': req.limit}
