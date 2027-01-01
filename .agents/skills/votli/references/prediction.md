@@ -32,3 +32,5 @@ Broker sessions can require authentication even for discovery. For an SSO bearer
 Use only the selected broker account. Check data entitlements and quote timestamps. A previous close, delayed feed, halt or incomplete snapshot cannot establish a live execution price. Brokerage cash covers the entire account and cannot establish trading permission.
 
 A broker can automatically offset opposite purchases. Separate purchase reports from netting reports for both outcomes. Never count netting as additional buys or infer a flat position from one report. Check final positions and the session history window.
+
+Check `account get-trading-rules` for the exact account, contract, price increments and allowed order types. A private check requires read permission. An unavailable public check does not authorize submission. Confirm the chosen contract side even when a buy could offset an existing position.

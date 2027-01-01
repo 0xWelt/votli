@@ -37,3 +37,5 @@ Absence from a page cannot establish rejection. If execution or coverage is uncl
 For an Indexer query, match the exact network, address, subaccount, ticker and pair ID. A native client ID may require order flags to identify the record. Keep provisional and untriggered states distinct. A missing record can reflect indexing delay. Do not submit again on that basis.
 
 Use `market get-chain-head` for native height and block time. A synchronous broadcast response confirms only the node’s preliminary check. Use `trade get-transaction` with the exact hash to check inclusion and execution when the chain records the transaction. Verify the native order and fills separately. A short-term order may leave no individual transaction to retrieve.
+
+If `replyRequired` is true, stop immediately and ask the owner to review the broker prompt. Further requests can invalidate the pending instruction. Never automatically accept or suppress warnings.

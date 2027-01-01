@@ -163,3 +163,18 @@ def test_encoder() -> None:
     assert json.loads(json_body(data), parse_float=Decimal) == data
     with pytest.raises(ValueError, match='Invalid exchange decimal'):
         json_body({'margin': Decimal('NaN')})
+
+
+def test_nested_order_price() -> None:
+    ticket = {
+        'orders': [
+            {'price': Decimal('0.620000000000000001'), 'quantity': 1, 'tag': 'café'},
+            {'price': Decimal('0.09')},
+        ]
+    }
+    assert json.loads(json_body(ticket), parse_float=Decimal) == ticket
+    assert json_body({'args': [{'v': True}, [1, 'xå']]}) == json.dumps(
+        {'args': [{'v': True}, [1, 'xå']]}, separators=(',', ':')
+    )
+    with pytest.raises(ValueError, match='Invalid exchange decimal'):
+        json_body({'orders': [{'price': Decimal('Infinity')}]})
