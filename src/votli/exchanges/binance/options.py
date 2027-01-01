@@ -425,6 +425,8 @@ class BinanceOptions(options.Options):
     name = 'binance'
     network_scope = api.OPTION_NETWORK
     capabilities = options.capabilities(
+        order_history_window_days=5,
+        order_history_retention_days=5,
         order_client_input=True,
         unit=m.QuantityUnit.CONTRACT,
         explicit_unit=True,

@@ -163,11 +163,16 @@ async def order_rows(
 
 
 async def orders(api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory, settle: str) -> Row:
-    window = order_history.recent()
+    window = order_history.selected(req)
+    now = (
+        time.time_ns() // 1_000_000
+        if isinstance(req, m.GetOrderHistory) and req.window()
+        else window[1]
+    )
     algo = isinstance(req, dm.GetAlgoOrderHistory)
     family = 'StopOrder' if algo else 'Order'
     data: dict[str, Row] = {}
-    async for item in order_rows(api, req.symbol, category(req.symbol), family, window):
+    async for item in order_rows(api, req.symbol, category(req.symbol), family, window, as_of=now):
         key = identifier(text(item.get('orderId')))
         size = number(item.get('qty'))
         executed = number(item.get('cumExecQty'))

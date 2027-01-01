@@ -44,8 +44,8 @@ def ordinary(raw: Row, symbol: str) -> Row:
     return result
 
 
-async def orders(symbol: str, auth: api.Auth) -> Row:
-    window = order_history.recent()
+async def orders(symbol: str, auth: api.Auth, window: tuple[int, int] | None) -> Row:
+    window = window or order_history.recent()
     params = {
         'instType': instrument_type(symbol),
         'begin': str(window[0]),

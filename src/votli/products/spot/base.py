@@ -82,7 +82,7 @@ class Trade(Module['Spot']):
     get_open_orders = Operation(s.GetOpenOrders)
     get_fills = Operation(m.GetFills)
     get_fill_history = Operation(s.GetFillHistory)
-    get_order_history = Operation(s.GetOrderHistory)
+    get_order_history = Operation(m.GetOrderHistory)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -167,7 +167,7 @@ def supported(
                 s.GetOpenOrders,
                 m.GetFills,
                 *([s.GetFillHistory] if features.get('fill_history') else []),
-                *([s.GetOrderHistory] if features.get('order_history') else []),
+                *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
         cash_algo_types=features.get('algo_types', ()),
@@ -299,9 +299,10 @@ class Spot(Exchange, BookReads):
     async def cancel(self, symbol: str, oid: str) -> Ack: ...
 
     def validate(self, req: m.Request) -> None:
-        if isinstance(req, (s.GetOrderHistory, s.GetFillHistory)):
-            records.validate_window(
-                req.window(),
+        if isinstance(req, (m.GetOrderHistory, s.GetFillHistory)):
+            req.check_window(
+                records.now_ms(),
+                7,
                 self.order_retention_days if req.kind == 'orders' else self.fill_retention_days,
             )
         if isinstance(req, s.GetBalance) and req.asset is not None:
@@ -365,7 +366,7 @@ class Spot(Exchange, BookReads):
         self.authorize()
         if isinstance(req, s.GetBills):
             return await self.bills(req.asset.upper())
-        if isinstance(req, s.GetOrderHistory):
+        if isinstance(req, m.GetOrderHistory):
             return await self.order_history(req.symbol, req.window())
         if isinstance(req, s.GetFillHistory):
             archive = await self.fill_history(req.symbol, req.window())

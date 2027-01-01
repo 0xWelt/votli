@@ -133,15 +133,8 @@ async def pages(
 DAY = 86_400_000
 
 
-def validate_window(window: tuple[int, int] | None, retention: int | None) -> None:
-    if window is None:
-        return
-    start, end = window
-    now = time.time_ns() // 1_000_000
-    if end > now or end - start > 7 * DAY:
-        raise ValueError('Select a past spot window of at most seven days')
-    if retention and start < now - retention * DAY:
-        raise ValueError(f'Select a window within the last {retention} days')
+def now_ms() -> int:
+    return time.time_ns() // 1_000_000
 
 
 class History:
@@ -156,7 +149,7 @@ class History:
         self.symbol = symbol
         self.source = source
         self.timestamp = timestamp
-        self.now = time.time_ns() // 1_000_000
+        self.now = now_ms()
         self.start, self.end = window or (self.now - 7 * DAY, self.now)
         self.data: dict[tuple[str, str], Row] = {}
 

@@ -153,6 +153,8 @@ def net(value: object) -> Decimal:
 
 class NativeLimits(TypedDict, total=False):
     order_client_input: bool
+    order_history_window_days: int
+    order_history_retention_days: int
     position_history_kind: Literal['updates', 'position_history', 'position_close']
     attached_protection: bool
     attached_market_only: bool

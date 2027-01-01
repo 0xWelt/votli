@@ -3,6 +3,7 @@
 import time
 from typing import TYPE_CHECKING
 
+from votli.core import models as m
 from votli.core.values import epoch_ms
 from votli.products.receipts import trade_prefix
 
@@ -14,6 +15,12 @@ if TYPE_CHECKING:
 def recent() -> tuple[int, int]:
     end = time.time_ns() // 1_000_000
     return end - 7 * 86_400_000, end
+
+
+def selected(req: m.Archive) -> tuple[int, int]:
+    if isinstance(req, m.WindowedArchive) and (window := req.window()):
+        return window
+    return recent()
 
 
 def lookups(

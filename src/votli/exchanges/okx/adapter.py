@@ -125,7 +125,7 @@ async def query(args: dm.ReadRequest) -> int:
             args.symbol,
             args.kind,
             okx.credentials('只读查询'),
-            window=args.window() if isinstance(args, dm.GetPositionHistory) else None,
+            window=args.window() if isinstance(args, m.WindowedArchive) else None,
         )
         if product_name(args.symbol).startswith('coin_'):
             report['settle'] = args.symbol.partition('-')[0]
@@ -384,6 +384,8 @@ class OKX(Derivative):
     closing = NativeClose
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        order_history_window_days=7,
+        order_history_retention_days=7,
         order_client_input=True,
         position_mode_scope='account',
         position_mode_reference=False,

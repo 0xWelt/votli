@@ -336,7 +336,7 @@ async def bills(api: Client, req: m.GetBills, settle: str) -> Row:
 async def completed_orders(
     api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory, settle: str
 ) -> Row:
-    window = order_history.recent()
+    window = order_history.selected(req)
     path = '/api/v1/orders'
     algo = isinstance(req, dm.GetAlgoOrderHistory)
     data: list[Row] = []

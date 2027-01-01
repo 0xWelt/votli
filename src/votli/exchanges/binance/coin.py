@@ -678,7 +678,7 @@ class BinanceInverse(Derivative):
         if isinstance(args, m.Archive):
             settle = args.symbol.partition('_')[0][:-3]
             result = await history.fetch(
-                api.credentials(), args.symbol, args.kind, product=cls.product, settle=settle
+                api.credentials(), args, product=cls.product, settle=settle
             )
             emit(
                 venue=cls.name,

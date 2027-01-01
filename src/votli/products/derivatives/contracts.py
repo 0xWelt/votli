@@ -7,6 +7,7 @@ from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 # Only copy limits for operations verified on the selected book.
 _TERMS: dict[type[m.Request], tuple[str, ...]] = {
+    m.GetOrderHistory: ('order_history_window_days', 'order_history_retention_days'),
     dm.GetPositionHistory: ('position_history_kind',),
     dm.GetAlgoOrder: ('algo_client_lookup', 'algo_lookup_types'),
     dm.PlaceBatchOrders: (

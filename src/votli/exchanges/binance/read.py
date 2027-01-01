@@ -148,7 +148,7 @@ async def query(args: dm.ReadRequest, auth: BinanceAuth, *, settle: str, product
     result.update(instId=symbol, sizeUnit=symbol.partition('_')[0][:-4])
     if isinstance(args, m.Archive):
         result['settle'] = settle
-        return result | await history.fetch(auth, symbol, args.kind, product=product, settle=settle)
+        return result | await history.fetch(auth, args, product=product, settle=settle)
     if isinstance(args, (m.GetOpenOrders, dm.GetOpenAlgoOrders)):
         return result | (await open_orders(args, auth))
     if isinstance(args, m.GetPositions):

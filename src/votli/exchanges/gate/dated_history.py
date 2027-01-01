@@ -72,7 +72,7 @@ def check_series(api: Client, item: Row, symbol: str) -> None:
 async def orders(api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory) -> Row:
     algo = isinstance(req, dm.GetAlgoOrderHistory)
     path = 'price_orders' if algo else 'orders'
-    start, end = order_history.recent()
+    start, end = order_history.selected(req)
     data = []
     filters = params(api, req.symbol, start, end) | {'status': 'finished'}
     for item in await paged(api, path, filters):
