@@ -275,23 +275,34 @@ class BybitOrders(Orders[m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoO
                     raise ValueError('New quantity must exceed fills')
 
     async def send(self) -> list[Ack]:
-        status, raw = await self.call.send(ORIGIN, self.api.sign)
-        if status != 200:
-            return []
-        data = row(raw)
-        code = data.get('retCode')
-        if type(code) is not int or code != 0:
-            return [rejected(code)] * len(self.items)
-        result = row(data.get('result'))
-        if self.call.path == '/v5/position/trading-stop':
-            return [Ack('accepted', code='0')] if not result else []
-        if len(self.items) == 1:
-            return [receipt(self.items[0], result, code, self.symbol)]
-        entries = rows(result.get('list'))
-        details = rows(row(data.get('retExtInfo')).get('list'))
-        if len(entries) != len(details) or len(entries) != len(self.items):
-            return []
-        return [
-            receipt(leg, item, extra.get('code'), self.symbol)
-            for leg, item, extra in zip(self.items, entries, details, strict=True)
-        ]
+        return await send_orders(self.call, self.api, self.items, self.symbol)
+
+
+async def send_orders(call: Call, api: Client, items: list[Leg], symbol: str) -> list[Ack]:
+    status, raw = await call.send(ORIGIN, api.sign)
+    if status != 200:
+        return []
+    data = row(raw)
+    code = data.get('retCode')
+    if type(code) is not int or code != 0:
+        return [] if data.get('result') else [rejected(code)] * len(items)
+    if len(items) > 1:
+        return batch_receipts(data, items, symbol, category(symbol))
+    result = row(data.get('result'))
+    if call.path == '/v5/position/trading-stop':
+        return [Ack('accepted', code='0')] if not result else []
+    return [receipt(items[0], result, code, symbol)]
+
+
+def batch_receipts(data: Row, items: list[Leg], symbol: str, product: str) -> list[Ack]:
+    result = row(data.get('result'))
+    if result.get('category', product) != product:
+        return []
+    entries = rows(result.get('list'))
+    details = rows(row(data.get('retExtInfo')).get('list'))
+    if len(entries) != len(details) or len(entries) != len(items):
+        return []
+    return [
+        receipt(leg, item, extra.get('code'), symbol, product=product)
+        for leg, item, extra in zip(items, entries, details, strict=True)
+    ]
