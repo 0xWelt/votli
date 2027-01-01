@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.exchange import Module, Operation, Registry
 from votli.prediction import base
-from votli.prediction.forecastex import account, client, market, quotes
+from votli.prediction.forecastex import account, client, market, orders, quotes
 from votli.transport import Network
 
 
@@ -28,6 +28,10 @@ class Features(m.Features):
     snapshot_scope: str = 'subscription'
     account_scope: str = 'selected'
     cash_scope: str = 'brokerage_usd'
+    history_scope: str = 'today'
+    history_limit: int = 1000
+    execution_days: int = 7
+    order_client_lookup: bool = True
     native_unit: str = 'contract'
 
 
@@ -56,6 +60,10 @@ class Account(Module):
 
 class Trade(Module):
     _registry = OPERATIONS
+    get_order = Operation(orders.GetOrder)
+    get_order_history = Operation(orders.GetOrderHistory)
+    get_open_orders = Operation(orders.GetOpenOrders)
+    get_fills = Operation(orders.GetFills)
 
 
 class ForecastEx(base.Prediction):
@@ -78,7 +86,11 @@ class ForecastEx(base.Prediction):
             frozenset({client.HOST}),
             account=cls.name,
             min_interval=0.105,
-            path_intervals=((client.PREFIX + '/portfolio/accounts', 5.01),),
+            path_intervals=(
+                (client.PREFIX + '/portfolio/accounts', 5.01),
+                (client.PREFIX + '/iserver/account/orders', 5.01),
+                (client.PREFIX + '/iserver/account/trades', 5.01),
+            ),
         )
 
     async def _read(self, req: m.Request) -> Row:
@@ -86,4 +98,6 @@ class ForecastEx(base.Prediction):
             return await quotes.ticker(req)
         if isinstance(req, (account.GetPermissions, account.GetPositions, account.GetBalance)):
             return await account.read(req)
+        if isinstance(req, orders.Target):
+            return await orders.read(req)
         return await market.read(req)
