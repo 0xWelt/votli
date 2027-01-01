@@ -1,5 +1,7 @@
 """Binance Options eapi. Contract filters, premium and position direction are native."""
 
+from pydantic.alias_generators import to_camel
+
 from votli import models as m
 from votli.cex import options
 from votli.cex.binance import client as api
@@ -10,7 +12,7 @@ from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.fees import rates, schedule
 from votli.cex.interest import observation
-from votli.cex.orders import Ack
+from votli.cex.orders import Ack, Leg
 from votli.cex.prints import report, trade
 from votli.cex.rest import credential, decimal_string, fields, one, recent_limit, text
 from votli.cex.runtime import UnsupportedError, emit
@@ -248,13 +250,16 @@ class OptionOrders(options.OptionOrders):
     params: Row
 
     def payload(self, req: m.PlaceOrder) -> Row:
+        return self.entry(req, self.items[0])
+
+    def entry(self, req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         data: Row = {
             'symbol': self.symbol,
             'side': req.side.upper(),
             'type': 'LIMIT',
-            'price': req.price,
-            'quantity': req.quantity,
-            'client_order_id': self.items[0].client_id,
+            'price': leg.price,
+            'quantity': leg.quantity,
+            'client_order_id': leg.client_id,
             'time_in_force': req.tif.upper(),
             'new_order_resp_type': 'RESULT',
         }
@@ -264,18 +269,40 @@ class OptionOrders(options.OptionOrders):
             data['reduce_only'] = 'true'
         return data
 
+    def batch(self, req: m.PlaceBatchOrders) -> list[Row]:
+        return [
+            {
+                to_camel(name): True if name == 'post_only' else value
+                for name, value in self.entry(req, leg).items()
+            }
+            for leg in self.items
+        ]
+
+    def preview(self, terms: Row) -> Row:
+        result = super().preview(terms)
+        if isinstance(self.req, m.PlaceBatchOrders):
+            result['nativeOrders'] = self.batch(self.req)
+        return result
+
     async def prepare(self) -> None:
         self.auth = credentials()
         req = self.req
         if isinstance(req, m.CancelOrder):
-            oid = req.order_ids[0]
-            item = await detail(self.auth, self.symbol, oid)
-            if item.get('status') not in ('NEW', 'PARTIALLY_FILLED'):
-                raise ValueError('Expected an open Binance option order')
-            self.endpoint = api.OPT_CANCEL
-            self.params = {'symbol': self.symbol, 'order_id': oid}
+            for oid in req.order_ids:
+                item = await detail(self.auth, self.symbol, oid)
+                if item.get('status') not in ('NEW', 'PARTIALLY_FILLED', 'ACCEPTED'):
+                    raise ValueError('Expected an open Binance option order')
+            if len(req.order_ids) == 1:
+                self.endpoint = api.OPT_CANCEL
+                self.params = {'symbol': self.symbol, 'order_id': req.order_ids[0]}
+            else:
+                self.endpoint = api.OPT_CANCEL_BATCH
+                self.params = {
+                    'symbol': self.symbol,
+                    'order_ids': [int(identifier(oid)) for oid in req.order_ids],
+                }
             return
-        if not isinstance(req, m.PlaceOrder):
+        if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
         current = await positions(self.auth, self.symbol)
         pos = one(current) if current else {'quantity': '0'}
@@ -283,32 +310,77 @@ class OptionOrders(options.OptionOrders):
         if qty and pos.get('side') != ('LONG' if qty > 0 else 'SHORT'):
             raise ValueError('Contradictory option position')
         options.exposure(req, qty)
-        self.endpoint = api.OPT_PLACE
-        self.params = self.payload(req)
+        if isinstance(req, m.PlaceBatchOrders):
+            self.endpoint = api.OPT_BATCH
+            self.params = {'orders': self.batch(req)}
+        else:
+            self.endpoint = api.OPT_PLACE
+            self.params = self.payload(req)
+
+    def receipt(self, leg: Leg, item: Row) -> Ack:
+        if (
+            item.get('symbol', self.symbol) != self.symbol
+            or (leg.client_id and item.get('clientOrderId', leg.client_id) != leg.client_id)
+            or (leg.order_id and str(item.get('orderId', leg.order_id)) != leg.order_id)
+        ):
+            return Ack()
+        if receipt.rejected(item, 200):
+            return Ack('rejected', code=str(item['code']))
+        if (
+            item.get('symbol') != self.symbol
+            or item.get('quoteAsset', 'USDT') != 'USDT'
+            or item.get('optionSide', self.spec.option_type.upper())
+            != self.spec.option_type.upper()
+            or 'code' in item
+        ):
+            return Ack()
+        oid = identifier(item.get('orderId'))
+        if isinstance(self.req, m.CancelOrder):
+            if oid != leg.order_id or item.get('status') != 'CANCELED':
+                return Ack()
+        elif (
+            not isinstance(self.req, (m.PlaceOrder, m.PlaceBatchOrders))
+            or item.get('status')
+            not in ('ACCEPTED', 'NEW', 'FILLED', 'PARTIALLY_FILLED', 'EXPIRED')
+            or item.get('clientOrderId') != leg.client_id
+            or item.get('side') != self.req.side.upper()
+            or item.get('type') != 'LIMIT'
+            or positive(item.get('quantity')) != positive(leg.quantity)
+            or positive(item.get('price')) != positive(leg.price)
+            or item.get('reduceOnly') is not (self.req.action == 'close')
+            or item.get('postOnly', False) is not self.req.post_only
+            or item.get('timeInForce', self.req.tif.upper()) != self.req.tif.upper()
+        ):
+            return Ack()
+        return Ack('accepted', oid)
 
     async def send(self) -> list[Ack]:
         res = await api.request(self.endpoint, self.auth, **self.params)
-        item = api.row(res.data)
-        if receipt.rejected(item, res.status):
-            return [Ack('rejected', code=str(item['code']))]
-        if res.status != 200 or item.get('symbol') != self.symbol:
-            return []
-        oid = identifier(item.get('orderId'))
-        if self.endpoint == api.OPT_CANCEL:
-            if oid != self.items[0].order_id or item.get('status') != 'CANCELED':
+        if isinstance(res.data, dict):
+            if (
+                receipt.rejected(res.data, res.status)
+                and res.data.get('symbol', self.symbol) == self.symbol
+                and 'orderId' not in res.data
+                and 'clientOrderId' not in res.data
+            ):
+                return [Ack('rejected', code=str(res.data['code']))] * len(self.items)
+            if len(self.items) != 1 or res.status != 200:
                 return []
-        elif (
-            item.get('status') not in ('NEW', 'FILLED', 'PARTIALLY_FILLED', 'EXPIRED')
-            or item.get('clientOrderId') != self.items[0].client_id
-            or item.get('side') != self.params['side']
-            or item.get('type') != 'LIMIT'
-            or positive(item.get('quantity')) != positive(self.params['quantity'])
-            or positive(item.get('price')) != positive(self.params['price'])
-            or item.get('reduceOnly') is not ('reduce_only' in self.params)
-            or item.get('postOnly', False) is not ('post_only' in self.params)
-        ):
+            return [self.receipt(self.items[0], res.data)]
+        if res.status != 200 or len(self.items) == 1:
             return []
-        return [Ack('accepted', oid)]
+        cancel = isinstance(self.req, m.CancelOrder)
+        expected = [leg.order_id if cancel else leg.client_id for leg in self.items]
+        indexed = {}
+        for item in api.rows(res.data):
+            key = identifier(item.get('orderId')) if cancel else text(item.get('clientOrderId'))
+            if key not in expected or key in indexed:
+                return []
+            indexed[key] = item
+        return [
+            self.receipt(leg, indexed[key]) if key in indexed else Ack()
+            for leg, key in zip(self.items, expected, strict=True)
+        ]
 
 
 class BinanceOptions(options.Options):
@@ -317,7 +389,16 @@ class BinanceOptions(options.Options):
         unit=m.QuantityUnit.CONTRACT,
         explicit_unit=True,
         require_base=False,
-        extra=(m.GetPermissions, m.GetFeeRates, m.GetFillHistory, m.GetOrderHistory, m.GetBills),
+        extra=(
+            m.GetPermissions,
+            m.GetFeeRates,
+            m.GetFillHistory,
+            m.GetOrderHistory,
+            m.GetBills,
+            m.PlaceBatchOrders,
+        ),
+        batch_limit=10,
+        cancel_limit=None,
         intervals=tuple(market.INTERVALS),
         candle_limit=500,
         depth=1000,
@@ -327,6 +408,7 @@ class BinanceOptions(options.Options):
     _parse_instrument = staticmethod(parse)
     _instrument = staticmethod(instrument)
     validate_client_id = staticmethod(client_id)
+    validate_order_id = staticmethod(identifier)
     _book = staticmethod(book)
     _trades = staticmethod(trades)
     _interest = staticmethod(interest)

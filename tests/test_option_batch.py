@@ -190,3 +190,84 @@ def test_bybit_option_limit_and_scope(bybit: Wire) -> None:
     assert run(cancel('bybit')) == 1
     assert not bybit.queue
     assert all(m == 'GET' for m, *_ in bybit.calls)
+
+
+@pytest.fixture
+def binance(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    return api_for('binance', monkeypatch)
+
+
+BN1 = o.TRADES['binance'] | {'clientOrderId': 'option1', 'postOnly': True, 'status': 'ACCEPTED'}
+BN2 = BN1 | {'orderId': 13, 'clientOrderId': 'option2', 'price': '5100', 'quantity': '0.020'}
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        ([BN2, BN1], 0),
+        ([BN1, {'code': -2010, 'clientOrderId': 'option2'}], 5),
+        ([BN1], 6),
+        ([BN1, BN1], 6),
+        ([BN1, BN2 | {'orderId': 12}], 6),
+        ([BN1, BN2 | {'optionSide': 'PUT'}], 6),
+        ([BN2, BN1 | {'quantity': '1'}], 6),
+        ([BN1, BN2 | {'postOnly': False}], 6),
+        ([BN1, BN2 | {'timeInForce': 'IOC'}], 6),
+        ({'code': -1102}, 4),
+        ({'code': -1007}, 6),
+        (TimeoutError(), 6),
+    ],
+)
+def test_eapi_orders(
+    binance: Wire, reply: object, code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cmd = batch('binance') + ' --post-only'
+    assert run(cmd, '') == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert not binance.calls
+    o.ready(binance)
+    binance.reply(reply)
+    assert run(cmd) == code
+    result = json.loads(capsys.readouterr().out)
+    assert sum(m == 'POST' for m, *_ in binance.calls) == 1
+    assert '/eapi/v1/batchOrders?' in binance.calls[-1][1]
+    entries = json.loads(binance.params()['orders'][0])
+    assert entries == preview['nativeOrders']
+    assert [i['clientOrderId'] for i in entries] == ['option1', 'option2']
+    assert all(
+        i['symbol'] == o.BN
+        and i['postOnly'] is True
+        and i['newOrderRespType'] == 'RESULT'
+        and i['timeInForce'] == 'GTC'
+        for i in entries
+    )
+    if code == 0:
+        assert [i['ordId'] for i in result['results']] == ['12', '13']
+
+
+@pytest.mark.parametrize('bad', [False, True])
+def test_eapi_cancel(binance: Wire, *, bad: bool) -> None:
+    o.spec(binance)
+    binance.reply(BN1, BN2)
+    binance.reply([BN2 | {'status': 'CANCELED'}, BN1 | {'status': 'NEW' if bad else 'CANCELED'}])
+    assert run(cancel('binance')) == (6 if bad else 0)
+    assert [m for m, *_ in binance.calls if m != 'GET'] == ['DELETE']
+    assert '/eapi/v1/batchOrders?' in binance.calls[-1][1]
+    assert binance.params()['orderIds'] == ['[12,13]']
+    assert binance.params()['symbol'] == [o.BN]
+
+
+def test_eapi_batch_limit(binance: Wire) -> None:
+    assert run(batch('binance') + ' --order 5100 0.02' * 9, '') == 3
+    assert not binance.calls
+    o.spec(binance)
+    binance.reply(BN1, BN2 | {'symbol': o.BN[:-1] + 'P'})
+    assert run(cancel('binance')) == 1
+    assert all(m == 'GET' for m, *_ in binance.calls)
+
+
+def test_binance_unrelated_rejection(binance: Wire) -> None:
+    o.ready(binance)
+    binance.reply({'code': -1102, 'clientOrderId': 'unrelated'})
+    assert run(o.order('binance')) == 6
+    assert sum(m == 'POST' for m, *_ in binance.calls) == 1
