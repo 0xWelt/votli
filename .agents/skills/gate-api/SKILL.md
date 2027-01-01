@@ -62,3 +62,5 @@ The [spot batch API](https://www.gate.com/announcements/article/51168) accepts s
 Use distinct [perpetual history](https://www.gate.com/docs/developers/apiv4/en/futures/) scopes. Read ordinary orders by time range, finished price orders by offset, and finished trailing orders by page number. Keep microsecond precision in raw data and interpret trade_id as a child order reference only on a triggered price order.
 
 [Delivery histories](https://www.gate.com/docs/developers/apiv4/en/delivery/) use finished orders, price orders and the delivery trade list. Canceled orders with no fills expire from history after ten minutes. Read only explicitly attributed ledger rows. The position-close list has no cursor. A saturated list cannot establish a complete history.
+
+Delivery writes use signed whole contract counts in `size`. Use one-way mode, check the live leverage against margin mode and keep price orders separate from ordinary orders. A native full exit sets `close` on a zero-size IOC. Recheck the position after acknowledgement.

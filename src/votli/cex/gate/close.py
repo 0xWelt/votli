@@ -3,10 +3,10 @@ from typing import TYPE_CHECKING
 from votli.cex.close import Close
 from votli.cex.common import net_size
 from votli.cex.gate import read
-from votli.cex.gate.client import ORIGIN, Client
+from votli.cex.gate.client import DELIVERY, ORIGIN, Client, prefix
 from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack
-from votli.cex.rest import Call, one, row
+from votli.cex.rest import Call, decimal_string, one, row
 
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ class NativeClose(Close):
         self.client_id = 't-' + str(self.client_id)[:24]
         self.payload = {
             'contract': self.symbol,
-            'size': '0',
+            'size': 0 if prefix(self.symbol) == DELIVERY else '0',
             'price': '0',
             'tif': 'ioc',
             'text': self.client_id,
@@ -32,7 +32,9 @@ class NativeClose(Close):
             self.payload.update(auto_size='close_' + self.side, reduce_only=True)
 
     async def authorize(self) -> None:
-        self.api = Client(inverse=self.symbol == 'BTC_USD')
+        self.api = Client(
+            inverse=self.symbol == 'BTC_USD', delivery=prefix(self.symbol) == DELIVERY
+        )
         account = await read.account(self.api)
         if account.get('position_mode') != (
             'single' if self.req.one_way else 'dual'
@@ -45,7 +47,7 @@ class NativeClose(Close):
         pos = one([p for p in items if p.get('mode') == mode])
         if pos.get('pos_margin_mode') != self.req.margin_mode:
             raise ValueError('Gate margin mode mismatch')
-        return net_size(pos.get('size'), self.side)
+        return net_size(decimal_string(pos.get('size')), self.side)
 
     async def send(self) -> Ack:
         status, raw = await Call(

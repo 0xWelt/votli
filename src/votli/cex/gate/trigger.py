@@ -2,7 +2,7 @@ from typing import TYPE_CHECKING
 
 from votli.cex.gate.client import ORIGIN
 from votli.cex.gate.read import order_id
-from votli.cex.gate.trade import GateOrders, reject
+from votli.cex.gate.trade import GateOrders, reject, trigger_size
 from votli.cex.orders import Ack, amount
 from votli.cex.rest import Call, row
 from votli.cex.trigger import CheckedTrigger
@@ -13,14 +13,18 @@ if TYPE_CHECKING:
 
 
 class NativeTrigger(CheckedTrigger[GateOrders]):
+    order_class = GateOrders
+
     def __init__(self, req: m.PlaceTriggerOrder):
         super().__init__(req)
-        self.orders = GateOrders(self.child)
+        self.orders = self.order_class(self.child)
         self.client_id = None
         self.payload = {
             'initial': {
                 'contract': self.symbol,
-                'amount': ('-' if req.side == 'sell' else '') + amount(req.quantity),
+                **trigger_size(
+                    self.symbol, ('-' if req.side == 'sell' else '') + amount(req.quantity)
+                ),
                 'price': amount(req.price) if req.price is not None else '0',
                 'tif': 'ioc' if req.order_type == 'market' else 'gtc',
                 'reduce_only': req.action == 'close',

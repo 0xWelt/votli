@@ -43,6 +43,15 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     return params
 
 
+def trigger_size(symbol: str, quantity: str) -> Row:
+    if prefix(symbol) == DELIVERY:
+        value = signed(quantity)
+        if value % 1 or not value:
+            raise ValueError('Expected whole delivery contracts')
+        return {'size': int(value)}
+    return {'amount': quantity}
+
+
 def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
     long = req.position_side == 'long'
     basis = req.tp_type if leg.tp else req.sl_type
@@ -50,7 +59,7 @@ def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
         'order_type': f'plan-close-{req.position_side}-position',
         'initial': {
             'contract': req.symbol,
-            'amount': ('-' if long else '') + text(leg.quantity),
+            **trigger_size(req.symbol, ('-' if long else '') + text(leg.quantity)),
             'price': req.tp_limit or req.sl_limit or '0',
             'tif': 'gtc' if req.has_limits else 'ioc',
             'reduce_only': True,
@@ -232,11 +241,6 @@ class GateOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
             positions = await read.positions(self.api, self.symbol, one_way=req.one_way)
             expected = 'single' if req.one_way else 'dual_' + req.position_side
             current = one([p for p in positions if p.get('mode') == expected])
-            if self.product == 'usdt_futures':
-                margin = 'isolated' if number(current.get('leverage')) else 'cross'
-                if current.get('pos_margin_mode', margin) != margin:
-                    raise ValueError('Gate delivery margin setting is ambiguous')
-                current = current | {'pos_margin_mode': margin}
             direction(req, current, self.items[0])
         if isinstance(req, m.CancelAlgoOrder) and req.trailing:
             await self.prepare_trail(req)
