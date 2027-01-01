@@ -138,6 +138,8 @@ async def query(args: m.ReadRequest) -> int:
             credentials('只读查询'),
             window=args.window() if isinstance(args, m.GetPositionHistory) else None,
         )
+        if product_name(args.symbol).startswith('coin_'):
+            report['settle'] = args.symbol.partition('-')[0]
         emit(**report)
         return 0
     if isinstance(args, m.GetBalance):
@@ -562,10 +564,36 @@ class OKX(Derivative):
                 raise ValueError('Invalid percentage protection')
 
 
+INVERSE_MANAGEMENT = (
+    m.GetBills,
+    m.GetPositionHistory,
+    m.GetFillHistory,
+    m.GetOrderHistory,
+    m.GetAlgoOrderHistory,
+    m.PlaceBatchOrders,
+    m.AmendBatchOrders,
+    m.AmendOrder,
+    m.ClosePosition,
+    m.PlaceAlgoOrder,
+    m.GetAlgoOrder,
+    m.CancelAlgoOrder,
+    m.AmendAlgoOrder,
+    m.PlaceTriggerOrder,
+    m.PlaceTrailingStop,
+)
+
+
+class CoinAmend(NativeAmend):
+    product = 'coin_perpetual'
+
+
 class OKXInverse(OKX):
+    amend_batch = CoinAmend
     product = 'coin_perpetual'
     normalize_symbol = staticmethod(inverse_symbol)
-    capabilities = native_contract(OKX.capabilities, inverse=True)
+    capabilities = native_contract(
+        OKX.capabilities, inverse=True, extra=INVERSE_MANAGEMENT, multi_cancel=True, ratios=True
+    )
 
 
 class OKXFutures(OKXInverse):

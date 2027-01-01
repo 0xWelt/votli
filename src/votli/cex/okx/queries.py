@@ -93,6 +93,10 @@ async def scoped(path: str, symbol: str, auth: okx.Auth | None = None, **params:
     if any(
         r.get('instId') != symbol
         or r.get('instType', instrument_type(symbol)) != instrument_type(symbol)
+        or (
+            symbol.endswith('-USD-SWAP')
+            and r.get('settleCcy', symbol.partition('-')[0]) != symbol.partition('-')[0]
+        )
         for r in rows
     ):
         raise ValueError('响应标的与请求不一致')
