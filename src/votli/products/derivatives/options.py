@@ -15,7 +15,7 @@ from votli.core.events import emit
 from votli.core.exchange import Operation, Registry
 from votli.core.rest import decimal_string, rows, text
 from votli.core.values import Row, epoch_ms, number, positive
-from votli.products.derivatives import base
+from votli.products.derivatives import account, base
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
@@ -307,7 +307,7 @@ class Trade(base.Trade):
     _registry = OPERATIONS
 
 
-class Options(Derivative):
+class Options[AccountT: account.Account = Account](Derivative[AccountT]):
     product = 'option'
     operations = OPERATIONS
     market_type = Market

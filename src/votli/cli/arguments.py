@@ -122,6 +122,10 @@ HELP = {
     'order_ids': '普通订单编号列表',
     'quantity': '原生数量，改单为新总量',
     'client_id': '客户端订单编号，沿用交易所原生格式',
+    'from_ts': '起始时间，Unix 秒',
+    'to_ts': '结束时间，Unix 秒',
+    'bill_type': '原生账单变动类型，省略时不筛选',
+    'offset': '从零开始的记录偏移量，翻页时保持时间和类型不变',
     'start_time': '含起点的 UTC 毫秒时间戳，与 --end-time 一起提供',
     'end_time': '不含终点的 UTC 毫秒时间戳，与 --start-time 一起提供',
     'export_dir': '历史记录仅导出到私有目录',
@@ -209,6 +213,8 @@ def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
             'place_batch_orders': f'批量现货限价单，2 至 {caps.batch_limit} 笔',
             'amend_batch_orders': f'批量修改现货限价单，2 至 {caps.amend_batch_limit} 笔',
         }.get(action, COMMANDS[action])
+    if action == 'get_bills' and 'offset' in model.model_fields:
+        return '查询整户期权账单，按偏移量翻页，时间使用 Unix 秒'
     label = COMMANDS[action]
     if model is dm.PlaceOrder and not caps.attached_protection:
         label = (
