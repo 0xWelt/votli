@@ -124,6 +124,7 @@ class DerivativeCapabilities(OrderFeatures):
             (m.GetBalance, 'asset'): self.balance_asset_required,
             (dm.PlaceBatchOrders, 'self_trade_prevention'): bool(self.batch_stp_modes),
             (dm.PlaceOrder, 'reduce_only'): self.reduce_only,
+            (dm.PlaceOrder, 'good_till_date'): 'gtd' in self.time_in_force,
             (dm.PlaceOrder, 'protect_full_position'): self.attached_full_position,
         }
         if (model, name) in flags:

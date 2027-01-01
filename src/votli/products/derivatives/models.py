@@ -236,6 +236,11 @@ class PlaceTriggerOrder(Single):
 
 class PlaceOrder(Single, m.Precheck, m.ClientReference, m.LimitPolicy, m.FixedProtection):
     protect_full_position: bool = False
+    good_till_date: int | None = Field(
+        default=None,
+        gt=0,
+        description='GTD cancellation time in whole seconds expressed as Unix milliseconds.',
+    )
     leverage: m.Amount | None = None
     reduce_only: bool = False
     side: Literal['buy', 'sell']
@@ -247,6 +252,8 @@ class PlaceOrder(Single, m.Precheck, m.ClientReference, m.LimitPolicy, m.FixedPr
     trigger_type: Literal['last', 'mark'] | None = None
 
     def validate_order(self) -> None:
+        if (self.time_in_force == 'gtd') != (self.good_till_date is not None):
+            raise ValueError('GTD and its deadline must be specified together')
         if self.reduce_only and self.action != 'close':
             raise ValueError('Reduce-only requires a closing side')
         if (self.post_only or self.time_in_force) and self.order_type != 'limit':

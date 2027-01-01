@@ -168,7 +168,7 @@ def ordinary(action: str, expected: Row, actual: Row) -> Row:
     price = expected.get('newPx', expected.get('px'))
     if price is not None and positive(actual['px']) != positive(price):
         raise ValueError('回执价格不符')
-    for key in ('selfTradePreventionMode', 'timeInForce'):
+    for key in ('selfTradePreventionMode', 'timeInForce', 'goodTillDate'):
         if key in expected and actual.get(key) != expected[key]:
             raise ValueError('回执生命周期或自成交保护不符')
     return {'ordId': actual['ordId'], 'state': state, 'accFillSz': actual['accFillSz']}

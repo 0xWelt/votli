@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from votli.core.errors import UnsupportedError
 from votli.core.values import Row, positive
+from votli.exchanges.binance.client import check_deadline
 from votli.exchanges.binance.fields import identifier
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
@@ -49,6 +50,9 @@ def ordinary(
         item.update(
             px=native_number(price), timeInForce='GTX' if args.post_only else args.tif.upper()
         )
+        if isinstance(args, dm.PlaceOrder) and args.good_till_date is not None:
+            check_deadline(args.good_till_date)
+            item['goodTillDate'] = args.good_till_date
         if item['timeInForce'] in ('GTC', 'IOC'):
             item['selfTradePreventionMode'] = 'EXPIRE_TAKER'
     return item

@@ -5,6 +5,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
+For [USDⓈ-M GTD](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade), use an explicit whole-second `goodTillDate` in milliseconds, strictly more than 600 seconds ahead. Check it again at dispatch. Confirm the actual terminal order state separately.
+
 Check `icebergAllowed`, the base lot and [ICEBERG_PARTS](https://github.com/binance/binance-spot-api-docs/blob/master/filters.md#iceberg_parts) for the display quantity. Keep `icebergQty` on a GTC or maker limit and `workingIcebergQty` on the entry of an attached list. Verify the echoed display quantity.
 
 Use the dedicated [spot order test](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#test-new-order-trade) or [USD-M order test](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade#test-order) only for an ordinary order. They bypass matching. A simulated ID or an empty spot response cannot establish that an order exists. Never strip attached exits to test a parent.
