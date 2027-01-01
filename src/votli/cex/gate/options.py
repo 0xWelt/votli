@@ -7,12 +7,13 @@ from votli import models as m
 from votli.cex import options
 from votli.cex.book import snapshot
 from votli.cex.candles import candle
-from votli.cex.common import Row, number, positive
+from votli.cex.common import Row, net_size, number, positive
 from votli.cex.fees import rate
 from votli.cex.gate import dated_history, read, trade
 from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import OPTIONS as PREFIX
 from votli.cex.gate.client import ORIGIN, OptionClient, client_id, get
+from votli.cex.gate.close import NativeClose
 from votli.cex.interest import observation
 from votli.cex.orders import Ack
 from votli.cex.prints import report
@@ -376,6 +377,22 @@ class OptionOrders(options.OptionOrders):
         return [Ack('accepted', oid)]
 
 
+class OptionClose(NativeClose):
+    def __init__(self, req: m.ClosePosition):
+        super().__init__(req)
+        self.payload['size'] = 0
+
+    async def authorize(self) -> None:
+        self.api = self.session = OptionClient()
+        await account(self.session)
+
+    async def position(self) -> Decimal:
+        items = await positions(self.session, self.symbol)
+        if not items:
+            return Decimal(0)
+        return net_size(decimal_string(one(items).get('size')), self.side)
+
+
 class OptionCancel(NativeCancel):
     def __init__(self, req: m.CancelAllOrders):
         super().__init__(req, OptionClient())
@@ -392,8 +409,10 @@ class GateOptions(options.Options):
             m.GetFillHistory,
             m.AmendOrder,
             m.CancelAllOrders,
+            m.ClosePosition,
         ),
         cancel_all_kinds=('ordinary',),
+        close_position_method='close-order',
         position_history_kind='position_close',
         amend_unfilled_only=True,
         market_order=True,
@@ -402,6 +421,7 @@ class GateOptions(options.Options):
         tif=('gtc', 'ioc'),
     )
     cancellation = OptionCancel
+    closing = OptionClose
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)
     _instrument = staticmethod(instrument)

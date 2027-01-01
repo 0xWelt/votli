@@ -101,11 +101,14 @@ class Close(ABC):
             asyncio.CancelledError,
         ):
             ack = Ack('unknown', ack.order_id, ack.code)
-        if ack.order_id or self.client_id:
+        if ack.order_id or (self.client_id and venue.capabilities.order_client_lookup):
             flag = '--order-id' if ack.order_id else '--client-id'
             plan['orderLookup'] = (
                 f'{prefix} trade get-order --symbol {self.symbol} {flag} {ack.order_id or self.client_id}'
             )
+        elif self.client_id:
+            plan['orderLookup'] = f'{prefix} trade get-open-orders --symbol {self.symbol}'
+            plan['fillsLookup'] = f'{prefix} trade get-fills --symbol {self.symbol}'
         emit(
             **plan,
             status=ack.status,
