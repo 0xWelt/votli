@@ -19,6 +19,7 @@ dependencies = [
     "bech32>=1.2,<2",
     "v4-proto>=9.6.1,<10",
     "protobuf>=6.31,<8",
+    "eth-abi>=5.2,<7",
 ]
 
 [project.scripts]
@@ -204,7 +205,11 @@ suppress-dummy-args = true
 suppress-none-returning = true
 
 [tool.ruff.lint.flake8-type-checking]
-runtime-evaluated-base-classes = ["pydantic.BaseModel", "votli.models.Pair", "votli.models.Product", "votli.models.Request", "votli.models.Write", "votli.models.Features"]
+runtime-evaluated-base-classes = [
+    "pydantic.BaseModel", "votli.models.Pair", "votli.models.Product",
+    "votli.models.Request", "votli.models.Write", "votli.models.Features",
+    "votli.dex.uniswap.quote.OnChain", "votli.dex.uniswap.quote.GetQuote",
+]
 runtime-evaluated-decorators = ["pydantic.validate_call"]
 
 [tool.ruff.lint.flake8-quotes]

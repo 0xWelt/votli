@@ -29,6 +29,7 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
     metadata = json.loads(capsys.readouterr().out)['venues'][venue]
     for group, actions in adapter.operations.items():
         for name, model in actions.items():
+            assert model.__pydantic_complete__, (venue, product, name)
             key = name.replace('_', '-')
             command_meta = metadata['commands'][group][key]
             route = app.commands[group].commands[key]

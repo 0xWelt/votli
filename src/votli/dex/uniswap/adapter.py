@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.uniswap import client, quote
+from votli.dex.uniswap import client, quote, swap
 from votli.exchange import Module, Operation, Registry
 from votli.native import Native
 from votli.transport import Network
@@ -27,6 +27,8 @@ class Features(m.Features):
     cross_chain: bool = False
     permit2: bool = False
     broadcast: bool = False
+    wallet_approval: bool = False
+    unsigned_swap: bool = True
 
 
 class Market(Module):
@@ -38,10 +40,13 @@ class Market(Module):
 
 class Account(Module):
     _registry = OPERATIONS
+    check_approval = Operation(swap.CheckApproval)
 
 
 class Trade(Module):
     _registry = OPERATIONS
+    create_swap = Operation(swap.CreateSwap)
+    get_swap = Operation(swap.GetSwap)
 
 
 class Uniswap(Native):
@@ -50,7 +55,16 @@ class Uniswap(Native):
     product = 'swap'
     operations = OPERATIONS
     capabilities = Features(
-        operations=frozenset({quote.GetSupportedChains, quote.GetTokens, quote.GetQuote}),
+        operations=frozenset(
+            {
+                quote.GetSupportedChains,
+                quote.GetTokens,
+                quote.GetQuote,
+                swap.CheckApproval,
+                swap.CreateSwap,
+                swap.GetSwap,
+            }
+        ),
         public_reads=frozenset(),
     )
 
@@ -69,6 +83,12 @@ class Uniswap(Native):
             return await quote.chains()
         if isinstance(req, quote.GetTokens):
             return await quote.tokens(req)
+        if isinstance(req, swap.CheckApproval):
+            return await swap.approval(req)
+        if isinstance(req, swap.GetSwap):
+            return await swap.status(req)
+        if isinstance(req, swap.CreateSwap):
+            return await swap.build(req)
         if isinstance(req, quote.GetQuote):
             return await quote.get_quote(req)
         raise ValueError('Unexpected Uniswap operation')
