@@ -12,6 +12,7 @@ Set `--product prediction`. Check capabilities and help before each operation. V
 ## Verify a quote and order
 
 - For `market get-price-history`, check the time unit. Where offered, select `--interval`, `--start-at` with optional `--end-at`, or `--as-of`. Keep the original outcome and filters on every page. Inspect `resolutionSeconds` per observation. An empty series gives no price.
+- `market get-trading-schedule` gives exchange hours and maintenance. Check the session time zone, individual market cutoff and any pause separately.
 - For `market get-candles` with `--period-interval` in minutes, use inclusive candle end times in Unix seconds for `--start-ts` and `--end-ts`. Select `--source live` or `historical` by market archival status. Keep YES bid, ask and trade prices separate. Empty trade prices give no execution evidence.
 - Check `quantityUnit` and `scope` on `market get-open-interest`. Keep gross market value distinct from contract counts. Missing data cannot establish zero exposure.
 - Match `market get-order-book`, `market get-ticker` and `market get-price-history` to the same outcome. Verify scale, time units, subscription and freshness. Never infer a live price from a halt, delayed feed, previous close or last trade. When `priceBasis` is YES, both sides quote YES. Never synthesize the opposite book.
