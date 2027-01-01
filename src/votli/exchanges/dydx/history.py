@@ -1,14 +1,14 @@
 """dYdX Indexer history uses creation bounds, independent of order expiry."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import Field, model_validator
 
 from votli.core import models as m
 from votli.core.rest import row, rows, text
 from votli.exchanges.dydx import market, read
-from votli.exchanges.dydx.indexer import epoch, get, uint
+from votli.exchanges.dydx.indexer import amount, epoch, get, uint
 
 
 if TYPE_CHECKING:
@@ -126,4 +126,74 @@ async def fills(req: GetFillHistory) -> Row:
         'totalResults': total,
         'hasMore': start + len(data) < total,
         'possiblyTruncated': len(data) < total,
+    }
+
+
+class GetPositionHistory(History):
+    """Subaccount positions filtered by ticker after the native limit. Bounds apply to opening."""
+
+    kind = 'positions'
+    status: Literal['OPEN', 'CLOSED', 'LIQUIDATED'] | None = None
+
+    def filters(self) -> Row:
+        return super().filters() | ({'status': self.status} if self.status else {})
+
+
+def position_record(item: Row, height: int) -> Row:
+    side = item.get('side')
+    closed = item.get('closedAt')
+    if side not in ('LONG', 'SHORT'):
+        raise ValueError('Unexpected historical position side')
+    if closed is not None:
+        epoch(closed)
+        if item['status'] == 'OPEN' or datetime.fromisoformat(
+            text(closed)
+        ) < datetime.fromisoformat(text(item['createdAt'])):
+            raise ValueError('Unexpected historical closing timestamp')
+    result: Row = {
+        'market': item['market'],
+        'side': side,
+        'nativeStatus': item['status'],
+        'createdAt': item['createdAt'],
+        'createdAtHeight': height,
+        'closedAt': closed,
+        'entryPrice': amount(item.get('entryPrice')),
+        'exitPrice': amount(item['exitPrice']) if item.get('exitPrice') is not None else None,
+    }
+    for field in (
+        'size',
+        'maxSize',
+        'sumOpen',
+        'sumClose',
+        'netFunding',
+        'realizedPnl',
+        'unrealizedPnl',
+    ):
+        result[field] = amount(item.get(field), signed=True)
+    return result
+
+
+async def positions(req: GetPositionHistory) -> Row:
+    spec, _ = await market.instrument(req.symbol)
+    result = row(await get('perpetualPositions', req.scope | req.filters()))
+    raw = rows(result.get('positions'))
+    if len(raw) > req.limit:
+        raise ValueError('Oversized Indexer position history')
+    data = []
+    for item in raw:
+        height = req.check(item)
+        state = text(item.get('status'))
+        if state not in ('OPEN', 'CLOSED', 'LIQUIDATED') or (req.status and state != req.status):
+            raise ValueError('Position history status mismatch')
+        if text(item.get('market')) != spec.symbol:
+            continue
+        if uint(item.get('clobPairId', spec.clob_pair_id)) != spec.clob_pair_id:
+            raise ValueError('Position pair ID mismatch')
+        data.append(position_record(item, height))
+    return req.report(spec, 'perpetualPositions', data) | {
+        'scope': 'subaccount_positions',
+        'windowField': 'createdAt',
+        'accountCount': len(raw),
+        'accountWindow': req.limit,
+        'possiblyTruncated': len(raw) == req.limit,
     }

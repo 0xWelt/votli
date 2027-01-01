@@ -269,3 +269,89 @@ def test_bad_fill_page_args(api: Wire, extra: str) -> None:
         run(FILL_PAGE + extra, '')
     assert exc.value.code == 2
     assert not api.calls
+
+
+POSITION_HISTORY = PREFIX + 'account get-position-history' + ASSET + SCOPE
+CLOSED = POS | {
+    'createdAt': DATE,
+    'createdAtHeight': '80',
+    'closedAt': '2026-12-31T00:00:00Z',
+    'status': 'CLOSED',
+    'size': '0',
+    'maxSize': '1',
+    'sumOpen': '1',
+    'sumClose': '1',
+    'entryPrice': '20',
+    'exitPrice': '21',
+    'realizedPnl': '-1',
+    'unrealizedPnl': '0',
+    'netFunding': '-0.02',
+}
+
+
+def test_indexer_position_history(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(META, {'positions': [CLOSED, CLOSED | {'market': 'ETH-USD'}]})
+    assert run(POSITION_HISTORY + BOUNDS + ' --status CLOSED --limit 2', '') == 0
+    assert api.calls[-1][1].split('?')[0].endswith('/v4/perpetualPositions')
+    assert api.params() == {
+        'address': [ADDRESS],
+        'subaccountNumber': ['3'],
+        'status': ['CLOSED'],
+        'createdBeforeOrAt': [DATE],
+        'createdBeforeOrAtHeight': ['80'],
+        'limit': ['2'],
+    }
+    page = json.loads(capsys.readouterr().out)
+    assert page['count'] == 1
+    assert page['accountCount'] == 2
+    assert page['possiblyTruncated']
+    assert page['indexerLagPossible']
+    (record,) = page['data']
+    assert record['createdAt'] == DATE
+    assert record['closedAt'] == CLOSED['closedAt']
+    assert record['nativeStatus'] == 'CLOSED'
+    assert record['netFunding'] == '-0.02'
+    assert record['realizedPnl'] == '-1'
+
+
+def test_position_status_coverage(api: Wire) -> None:
+    opened = CLOSED | POS | {'closedAt': None, 'exitPrice': None, 'sumClose': '0'}
+    api.reply(META, {'positions': [opened, CLOSED | {'status': 'LIQUIDATED'}]})
+
+    async def check() -> None:
+        async with create_exchange('dydx', product='usdc_perpetual') as session:
+            result = await session.account.get_position_history(
+                symbol=SYMBOL, address=ADDRESS, subaccount=3
+            )
+            assert result.final['count'] == 2
+            assert not result.final['possiblyTruncated']
+
+    asyncio.run(check())
+    assert 'status' not in api.params()
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'address': 'wrong'},
+        {'subaccountNumber': 2},
+        {'clobPairId': 99},
+        {'side': 'BOTH'},
+        {'createdAtHeight': 81},
+        {'closedAt': '2026-12-29T23:59:59Z'},
+        {'status': 'OPEN'},
+        {'netFunding': 'nan'},
+        {'createdAt': None},
+    ],
+)
+def test_bad_position_record(api: Wire, change: Row) -> None:
+    api.reply(META, {'positions': [CLOSED | change]})
+    assert run(POSITION_HISTORY + BOUNDS + ' --status CLOSED', '') == 1
+
+
+def test_malformed_position_page(api: Wire) -> None:
+    api.reply(
+        META, {'positions': [CLOSED, CLOSED]}, META, {'positions': [CLOSED | {'status': 'OPEN'}]}
+    )
+    assert run(POSITION_HISTORY + ' --limit 1', '') == 1
+    assert run(POSITION_HISTORY, '') == 1
