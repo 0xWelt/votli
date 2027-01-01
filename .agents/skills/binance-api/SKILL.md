@@ -64,3 +64,5 @@ Use [keep priority](https://developers.binance.com/docs/binance-spot-api-docs/re
 [Independent OCO](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) uses above and below orders on the same side and size. The take-profit limit price must also clear the last trade in the trigger direction. Check both group members.
 
 USDⓈ-M [orders, conditional history and trades](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade) share symbol-scoped routes. Keep product selectors on child lookups. The [income asset](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account) or fee coin can differ from contract settlement.
+
+Carry the exact contract symbol through [USD-M order management](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade). Standard and algo cancellation scopes are independent. Batch changes are limit-only and may partially succeed.

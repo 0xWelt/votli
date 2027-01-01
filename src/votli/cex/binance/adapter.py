@@ -106,7 +106,7 @@ def not_sent(args: m.WriteRequest, items: list[Row]) -> None:
 
 async def trade(args: m.WriteRequest, *, product: str = 'usdt_perpetual') -> int:
     if isinstance(args, m.PlaceAlgoOrder) and args.has_limits:
-        return await NativeTrigger.protection(args).run('binance')
+        return await NativeTrigger.protection(args).run('binance', product)
     items = intent.identified(args)
     if not args.submit:
         terms = (await market.check(args.symbol, args.action, items)) if args.check else {}
@@ -287,11 +287,36 @@ class Binance(Derivative):
         )
 
 
+LINEAR_MANAGEMENT = (
+    m.AmendOrder,
+    m.AmendBatchOrders,
+    m.PlaceBatchOrders,
+    m.CancelAllOrders,
+    m.PlaceAlgoOrder,
+    m.GetAlgoOrder,
+    m.CancelAlgoOrder,
+    m.PlaceTriggerOrder,
+    m.PlaceTrailingStop,
+)
+
+
+class USDCAmend(NativeAmend):
+    product = 'usdc_perpetual'
+
+
 class BinanceUSDC(Binance):
+    amend_batch = USDCAmend
     product = 'usdc_perpetual'
     capabilities = native_contract(
         Binance.capabilities,
-        extra=(m.GetBills, m.GetFillHistory, m.GetOrderHistory, m.GetAlgoOrderHistory),
+        multi_cancel=True,
+        extra=(
+            m.GetBills,
+            m.GetFillHistory,
+            m.GetOrderHistory,
+            m.GetAlgoOrderHistory,
+            *LINEAR_MANAGEMENT,
+        ),
     )
     settlement = 'USDC'
 
