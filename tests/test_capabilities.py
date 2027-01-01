@@ -9,10 +9,12 @@ import pytest
 from pydantic.alias_generators import to_camel
 
 from votli import OKX, PRODUCTS, VENUES, UnsupportedError
-from votli import models as m
 from votli.auth import profiles
 from votli.cex.base import OPERATIONS
+from votli.core import models as m
 from votli.core import transport
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 from tests.helpers import run, success
 
@@ -254,7 +256,7 @@ def test_invalid_usage(command: str, capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_exact_request_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    caps = m.DerivativeCapabilities(native_unit=m.QuantityUnit.CONTRACT)
+    caps = DerivativeCapabilities(native_unit=m.QuantityUnit.CONTRACT)
     for group in OPERATIONS.values():
         for action, model in group.items():
             assert not caps.supports(model)
@@ -269,10 +271,10 @@ def test_exact_request_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_feature_is_independent_of_operation() -> None:
-    caps = m.DerivativeCapabilities(
-        native_unit=m.QuantityUnit.BASE, operations=frozenset({m.PlaceOrder})
+    caps = DerivativeCapabilities(
+        native_unit=m.QuantityUnit.BASE, operations=frozenset({dm.PlaceOrder})
     )
-    order = m.PlaceOrder(
+    order = dm.PlaceOrder(
         symbol='BTCUSDT',
         quantity='1',
         unit='base',

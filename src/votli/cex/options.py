@@ -6,14 +6,16 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 
-from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.catalog import discover
 from votli.cex.expiry import calendar, expiry
 from votli.cex.orders import Orders
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, rows
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
@@ -111,7 +113,7 @@ def bands(raw: object, *, lower: str, upper: str, tick: str) -> tuple[m.PriceBan
     return tuple(result)
 
 
-def check_price(spec: m.OptionInstrument, price: Decimal) -> None:
+def check_price(spec: dm.OptionInstrument, price: Decimal) -> None:
     if (spec.minimum_price is not None and price < spec.minimum_price) or (
         spec.maximum_price is not None and price > spec.maximum_price
     ):
@@ -133,11 +135,11 @@ def check_price(spec: m.OptionInstrument, price: Decimal) -> None:
         raise ValueError('Off-grid option premium')
 
 
-def exposure(request: m.PlaceOrder | m.PlaceBatchOrders, size: Decimal) -> None:
+def exposure(request: dm.PlaceOrder | dm.PlaceBatchOrders, size: Decimal) -> None:
     if size and (size > 0) != (request.position_side == 'long'):
         raise ValueError('Conflicting net option position')
     if (
-        isinstance(request, m.PlaceOrder)
+        isinstance(request, dm.PlaceOrder)
         and request.action == 'close'
         and positive(request.quantity) > abs(size)
     ):
@@ -181,7 +183,7 @@ def capabilities(
     recent: int = 100,
     tif: tuple[m.TimeInForce, ...] = ('gtc', 'ioc', 'fok'),
     **limits: Unpack[NativeLimits],
-) -> m.DerivativeCapabilities:
+) -> DerivativeCapabilities:
     operations: set[type[m.Request]] = {
         m.GetInstrument,
         m.GetInstruments,
@@ -197,13 +199,13 @@ def capabilities(
         m.GetOrder,
         m.GetFills,
     }
-    operations.update((m.PlaceOrder, m.CancelOrder, *extra))
+    operations.update((dm.PlaceOrder, dm.CancelOrder, *extra))
     if limits.get('position_history_kind'):
-        operations.add(m.GetPositionHistory)
+        operations.add(dm.GetPositionHistory)
     if intervals:
         operations.add(m.GetCandles)
     limits.setdefault('cancel_limit', 1)
-    return m.DerivativeCapabilities(
+    return DerivativeCapabilities(
         native_unit=unit,
         explicit_unit=explicit_unit,
         operations=frozenset(operations),
@@ -252,7 +254,7 @@ class Options(Derivative):
                 if event.get('settle', code.premium) != code.premium:
                     raise ValueError('Unexpected option settlement currency')
                 event['settle'] = code.premium
-            if isinstance(request, m.PlaceOrder) and request.protect_full_position:
+            if isinstance(request, dm.PlaceOrder) and request.protect_full_position:
                 event.update(
                     protectionScope='position',
                     protectionVerified=False,
@@ -260,7 +262,7 @@ class Options(Derivative):
                     triggerBasis=self.capabilities.attached_default_trigger,
                     protectionOrderType='market',
                 )
-            if isinstance(request, m.PlaceOrder) and request.action == 'close':
+            if isinstance(request, dm.PlaceOrder) and request.action == 'close':
                 event['nativeReduceOnly'] = self.capabilities.reduce_only
             if isinstance(request, m.GetIndexPrice):
                 event['priceCurrency'] = code.strike_currency
@@ -272,10 +274,10 @@ class Options(Derivative):
 
     @staticmethod
     @abstractmethod
-    async def _instrument(symbol: str) -> m.OptionInstrument: ...
+    async def _instrument(symbol: str) -> dm.OptionInstrument: ...
 
 
-def check_quantity(spec: m.OptionInstrument, quantity: object, *, market: bool = False) -> None:
+def check_quantity(spec: dm.OptionInstrument, quantity: object, *, market: bool = False) -> None:
     qty = positive(quantity)
     minimum, step, maximum = (
         (spec.market_min, spec.market_step, spec.market_max)
@@ -287,7 +289,7 @@ def check_quantity(spec: m.OptionInstrument, quantity: object, *, market: bool =
 
 
 def amended(
-    spec: m.OptionInstrument, leg: Leg, *, quantity: object, filled: object, price: object
+    spec: dm.OptionInstrument, leg: Leg, *, quantity: object, filled: object, price: object
 ) -> None:
     total = positive(quantity)
     done = number(filled)
@@ -302,14 +304,14 @@ def amended(
     check_price(spec, new_px)
 
 
-class OptionOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
-    spec: m.OptionInstrument
+class OptionOrders(Orders[dm.WriteRequest | dm.AmendBatchOrders]):
+    spec: dm.OptionInstrument
     product = 'option'
 
     async def check(self) -> Row:
         spec = await type(self).instrument(self.symbol)
         if (
-            not isinstance(spec, m.OptionInstrument)
+            not isinstance(spec, dm.OptionInstrument)
             or spec.symbol != self.symbol
             or spec.venue != self.venue
             or spec.product != self.product
@@ -319,7 +321,7 @@ class OptionOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
         self.spec = spec
         self.expires_at = spec.expires_at
         req = self.req
-        if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+        if isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
             if (
                 req.position_side == 'short'
                 and req.action in ('open', 'batch')
@@ -330,7 +332,7 @@ class OptionOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
                 check_quantity(spec, leg.quantity, market=not leg.price)
                 if leg.price:
                     check_price(spec, positive(leg.price))
-        if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
+        if isinstance(req, (dm.AmendOrder, dm.AmendBatchOrders)):
             for leg in self.items:
                 if leg.quantity:
                     check_quantity(spec, leg.quantity)
@@ -340,9 +342,9 @@ class OptionOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
 
     def preview(self, terms: Row) -> Row:
         result = super().preview(terms)
-        if isinstance(self.req, m.PlaceOrder):
+        if isinstance(self.req, dm.PlaceOrder):
             result.update(nativeOrder=self.payload(self.req))
         return result
 
     @abstractmethod
-    def payload(self, req: m.PlaceOrder) -> Row: ...
+    def payload(self, req: dm.PlaceOrder) -> Row: ...

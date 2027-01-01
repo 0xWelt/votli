@@ -4,14 +4,15 @@ import re
 import time
 from decimal import Decimal
 
-from votli import models as m
 from votli.cex.bybit.client import category as contract_category
 from votli.cex.bybit.client import get, records
 from votli.cex.expiry import calendar, expiry
 from votli.cex.interest import observation
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, fields, one, row, rows
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
 from votli.products.market.funding import entry
@@ -40,14 +41,14 @@ async def product(path: str, name: str) -> Row:
 
 async def instrument(
     symbol: str, *, quote_currency: str = 'USDT', dated: bool = False
-) -> m.Instrument:
+) -> dm.Instrument:
     item = await product('instruments-info', symbol)
     return parse_instrument(item, quote_currency=quote_currency, dated=dated)
 
 
 def parse_instrument(
     item: Row, *, quote_currency: str = 'USDT', dated: bool = False
-) -> m.Instrument:
+) -> dm.Instrument:
     symbol = normalize(str(item.get('symbol')), quote_currency=quote_currency, dated=dated)
     inverse = quote_currency == 'USD'
     pair = (symbol[:-3] if inverse else symbol.partition('-')[0]) if dated else symbol
@@ -70,7 +71,7 @@ def parse_instrument(
     lot = row(item.get('lotSizeFilter'))
     minimum = positive(lot.get('minOrderQty'))
     step = positive(lot.get('qtyStep'))
-    return m.Instrument(
+    return dm.Instrument(
         venue='bybit',
         quote=quote_currency,
         settle=base if inverse else quote_currency,

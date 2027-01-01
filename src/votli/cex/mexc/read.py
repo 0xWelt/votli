@@ -4,16 +4,17 @@ from asyncio import sleep
 from time import time_ns
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex import order_history
 from votli.cex.common import order_id
 from votli.cex.fees import rates, schedule
 from votli.cex.mexc import plans, stops
 from votli.cex.mexc.client import PRIVATE, Client
 from votli.cex.positions import bounds
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, fields, recent_limit, row, rows, text
 from votli.core.values import epoch_ms, number
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -80,7 +81,7 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
-async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
+async def query(api: Client, req: dm.ReadRequest, *, settle: str = 'USDT') -> Row:
     if isinstance(req, m.GetBalance):
         return {
             'data': [
@@ -95,27 +96,27 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
         return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
     if isinstance(req, m.GetOrder):
         return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
-    if isinstance(req, (m.GetOpenAlgoOrders, m.GetAlgoOrder)):
+    if isinstance(req, (dm.GetOpenAlgoOrders, dm.GetAlgoOrder)):
         return await strategies(api, req)
-    if isinstance(req, (m.GetFillHistory, m.GetPositionHistory)):
+    if isinstance(req, (m.GetFillHistory, dm.GetPositionHistory)):
         return {'settle': settle} | await archive(api, req, settle)
     return await activity(api, req)
 
 
-async def strategies(api: Client, req: m.GetOpenAlgoOrders | m.GetAlgoOrder) -> Row:
+async def strategies(api: Client, req: dm.GetOpenAlgoOrders | dm.GetAlgoOrder) -> Row:
     if req.trailing:
-        if isinstance(req, m.GetOpenAlgoOrders):
+        if isinstance(req, dm.GetOpenAlgoOrders):
             return await plans.trailing(
                 api, req.symbol, limit=recent_limit(req.limit, 100), pending=True
             )
         return await plans.trailing(api, req.symbol, algo_id=text(req.algo_id))
     if req.trigger:
-        if isinstance(req, m.GetOpenAlgoOrders):
+        if isinstance(req, dm.GetOpenAlgoOrders):
             return await plans.query(
                 api, req.symbol, limit=recent_limit(req.limit, 100), pending=True
             )
         return await plans.query(api, req.symbol, algo_id=text(req.algo_id))
-    if isinstance(req, m.GetOpenAlgoOrders):
+    if isinstance(req, dm.GetOpenAlgoOrders):
         return await stops.pending_orders(api, req.symbol, recent_limit(req.limit, 100))
     return {'scope': 'tp_sl', 'data': [await stops.detail(api, req.symbol, text(req.algo_id))]}
 
@@ -216,7 +217,7 @@ def historical_order(item: Row, family: str, product: str, expected: int | None)
 
 
 async def order_archive(
-    api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, settle: str, product: str
+    api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory, settle: str, product: str
 ) -> Row:
     window = order_history.recent()
     families = (
@@ -277,9 +278,9 @@ async def pages(
     raise ValueError('MEXC history exceeded the page budget')
 
 
-async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory, settle: str) -> Row:
+async def archive(api: Client, req: m.GetFillHistory | dm.GetPositionHistory, settle: str) -> Row:
     start, end = bounds(req, time_ns() // 1_000_000)
-    if isinstance(req, m.GetPositionHistory):
+    if isinstance(req, dm.GetPositionHistory):
         path, size, reference, stamp = POSITION_PATH, POSITION_PAGE, 'positionId', 'updateTime'
     else:
         path, size, reference, stamp = FILL_PATH, HISTORY_PAGE, 'id', 'timestamp'
@@ -295,7 +296,9 @@ async def archive(api: Client, req: m.GetFillHistory | m.GetPositionHistory, set
         ):
             raise ValueError('MEXC record outside request or repeated')
         records[key] = (
-            position_record(entry) if isinstance(req, m.GetPositionHistory) else fields(entry, FILL)
+            position_record(entry)
+            if isinstance(req, dm.GetPositionHistory)
+            else fields(entry, FILL)
         )
     return {
         'kind': req.kind,
@@ -333,7 +336,7 @@ async def pending(api: Client, symbol: str) -> list[Row]:
     raise ValueError('Incomplete MEXC open order listing')
 
 
-async def activity(api: Client, req: m.ReadRequest) -> Row:
+async def activity(api: Client, req: dm.ReadRequest) -> Row:
     if isinstance(req, m.GetOpenOrders):
         limit = recent_limit(req.limit, 100)
         found = await pending(api, req.symbol)

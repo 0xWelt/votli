@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import fields, recent_limit, row, rows, text
 from votli.core.values import Row, positive
 from votli.dex.dydx.indexer import amount, epoch, get, uint

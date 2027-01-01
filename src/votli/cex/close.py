@@ -16,16 +16,16 @@ from votli.core.events import emit, receipt_exit
 if TYPE_CHECKING:
     from decimal import Decimal
 
-    from votli import models as m
     from votli.cex.base import Derivative
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 class Close(ABC):
     client_id: str | None
     warning = ''
 
-    def __init__(self, req: m.ClosePosition):
+    def __init__(self, req: dm.ClosePosition):
         self.req = req
         self.symbol = req.symbol
         self.side = req.position_side

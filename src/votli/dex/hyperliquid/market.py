@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import fields, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.dex.hyperliquid.client import info

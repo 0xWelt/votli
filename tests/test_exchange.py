@@ -11,8 +11,9 @@ from pydantic import ValidationError
 from pydantic.alias_generators import to_snake
 
 from votli import CEX, OKX, PRODUCTS, VENUES, Binance, Exchange, UnsupportedError, create_exchange
-from votli import models as m
 from votli.cex.base import OPERATIONS, Derivative
+from votli.core import models as m
+from votli.products.derivatives import models as dm
 
 from tests.binance_fixtures import product
 from tests.helpers import PRODUCT, reply, run, success
@@ -98,7 +99,7 @@ def test_concurrent_preview(wire: Mock, capsys: pytest.CaptureFixture[str]) -> N
 def test_product_okx(wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:
     wire.http.getresponse.return_value = reply(PRODUCT)
 
-    async def spec() -> m.Instrument:
+    async def spec() -> dm.Instrument:
         async with OKX() as ex:
             return await ex.market.get_instrument(symbol='ANTUSDT')
 
@@ -116,7 +117,7 @@ def test_product_okx(wire: Mock, capsys: pytest.CaptureFixture[str]) -> None:
 def test_product_binance(exchange: Fake, capsys: pytest.CaptureFixture[str], wire: Mock) -> None:
     exchange.respond({'symbols': [product()]}, {'symbols': [product()]})
 
-    async def spec() -> m.Instrument:
+    async def spec() -> dm.Instrument:
         async with Binance() as ex:
             return await ex.market.get_instrument(symbol='BTCUSDT')
 
@@ -156,7 +157,7 @@ ORDER = {
 )
 def test_strict_request(fields: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
-        m.PlaceOrder.model_validate(ORDER | fields)
+        dm.PlaceOrder.model_validate(ORDER | fields)
 
 
 @pytest.mark.parametrize(
@@ -274,7 +275,7 @@ def test_removed_or_ambiguous_commands_never_dispatch(
 
 
 def test_unsafe_copy_is_revalidated(wire: Mock) -> None:
-    request = m.PlaceOrder.model_validate(ORDER).model_copy(update={'submit': 'false'})
+    request = dm.PlaceOrder.model_validate(ORDER).model_copy(update={'submit': 'false'})
 
     async def execute() -> None:
         async with OKX() as ex:

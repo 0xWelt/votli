@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import Call, row, text
 from votli.dex.dydx.indexer import epoch, uint
 

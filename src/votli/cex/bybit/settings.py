@@ -10,8 +10,8 @@ from votli.core.rest import Call, one, row
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 class NativeSettings(Settings):
@@ -22,10 +22,10 @@ class NativeSettings(Settings):
     margin_precision = 4
 
     @staticmethod
-    def index(req: m.AdjustIsolatedMargin) -> int:
+    def index(req: dm.AdjustIsolatedMargin) -> int:
         return 0 if req.one_way else 1 if req.position_side == 'long' else 2
 
-    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
         if await self.margin_mode() != 'isolated':
             raise ValueError('Expected an isolated Bybit account')
         data = await read.positions(self.api, req.symbol)
@@ -43,7 +43,7 @@ class NativeSettings(Settings):
             raise ValueError('Bybit position mismatch')
         return isolated_state(item.get('size'), item.get('positionIM'))
 
-    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
         body = {
             'category': 'linear',
             'symbol': req.symbol,
@@ -87,7 +87,7 @@ class NativeSettings(Settings):
             return state('hedge', active, values[1], values[2])
         raise ValueError('Incomplete Bybit leverage information')
 
-    async def set_leverage(self, req: m.SetLeverage, target: Row) -> Ack:
+    async def set_leverage(self, req: dm.SetLeverage, target: Row) -> Ack:
         params = {
             'category': 'linear',
             'symbol': req.symbol,

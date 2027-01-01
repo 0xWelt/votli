@@ -6,17 +6,18 @@ from typing import TYPE_CHECKING
 from votli.cex.binance import client as api
 from votli.cex.binance import market, read, request
 from votli.cex.binance.intent import CAUTION, native_number, targets
-from votli.cex.common import identify, net_size, remaining, side
+from votli.cex.common import identify, net_size, remaining
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.values import Row, number, positive
+from votli.products.derivatives.models import side
 
 
 if TYPE_CHECKING:
     from decimal import Decimal
 
-    from votli import models as m
     from votli.cex.binance.client import BinanceAuth
+    from votli.products.derivatives import models as dm
 
 
 async def verify_mode(
@@ -213,7 +214,7 @@ def stable(terms: Row) -> Row:
 
 
 async def prepare(
-    auth: BinanceAuth, args: m.WriteRequest, items: list[Row], terms: Row
+    auth: BinanceAuth, args: dm.WriteRequest, items: list[Row], terms: Row
 ) -> tuple[list[Row], api.Endpoint, Row]:
     start = time.monotonic()
     symbol = args.symbol

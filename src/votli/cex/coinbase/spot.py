@@ -14,7 +14,7 @@ from votli.core.values import Row, positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.core import models as m
 
 
 def configuration(req: s.PlaceOrder) -> Row:

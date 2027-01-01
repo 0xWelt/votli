@@ -6,14 +6,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 from uuid import uuid4
 
-from votli import models as m
 from votli.auth.terminal import require_terminal
-from votli.cex.common import side
 from votli.cex.expiry import active
 from votli.cex.products import trade_prefix
+from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.models import side
 
 
 if TYPE_CHECKING:
@@ -21,14 +22,14 @@ if TYPE_CHECKING:
     from decimal import Decimal
 
 type Write = (
-    m.PlaceOrder
-    | m.PlaceBatchOrders
-    | m.AmendOrder
-    | m.PlaceBatchAlgoOrders
-    | m.AmendBatchOrders
-    | m.CancelOrder
-    | m.PlaceAlgoOrder
-    | m.CancelAlgoOrder
+    dm.PlaceOrder
+    | dm.PlaceBatchOrders
+    | dm.AmendOrder
+    | dm.PlaceBatchAlgoOrders
+    | dm.AmendBatchOrders
+    | dm.CancelOrder
+    | dm.PlaceAlgoOrder
+    | dm.CancelAlgoOrder
 )
 
 
@@ -75,7 +76,7 @@ class Leg:
                 raise ValueError('Invalid take-profit or stop-loss direction')
 
     def check_size(
-        self, spec: m.Instrument, *, market: bool, close: bool, reference: Decimal
+        self, spec: dm.Instrument, *, market: bool, close: bool, reference: Decimal
     ) -> None:
         for price in (self.price, self.tp, self.sl):
             if price is not None and positive(price) % spec.price_tick:
@@ -103,16 +104,16 @@ class Leg:
 
 
 def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
-    if isinstance(req, m.CancelOrder):
+    if isinstance(req, dm.CancelOrder):
         if not req.order_ids or len(set(req.order_ids)) != len(req.order_ids):
             raise ValueError('Expected distinct order IDs')
         return [Leg(order_id=value) for value in req.order_ids]
-    if isinstance(req, m.CancelAlgoOrder):
+    if isinstance(req, dm.CancelAlgoOrder):
         return [Leg(order_id=req.algo_id)]
-    if isinstance(req, (m.PlaceBatchAlgoOrders, m.AmendBatchOrders)):
-        changes = req.stops() if isinstance(req, m.PlaceBatchAlgoOrders) else req.changes()
+    if isinstance(req, (dm.PlaceBatchAlgoOrders, dm.AmendBatchOrders)):
+        changes = req.stops() if isinstance(req, dm.PlaceBatchAlgoOrders) else req.changes()
         return [legs(change, new_id)[0] for change in changes]
-    if isinstance(req, m.AmendOrder):
+    if isinstance(req, dm.AmendOrder):
         if req.quantity is None and req.price is None:
             raise ValueError('Specify price or new total quantity')
         return [
@@ -122,7 +123,7 @@ def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
                 order_id=req.order_id,
             )
         ]
-    if isinstance(req, m.PlaceBatchOrders):
+    if isinstance(req, dm.PlaceBatchOrders):
         if len(req.order) < 2 or any(len(v) not in (2, 4) for v in req.order):
             raise ValueError('Expected at least two PRICE QUANTITY [TP SL] rows')
         return [
@@ -135,7 +136,7 @@ def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
             )
             for v in req.order
         ]
-    algo = isinstance(req, m.PlaceAlgoOrder)
+    algo = isinstance(req, dm.PlaceAlgoOrder)
     if algo and (
         (req.tp is None and req.sl is None)
         or (req.tp is None and req.tp_type)
@@ -146,12 +147,12 @@ def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
         Leg(
             quantity=amount(req.quantity),
             price=amount(req.price)
-            if isinstance(req, m.PlaceOrder) and req.price is not None
+            if isinstance(req, dm.PlaceOrder) and req.price is not None
             else None,
             tp=amount(req.tp) if req.tp is not None else None,
             sl=amount(req.sl) if req.sl is not None else None,
-            order_id=req.algo_id if isinstance(req, m.AmendAlgoOrder) else None,
-            client_id=None if isinstance(req, m.AmendAlgoOrder) else new_id(),
+            order_id=req.algo_id if isinstance(req, dm.AmendAlgoOrder) else None,
+            client_id=None if isinstance(req, dm.AmendAlgoOrder) else new_id(),
         )
     ]
 
@@ -220,28 +221,32 @@ def report_orders(
     return receipt_exit(status)
 
 
-class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m.WriteRequest](ABC):
+class Orders[T: dm.WriteRequest | dm.AmendBatchOrders | dm.PlaceBatchAlgoOrders = dm.WriteRequest](
+    ABC
+):
     product: ClassVar[str] = 'usdt_perpetual'
     expires_at: int | None = None
     lookup_suffix: str = ''
     client_lookup: ClassVar[bool] = True
     venue: ClassVar[str]
-    instrument: ClassVar[Callable[[str], Awaitable[m.Instrument]]]
+    instrument: ClassVar[Callable[[str], Awaitable[dm.Instrument]]]
     ticker: ClassVar[Callable[[str], Awaitable[Row]]]
 
     def __init__(self, req: T):
-        if isinstance(req, m.PlaceLadder):
+        if isinstance(req, dm.PlaceLadder):
             raise UnsupportedError('Native ladder unavailable')
         self.req = req
         self.symbol = req.symbol
-        self.algo = isinstance(req, (m.PlaceAlgoOrder, m.PlaceBatchAlgoOrders, m.CancelAlgoOrder))
+        self.algo = isinstance(
+            req, (dm.PlaceAlgoOrder, dm.PlaceBatchAlgoOrders, dm.CancelAlgoOrder)
+        )
         self.items = legs(req, self.new_id)
-        if isinstance(req, (m.PlaceBatchOrders, m.PlaceBatchAlgoOrders)):
+        if isinstance(req, (dm.PlaceBatchOrders, dm.PlaceBatchAlgoOrders)):
             clients = {leg.client_id for leg in self.items}
             if not all(clients) or len(clients) != len(self.items):
                 raise ValueError('Expected distinct client IDs for batch entries')
         for item in self.items:
-            if item.price and isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+            if item.price and isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
                 price = positive(item.price)
                 item.check_prices(req.position_side, price, price)
 
@@ -254,21 +259,21 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
         orders = []
         for leg in self.items:
             entry = leg.reference(algo=self.algo) | {'instId': self.symbol}
-            if isinstance(req, m.CancelAlgoOrder) and req.trailing:
+            if isinstance(req, dm.CancelAlgoOrder) and req.trailing:
                 entry['ordType'] = 'trail'
-            if isinstance(req, m.Directional):
+            if isinstance(req, dm.Directional):
                 entry.update(
                     posSide=req.position_side,
                     tdMode=req.margin_mode,
                     side=side(req.position_side, opening=req.action in ('open', 'batch')),
                 )
-            if isinstance(req, m.PlaceAlgoOrder):
+            if isinstance(req, dm.PlaceAlgoOrder):
                 entry['ordType'] = 'oco' if leg.tp and leg.sl else 'conditional'
                 if leg.tp:
                     entry['tpTriggerPxType'] = req.tp_type or 'last'
                 if leg.sl:
                     entry['slTriggerPxType'] = req.sl_type or 'last'
-            elif isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+            elif isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
                 entry['ordType'] = 'limit' if leg.price else 'market'
             for name, value in [
                 ('sz', leg.quantity),
@@ -311,13 +316,13 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
 
     def add_warning(self, result: Row) -> None:
         req = self.req
-        if isinstance(req, m.PlaceBatchAlgoOrders):
+        if isinstance(req, dm.PlaceBatchAlgoOrders):
             result.update(
                 protectionVerified=False,
                 linked=False,
                 warning='Independent reduce-only conditions. No sibling cancellation. Verify each order separately.',
             )
-        if isinstance(req, m.AmendBatchOrders):
+        if isinstance(req, dm.AmendBatchOrders):
             result['warning'] = (
                 'New totals include prior fills. Amendments can lose queue priority and succeed independently.'
             )
@@ -335,7 +340,7 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
         tick = await type(self).ticker(self.symbol)
         return self.check_terms(spec, tick)
 
-    def check_stops(self, req: m.PlaceBatchAlgoOrders, spec: m.Instrument, tick: Row) -> Row:
+    def check_stops(self, req: dm.PlaceBatchAlgoOrders, spec: dm.Instrument, tick: Row) -> Row:
         last = positive(tick.get('lastPrice'))
         mark = positive(tick.get('markPrice'))
         for change, item in zip(req.stops(), self.items, strict=True):
@@ -348,14 +353,14 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
                     raise ValueError('Off-grid conditional limit price')
         return {'instrument': spec.model_dump(mode='json'), 'ticker': tick}
 
-    def check_terms(self, spec: m.Instrument, tick: Row) -> Row:
+    def check_terms(self, spec: dm.Instrument, tick: Row) -> Row:
         self.expires_at = spec.expires_at
-        if isinstance(self.req, m.PlaceBatchAlgoOrders):
+        if isinstance(self.req, dm.PlaceBatchAlgoOrders):
             return self.check_stops(self.req, spec, tick)
         last = positive(tick.get('lastPrice'))
         mark = positive(tick.get('markPrice'))
         req = self.req
-        if isinstance(req, (m.PlaceOrder, m.PlaceAlgoOrder)):
+        if isinstance(req, (dm.PlaceOrder, dm.PlaceAlgoOrder)):
             for limit in (req.tp_limit, req.sl_limit):
                 if limit is not None:
                     if positive(limit) % spec.price_tick:
@@ -367,13 +372,13 @@ class Orders[T: m.WriteRequest | m.AmendBatchOrders | m.PlaceBatchAlgoOrders = m
             leg.check_size(
                 spec,
                 market=not req.limit_only
-                if isinstance(req, m.PlaceAlgoOrder)
-                else not leg.price and not isinstance(req, (m.AmendOrder, m.AmendBatchOrders)),
+                if isinstance(req, dm.PlaceAlgoOrder)
+                else not leg.price and not isinstance(req, (dm.AmendOrder, dm.AmendBatchOrders)),
                 close=req.action not in ('open', 'batch'),
                 reference=price,
             )
-            if isinstance(req, m.PlaceAlgoOrder) or (
-                isinstance(req, m.PlaceOrder) and req.order_type == 'market'
+            if isinstance(req, dm.PlaceAlgoOrder) or (
+                isinstance(req, dm.PlaceOrder) and req.order_type == 'market'
             ):
                 leg.check_prices(
                     req.position_side, last, mark, tp_type=req.tp_type, sl_type=req.sl_type

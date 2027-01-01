@@ -2,7 +2,6 @@ import asyncio
 import time
 from uuid import uuid4
 
-from votli import models as m
 from votli.auth.terminal import require_terminal
 from votli.cex.base import Derivative
 from votli.cex.common import client_id, identify, references
@@ -26,9 +25,12 @@ from votli.cex.okx.settings import NativeSettings
 from votli.cex.okx.trailing import NativeTrailing
 from votli.cex.okx.trigger import NativeTrigger
 from votli.cex.products import native_contract, trade_prefix
+from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 STP = '自成交保护 cancel_taker 可能在部分成交后取消新单余量。'
@@ -60,19 +62,19 @@ async def check_account() -> int:
     return 0
 
 
-def caution(args: m.WriteRequest) -> str:
+def caution(args: dm.WriteRequest) -> str:
     action = args.action
     if (
-        isinstance(args, m.PlaceOrder)
+        isinstance(args, dm.PlaceOrder)
         and action == 'open'
         and (args.tp_pct is not None or args.sl_pct is not None)
     ):
         return STP + split.NOTICE
     if action in algos.WRITES:
         return algos.NOTICE
-    if isinstance(args, m.CancelOrder):
+    if isinstance(args, dm.CancelOrder):
         return '仅撤指定订单。受理后请查单核对撤销状态及已成交量。'
-    if isinstance(args, m.AmendOrder):
+    if isinstance(args, dm.AmendOrder):
         return '只改限价开仓单，保持原保护。改单无法指定自成交保护模式。新总张数包含已成交量，受理后请核对订单。'
     if action == 'close':
         return STP + '不保证完成平仓。市价可能滑点，受理后请复核剩余仓位及挂单。'
@@ -80,11 +82,11 @@ def caution(args: m.WriteRequest) -> str:
 
 
 async def strategies(
-    args: m.GetAlgoOrder | m.GetOpenAlgoOrders | m.GetOpenOrders,
+    args: dm.GetAlgoOrder | dm.GetOpenAlgoOrders | m.GetOpenOrders,
     auth: okx.Auth,
     ordinary: list[Row],
 ) -> int:
-    if isinstance(args, m.GetAlgoOrder):
+    if isinstance(args, dm.GetAlgoOrder):
         by = (
             {'algoId': args.algo_id} if args.algo_id else {'algoClOrdId': args.algo_client_id or ''}
         )
@@ -115,14 +117,14 @@ async def strategies(
     return 0
 
 
-async def query(args: m.ReadRequest) -> int:
+async def query(args: dm.ReadRequest) -> int:
     action = args.action
     if isinstance(args, m.Archive):
         report = await history.fetch(
             args.symbol,
             args.kind,
             okx.credentials('只读查询'),
-            window=args.window() if isinstance(args, m.GetPositionHistory) else None,
+            window=args.window() if isinstance(args, dm.GetPositionHistory) else None,
         )
         if product_name(args.symbol).startswith('coin_'):
             report['settle'] = args.symbol.partition('-')[0]
@@ -139,7 +141,7 @@ async def query(args: m.ReadRequest) -> int:
     if isinstance(args, m.Recent) and not 1 <= args.limit <= 100:
         raise ValueError('查询数量为 1 至 100')
     auth = okx.credentials('只读查询')
-    if isinstance(args, (m.GetOpenAlgoOrders, m.GetAlgoOrder)):
+    if isinstance(args, (dm.GetOpenAlgoOrders, dm.GetAlgoOrder)):
         return await strategies(args, auth, [])
     if isinstance(args, m.GetPositions):
         rows = await queries.scoped(okx.POSITIONS, args.symbol, auth)
@@ -156,7 +158,7 @@ async def query(args: m.ReadRequest) -> int:
     return show_query(args, rows)
 
 
-def show_query(args: m.ReadRequest, rows: list[Row]) -> int:
+def show_query(args: dm.ReadRequest, rows: list[Row]) -> int:
     action = args.action
     result: Row = {'action': action, 'data': [queries.summary(r, action) for r in rows]}
     if isinstance(args, m.Symbol):
@@ -169,7 +171,7 @@ def show_query(args: m.ReadRequest, rows: list[Row]) -> int:
     return 0
 
 
-async def preflight(args: m.WriteRequest, items: list[Row], terms: Row) -> okx.Auth:
+async def preflight(args: dm.WriteRequest, items: list[Row], terms: Row) -> okx.Auth:
     auth = okx.credentials('实盘')
     symbol = args.symbol
     fresh = await queries.product(symbol, args.action)
@@ -191,18 +193,18 @@ async def preflight(args: m.WriteRequest, items: list[Row], terms: Row) -> okx.A
         raise ValueError('盘前规格发生变化')
     terms.update(fresh)
     config = await queries.verify_mode(args, auth)
-    if isinstance(args, m.AlgoWrite):
+    if isinstance(args, dm.AlgoWrite):
         old = None
-        if isinstance(args, (m.AmendAlgoOrder, m.CancelAlgoOrder)):
+        if isinstance(args, (dm.AmendAlgoOrder, dm.CancelAlgoOrder)):
             old = await algos.existing(args, auth)
             emit(current=old, change=items[0], warning='撤改可能改变持仓保护。' + algos.NOTICE)
             if old != (await algos.existing(args, auth)):
                 raise ValueError('策略状态变化，已中止')
-        if isinstance(args, m.PlaceAlgoOrder):
+        if isinstance(args, dm.PlaceAlgoOrder):
             (await algos.check_capacity(args, auth, algos.target(args, fresh), old))
-    elif isinstance(args, m.PlaceOrder) and args.action == 'close':
+    elif isinstance(args, dm.PlaceOrder) and args.action == 'close':
         (await queries.check_close(symbol, auth, items[0]))
-    elif isinstance(args, m.AmendOrder):
+    elif isinstance(args, dm.AmendOrder):
         snapshot = await queries.amend_snapshot(symbol, auth, items[0], fresh, one_way=args.one_way)
         emit(
             current=snapshot,
@@ -213,12 +215,14 @@ async def preflight(args: m.WriteRequest, items: list[Row], terms: Row) -> okx.A
             await queries.amend_snapshot(symbol, auth, items[0], fresh, one_way=args.one_way)
         ):
             raise ValueError('订单状态变化，请重新核实')
-    elif isinstance(args, m.PlaceOrder) and args.action == 'open' and (args.order_type == 'market'):
+    elif (
+        isinstance(args, dm.PlaceOrder) and args.action == 'open' and (args.order_type == 'market')
+    ):
         (await check_market_open(args, config, items[0], fresh))
     return auth
 
 
-async def check_market_open(args: m.PlaceOrder, config: Row, item: Row, terms: Row) -> None:
+async def check_market_open(args: dm.PlaceOrder, config: Row, item: Row, terms: Row) -> None:
     if (args.tp_pct is not None or args.sl_pct is not None) and config.get('acctLv') not in (
         '2',
         '3',
@@ -241,7 +245,7 @@ async def check_market_open(args: m.PlaceOrder, config: Row, item: Row, terms: R
         protection(args.position_side, args.tp, args.sl, ticker.get('last') or '', terms)
 
 
-def report(args: m.WriteRequest, rows: list[Row], receipt: Row) -> int:
+def report(args: dm.WriteRequest, rows: list[Row], receipt: Row) -> int:
     prefix = trade_prefix('okx', product_name(args.symbol))
     statuses = {row['status'] for row in rows}
     status = rows[0]['status'] if len(statuses) == 1 else 'partial'
@@ -249,7 +253,7 @@ def report(args: m.WriteRequest, rows: list[Row], receipt: Row) -> int:
         status = 'unknown'
         for row in rows:
             if row['status'] == 'unknown':
-                if isinstance(args, m.AlgoWrite):
+                if isinstance(args, dm.AlgoWrite):
                     flag = '--algo-id' if 'algoId' in row else '--algo-client-id'
                     value = row.get('algoId') or row.get('algoClOrdId')
                     row['lookup'] = f'{prefix} get-algo-order --symbol {args.symbol} {flag} {value}'
@@ -276,7 +280,7 @@ def report(args: m.WriteRequest, rows: list[Row], receipt: Row) -> int:
     if (
         status != 'unknown'
         and args.action in ('open', 'ladder', 'batch')
-        and not (isinstance(args, m.PlaceOrder) and args.order_type == 'market')
+        and not (isinstance(args, dm.PlaceOrder) and args.order_type == 'market')
     ):
         ids = [str(r['ordId']) for r in rows if r['status'] == 'accepted']
         if ids:
@@ -287,7 +291,7 @@ def report(args: m.WriteRequest, rows: list[Row], receipt: Row) -> int:
     return receipt_exit(status)
 
 
-async def submit(args: m.WriteRequest, items: list[Row], terms: Row) -> int:
+async def submit(args: dm.WriteRequest, items: list[Row], terms: Row) -> int:
     try:
         auth = await preflight(args, items, terms)
         if instrument_type(args.symbol) == 'FUTURES':
@@ -301,7 +305,7 @@ async def submit(args: m.WriteRequest, items: list[Row], terms: Row) -> int:
         response = await okx.post(path, auth, items, receipt=receipt)
         rows = (
             [algos.outcome(items[0], response)]
-            if isinstance(args, m.AlgoWrite)
+            if isinstance(args, dm.AlgoWrite)
             else okx.results(items, response)
         )
     except asyncio.CancelledError:
@@ -311,7 +315,7 @@ async def submit(args: m.WriteRequest, items: list[Row], terms: Row) -> int:
         rows = references(items, 'unknown')
     okx.mask_unrelated(receipt, items)
     if (
-        isinstance(args, m.PlaceOrder)
+        isinstance(args, dm.PlaceOrder)
         and args.action == 'open'
         and (args.tp_pct is not None or args.sl_pct is not None)
         and rows[0]['status'] == 'accepted'
@@ -324,12 +328,12 @@ async def submit(args: m.WriteRequest, items: list[Row], terms: Row) -> int:
     return report(args, rows, receipt)
 
 
-async def trade(args: m.WriteRequest) -> int:
+async def trade(args: dm.WriteRequest) -> int:
     symbol = args.symbol
     terms: Row = {}
     if args.submit:
         require_terminal()
-    checked = args.check or (args.submit and isinstance(args, m.PlaceLadder) and not args.lot)
+    checked = args.check or (args.submit and isinstance(args, dm.PlaceLadder) and not args.lot)
     if checked:
         terms = await queries.product(symbol, args.action)
     items = identify(plans.targets(args, terms), uuid4().hex)
@@ -366,7 +370,7 @@ class OKX(Derivative):
     settings = NativeSettings
     closing = NativeClose
     trigger = NativeTrigger
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         position_mode_scope='account',
         position_mode_reference=False,
         margin_mode_scope='order',
@@ -377,12 +381,12 @@ class OKX(Derivative):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
-                m.GetPositionMode,
-                m.SetPositionMode,
-                m.GetMarginMode,
-                m.GetLeverage,
-                m.AdjustIsolatedMargin,
-                m.SetLeverage,
+                dm.GetPositionMode,
+                dm.SetPositionMode,
+                dm.GetMarginMode,
+                dm.GetLeverage,
+                dm.AdjustIsolatedMargin,
+                dm.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
@@ -392,30 +396,30 @@ class OKX(Derivative):
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
-                m.GetMaxOrderSize,
+                dm.GetMaxOrderSize,
                 m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
-                m.GetPositionHistory,
+                dm.GetPositionHistory,
                 m.GetBills,
-                m.PlaceOrder,
-                m.ClosePosition,
-                m.PlaceTrailingStop,
-                m.PlaceTriggerOrder,
-                m.PlaceBatchOrders,
-                m.PlaceLadder,
+                dm.PlaceOrder,
+                dm.ClosePosition,
+                dm.PlaceTrailingStop,
+                dm.PlaceTriggerOrder,
+                dm.PlaceBatchOrders,
+                dm.PlaceLadder,
                 m.GetOrder,
                 m.GetOrderHistory,
-                m.GetAlgoOrderHistory,
+                dm.GetAlgoOrderHistory,
                 m.GetOpenOrders,
-                m.AmendBatchOrders,
-                m.AmendOrder,
-                m.CancelOrder,
-                m.PlaceAlgoOrder,
-                m.GetAlgoOrder,
-                m.GetOpenAlgoOrders,
-                m.AmendAlgoOrder,
-                m.CancelAlgoOrder,
+                dm.AmendBatchOrders,
+                dm.AmendOrder,
+                dm.CancelOrder,
+                dm.PlaceAlgoOrder,
+                dm.GetAlgoOrder,
+                dm.GetOpenAlgoOrders,
+                dm.AmendAlgoOrder,
+                dm.CancelAlgoOrder,
                 m.GetFills,
                 m.GetFillHistory,
             }
@@ -473,7 +477,7 @@ class OKX(Derivative):
     _write = staticmethod(trade)
 
     @classmethod
-    async def _instrument(cls, symbol: str) -> m.Instrument:
+    async def _instrument(cls, symbol: str) -> dm.Instrument:
         return cls._spec(symbol, await queries.product(symbol, 'close'))
 
     @staticmethod
@@ -481,15 +485,15 @@ class OKX(Derivative):
         return await okx.get(okx.INSTRUMENTS, instType='SWAP')
 
     @classmethod
-    def _parse_instrument(cls, data: Row) -> m.Instrument:
+    def _parse_instrument(cls, data: Row) -> dm.Instrument:
         symbol = cls.normalize_symbol(str(data.get('instId')))
         return cls._spec(symbol, product_terms(symbol, data))
 
     @classmethod
-    def _spec(cls, symbol: str, t: Row) -> m.Instrument:
+    def _spec(cls, symbol: str, t: Row) -> dm.Instrument:
         inverse = cls.product.startswith('coin_')
         dated = cls.product == 'coin_futures'
-        return m.Instrument(
+        return dm.Instrument(
             venue=cls.name,
             product=cls.product,
             expires_at=active(t['expTime']) if dated else None,
@@ -514,10 +518,10 @@ class OKX(Derivative):
 
     def validate(self, request: m.Request) -> None:
         super().validate(request)
-        if isinstance(request, m.PlaceBatchOrders):
+        if isinstance(request, dm.PlaceBatchOrders):
             if any(len(row) not in (2, 4) for row in request.order):
                 raise ValueError('Invalid OKX batch')
-        elif isinstance(request, m.PlaceOrder):
+        elif isinstance(request, dm.PlaceOrder):
             if request.tp_pct is None and request.sl_pct is None:
                 if request.trigger_type is not None or request.tp_quantities is not None:
                     raise ValueError('Missing percentage protection')
@@ -534,20 +538,20 @@ class OKX(Derivative):
 
 INVERSE_MANAGEMENT = (
     m.GetBills,
-    m.GetPositionHistory,
+    dm.GetPositionHistory,
     m.GetFillHistory,
     m.GetOrderHistory,
-    m.GetAlgoOrderHistory,
-    m.PlaceBatchOrders,
-    m.AmendBatchOrders,
-    m.AmendOrder,
-    m.ClosePosition,
-    m.PlaceAlgoOrder,
-    m.GetAlgoOrder,
-    m.CancelAlgoOrder,
-    m.AmendAlgoOrder,
-    m.PlaceTriggerOrder,
-    m.PlaceTrailingStop,
+    dm.GetAlgoOrderHistory,
+    dm.PlaceBatchOrders,
+    dm.AmendBatchOrders,
+    dm.AmendOrder,
+    dm.ClosePosition,
+    dm.PlaceAlgoOrder,
+    dm.GetAlgoOrder,
+    dm.CancelAlgoOrder,
+    dm.AmendAlgoOrder,
+    dm.PlaceTriggerOrder,
+    dm.PlaceTrailingStop,
 )
 
 

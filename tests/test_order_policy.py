@@ -4,11 +4,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli import VENUES
-from votli import models as m
 from votli.cex.bitget import trade as bg
 from votli.cex.bybit import trade as by
 from votli.cex.gate import trade as gt
 from votli.cex.orders import legs
+from votli.products.derivatives import models as dm
 
 from tests.helpers import run
 from tests.public import SYMBOLS
@@ -16,6 +16,8 @@ from tests.public import SYMBOLS
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
+
+    from votli.core import models as m
 
 
 def command(venue: str, op: str = 'place-order') -> str:
@@ -68,7 +70,7 @@ def test_ladder(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_native_policy() -> None:
-    req = m.PlaceBatchOrders(
+    req = dm.PlaceBatchOrders(
         symbol='BTCUSDT',
         position_side='long',
         margin_mode='cross',
@@ -104,7 +106,7 @@ def test_tif_preview(venue: str, policy: str, capsys: pytest.CaptureFixture[str]
 
 @pytest.mark.parametrize('policy', ['gtc', 'fok', 'ioc'])
 def test_native_tif(policy: m.TimeInForce) -> None:
-    req = m.PlaceOrder(
+    req = dm.PlaceOrder(
         symbol='BTCUSDT',
         position_side='short',
         margin_mode='cross',

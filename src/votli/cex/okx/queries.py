@@ -3,12 +3,12 @@
 import re
 from decimal import Decimal
 
-from votli import models as m
 from votli.cex import options
 from votli.cex.common import net_size, remaining
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import check_size, instrument_type, price, product_terms, protection
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 
 
 ORDER_FIELDS = 'ordId clOrdId side posSide tdMode ordType px sz accFillSz avgPx state uTime'
@@ -31,13 +31,13 @@ async def product(symbol: str, action: str) -> Row:
     return product_terms(symbol, row, action=action)
 
 
-async def verify_mode(args: m.WriteRequest, auth: okx.Auth) -> Row:
+async def verify_mode(args: dm.WriteRequest, auth: okx.Auth) -> Row:
     config = okx.one(await okx.get(okx.CONFIG, auth))
     if config.get('posMode') != ('net_mode' if args.one_way else 'long_short_mode'):
         raise ValueError('账户持仓模式不符，未修改账户模式')
     if (
         args.one_way
-        and isinstance(args, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceLadder))
+        and isinstance(args, (dm.PlaceOrder, dm.PlaceBatchOrders, dm.PlaceLadder))
         and args.action != 'close'
     ):
         await check_entry(args.symbol, auth, args.position_side, args.margin_mode)

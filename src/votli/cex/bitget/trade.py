@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 
-from votli import models as m
 from votli.cex.bitget import market, read
 from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
 from votli.cex.common import order_id
@@ -10,9 +9,10 @@ from votli.cex.orders import Ack, Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, one, row, rows, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 
 
-def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+def order(req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
     # In Classic hedge mode "side" selects the position even when closing it.
     data: Row = {
         'size': leg.quantity,
@@ -31,7 +31,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
         data['presetStopSurplusPrice'] = leg.tp
     if leg.sl:
         data['presetStopLossPrice'] = leg.sl
-    if isinstance(req, m.PlaceOrder):
+    if isinstance(req, dm.PlaceOrder):
         if req.tp_limit is not None:
             data['presetStopSurplusExecutePrice'] = req.tp_limit
         if req.sl_limit is not None:
@@ -39,7 +39,7 @@ def order(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
     return data
 
 
-def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
+def plan(req: dm.PlaceAlgoOrder, leg: Leg) -> Row:
     basis = req.tp_type if leg.tp else req.sl_type
     result: Row = {
         'triggerPrice': leg.tp or leg.sl,
@@ -47,7 +47,7 @@ def plan(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
         'executePrice': req.tp_limit or req.sl_limit or '0',
         'size': leg.quantity,
     }
-    if isinstance(req, m.AmendAlgoOrder):
+    if isinstance(req, dm.AmendAlgoOrder):
         return result | {'orderId': leg.order_id}
     return result | {
         'clientOid': leg.client_id,
@@ -109,9 +109,9 @@ class BitgetOrders(Orders):
     ticker = staticmethod(market.ticker)
     api: Client
 
-    def __init__(self, req: m.WriteRequest):
+    def __init__(self, req: dm.WriteRequest):
         super().__init__(req)
-        if isinstance(req, m.CancelAlgoOrder) and req.trigger:
+        if isinstance(req, dm.CancelAlgoOrder) and req.trigger:
             self.lookup_suffix = ' --trigger'
         self.data: Row = {
             'productType': product_type(self.symbol),
@@ -119,20 +119,20 @@ class BitgetOrders(Orders):
             'marginCoin': currency(self.symbol),
         }
         leg = self.items[0]
-        if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+        if isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
             self.data['marginMode'] = 'crossed' if req.margin_mode == 'cross' else 'isolated'
-            if isinstance(req, m.PlaceOrder):
+            if isinstance(req, dm.PlaceOrder):
                 self.endpoint = 'place-order'
                 self.data.update(order(req, leg))
             else:
                 self.endpoint = 'batch-place-order'
                 self.data['orderList'] = [order(req, item) for item in self.items]
-        elif isinstance(req, m.PlaceAlgoOrder):
+        elif isinstance(req, dm.PlaceAlgoOrder):
             self.endpoint = (
-                'modify-tpsl-order' if isinstance(req, m.AmendAlgoOrder) else 'place-tpsl-order'
+                'modify-tpsl-order' if isinstance(req, dm.AmendAlgoOrder) else 'place-tpsl-order'
             )
             self.data.update(plan(req, leg))
-        elif isinstance(req, m.AmendOrder):
+        elif isinstance(req, dm.AmendOrder):
             self.endpoint = 'modify-order'
             self.data.pop('marginCoin')
             self.items = [replace(leg, client_id=self.new_id())]
@@ -142,7 +142,7 @@ class BitgetOrders(Orders):
                 newSize=leg.quantity,
                 newPrice=leg.price,
             )
-        elif isinstance(req, m.CancelAlgoOrder) or len(self.items) > 1:
+        elif isinstance(req, dm.CancelAlgoOrder) or len(self.items) > 1:
             self.endpoint = 'cancel-plan-order' if self.algo else 'batch-cancel-orders'
             self.data['orderIdList'] = [{'orderId': i.order_id} for i in self.items]
         else:
@@ -151,7 +151,7 @@ class BitgetOrders(Orders):
 
     def preview(self, terms: Row) -> Row:
         result = super().preview(terms)
-        if isinstance(self.req, m.AmendOrder):
+        if isinstance(self.req, dm.AmendOrder):
             result.update(
                 newClientOid=self.items[0].client_id,
                 warning='Bitget cancels and replaces asynchronously. Protected orders cannot be amended.',
@@ -170,7 +170,7 @@ class BitgetOrders(Orders):
         account = await read.config(self.api, self.symbol)
         if account.get('posMode') != self.mode:
             raise UnsupportedError('Bitget position mode mismatch', capability='position_mode')
-        if isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceAlgoOrder)):
+        if isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders, dm.PlaceAlgoOrder)):
             expected = 'crossed' if req.margin_mode == 'cross' else 'isolated'
             if account.get('marginMode') != expected:
                 raise UnsupportedError('Margin mode mismatch', capability='margin_mode')
@@ -180,7 +180,7 @@ class BitgetOrders(Orders):
                 await self.check_order(leg.order_id)
 
     async def check_position(
-        self, req: m.PlaceOrder | m.PlaceBatchOrders | m.PlaceAlgoOrder, mode: str
+        self, req: dm.PlaceOrder | dm.PlaceBatchOrders | dm.PlaceAlgoOrder, mode: str
     ) -> None:
         protected_batch = req.action == 'batch' and any(i.tp or i.sl for i in self.items)
         if not req.one_way and req.action in ('open', 'batch') and not protected_batch:
@@ -208,7 +208,7 @@ class BitgetOrders(Orders):
             raise ValueError('Insufficient position')
 
     async def check_order(self, oid: str) -> None:
-        trigger = isinstance(self.req, m.CancelAlgoOrder) and self.req.trigger
+        trigger = isinstance(self.req, dm.CancelAlgoOrder) and self.req.trigger
         current = await read.detail(
             self.api, self.symbol, algo=self.algo, order_id=oid, active_only=True, trigger=trigger
         )
@@ -218,7 +218,7 @@ class BitgetOrders(Orders):
             kind = current.get('planType')
             expected = (
                 ('profit_plan', 'loss_plan', 'moving_plan')
-                if isinstance(self.req, m.CancelAlgoOrder)
+                if isinstance(self.req, dm.CancelAlgoOrder)
                 else ('profit_plan', 'loss_plan')
             )
             expected = ('normal_plan',) if trigger else expected
@@ -229,9 +229,9 @@ class BitgetOrders(Orders):
                 raise UnsupportedError(
                     'Expected a pending plan of the requested kind', capability='fixed_stop'
                 )
-            if isinstance(self.req, m.CancelAlgoOrder):
+            if isinstance(self.req, dm.CancelAlgoOrder):
                 self.data['planType'] = kind
-            elif isinstance(self.req, m.AmendAlgoOrder) and (
+            elif isinstance(self.req, dm.AmendAlgoOrder) and (
                 (kind == 'profit_plan') != (self.req.tp is not None)
                 or current.get('posSide') != ('net' if self.req.one_way else self.req.position_side)
                 or (
@@ -242,7 +242,7 @@ class BitgetOrders(Orders):
                 or current.get('executePrice') not in ('', '0', None)
             ):
                 raise ValueError('Mismatched Bitget trigger')
-        elif isinstance(self.req, m.AmendOrder):
+        elif isinstance(self.req, dm.AmendOrder):
             if (
                 current.get('state') not in ('live', 'new')
                 or (
@@ -287,12 +287,12 @@ class BitgetOrders(Orders):
         if status != 200:
             return []
         result = row(data.get('data'))
-        if len(self.items) > 1 or isinstance(self.req, m.CancelAlgoOrder):
+        if len(self.items) > 1 or isinstance(self.req, dm.CancelAlgoOrder):
             return correlate(self.items, result)
         leg = self.items[0]
         if leg.client_id and result.get('clientOid') != leg.client_id:
             return []
-        if isinstance(self.req, m.AmendOrder):
+        if isinstance(self.req, dm.AmendOrder):
             return [Ack('accepted', code='00000')]
         oid = order_id(text(result.get('orderId')))
         return [Ack('accepted', oid, '00000')] if not leg.order_id or oid == leg.order_id else []

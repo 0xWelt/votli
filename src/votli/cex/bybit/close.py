@@ -13,13 +13,13 @@ from votli.core.values import number
 if TYPE_CHECKING:
     from decimal import Decimal
 
-    from votli import models as m
+    from votli.products.derivatives import models as dm
 
 
 class NativeClose(Close):
     warning = ' Uses Bybit closeOnTrigger. The venue may reduce or cancel other orders. Verify the market size ceiling.'
 
-    def __init__(self, req: m.ClosePosition):
+    def __init__(self, req: dm.ClosePosition):
         super().__init__(req)
         self.index = 0 if req.one_way else 1 if self.side == 'long' else 2
         self.payload = {

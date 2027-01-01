@@ -2,11 +2,12 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, history
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.values import Row, number
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -98,7 +99,7 @@ async def pending(
     return sorted(rows, key=lambda row: str(row['uTime']), reverse=True)
 
 
-async def open_orders(args: m.GetOpenOrders | m.GetOpenAlgoOrders, auth: BinanceAuth) -> Row:
+async def open_orders(args: m.GetOpenOrders | dm.GetOpenAlgoOrders, auth: BinanceAuth) -> Row:
     limit = args.limit
     result: Row = {}
     capped = []
@@ -125,18 +126,18 @@ async def open_orders(args: m.GetOpenOrders | m.GetOpenAlgoOrders, auth: Binance
     }
 
 
-def validate(args: m.ReadRequest) -> None:
+def validate(args: dm.ReadRequest) -> None:
     if isinstance(args, m.Archive) and args.kind == 'positions':
         raise UnsupportedError('Binance 没有等价历史仓位接口，不根据成交重建')
     if isinstance(args, m.Recent) and not 1 <= args.limit <= 100:
         raise ValueError('查询数量为 1 至 100')
-    if isinstance(args, (m.GetOrder, m.GetAlgoOrder)):
+    if isinstance(args, (m.GetOrder, dm.GetAlgoOrder)):
         order_id = args.order_id if isinstance(args, m.GetOrder) else args.algo_id
         if order_id:
             fields.identifier(order_id)
 
 
-async def query(args: m.ReadRequest, auth: BinanceAuth, *, settle: str, product: str) -> Row:
+async def query(args: dm.ReadRequest, auth: BinanceAuth, *, settle: str, product: str) -> Row:
     action = args.action
     result: Row = {'venue': 'binance', 'action': action}
     if isinstance(args, m.GetBalance):
@@ -148,7 +149,7 @@ async def query(args: m.ReadRequest, auth: BinanceAuth, *, settle: str, product:
     if isinstance(args, m.Archive):
         result['settle'] = settle
         return result | await history.fetch(auth, symbol, args.kind, product=product, settle=settle)
-    if isinstance(args, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
+    if isinstance(args, (m.GetOpenOrders, dm.GetOpenAlgoOrders)):
         return result | (await open_orders(args, auth))
     if isinstance(args, m.GetPositions):
         rows = await positions(auth, symbol)
@@ -161,7 +162,7 @@ async def query(args: m.ReadRequest, auth: BinanceAuth, *, settle: str, product:
         result['data'] = [
             (await detail(auth, symbol, order_id=args.order_id, client_id=args.client_id))
         ]
-    elif isinstance(args, m.GetAlgoOrder):
+    elif isinstance(args, dm.GetAlgoOrder):
         result['data'] = [
             (
                 await detail(

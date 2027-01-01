@@ -6,9 +6,11 @@ from inspect import signature
 import pytest
 
 from votli import PRODUCTS
-from votli import models as m
 from votli.cex.spot import models as s
 from votli.cli.arguments import command
+from votli.core import models as m
+from votli.core.capabilities import OrderFeatures
+from votli.products.derivatives import models as dm
 
 from tests.helpers import run
 
@@ -51,11 +53,11 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
                 else 'private_read'
             )
             assert ('submit' in flags) == issubclass(model, m.Write)
-            if not isinstance(caps, m.OrderFeatures):
+            if not isinstance(caps, OrderFeatures):
                 continue
-            if issubclass(model, m.PositionedWrite):
+            if issubclass(model, dm.PositionedWrite):
                 assert params['position_mode'].metavar == choices(*metadata['positionModes'])
-            if issubclass(model, (m.Directional, m.ClosePosition, m.PlaceTrailingStop)):
+            if issubclass(model, (dm.Directional, dm.ClosePosition, dm.PlaceTrailingStop)):
                 assert params['margin_mode'].metavar == choices(*metadata['orderMarginModes'])
             if 'time_in_force' in flags:
                 policy = 'batchTimeInForce' if name == 'place_batch_orders' else 'timeInForce'
@@ -66,16 +68,16 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
                         'cashAlgoTypes' if isinstance(caps, s.Capabilities) else 'algoLookupTypes'
                     ]
                 )
-            if model is m.PlaceOrder:
+            if model is dm.PlaceOrder:
                 assert ('reduce_only' in flags) == metadata['reduceOnly']
                 assert ('protect_full_position' in flags) == metadata['attachedFullPosition']
                 assert ('tp_type' in flags) == bool(metadata['attachedTriggerTypes'])
-            if issubclass(model, m.PlaceAlgoOrder):
+            if issubclass(model, dm.PlaceAlgoOrder):
                 assert params['tp_type'].metavar == choices(*metadata['positionTriggerTypes'])
                 assert params['sl_type'].metavar == choices(*metadata['positionTriggerTypes'])
             if model is m.GetOrder:
                 assert ('client_id' in flags) == metadata['orderClientLookup']
-            if model in (m.GetAlgoOrder, s.GetAlgoOrder):
+            if model in (dm.GetAlgoOrder, s.GetAlgoOrder):
                 assert ('algo_client_id' in flags) == metadata['algoClientLookup']
 
 

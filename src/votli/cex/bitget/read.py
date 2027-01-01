@@ -4,13 +4,14 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex import order_history
 from votli.cex.bitget.client import Client, currency, get
 from votli.cex.common import history_records
 from votli.cex.positions import bounds
+from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, one, recent_limit, row, rows, text
 from votli.core.values import number
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -191,7 +192,7 @@ async def history(api: Client, req: m.Archive) -> Row:
         params['symbol'] = req.symbol
         path, group = (
             ('position/history-position', 'list')
-            if isinstance(req, m.GetPositionHistory)
+            if isinstance(req, dm.GetPositionHistory)
             else ('order/fill-history', 'fillList')
         )
     result: list[Row] = []
@@ -226,7 +227,7 @@ async def history(api: Client, req: m.Archive) -> Row:
     raise ValueError('Bitget history page limit reached')
 
 
-async def query(api: Client, req: m.ReadRequest) -> Row:
+async def query(api: Client, req: dm.ReadRequest) -> Row:
     if isinstance(req, m.GetBalance):
         data = rows(await api.get('account/accounts'))
         return {
@@ -242,7 +243,7 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
         return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
     if isinstance(req, m.Archive):
         return {'settle': api.settle} | await history(api, req)
-    if isinstance(req, (m.GetOrder, m.GetAlgoOrder)):
+    if isinstance(req, (m.GetOrder, dm.GetAlgoOrder)):
         if isinstance(req, m.GetOrder):
             record = await detail(
                 api, req.symbol, algo=False, order_id=req.order_id, client_id=req.client_id
@@ -268,8 +269,8 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
         api,
         req.symbol,
         limit,
-        algo=isinstance(req, m.GetOpenAlgoOrders),
-        trigger=isinstance(req, m.GetOpenAlgoOrders) and req.trigger,
+        algo=isinstance(req, dm.GetOpenAlgoOrders),
+        trigger=isinstance(req, dm.GetOpenAlgoOrders) and req.trigger,
     )
     if isinstance(req, m.GetOpenOrders) and not req.ordinary_only:
         for trigger in (False, True):

@@ -1,15 +1,16 @@
 """Build order previews and route trade requests."""
 
-from votli import models as m
 from votli.cex.okx import algos
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import RatioProtection, check_size, ladder, order, price
+from votli.core import models as m
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
 
 
-def targets(args: m.WriteRequest, terms: Row) -> list[Row]:
+def targets(args: dm.WriteRequest, terms: Row) -> list[Row]:
     items = build(args, terms)
-    if isinstance(args, m.PlaceOrder) and (args.tp is not None or args.sl is not None):
+    if isinstance(args, dm.PlaceOrder) and (args.tp is not None or args.sl is not None):
         legs = items[0]['attachAlgoOrds']
         if not isinstance(legs, list) or len(legs) != 1 or not isinstance(legs[0], dict):
             raise ValueError('Expected one native fixed protection')
@@ -27,7 +28,7 @@ def targets(args: m.WriteRequest, terms: Row) -> list[Row]:
     if isinstance(args, m.LimitPolicy) and (args.post_only or args.tif != 'gtc'):
         for item in items:
             item['ordType'] = 'post_only' if args.post_only else args.tif
-    if args.one_way and isinstance(args, (m.PlaceOrder, m.PlaceBatchOrders, m.PlaceLadder)):
+    if args.one_way and isinstance(args, (dm.PlaceOrder, dm.PlaceBatchOrders, dm.PlaceLadder)):
         for item in items:
             item['posSide'] = 'net'
             if args.action == 'close':
@@ -35,18 +36,18 @@ def targets(args: m.WriteRequest, terms: Row) -> list[Row]:
     return items
 
 
-def build(args: m.WriteRequest, terms: Row) -> list[Row]:
+def build(args: dm.WriteRequest, terms: Row) -> list[Row]:
     symbol = args.symbol
-    if isinstance(args, m.AlgoWrite):
+    if isinstance(args, dm.AlgoWrite):
         desired = algos.target(args, terms)
-        return [algos.amendment(args, desired) if isinstance(args, m.AmendAlgoOrder) else desired]
-    if isinstance(args, m.CancelOrder):
+        return [algos.amendment(args, desired) if isinstance(args, dm.AmendAlgoOrder) else desired]
+    if isinstance(args, dm.CancelOrder):
         if not 1 <= len(args.order_ids) <= 20 or len(set(args.order_ids)) != len(args.order_ids):
             raise ValueError('须指定 1 至 20 个不重复的 ordId')
         return [{'instId': symbol, 'ordId': v} for v in args.order_ids]
-    if isinstance(args, m.AmendOrder):
+    if isinstance(args, dm.AmendOrder):
         return [amendment(args, terms)]
-    if isinstance(args, m.PlaceOrder) and args.action == 'close':
+    if isinstance(args, dm.PlaceOrder) and args.action == 'close':
         return [
             order(
                 symbol,
@@ -59,7 +60,7 @@ def build(args: m.WriteRequest, terms: Row) -> list[Row]:
             )
         ]
     if (
-        isinstance(args, m.PlaceOrder)
+        isinstance(args, dm.PlaceOrder)
         and args.action == 'open'
         and (args.tp_pct is not None or args.sl_pct is not None)
     ):
@@ -78,11 +79,11 @@ def build(args: m.WriteRequest, terms: Row) -> list[Row]:
                 targets=split,
             )
         ]
-    if isinstance(args, m.PlaceBatchOrders):
+    if isinstance(args, dm.PlaceBatchOrders):
         if not 2 <= len(args.order) <= 20:
             raise ValueError('批量开仓须提供 2 至 20 笔')
         levels = [(*row, None, None) if len(row) == 2 else row for row in args.order]
-    elif isinstance(args, m.PlaceLadder):
+    elif isinstance(args, dm.PlaceLadder):
         lot = args.lot or terms.get('lotSz')
         if not lot or not isinstance(lot, str):
             raise ValueError('请明确 --lot 或使用 --check 核对产品')
@@ -104,7 +105,7 @@ def build(args: m.WriteRequest, terms: Row) -> list[Row]:
             terms,
             opening=True,
             targets=None if tp is None and sl is None else (tp, sl),
-            limit_only=isinstance(args, m.PlaceOrder) and args.limit_only,
+            limit_only=isinstance(args, dm.PlaceOrder) and args.limit_only,
         )
         for px, sz, tp, sl in levels
     ]
@@ -122,7 +123,7 @@ def route(action: str, count: int) -> str:
     return okx.ORDER if count == 1 else okx.BATCH
 
 
-def amendment(args: m.AmendOrder, terms: Row) -> Row:
+def amendment(args: dm.AmendOrder, terms: Row) -> Row:
     item: Row = {'instId': args.symbol, 'ordId': args.order_id, 'cxlOnFail': False}
     if args.quantity is not None:
         check_size(args.quantity, terms)

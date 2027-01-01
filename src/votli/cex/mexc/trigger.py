@@ -14,8 +14,8 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 CYCLES = {24: 1, 168: 2}
@@ -24,7 +24,7 @@ CYCLES = {24: 1, 168: 2}
 class NativeTrigger(CheckedTrigger[MEXCOrders]):
     lookup_suffix = ' --trigger'
 
-    def __init__(self, req: m.PlaceTriggerOrder):
+    def __init__(self, req: dm.PlaceTriggerOrder):
         super().__init__(req)
         self.client_id = None
         self.orders = MEXCOrders(self.child)
@@ -62,7 +62,7 @@ class NativeTrigger(CheckedTrigger[MEXCOrders]):
 class NativeTrailing(Trailing):
     lookup_suffix = ' --trailing'
 
-    def __init__(self, req: m.PlaceTrailingStop):
+    def __init__(self, req: dm.PlaceTrailingStop):
         super().__init__(req)
         self.client_id = None
         self.child = req.close()

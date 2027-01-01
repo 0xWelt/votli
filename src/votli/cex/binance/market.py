@@ -17,7 +17,7 @@ from votli.products.market.prints import report, trade
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.core import models as m
 
 
 CATEGORIES = {

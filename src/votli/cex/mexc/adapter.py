@@ -3,7 +3,6 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.common import client_id
 from votli.cex.mexc import market, read
@@ -14,7 +13,10 @@ from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
 from votli.cex.mexc.trigger import CYCLES, NativeTrailing, NativeTrigger
 from votli.cex.products import native_contract
+from votli.core import models as m
 from votli.core.events import emit
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
@@ -28,7 +30,7 @@ class MEXC(Derivative):
     trigger = NativeTrigger
     cancellation = NativeCancel
     trailing = NativeTrailing
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         operations=frozenset(
             {
                 m.GetInstrument,
@@ -45,31 +47,31 @@ class MEXC(Derivative):
                 m.GetBalance,
                 m.GetFeeRates,
                 m.GetPermissions,
-                m.GetPositionMode,
-                m.SetPositionMode,
-                m.GetMarginMode,
-                m.GetLeverage,
-                m.AdjustIsolatedMargin,
+                dm.GetPositionMode,
+                dm.SetPositionMode,
+                dm.GetMarginMode,
+                dm.GetLeverage,
+                dm.AdjustIsolatedMargin,
                 m.GetPositions,
-                m.GetOpenAlgoOrders,
-                m.GetAlgoOrder,
-                m.PlaceTriggerOrder,
-                m.PlaceTrailingStop,
+                dm.GetOpenAlgoOrders,
+                dm.GetAlgoOrder,
+                dm.PlaceTriggerOrder,
+                dm.PlaceTrailingStop,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetOrderHistory,
-                m.GetAlgoOrderHistory,
-                m.GetPositionHistory,
-                m.PlaceOrder,
-                m.PlaceBatchOrders,
-                m.CancelOrder,
+                dm.GetAlgoOrderHistory,
+                dm.GetPositionHistory,
+                dm.PlaceOrder,
+                dm.PlaceBatchOrders,
+                dm.CancelOrder,
                 m.CancelAllOrders,
-                m.CancelAlgoOrder,
-                m.PlaceAlgoOrder,
-                m.AmendAlgoOrder,
-                m.AmendOrder,
+                dm.CancelAlgoOrder,
+                dm.PlaceAlgoOrder,
+                dm.AmendAlgoOrder,
+                dm.AmendOrder,
             }
         ),
         native_unit=m.QuantityUnit.CONTRACT,
@@ -112,13 +114,13 @@ class MEXC(Derivative):
     validate_client_id = staticmethod(client_id)
 
     @classmethod
-    async def _instrument(cls, symbol: str) -> m.Instrument:
+    async def _instrument(cls, symbol: str) -> dm.Instrument:
         return await market.instrument(symbol, quote_currency=cls.quote_currency)
 
     _instruments = staticmethod(market.instruments)
 
     @classmethod
-    def _parse_instrument(cls, data: Row) -> m.Instrument:
+    def _parse_instrument(cls, data: Row) -> dm.Instrument:
         return market.parse(data, quote_currency=cls.quote_currency)
 
     _candles = staticmethod(market.candles)
@@ -135,13 +137,13 @@ class MEXC(Derivative):
         return 0
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         settle = cls.quote_currency
         if isinstance(args, m.GetBalance) and args.asset:
             settle = args.asset
         elif isinstance(args, m.Archive) and settle == 'USD':
             settle = args.symbol[:-4]
-        if isinstance(args, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+        if isinstance(args, (m.GetOrderHistory, dm.GetAlgoOrderHistory)):
             emit(
                 venue=cls.name,
                 **await read.order_archive(Client(), args, settle, cls.product),
@@ -160,8 +162,8 @@ class MEXC(Derivative):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
-        if isinstance(args, m.PlaceBatchOrders):
+    async def _write(args: dm.WriteRequest) -> int:
+        if isinstance(args, dm.PlaceBatchOrders):
             return await NativeBatch(args).run()
         return await MEXCOrders(args).run()
 
@@ -173,18 +175,18 @@ class USDCOrders(MEXCOrders):
 
 CONTRACT_MANAGEMENT = (
     m.GetFillHistory,
-    m.GetPositionHistory,
+    dm.GetPositionHistory,
     m.GetOrderHistory,
-    m.GetAlgoOrderHistory,
-    m.PlaceBatchOrders,
-    m.AmendOrder,
+    dm.GetAlgoOrderHistory,
+    dm.PlaceBatchOrders,
+    dm.AmendOrder,
     m.CancelAllOrders,
-    m.PlaceAlgoOrder,
-    m.AmendAlgoOrder,
-    m.GetAlgoOrder,
-    m.CancelAlgoOrder,
-    m.PlaceTriggerOrder,
-    m.PlaceTrailingStop,
+    dm.PlaceAlgoOrder,
+    dm.AmendAlgoOrder,
+    dm.GetAlgoOrder,
+    dm.CancelAlgoOrder,
+    dm.PlaceTriggerOrder,
+    dm.PlaceTrailingStop,
 )
 
 
@@ -203,8 +205,8 @@ class MEXCUSDC(MEXC):
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
-        if isinstance(args, m.PlaceBatchOrders):
+    async def _write(args: dm.WriteRequest) -> int:
+        if isinstance(args, dm.PlaceBatchOrders):
             return await USDCBatch(args).run()
         return await USDCOrders(args).run()
 
@@ -227,7 +229,7 @@ class MEXCInverse(MEXC):
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
-        if isinstance(args, m.PlaceBatchOrders):
+    async def _write(args: dm.WriteRequest) -> int:
+        if isinstance(args, dm.PlaceBatchOrders):
             return await CoinBatch(args).run()
         return await CoinOrders(args).run()

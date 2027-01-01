@@ -1,0 +1,133 @@
+"""Opt-in operations, read access and shared order constraints."""
+
+from typing import Literal
+
+from pydantic import Field
+from pydantic.alias_generators import to_snake
+
+from votli.core import models as m
+from votli.core.errors import UnsupportedError
+
+
+def require_feature(enabled: bool, feature: str) -> None:
+    if not enabled:
+        raise UnsupportedError(feature, capability=feature)
+
+
+class Features(m.Model):
+    """An operation is unavailable unless its exact request type is enabled."""
+
+    operations: frozenset[type[m.Request]] = Field(default_factory=frozenset, exclude=True)
+    public_reads: frozenset[type[m.Request]] | None = Field(default=None, exclude=True)
+
+    def describe(self) -> dict[str, object]:
+        return self.model_dump(mode='json')
+
+    def supports(self, model: type[m.Request]) -> bool:
+        return model in self.operations
+
+    def require(self, model: type[m.Request]) -> None:
+        if not self.supports(model):
+            feature = to_snake(model.__name__)
+            raise UnsupportedError(feature, capability=feature)
+
+    def visible(self, model: type[m.Request], _field: str, /) -> bool:
+        return self.supports(model)
+
+    def public(self, module: str, model: type[m.Request] | None) -> bool:
+        if model is not None and issubclass(model, m.Write):
+            return False
+        if self.public_reads is None:
+            return module == 'market'
+        return model is not None and model in self.public_reads
+
+
+class OrderFeatures(Features):
+    """Order book and execution policies shared by cash and derivative products."""
+
+    order_client_lookup: bool = True
+    recent_trades_limit: int = Field(default=0, ge=0)
+    book_limit: int = Field(default=0, ge=0)
+    book_depths: tuple[int, ...] = ()
+    candle_intervals: tuple[str, ...] = ()
+    candle_limit: int = Field(default=0, ge=0)
+    market_order: bool = False
+    limit_order: bool = False
+    time_in_force: tuple[m.TimeInForce, ...] = ()
+    post_only: bool = False
+    attached_protection: bool = False
+    attached_trigger_types: tuple[Literal['last', 'mark'], ...] = ()
+    attached_limit_protection: bool = False
+    attached_limit_required: bool = False
+    batch_protection: bool = False
+    oco: bool = False
+    partial_amend: bool = False
+    algo_client_lookup: bool = False
+    amend_replaces_order: bool = False
+    amend_batch_limit: int = Field(default=0, ge=0)
+    # Zero disables a batch. None means the endpoint has no published maximum.
+    batch_limit: int | None = Field(default=0, ge=0)
+    batch_time_in_force: tuple[m.TimeInForce, ...] = Field(
+        default_factory=lambda data: data['time_in_force'] if data['batch_limit'] != 0 else ()
+    )
+    cancel_all_limit: int | None = Field(default=None, gt=0)
+    cancel_all_kinds: tuple[m.CancelKind, ...] = ()
+    cancel_limit: int | None = Field(default=0, ge=0)
+
+    def required(self, _model: type[m.Request], _name: str, /) -> bool:
+        return False
+
+    def visible(self, model: type[m.Request], name: str) -> bool:
+        if not self.supports(model):
+            return False
+        if model is m.GetOrder and name == 'client_id':
+            return self.order_client_lookup
+        if name == 'algo_client_id':
+            return self.algo_client_lookup
+        return True
+
+    def attachment_field(self, name: str) -> bool:
+        if name in ('tp_type', 'sl_type'):
+            return bool(self.attached_trigger_types)
+        if name in ('tp_limit', 'sl_limit'):
+            return self.attached_limit_protection
+        return name not in ('tp', 'sl') or self.attached_protection
+
+    def choices(self, model: type[m.Request], name: str) -> tuple[object, ...]:
+        """Native choices for a single field. Validate the combination at execution."""
+        if model is m.CancelAllOrders and name == 'order_kind':
+            return self.cancel_all_kinds
+        if issubclass(model, m.LimitPolicy) and name == 'time_in_force':
+            return self.batch_time_in_force if model.batch else self.time_in_force
+        if name == 'order_type':
+            return tuple(
+                k
+                for k, enabled in [('market', self.market_order), ('limit', self.limit_order)]
+                if enabled
+            )
+        if name in ('tp_type', 'sl_type'):
+            return self.attached_trigger_types
+        return ()
+
+    def check(self, request: m.Request) -> None:
+        self.require(type(request))
+        if isinstance(request, m.GetOrder) and request.client_id is not None:
+            require_feature(self.order_client_lookup, 'order_client_lookup')
+        elif isinstance(request, m.GetRecentTrades):
+            require_feature(request.limit <= self.recent_trades_limit, 'recent_trades_limit')
+        elif isinstance(request, m.GetOrderBook):
+            require_feature(request.limit <= self.book_limit, 'book_limit')
+            require_feature(
+                not self.book_depths or request.limit in self.book_depths, 'book_depths'
+            )
+        elif isinstance(request, m.GetCandles):
+            require_feature(request.interval in self.candle_intervals, 'candle_interval')
+            require_feature(request.limit <= self.candle_limit, 'candle_limit')
+        elif isinstance(request, m.CancelAllOrders):
+            require_feature(request.order_kind in self.cancel_all_kinds, 'cancel_all_kinds')
+        elif isinstance(request, m.LimitPolicy):
+            if request.post_only:
+                require_feature(self.post_only, 'post_only')
+            if request.time_in_force is not None:
+                choices = self.batch_time_in_force if request.batch else self.time_in_force
+                require_feature(request.time_in_force in choices, 'time_in_force')

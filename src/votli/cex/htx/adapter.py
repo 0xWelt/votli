@@ -3,7 +3,6 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.htx import history, market, read
 from votli.cex.htx.actions import NativeCancel, NativeClose
@@ -12,7 +11,10 @@ from votli.cex.htx.settings import NativeSettings
 from votli.cex.htx.trade import HTXOrders
 from votli.cex.htx.trigger import NativeTrailing, NativeTrigger
 from votli.cex.products import native_contract
+from votli.core import models as m
 from votli.core.events import emit
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
@@ -26,7 +28,7 @@ class HTX(Derivative):
     closing = NativeClose
     trigger = NativeTrigger
     trailing = NativeTrailing
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         operations=frozenset(
             {
                 m.GetInstrument,
@@ -43,32 +45,32 @@ class HTX(Derivative):
                 m.GetBalance,
                 m.GetFeeRates,
                 m.GetPermissions,
-                m.GetPositionMode,
-                m.SetPositionMode,
-                m.GetMarginMode,
-                m.GetLeverage,
-                m.SetLeverage,
-                m.AdjustIsolatedMargin,
-                m.GetMaxOrderSize,
+                dm.GetPositionMode,
+                dm.SetPositionMode,
+                dm.GetMarginMode,
+                dm.GetLeverage,
+                dm.SetLeverage,
+                dm.AdjustIsolatedMargin,
+                dm.GetMaxOrderSize,
                 m.GetPositions,
-                m.GetOpenAlgoOrders,
-                m.GetAlgoOrder,
-                m.PlaceAlgoOrder,
-                m.PlaceTriggerOrder,
-                m.PlaceTrailingStop,
+                dm.GetOpenAlgoOrders,
+                dm.GetAlgoOrder,
+                dm.PlaceAlgoOrder,
+                dm.PlaceTriggerOrder,
+                dm.PlaceTrailingStop,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetOrderHistory,
-                m.GetAlgoOrderHistory,
+                dm.GetAlgoOrderHistory,
                 m.GetBills,
-                m.PlaceOrder,
-                m.ClosePosition,
-                m.PlaceBatchOrders,
-                m.CancelOrder,
+                dm.PlaceOrder,
+                dm.ClosePosition,
+                dm.PlaceBatchOrders,
+                dm.CancelOrder,
                 m.CancelAllOrders,
-                m.CancelAlgoOrder,
+                dm.CancelAlgoOrder,
             }
         ),
         native_unit=m.QuantityUnit.CONTRACT,
@@ -116,7 +118,7 @@ class HTX(Derivative):
     validate_client_id = staticmethod(read.client_id)
 
     @classmethod
-    async def _instrument(cls, symbol: str) -> m.Instrument:
+    async def _instrument(cls, symbol: str) -> dm.Instrument:
         return await market.instrument(symbol, dated=cls.product == 'usdt_futures')
 
     @classmethod
@@ -124,7 +126,7 @@ class HTX(Derivative):
         return await market.instruments(dated=cls.product == 'usdt_futures')
 
     @classmethod
-    def _parse_instrument(cls, item: Row) -> m.Instrument:
+    def _parse_instrument(cls, item: Row) -> dm.Instrument:
         return market.parse(item, dated=cls.product == 'usdt_futures')
 
     _candles = staticmethod(market.candles)
@@ -136,7 +138,7 @@ class HTX(Derivative):
     _fees = staticmethod(read.fees)
     _max_size = staticmethod(read.max_size)
 
-    async def _market_read(self, request: m.MarketRead) -> Row:
+    async def _market_read(self, request: dm.MarketRead) -> Row:
         result = await super()._market_read(request)
         if isinstance(request, m.GetMarkPrice):
             result.update(markSource='1min_close', timestampKind='bar_open')
@@ -148,12 +150,12 @@ class HTX(Derivative):
         return 0
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
         elif isinstance(
-            args, (m.GetFillHistory, m.GetBills, m.GetOrderHistory, m.GetAlgoOrderHistory)
+            args, (m.GetFillHistory, m.GetBills, m.GetOrderHistory, dm.GetAlgoOrderHistory)
         ):
             data = await history.fetch(Client(), args)
         else:
@@ -162,7 +164,7 @@ class HTX(Derivative):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await HTXOrders(args).run()
 
 
@@ -183,18 +185,18 @@ class HTXFutures(HTX):
             m.GetFillHistory,
             m.GetBills,
             m.GetOrderHistory,
-            m.GetAlgoOrderHistory,
-            m.PlaceBatchOrders,
+            dm.GetAlgoOrderHistory,
+            dm.PlaceBatchOrders,
             m.CancelAllOrders,
-            m.ClosePosition,
-            m.GetAlgoOrder,
-            m.PlaceAlgoOrder,
-            m.CancelAlgoOrder,
-            m.PlaceTriggerOrder,
-            m.PlaceTrailingStop,
+            dm.ClosePosition,
+            dm.GetAlgoOrder,
+            dm.PlaceAlgoOrder,
+            dm.CancelAlgoOrder,
+            dm.PlaceTriggerOrder,
+            dm.PlaceTrailingStop,
         ),
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await DeliveryOrders(args).run()

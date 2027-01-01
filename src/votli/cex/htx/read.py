@@ -2,15 +2,16 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.common import order_id
 from votli.cex.fees import rate, rates, schedule
 from votli.cex.htx.client import Client, envelope
 from votli.cex.htx.market import DELIVERY_TYPES
 from votli.cex.settings import mode
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, fields, one, recent_limit, row, rows, text
 from votli.core.values import number
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -79,7 +80,7 @@ PRICE_TYPES = (
 )
 
 
-async def max_size(req: m.GetMaxOrderSize) -> Row:
+async def max_size(req: dm.GetMaxOrderSize) -> Row:
     kind = text(req.order_price_type)
     data = row(await linear_read('order_limit', req.symbol, order_price_type=kind))
     if data.get('order_price_type') != kind:
@@ -156,15 +157,15 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
-def kind(req: m.GetAlgoOrder | m.CancelAlgoOrder) -> str:
+def kind(req: dm.GetAlgoOrder | dm.CancelAlgoOrder) -> str:
     if req.trigger:
         return 'trigger'
     return 'trailing_stop' if req.trailing else text(req.algo_type)
 
 
-async def strategy(api: Client, req: m.GetAlgoOrder | m.CancelAlgoOrder) -> Row:
+async def strategy(api: Client, req: dm.GetAlgoOrder | dm.CancelAlgoOrder) -> Row:
     family = kind(req)
-    if isinstance(req, m.GetAlgoOrder) and req.algo_client_id:
+    if isinstance(req, dm.GetAlgoOrder) and req.algo_client_id:
         by = {'algo_client_order_id': req.algo_client_id}
     else:
         by = {'algo_id': text(req.algo_id)}
@@ -180,7 +181,7 @@ async def strategy(api: Client, req: m.GetAlgoOrder | m.CancelAlgoOrder) -> Row:
     return fields(item, ALGO) | {'algoId': order_id(str(item.get('algo_id')))}
 
 
-async def stops(api: Client, req: m.GetOpenAlgoOrders) -> Row:
+async def stops(api: Client, req: dm.GetOpenAlgoOrders) -> Row:
     limit = recent_limit(req.limit, 100)
     kinds = (
         ['trailing_stop'] if req.trailing else ['trigger'] if req.trigger else ['tp', 'sl', 'tpsl']
@@ -194,7 +195,7 @@ async def stops(api: Client, req: m.GetOpenAlgoOrders) -> Row:
     return {'scope': kinds, 'data': result[:limit], 'possiblyTruncated': len(result) >= limit}
 
 
-async def query(api: Client, req: m.ReadRequest) -> Row:
+async def query(api: Client, req: dm.ReadRequest) -> Row:
     if isinstance(req, m.GetBalance):
         data = row(await api.get('/v5/account/balance'))
         return {
@@ -214,9 +215,9 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
         }
     if isinstance(req, m.GetOrder):
         return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
-    if isinstance(req, m.GetOpenAlgoOrders):
+    if isinstance(req, dm.GetOpenAlgoOrders):
         return await stops(api, req)
-    if isinstance(req, m.GetAlgoOrder):
+    if isinstance(req, dm.GetAlgoOrder):
         return {'data': [await strategy(api, req)], 'scope': kind(req)}
     if not isinstance(req, (m.GetOpenOrders, m.GetFills)):
         raise UnsupportedError(req.operation)

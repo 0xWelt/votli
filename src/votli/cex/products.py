@@ -1,51 +1,53 @@
 """Common operations verified for additional derivative series."""
 
-from votli import models as m
+from votli.core import models as m
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 # Only copy limits for operations verified on the selected book.
 _TERMS: dict[type[m.Request], tuple[str, ...]] = {
-    m.GetPositionHistory: ('position_history_kind',),
-    m.GetAlgoOrder: ('algo_client_lookup', 'algo_lookup_types'),
-    m.PlaceBatchOrders: (
+    dm.GetPositionHistory: ('position_history_kind',),
+    dm.GetAlgoOrder: ('algo_client_lookup', 'algo_lookup_types'),
+    dm.PlaceBatchOrders: (
         'batch_limit',
         'batch_time_in_force',
         'batch_stp_modes',
         'batch_account',
         'batch_protection',
     ),
-    m.AmendOrder: ('partial_amend', 'amend_replaces_order'),
-    m.AmendBatchOrders: ('amend_batch_limit',),
+    dm.AmendOrder: ('partial_amend', 'amend_replaces_order'),
+    dm.AmendBatchOrders: ('amend_batch_limit',),
     m.CancelAllOrders: ('cancel_all_limit', 'cancel_all_kinds'),
-    m.PlaceAlgoOrder: (
+    dm.PlaceAlgoOrder: (
         'position_limit_protection',
         'position_limit_required',
         'position_trigger_types',
         'paired_protection',
         'oco',
     ),
-    m.AmendAlgoOrder: ('amend_oco',),
-    m.PlaceBatchAlgoOrders: ('algo_batch_limit',),
-    m.PlaceTriggerOrder: (
+    dm.AmendAlgoOrder: ('amend_oco',),
+    dm.PlaceBatchAlgoOrders: ('algo_batch_limit',),
+    dm.PlaceTriggerOrder: (
         'trigger_direction',
         'trigger_validity_hours',
         'trigger_order_types',
         'trigger_price_types',
         'trigger_close_modes',
     ),
-    m.PlaceTrailingStop: (
+    dm.PlaceTrailingStop: (
         'trailing_scope',
         'trailing_callbacks',
         'trailing_trigger_types',
         'trailing_price_matches',
         'trailing_activation_required',
     ),
-    m.ClosePosition: ('close_position_method',),
+    dm.ClosePosition: ('close_position_method',),
 }
 
 
 def native_contract(
-    source: m.DerivativeCapabilities,
+    source: DerivativeCapabilities,
     *,
     funding: bool = True,
     inverse: bool = False,
@@ -53,7 +55,7 @@ def native_contract(
     ratios: bool = False,
     extra: tuple[type[m.Request], ...] = (),
     margin_modes: tuple[str, ...] | None = None,
-) -> m.DerivativeCapabilities:
+) -> DerivativeCapabilities:
     # Opt in to individual operations. Account settings and mass actions have broader scopes.
     operations: set[type[m.Request]] = {
         m.GetInstrument,
@@ -71,17 +73,17 @@ def native_contract(
         m.GetPermissions,
         m.GetOrder,
         m.GetOpenOrders,
-        m.GetOpenAlgoOrders,
+        dm.GetOpenAlgoOrders,
         m.GetFills,
-        m.PlaceOrder,
-        m.CancelOrder,
+        dm.PlaceOrder,
+        dm.CancelOrder,
         *extra,
     }
     if funding:
         operations.update((m.GetFundingRate, m.GetFundingRateHistory))
     enabled = source.operations.intersection(operations)
     terms = {key for operation in enabled for key in _TERMS.get(operation, ())}
-    return m.DerivativeCapabilities(
+    return DerivativeCapabilities(
         operations=enabled,
         order_client_lookup=source.order_client_lookup,
         native_unit=m.QuantityUnit.CONTRACT if inverse else source.native_unit,

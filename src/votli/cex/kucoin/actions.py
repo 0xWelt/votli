@@ -15,8 +15,9 @@ from votli.core.rest import Call, row, text
 if TYPE_CHECKING:
     from decimal import Decimal
 
-    from votli import models as m
     from votli.cex.orders import Ack
+    from votli.core import models as m
+    from votli.products.derivatives import models as dm
 
 
 class NativeCancel(CancelAll):
@@ -66,7 +67,7 @@ class NativeCancel(CancelAll):
 
 
 class NativeClose(Close):
-    def __init__(self, req: m.ClosePosition):
+    def __init__(self, req: dm.ClosePosition):
         super().__init__(req)
         self.payload = {
             'symbol': self.symbol,

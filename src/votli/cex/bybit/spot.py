@@ -2,7 +2,6 @@
 
 from asyncio import sleep
 
-from votli import models as m
 from votli.cex.bybit import market
 from votli.cex.bybit.client import ORIGIN, Client, get
 from votli.cex.bybit.fees import fees
@@ -12,6 +11,7 @@ from votli.cex.orders import Ack, Leg
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
+from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.market.candles import arrays

@@ -3,7 +3,6 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.common import client_id
 from votli.cex.kucoin import market, read
@@ -12,7 +11,10 @@ from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import NativeSettings
 from votli.cex.kucoin.trade import KuCoinOrders, NativeBatchStops, NativeTrigger
 from votli.cex.products import native_contract
+from votli.core import models as m
 from votli.core.events import emit
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
@@ -28,7 +30,7 @@ class KuCoin(Derivative):
     algo_batch = NativeBatchStops
     cancellation = NativeCancel
     closing = NativeClose
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         operations=frozenset(
             {
                 m.GetInstrument,
@@ -45,34 +47,34 @@ class KuCoin(Derivative):
                 m.GetBalance,
                 m.GetFeeRates,
                 m.GetPermissions,
-                m.GetPositionMode,
-                m.SetPositionMode,
-                m.GetMarginMode,
-                m.SetMarginMode,
-                m.GetLeverage,
-                m.AdjustIsolatedMargin,
-                m.SetLeverage,
-                m.GetMaxOrderSize,
+                dm.GetPositionMode,
+                dm.SetPositionMode,
+                dm.GetMarginMode,
+                dm.SetMarginMode,
+                dm.GetLeverage,
+                dm.AdjustIsolatedMargin,
+                dm.SetLeverage,
+                dm.GetMaxOrderSize,
                 m.GetPositions,
-                m.GetOpenAlgoOrders,
-                m.GetAlgoOrder,
-                m.PlaceAlgoOrder,
-                m.PlaceBatchAlgoOrders,
-                m.PlaceTriggerOrder,
+                dm.GetOpenAlgoOrders,
+                dm.GetAlgoOrder,
+                dm.PlaceAlgoOrder,
+                dm.PlaceBatchAlgoOrders,
+                dm.PlaceTriggerOrder,
                 m.GetOpenOrders,
                 m.GetOrder,
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetOrderHistory,
-                m.GetAlgoOrderHistory,
+                dm.GetAlgoOrderHistory,
                 m.GetBills,
-                m.GetPositionHistory,
-                m.PlaceOrder,
-                m.ClosePosition,
-                m.PlaceBatchOrders,
-                m.CancelOrder,
+                dm.GetPositionHistory,
+                dm.PlaceOrder,
+                dm.ClosePosition,
+                dm.PlaceBatchOrders,
+                dm.CancelOrder,
                 m.CancelAllOrders,
-                m.CancelAlgoOrder,
+                dm.CancelAlgoOrder,
             }
         ),
         native_unit=m.QuantityUnit.CONTRACT,
@@ -110,7 +112,7 @@ class KuCoin(Derivative):
 
     def validate(self, request: m.Request) -> None:
         super().validate(request)
-        if isinstance(request, m.GetPositionHistory) and self.capabilities.position_history_kind:
+        if isinstance(request, dm.GetPositionHistory) and self.capabilities.position_history_kind:
             read.check_retention(request)
 
     @classmethod
@@ -120,13 +122,13 @@ class KuCoin(Derivative):
     validate_client_id = staticmethod(client_id)
 
     @classmethod
-    async def _instrument(cls, symbol: str) -> m.Instrument:
+    async def _instrument(cls, symbol: str) -> dm.Instrument:
         return await market.instrument(symbol, quote_currency=cls.quote_currency, dated=cls.dated)
 
     _instruments = staticmethod(market.instruments)
 
     @classmethod
-    def _parse_instrument(cls, data: Row) -> m.Instrument:
+    def _parse_instrument(cls, data: Row) -> dm.Instrument:
         return market.parse(data, quote_currency=cls.quote_currency, dated=cls.dated)
 
     _candles = staticmethod(market.candles)
@@ -144,7 +146,7 @@ class KuCoin(Derivative):
         return 0
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         settle = cls.quote_currency
         if isinstance(args, m.GetBalance) and args.asset:
             settle = args.asset
@@ -166,7 +168,7 @@ class KuCoin(Derivative):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await KuCoinOrders(args).run()
 
 
@@ -177,18 +179,18 @@ class USDCOrders(KuCoinOrders):
 
 CONTRACT_MANAGEMENT = (
     m.GetFillHistory,
-    m.GetPositionHistory,
+    dm.GetPositionHistory,
     m.GetOrderHistory,
-    m.GetAlgoOrderHistory,
+    dm.GetAlgoOrderHistory,
     m.GetBills,
-    m.PlaceBatchOrders,
-    m.PlaceBatchAlgoOrders,
-    m.PlaceAlgoOrder,
-    m.GetAlgoOrder,
-    m.CancelAlgoOrder,
-    m.PlaceTriggerOrder,
+    dm.PlaceBatchOrders,
+    dm.PlaceBatchAlgoOrders,
+    dm.PlaceAlgoOrder,
+    dm.GetAlgoOrder,
+    dm.CancelAlgoOrder,
+    dm.PlaceTriggerOrder,
     m.CancelAllOrders,
-    m.ClosePosition,
+    dm.ClosePosition,
 )
 
 
@@ -207,7 +209,7 @@ class KuCoinUSDC(KuCoin):
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await USDCOrders(args).run()
 
 
@@ -228,7 +230,7 @@ class KuCoinInverse(KuCoin):
     capabilities = native_contract(KuCoin.capabilities, inverse=True, extra=CONTRACT_MANAGEMENT)
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await CoinOrders(args).run()
 
 
@@ -251,5 +253,5 @@ class KuCoinFutures(KuCoinInverse):
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await CoinFuturesOrders(args).run()

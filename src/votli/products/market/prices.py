@@ -2,7 +2,7 @@
 
 import time
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.values import Row, epoch_ms, positive
 
 

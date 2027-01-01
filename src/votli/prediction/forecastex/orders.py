@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Annotated, Self
 
 from pydantic import Field, model_validator
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import fields, row, rows, text
 from votli.prediction.forecastex.account import AccountId, contracts
 from votli.prediction.forecastex.client import Session, identifier

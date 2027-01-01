@@ -1,6 +1,6 @@
 """Preserve venue rate semantics. Only history entries describe past settlements."""
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import text
 from votli.core.values import Row, epoch_ms, number
 

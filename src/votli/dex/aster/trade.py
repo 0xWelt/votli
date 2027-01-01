@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import row, text
 from votli.core.values import Row, number, positive
@@ -13,7 +13,7 @@ from votli.dex.aster import auth, market, read
 
 
 if TYPE_CHECKING:
-    from votli.native import Send
+    from votli.products.native import Send
 
 
 class PlaceOrder(m.Write, m.Symbol, auth.Auth):

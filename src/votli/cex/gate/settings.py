@@ -12,8 +12,8 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 class NativeSettings(Settings):
@@ -22,7 +22,7 @@ class NativeSettings(Settings):
     def __init__(self) -> None:
         self.api = Client()
 
-    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
         if await self.position_mode() != req.position_mode:
             raise ValueError('Gate position mode mismatch')
         active = await read.positions(self.api, req.symbol, one_way=req.one_way)
@@ -34,7 +34,7 @@ class NativeSettings(Settings):
         size = net_size(item.get('size'), req.position_side)
         return isolated_state(format(size, 'f'), item.get('margin'))
 
-    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
         prefix = '' if req.one_way else 'dual_comp/'
         params: Row = {'change': req.delta}
         expected = 'single' if req.one_way else 'dual_' + req.position_side
@@ -76,7 +76,7 @@ class NativeSettings(Settings):
         value = values.pop()
         return state(position, active, value, value)
 
-    async def set_leverage(self, req: m.SetLeverage, _target: Row) -> Ack:
+    async def set_leverage(self, req: dm.SetLeverage, _target: Row) -> Ack:
         # Use the mode-specific endpoint. The older leverage=0 API may switch modes.
         path = PREFIX + 'positions/' + req.symbol + '/set_leverage'
         params: Row = {'leverage': leverage(req.leverage), 'margin_mode': req.margin_mode}

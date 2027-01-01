@@ -3,11 +3,11 @@
 import time
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.binance import client as api
 from votli.cex.binance import intent, market, preflight, receipt
 from votli.cex.expiry import active
 from votli.cex.orders import Ack, Orders
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-class NativeAmend(Orders[m.AmendBatchOrders]):
+class NativeAmend(Orders[dm.AmendBatchOrders]):
     venue = 'binance'
     terms: Row
     auth: BinanceAuth

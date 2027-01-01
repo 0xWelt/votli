@@ -12,11 +12,11 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.products.derivatives import models as dm
 
 
 class NativeTrailing(Trailing):
-    def __init__(self, req: m.PlaceTrailingStop):
+    def __init__(self, req: dm.PlaceTrailingStop):
         super().__init__(req)
         rate = positive(req.callback_pct)
         if not Decimal('0.01') <= rate <= 10 or rate % Decimal('0.01'):

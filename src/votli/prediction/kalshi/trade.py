@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, row, text
 from votli.core.values import number, positive
 from votli.prediction.kalshi import client, market, read
@@ -18,7 +18,7 @@ from votli.prediction.kalshi.auth import Session
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-    from votli.native import Send
+    from votli.products.native import Send
 
 
 HOST = 'external-api.kalshi.com'

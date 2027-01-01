@@ -2,11 +2,12 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
+from votli.core import models as m
+from votli.core.capabilities import Features as BaseFeatures
+from votli.core.exchange import Module, Operation, Registry
 from votli.dex.hyperliquid import market, read, trade
 from votli.dex.hyperliquid.client import NETWORK
-from votli.exchange import Module, Operation, Registry
-from votli.native import Native, Send
+from votli.products.native import Native, Send
 
 
 if TYPE_CHECKING:
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 
-class Features(m.Features):
+class Features(BaseFeatures):
     network: str = 'mainnet'
     account_scope: str = 'address'
     fill_window: int = 2000

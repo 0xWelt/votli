@@ -206,8 +206,8 @@ suppress-none-returning = true
 
 [tool.ruff.lint.flake8-type-checking]
 runtime-evaluated-base-classes = [
-    "pydantic.BaseModel", "votli.models.Pair", "votli.models.Product",
-    "votli.models.Request", "votli.models.Write", "votli.models.Features",
+    "pydantic.BaseModel", "votli.core.models.Pair", "votli.core.models.Product",
+    "votli.core.models.Request", "votli.core.models.Write", "votli.core.capabilities.Features",
     "votli.prediction.polymarket.data.Page",
     "votli.dex.uniswap.quote.OnChain", "votli.dex.uniswap.quote.GetQuote",
 ]

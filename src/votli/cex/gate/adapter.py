@@ -2,7 +2,6 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.gate import dated_history, market, read
 from votli.cex.gate.cancel import NativeCancel
@@ -14,7 +13,10 @@ from votli.cex.gate.trade import GateOrders
 from votli.cex.gate.trailing import NativeTrailing
 from votli.cex.gate.trigger import NativeTrigger
 from votli.cex.products import native_contract
+from votli.core import models as m
 from votli.core.events import emit
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
@@ -30,7 +32,7 @@ class Gate(Derivative):
     trigger = NativeTrigger
     amend_batch = GateOrders
     trailing = NativeTrailing
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         position_mode_scope='product',
         position_mode_reference=False,
         margin_mode_scope='symbol',
@@ -41,13 +43,13 @@ class Gate(Derivative):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
-                m.GetPositionMode,
-                m.SetPositionMode,
-                m.GetMarginMode,
-                m.SetMarginMode,
-                m.GetLeverage,
-                m.AdjustIsolatedMargin,
-                m.SetLeverage,
+                dm.GetPositionMode,
+                dm.SetPositionMode,
+                dm.GetMarginMode,
+                dm.SetMarginMode,
+                dm.GetLeverage,
+                dm.AdjustIsolatedMargin,
+                dm.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
@@ -60,28 +62,28 @@ class Gate(Derivative):
                 m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
-                m.GetPositionHistory,
+                dm.GetPositionHistory,
                 m.GetBills,
                 m.GetOrder,
                 m.GetOpenOrders,
-                m.GetAlgoOrder,
-                m.GetOpenAlgoOrders,
+                dm.GetAlgoOrder,
+                dm.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetOrderHistory,
-                m.GetAlgoOrderHistory,
-                m.PlaceOrder,
-                m.ClosePosition,
-                m.PlaceTrailingStop,
-                m.PlaceTriggerOrder,
-                m.PlaceBatchOrders,
-                m.AmendBatchOrders,
-                m.AmendOrder,
-                m.CancelOrder,
+                dm.GetAlgoOrderHistory,
+                dm.PlaceOrder,
+                dm.ClosePosition,
+                dm.PlaceTrailingStop,
+                dm.PlaceTriggerOrder,
+                dm.PlaceBatchOrders,
+                dm.AmendBatchOrders,
+                dm.AmendOrder,
+                dm.CancelOrder,
                 m.CancelAllOrders,
-                m.PlaceAlgoOrder,
-                m.AmendAlgoOrder,
-                m.CancelAlgoOrder,
+                dm.PlaceAlgoOrder,
+                dm.AmendAlgoOrder,
+                dm.CancelAlgoOrder,
             }
         ),
         position_history_kind='position_close',
@@ -129,7 +131,7 @@ class Gate(Derivative):
         return await market.instruments(inverse=cls.inverse, delivery=cls.product == 'usdt_futures')
 
     @classmethod
-    def _parse_instrument(cls, data: Row) -> m.Instrument:
+    def _parse_instrument(cls, data: Row) -> dm.Instrument:
         return market.parse_instrument(data, inverse=cls.inverse)
 
     @classmethod
@@ -143,7 +145,7 @@ class Gate(Derivative):
         return 0
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await market.instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
@@ -160,7 +162,7 @@ class Gate(Derivative):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await GateOrders(args).run()
 
 
@@ -178,22 +180,22 @@ class GateInverse(Gate):
         inverse=True,
         multi_cancel=True,
         extra=(
-            m.AmendOrder,
-            m.PlaceBatchOrders,
-            m.AmendBatchOrders,
+            dm.AmendOrder,
+            dm.PlaceBatchOrders,
+            dm.AmendBatchOrders,
             m.CancelAllOrders,
-            m.ClosePosition,
-            m.GetAlgoOrder,
-            m.PlaceAlgoOrder,
-            m.AmendAlgoOrder,
-            m.CancelAlgoOrder,
-            m.PlaceTriggerOrder,
-            m.PlaceTrailingStop,
+            dm.ClosePosition,
+            dm.GetAlgoOrder,
+            dm.PlaceAlgoOrder,
+            dm.AmendAlgoOrder,
+            dm.CancelAlgoOrder,
+            dm.PlaceTriggerOrder,
+            dm.PlaceTrailingStop,
             m.GetFillHistory,
-            m.GetPositionHistory,
+            dm.GetPositionHistory,
             m.GetBills,
             m.GetOrderHistory,
-            m.GetAlgoOrderHistory,
+            dm.GetAlgoOrderHistory,
         ),
     )
 
@@ -203,7 +205,7 @@ class GateInverse(Gate):
             raise ValueError('Gate inverse margin is BTC')
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await InverseOrders(args).run()
 
 
@@ -220,7 +222,7 @@ class GateFutures(Gate):
     product = 'usdt_futures'
     normalize_symbol = staticmethod(market.delivery_symbol)
     _fees = staticmethod(delivery_fees)
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         position_history_kind='position_close',
         native_unit=m.QuantityUnit.CONTRACT,
         operations=frozenset(
@@ -236,7 +238,7 @@ class GateFutures(Gate):
                 m.GetRecentTrades,
                 m.GetOrder,
                 m.GetOpenOrders,
-                m.GetOpenAlgoOrders,
+                dm.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetPositions,
                 m.GetBalance,
@@ -245,16 +247,16 @@ class GateFutures(Gate):
                 m.GetBills,
                 m.GetFillHistory,
                 m.GetOrderHistory,
-                m.GetPositionHistory,
-                m.GetAlgoOrderHistory,
-                m.GetAlgoOrder,
-                m.PlaceOrder,
-                m.PlaceTriggerOrder,
-                m.PlaceAlgoOrder,
-                m.CancelAlgoOrder,
+                dm.GetPositionHistory,
+                dm.GetAlgoOrderHistory,
+                dm.GetAlgoOrder,
+                dm.PlaceOrder,
+                dm.PlaceTriggerOrder,
+                dm.PlaceAlgoOrder,
+                dm.CancelAlgoOrder,
                 m.CancelAllOrders,
-                m.ClosePosition,
-                m.CancelOrder,
+                dm.ClosePosition,
+                dm.CancelOrder,
             }
         ),
         position_modes=('one-way',),
@@ -275,9 +277,9 @@ class GateFutures(Gate):
     )
 
     @classmethod
-    def _parse_instrument(cls, data: Row) -> m.Instrument:
+    def _parse_instrument(cls, data: Row) -> dm.Instrument:
         return market.delivery_spec(data)
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await DeliveryOrders(args).run()

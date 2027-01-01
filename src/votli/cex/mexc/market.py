@@ -3,11 +3,12 @@
 import re
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.interest import observation
 from votli.cex.mexc.client import CONTRACT, SPOT, public
+from votli.core import models as m
 from votli.core.rest import decimal_string, row, rows, text
 from votli.core.values import Row, epoch_ms, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import base_turnover, candle
 from votli.products.market.funding import entry
@@ -41,7 +42,7 @@ def value(raw: object) -> Decimal:
     return positive(decimal_string(raw))
 
 
-def parse(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument:
+def parse(item: Row, *, quote_currency: str = 'USDT') -> dm.Instrument:
     name = normalize(text(item.get('symbol')), quote_currency=quote_currency)
     base = text(item.get('baseCoin'))
     if (
@@ -57,7 +58,7 @@ def parse(item: Row, *, quote_currency: str = 'USDT') -> m.Instrument:
     lot = value(item.get('volUnit'))
     minimum = value(item.get('minVol'))
     maximum = value(item.get('maxVol'))
-    return m.Instrument(
+    return dm.Instrument(
         venue='mexc',
         quote=quote_currency,
         settle=base if quote_currency == 'USD' else quote_currency,
@@ -84,7 +85,7 @@ async def instruments() -> list[Row]:
     return rows(await public(CONTRACT + 'detail/country'))
 
 
-async def instrument(symbol: str, *, quote_currency: str = 'USDT') -> m.Instrument:
+async def instrument(symbol: str, *, quote_currency: str = 'USDT') -> dm.Instrument:
     result = parse(
         row(await public(CONTRACT + 'detail/country', symbol=symbol)), quote_currency=quote_currency
     )

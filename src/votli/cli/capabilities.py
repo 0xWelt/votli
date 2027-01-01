@@ -9,8 +9,8 @@ from votli.core.events import emit
 
 
 if TYPE_CHECKING:
+    from votli.core.exchange import Exchange
     from votli.core.values import Row
-    from votli.exchange import Exchange
 
 
 DEFAULT_VENUE = 'okx'

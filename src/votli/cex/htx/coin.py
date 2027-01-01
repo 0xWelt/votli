@@ -4,7 +4,6 @@ import re
 from asyncio import sleep
 from decimal import Decimal
 
-from votli import models as m
 from votli.cex.expiry import calendar
 from votli.cex.fees import rates, schedule
 from votli.cex.htx import coin_algo, coin_batch, coin_history, market
@@ -16,10 +15,13 @@ from votli.cex.orders import Ack, Leg, Orders
 from votli.cex.products import native_contract
 from votli.cex.trailing import Trailing
 from votli.cex.trigger import CheckedTrigger
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import decimal_string, fields, one, recent_limit, row, rows, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.market.funding import entry
 
 
@@ -47,14 +49,14 @@ def account_key(symbol: str) -> dict[str, str]:
     return {'contract_code': symbol}
 
 
-def parse(item: Row, *, dated: bool = False) -> m.Instrument:
+def parse(item: Row, *, dated: bool = False) -> dm.Instrument:
     name = (delivery_symbol if dated else normalize)(text(item.get('contract_code')))
     base = text(item.get('symbol'))
     if item.get('contract_status') != 1 or (
         name[:-6] != base if dated else name != base + '-USD' or item.get('delivery_time') != ''
     ):
         raise ValueError('Unavailable HTX coin contract')
-    return m.Instrument(
+    return dm.Instrument(
         venue='htx',
         product='coin_futures' if dated else 'coin_perpetual',
         trading_status='1' if dated else None,
@@ -104,7 +106,7 @@ def select(items: object, symbol: str) -> list[Row]:
     return [i for i in records if i['contract_code'] == symbol]
 
 
-async def instrument(symbol: str) -> m.Instrument:
+async def instrument(symbol: str) -> dm.Instrument:
     raw = await public(family(symbol) + 'contract_info', contract_code=symbol)
     return parse(one(scoped(raw.get('data'), symbol)), dated=family(symbol) == DELIVERY)
 
@@ -177,7 +179,7 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     return item
 
 
-async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
+async def query(api: Client, req: dm.ReadRequest, *, dated: bool = False) -> Row:
     if isinstance(req, m.GetBalance):
         if dated:
             raw = await api.request(DELIVERY + 'account_info', {'symbol': req.asset})
@@ -219,7 +221,7 @@ async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
             'data': [fields(i, FILL) for i in items[:limit]],
             'possiblyTruncated': len(items) >= limit,
         }
-    if isinstance(req, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
+    if isinstance(req, (m.GetOpenOrders, dm.GetOpenAlgoOrders)):
         limit = recent_limit(req.limit, 50)
         path = (
             'openorders'
@@ -227,7 +229,7 @@ async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
             else coin_algo.kind(req) + '_openorders'
         )
         extra = (
-            {'contract_code': req.symbol} if dated and isinstance(req, m.GetOpenAlgoOrders) else {}
+            {'contract_code': req.symbol} if dated and isinstance(req, dm.GetOpenAlgoOrders) else {}
         )
         page = row(await signed(api, path, req.symbol, page_size=limit, **extra))
         records = rows(page.get('orders'))
@@ -238,7 +240,7 @@ async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
             'scope': path,
             'data': [
                 coin_algo.project(i, req.symbol, coin_algo.kind(req), closed=False)
-                if isinstance(req, m.GetOpenAlgoOrders)
+                if isinstance(req, dm.GetOpenAlgoOrders)
                 else fields(i, ORDER)
                 for i in items
             ],
@@ -282,19 +284,19 @@ class CoinOrders(Orders):
     path: str
     data: Row
 
-    def placement(self, req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+    def placement(self, req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
         volume = contracts(leg.quantity)
         kind = 'post_only' if req.post_only else 'limit' if req.tif == 'gtc' else req.tif
         data: Row = {
             'contract_code': self.symbol,
             'direction': req.side,
-            'offset': 'open' if isinstance(req, m.PlaceBatchOrders) else req.action,
+            'offset': 'open' if isinstance(req, dm.PlaceBatchOrders) else req.action,
             'client_order_id': int(text(leg.client_id)),
             'price': leg.price,
             'volume': volume,
             'order_price_type': kind,
         }
-        if isinstance(req, m.PlaceBatchOrders):
+        if isinstance(req, dm.PlaceBatchOrders):
             return data
         for name, level, price in (('tp', req.tp, req.tp_limit), ('sl', req.sl, req.sl_limit)):
             if level:
@@ -310,13 +312,13 @@ class CoinOrders(Orders):
 
     def preview(self, terms: Row) -> Row:
         plan = super().preview(terms)
-        if isinstance(self.req, m.PlaceOrder):
+        if isinstance(self.req, dm.PlaceOrder):
             plan.update(
                 nativeOrder=self.placement(self.req, self.items[0]),
                 leverageSource='current_contract_account',
                 orderCeilingChecked=False,
             )
-        if isinstance(self.req, m.PlaceBatchOrders):
+        if isinstance(self.req, dm.PlaceBatchOrders):
             plan.update(
                 nativeOrders=[self.placement(self.req, leg) for leg in self.items],
                 leverageSource='current_contract_account',
@@ -327,7 +329,7 @@ class CoinOrders(Orders):
     async def prepare(self) -> None:
         req = self.req
         self.api = Client()
-        if isinstance(req, m.CancelOrder):
+        if isinstance(req, dm.CancelOrder):
             ids = ','.join(req.order_ids)
             items = scoped(
                 await signed(self.api, 'order_info', self.symbol, order_id=ids), self.symbol
@@ -341,15 +343,15 @@ class CoinOrders(Orders):
             self.path = family(self.symbol) + 'cancel'
             self.data = {**account_key(self.symbol), 'order_id': ids}
             return
-        if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+        if not isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
         leverage = await account_terms(
             self.api,
             self.symbol,
             req.position_side,
-            req.quantity if isinstance(req, m.PlaceOrder) and req.action == 'close' else None,
+            req.quantity if isinstance(req, dm.PlaceOrder) and req.action == 'close' else None,
         )
-        if isinstance(req, m.PlaceBatchOrders):
+        if isinstance(req, dm.PlaceBatchOrders):
             self.path = family(self.symbol) + 'batchorder'
             self.data = {
                 'orders_data': [
@@ -366,12 +368,12 @@ class CoinOrders(Orders):
         if status != 200 or raw.get('status') != 'ok':
             return []
         data = row(raw.get('data'))
-        if isinstance(self.req, m.CancelOrder):
+        if isinstance(self.req, dm.CancelOrder):
             receipts = coin_batch.cancellations(data)
             if not receipts.keys() <= set(self.req.order_ids):
                 return []
             return [receipts.get(oid, Ack()) for oid in self.req.order_ids]
-        if isinstance(self.req, m.PlaceBatchOrders):
+        if isinstance(self.req, dm.PlaceBatchOrders):
             return coin_batch.batch(data, self.items, self.symbol)
         oid = coin_batch.strict_id(data)
         if str(data.get('client_order_id', self.items[0].client_id)) != self.items[0].client_id:
@@ -382,9 +384,9 @@ class CoinOrders(Orders):
 class CoinStops(CoinOrders):
     client_lookup = False
 
-    def __init__(self, req: m.PlaceAlgoOrder | m.CancelAlgoOrder):
+    def __init__(self, req: dm.PlaceAlgoOrder | dm.CancelAlgoOrder):
         super().__init__(req)
-        if isinstance(req, m.CancelAlgoOrder):
+        if isinstance(req, dm.CancelAlgoOrder):
             self.path = family(self.symbol) + coin_algo.kind(req) + '_cancel'
             self.data = {**account_key(self.symbol), 'order_id': req.algo_id}
             self.lookup_suffix = (
@@ -412,11 +414,11 @@ class CoinStops(CoinOrders):
 
     async def prepare(self) -> None:
         self.api = Client()
-        if isinstance(self.req, m.CancelAlgoOrder):
+        if isinstance(self.req, dm.CancelAlgoOrder):
             item = await coin_algo.detail(self.api, self.req)
             if item['status'] != 2:
                 raise ValueError('Expected a pending HTX strategy')
-        elif isinstance(self.req, m.PlaceAlgoOrder):
+        elif isinstance(self.req, dm.PlaceAlgoOrder):
             await account_terms(self.api, self.symbol, self.req.position_side, self.req.quantity)
         else:
             raise UnsupportedError(self.req.operation)
@@ -426,7 +428,7 @@ class CoinStops(CoinOrders):
         if status != 200 or raw.get('status') != 'ok' or 'err_code' in raw:
             return []
         data = row(raw.get('data'))
-        if isinstance(self.req, m.CancelAlgoOrder):
+        if isinstance(self.req, dm.CancelAlgoOrder):
             replies = coin_batch.cancellations(data)
             return [replies[self.req.algo_id]] if set(replies) == {self.req.algo_id} else []
         other = 'sl' if self.name == 'tp' else 'tp'
@@ -449,7 +451,7 @@ async def submit_strategy(api: Client, path: str, body: Row) -> Ack:
 class CoinTrigger(CheckedTrigger[CoinOrders]):
     lookup_suffix = ' --trigger'
 
-    def __init__(self, req: m.PlaceTriggerOrder):
+    def __init__(self, req: dm.PlaceTriggerOrder):
         super().__init__(req)
         self.orders = CoinOrders(self.child)
         self.client_id = None
@@ -480,7 +482,7 @@ class CoinTrigger(CheckedTrigger[CoinOrders]):
 class CoinTrail(Trailing):
     lookup_suffix = ' --trailing'
 
-    def __init__(self, req: m.PlaceTrailingStop):
+    def __init__(self, req: dm.PlaceTrailingStop):
         super().__init__(req)
         self.client_id = None
         pct = positive(req.callback_pct)
@@ -518,7 +520,7 @@ class HTXInverse(HTX):
     trailing = CoinTrail
     cancellation = coin_batch.SwapCancel
     product = 'coin_perpetual'
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         native_unit=m.QuantityUnit.CONTRACT,
         order_margin_modes=('native',),
         balance_asset_required=True,
@@ -537,13 +539,13 @@ class HTXInverse(HTX):
                 m.GetFundingRateHistory,
                 m.GetOrder,
                 m.GetOpenOrders,
-                m.GetOpenAlgoOrders,
-                m.GetAlgoOrder,
-                m.CancelAlgoOrder,
-                m.PlaceAlgoOrder,
-                m.PlaceTriggerOrder,
-                m.PlaceTrailingStop,
-                m.GetAlgoOrderHistory,
+                dm.GetOpenAlgoOrders,
+                dm.GetAlgoOrder,
+                dm.CancelAlgoOrder,
+                dm.PlaceAlgoOrder,
+                dm.PlaceTriggerOrder,
+                dm.PlaceTrailingStop,
+                dm.GetAlgoOrderHistory,
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetBills,
@@ -552,10 +554,10 @@ class HTXInverse(HTX):
                 m.GetBalance,
                 m.GetFeeRates,
                 m.GetPermissions,
-                m.PlaceOrder,
-                m.CancelOrder,
+                dm.PlaceOrder,
+                dm.CancelOrder,
                 m.CancelAllOrders,
-                m.PlaceBatchOrders,
+                dm.PlaceBatchOrders,
             }
         ),
         position_modes=('hedge',),
@@ -594,7 +596,7 @@ class HTXInverse(HTX):
     _instrument = staticmethod(instrument)
 
     @classmethod
-    def _parse_instrument(cls, item: Row) -> m.Instrument:
+    def _parse_instrument(cls, item: Row) -> dm.Instrument:
         return parse(item, dated=cls.product == 'coin_futures')
 
     @staticmethod
@@ -606,13 +608,13 @@ class HTXInverse(HTX):
     _interest = staticmethod(interest)
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
-        elif isinstance(args, m.GetAlgoOrderHistory):
+        elif isinstance(args, dm.GetAlgoOrderHistory):
             result = await coin_algo.archive(Client(), args)
-        elif isinstance(args, m.GetAlgoOrder):
+        elif isinstance(args, dm.GetAlgoOrder):
             result = {
                 'scope': coin_algo.kind(args),
                 'data': [await coin_algo.detail(Client(), args)],
@@ -625,8 +627,8 @@ class HTXInverse(HTX):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
-        if isinstance(args, (m.PlaceAlgoOrder, m.CancelAlgoOrder)):
+    async def _write(args: dm.WriteRequest) -> int:
+        if isinstance(args, (dm.PlaceAlgoOrder, dm.CancelAlgoOrder)):
             return await CoinStops(args).run()
         return await CoinOrders(args).run()
 
@@ -706,16 +708,16 @@ class HTXCoinFutures(HTXInverse):
         multi_cancel=True,
         extra=(
             m.GetOrderHistory,
-            m.GetAlgoOrderHistory,
-            m.GetAlgoOrder,
+            dm.GetAlgoOrderHistory,
+            dm.GetAlgoOrder,
             m.GetFillHistory,
             m.GetBills,
-            m.PlaceBatchOrders,
-            m.PlaceAlgoOrder,
-            m.CancelAlgoOrder,
+            dm.PlaceBatchOrders,
+            dm.PlaceAlgoOrder,
+            dm.CancelAlgoOrder,
             m.CancelAllOrders,
-            m.PlaceTriggerOrder,
-            m.PlaceTrailingStop,
+            dm.PlaceTriggerOrder,
+            dm.PlaceTrailingStop,
         ),
     )
 
@@ -724,7 +726,7 @@ class HTXCoinFutures(HTXInverse):
         return rows((await public(DELIVERY + 'contract_info')).get('data'))
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
-        if isinstance(args, (m.PlaceAlgoOrder, m.CancelAlgoOrder)):
+    async def _write(args: dm.WriteRequest) -> int:
+        if isinstance(args, (dm.PlaceAlgoOrder, dm.CancelAlgoOrder)):
             return await DeliveryStops(args).run()
         return await DeliveryOrders(args).run()

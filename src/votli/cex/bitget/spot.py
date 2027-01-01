@@ -2,7 +2,6 @@
 
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.bitget import market
 from votli.cex.bitget.client import ORIGIN, Client, get
 from votli.cex.bitget.fees import fees
@@ -12,6 +11,7 @@ from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
+from votli.core import models as m
 from votli.core.rest import Call, fields, one, row, rows, text
 from votli.core.values import epoch_ms, positive
 from votli.products.market.candles import arrays

@@ -5,13 +5,14 @@ from asyncio import sleep
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
-from votli import models as m
 from votli.cex import order_history
 from votli.cex.bybit.client import Client, category, records
 from votli.cex.common import history_records
 from votli.cex.positions import bounds
+from votli.core import models as m
 from votli.core.rest import fields, identifier, one, recent_limit, row, rows, text
 from votli.core.values import epoch_ms, number, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -153,9 +154,9 @@ async def order_rows(
             raise ValueError('Incomplete Bybit order history')
 
 
-async def orders(api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, settle: str) -> Row:
+async def orders(api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory, settle: str) -> Row:
     window = order_history.recent()
-    algo = isinstance(req, m.GetAlgoOrderHistory)
+    algo = isinstance(req, dm.GetAlgoOrderHistory)
     family = 'StopOrder' if algo else 'Order'
     data: dict[str, Row] = {}
     async for item in order_rows(api, req.symbol, category(req.symbol), family, window):
@@ -204,7 +205,7 @@ async def orders(api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, se
     ) | {'windowField': 'createdTime'}
 
 
-async def closed_options(api: Client, req: m.GetPositionHistory) -> Row:
+async def closed_options(api: Client, req: dm.GetPositionHistory) -> Row:
     start, end = bounds(req, time.time_ns() // 1_000_000)
     if end - start >= 7 * 86_400_000:
         raise ValueError('Bybit option position windows cannot exceed seven days')
@@ -279,16 +280,16 @@ def check_option_page(page: Row, items: list[Row], start: int, end: int, *, bill
 
 
 async def history(api: Client, req: m.Archive, settle: str) -> Row:
-    if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+    if isinstance(req, (m.GetOrderHistory, dm.GetAlgoOrderHistory)):
         return await orders(api, req, settle)
     product = category(req.symbol)
-    if product == 'option' and isinstance(req, m.GetPositionHistory):
+    if product == 'option' and isinstance(req, dm.GetPositionHistory):
         return await closed_options(api, req)
     query: Row = {'category': product, 'symbol': req.symbol, 'limit': 100}
     if isinstance(req, m.GetBills):
         path, keys = 'account/transaction-log', BILL
         query = {'accountType': 'UNIFIED', 'category': product, 'currency': settle, 'limit': 50}
-    elif isinstance(req, m.GetPositionHistory):
+    elif isinstance(req, dm.GetPositionHistory):
         path, keys = 'position/closed-pnl', CLOSED
     else:
         path, keys = 'execution/list', FILL
@@ -324,7 +325,7 @@ async def history(api: Client, req: m.Archive, settle: str) -> Row:
     raise ValueError('Bybit history page limit reached')
 
 
-async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
+async def query(api: Client, req: dm.ReadRequest, *, settle: str = 'USDT') -> Row:
     if isinstance(req, m.GetBalance):
         account = one(
             records(await api.get('account/wallet-balance', accountType='UNIFIED', coin=settle))
@@ -349,7 +350,7 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
             api, req.symbol, algo=False, order_id=req.order_id, client_id=req.client_id
         )
         return {'data': [fields(item, ORDER)]}
-    if isinstance(req, m.GetAlgoOrder):
+    if isinstance(req, dm.GetAlgoOrder):
         item = await detail(
             api, req.symbol, algo=True, order_id=req.algo_id, client_id=req.algo_client_id
         )
@@ -369,7 +370,7 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
             'limit': recent_limit(req.limit, 50),
             'openOnly': 0,
         }
-        if isinstance(req, m.GetOpenAlgoOrders):
+        if isinstance(req, dm.GetOpenAlgoOrders):
             params['orderFilter'] = 'StopOrder'
         elif req.ordinary_only:
             params['orderFilter'] = 'Order'

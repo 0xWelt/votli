@@ -6,11 +6,11 @@ from votli.core.rest import Call, row
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.products.derivatives import models as dm
 
 
 class NativeTrigger(CheckedTrigger[BybitOrders]):
-    def __init__(self, req: m.PlaceTriggerOrder):
+    def __init__(self, req: dm.PlaceTriggerOrder):
         super().__init__(req)
         self.orders = BybitOrders(self.child)
         self.client_id = self.orders.items[0].client_id

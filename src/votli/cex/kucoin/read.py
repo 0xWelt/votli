@@ -6,15 +6,16 @@ from calendar import monthrange
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex import order_history
 from votli.cex.common import order_id
 from votli.cex.fees import rates, schedule
 from votli.cex.kucoin.client import Client
 from votli.cex.positions import bounds
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, fields, identifier, one, recent_limit, row, rows, text
 from votli.core.values import epoch_ms, number, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ async def fees(symbol: str, *, spot: bool) -> Row:
     return schedule(symbol, [rates(data.get('makerFeeRate'), data.get('takerFeeRate'))])
 
 
-async def max_size(req: m.GetMaxOrderSize) -> Row:
+async def max_size(req: dm.GetMaxOrderSize) -> Row:
     item = row(
         await Client().get(
             '/api/v2/getMaxOpenSize', symbol=req.symbol, price=req.price, leverage=req.leverage
@@ -185,7 +186,7 @@ async def fill_history(api: Client, req: m.GetFillHistory, settle: str) -> Row:
 POSITION_PAGE = 200
 
 
-def check_retention(req: m.GetPositionHistory) -> None:
+def check_retention(req: dm.GetPositionHistory) -> None:
     if window := req.window():
         ms = time.time_ns() // 1_000_000
         now = datetime.fromtimestamp(ms // 1000, UTC)
@@ -220,7 +221,7 @@ def closed_position(item: Row, symbol: str, lo: int, hi: int, settle: str) -> Ro
     return result
 
 
-async def position_history(api: Client, req: m.GetPositionHistory, settle: str) -> Row:
+async def position_history(api: Client, req: dm.GetPositionHistory, settle: str) -> Row:
     path = '/api/v1/history-positions'
     start, end = bounds(req, time.time_ns() // 1_000_000)
     width = 7 * 86_400_000
@@ -333,11 +334,11 @@ async def bills(api: Client, req: m.GetBills, settle: str) -> Row:
 
 
 async def completed_orders(
-    api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, settle: str
+    api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory, settle: str
 ) -> Row:
     window = order_history.recent()
     path = '/api/v1/orders'
-    algo = isinstance(req, m.GetAlgoOrderHistory)
+    algo = isinstance(req, dm.GetAlgoOrderHistory)
     data: list[Row] = []
     seen: set[str] = set()
     page = 1
@@ -394,9 +395,9 @@ async def completed_orders(
 
 
 async def archive(api: Client, req: m.Archive, settle: str) -> Row:
-    if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+    if isinstance(req, (m.GetOrderHistory, dm.GetAlgoOrderHistory)):
         return await completed_orders(api, req, settle)
-    if isinstance(req, m.GetPositionHistory):
+    if isinstance(req, dm.GetPositionHistory):
         return await position_history(api, req, settle)
     if isinstance(req, m.GetBills):
         return await bills(api, req, settle)
@@ -405,7 +406,7 @@ async def archive(api: Client, req: m.Archive, settle: str) -> Row:
     raise UnsupportedError(req.operation)
 
 
-async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row:
+async def query(api: Client, req: dm.ReadRequest, *, settle: str = 'USDT') -> Row:
     if isinstance(req, m.Archive):
         return {'settle': settle} | await archive(api, req, settle)
     if isinstance(req, m.GetBalance):
@@ -424,31 +425,31 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
         return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
     if isinstance(req, m.GetOrder):
         return {'data': [fields(await detail(api, req.symbol, req.order_id, req.client_id), ORDER)]}
-    if isinstance(req, m.GetAlgoOrder):
+    if isinstance(req, dm.GetAlgoOrder):
         info = await detail(api, req.symbol, req.algo_id, req.algo_client_id, strategy=True)
         return {'data': [stop_record(info)], 'scope': 'stopOrders'}
     return await activity(api, req)
 
 
-async def activity(api: Client, req: m.ReadRequest) -> Row:
-    if not isinstance(req, (m.GetFills, m.GetOpenOrders, m.GetOpenAlgoOrders)):
+async def activity(api: Client, req: dm.ReadRequest) -> Row:
+    if not isinstance(req, (m.GetFills, m.GetOpenOrders, dm.GetOpenAlgoOrders)):
         raise UnsupportedError(req.operation)
     limit = recent_limit(req.limit, 100)
     params: Row = {'symbol': req.symbol, 'currentPage': 1, 'pageSize': limit}
-    if isinstance(req, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
+    if isinstance(req, (m.GetOpenOrders, dm.GetOpenAlgoOrders)):
         params['status'] = 'active'
     path = (
         'orders'
         if isinstance(req, m.GetOpenOrders)
         else 'stopOrders'
-        if isinstance(req, m.GetOpenAlgoOrders)
+        if isinstance(req, dm.GetOpenAlgoOrders)
         else 'fills'
     )
     page = row(await api.get('/api/v1/' + path, **params))
     items = rows(page.get('items'))
     if len(items) > limit or any(i.get('symbol') != req.symbol for i in items):
         raise ValueError('Unexpected KuCoin activity')
-    if isinstance(req, m.GetOpenAlgoOrders):
+    if isinstance(req, dm.GetOpenAlgoOrders):
         if any(i.get('isActive') is not True or i.get('stopTriggered') is not False for i in items):
             raise ValueError('Unexpected active KuCoin stop state')
         for item in items:

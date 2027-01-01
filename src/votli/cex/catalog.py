@@ -6,12 +6,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli import models as m
     from votli.cex.spot.models import Instrument as SpotInstrument
+    from votli.core import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
-def discover[T: m.Instrument | SpotInstrument](
+def discover[T: dm.Instrument | SpotInstrument](
     parse: Callable[[Row], T], request: m.GetInstruments, items: list[Row]
 ) -> Row:
     specs: dict[str, T] = {}

@@ -12,8 +12,8 @@ from votli.core.values import number, positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 async def active_mode(api: Client) -> str:
@@ -59,7 +59,7 @@ class NativeSettings(Settings):
             return Ack()
         return Ack('accepted', code='0')
 
-    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
         if await active_mode(self.api) != req.position_mode:
             raise ValueError('MEXC position mode mismatch')
         items = await read.positions(self.api, req.symbol)
@@ -80,7 +80,7 @@ class NativeSettings(Settings):
         self.position_id = target
         return isolated_state(decimal_string(pos.get('holdVol')), decimal_string(pos.get('im')))
 
-    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
         if self.position_id is None:
             raise ValueError('Unverified MEXC position')
         return await self.change(

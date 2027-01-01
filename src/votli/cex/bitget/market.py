@@ -2,12 +2,13 @@
 
 import re
 
-from votli import models as m
 from votli.cex.bitget.client import PREFIX, get, product_type
 from votli.cex.interest import observation
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, fields, one, row, rows, text
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
 from votli.products.market.funding import entry
@@ -31,12 +32,12 @@ async def product(path: str, symbol: str) -> Row:
     return item
 
 
-async def instrument(symbol: str, *, settle: str = 'USDT') -> m.Instrument:
+async def instrument(symbol: str, *, settle: str = 'USDT') -> dm.Instrument:
     data = await product('contracts', symbol)
     return parse_instrument(data, settle=settle)
 
 
-def parse_instrument(data: Row, *, settle: str = 'USDT') -> m.Instrument:
+def parse_instrument(data: Row, *, settle: str = 'USDT') -> dm.Instrument:
     symbol = normalize(str(data.get('symbol')), settle=settle)
     coins = data.get('supportMarginCoins')
     if (
@@ -54,7 +55,7 @@ def parse_instrument(data: Row, *, settle: str = 'USDT') -> m.Instrument:
         raise ValueError('Invalid price precision')
     step = positive(data.get('sizeMultiplier'))
     minimum = positive(data.get('minTradeNum'))
-    return m.Instrument(
+    return dm.Instrument(
         venue='bitget',
         quote=settle,
         settle=settle,

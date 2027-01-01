@@ -3,11 +3,11 @@
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.common import order_id
 from votli.cex.orders import Ack
 from votli.core.rest import decimal_string, fields, one, rows
 from votli.core.values import number, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -86,13 +86,13 @@ async def detail(api: Client, symbol: str, algo_id: str, *, pending: bool = Fals
     return plans[algo_id]
 
 
-def prices(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
+def prices(req: dm.PlaceAlgoOrder, leg: Leg) -> Row:
     params: Row = {}
     if leg.tp:
         params.update(takeProfitPrice=leg.tp, profitTrend=2 if req.tp_type == 'mark' else 1)
     if leg.sl:
         params.update(stopLossPrice=leg.sl, lossTrend=2 if req.sl_type == 'mark' else 1)
-    if isinstance(req, m.AmendAlgoOrder):
+    if isinstance(req, dm.AmendAlgoOrder):
         return params | {'stopPlanOrderId': int(req.algo_id)}
     params.update(
         vol=leg.quantity,
@@ -112,7 +112,7 @@ def prices(req: m.PlaceAlgoOrder, leg: Leg) -> Row:
     return params
 
 
-def check_amend(req: m.AmendAlgoOrder, plan: Row) -> None:
+def check_amend(req: dm.AmendAlgoOrder, plan: Row) -> None:
     selected = 'takeProfit' if req.tp else 'stopLoss'
     other = 'stopLoss' if req.tp else 'takeProfit'
     unused = plan.get(other + 'Price')
@@ -129,7 +129,7 @@ def check_amend(req: m.AmendAlgoOrder, plan: Row) -> None:
     positive(decimal_string(plan.get(selected + 'Price')))
 
 
-async def prepare(api: Client, req: m.PlaceAlgoOrder, leg: Leg, positions: list[Row]) -> Row:
+async def prepare(api: Client, req: dm.PlaceAlgoOrder, leg: Leg, positions: list[Row]) -> Row:
     side = 1 if req.position_side == 'long' else 2
     mode = 1 if req.margin_mode == 'isolated' else 2
     pos = one([p for p in positions if p.get('positionType') == side and p.get('openType') == mode])
@@ -142,7 +142,7 @@ async def prepare(api: Client, req: m.PlaceAlgoOrder, leg: Leg, positions: list[
     if pos.get('state') != 1 or available < positive(req.quantity):
         raise ValueError('Insufficient MEXC position for TP/SL')
     params = prices(req, leg)
-    if isinstance(req, m.AmendAlgoOrder):
+    if isinstance(req, dm.AmendAlgoOrder):
         target = await detail(api, req.symbol, req.algo_id, pending=True)
         if str(target.get('positionId')) != position or target.get('positionType') != side:
             raise ValueError('Mismatched MEXC stop position')

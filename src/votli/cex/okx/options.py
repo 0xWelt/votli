@@ -1,16 +1,17 @@
 """OKX option premiums use px, never pxUsd or pxVol. Keep each book's tick bands."""
 
-from votli import models as m
 from votli.cex import options
 from votli.cex.common import client_id, remaining
 from votli.cex.okx import adapter, market, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.fees import fees
 from votli.cex.orders import Ack, Leg
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import one, recent_limit, rows, text
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
 
 
 async def chain(base: str, symbol: str | None = None) -> list[Row]:
@@ -35,7 +36,7 @@ async def chain(base: str, symbol: str | None = None) -> list[Row]:
     return result
 
 
-def parse(item: Row) -> m.OptionInstrument:
+def parse(item: Row) -> dm.OptionInstrument:
     code = options.series('okx', text(item.get('instId')))
     inverse = code.premium == code.base
     if (
@@ -57,7 +58,7 @@ def parse(item: Row) -> m.OptionInstrument:
     bands = options.bands(item.get('bands'), lower='minPx', upper='maxPx', tick='tickSz')
     if positive(item.get('tickSz')) != min(b.tick for b in bands):
         raise ValueError('Inconsistent OKX option increments')
-    return m.OptionInstrument(
+    return dm.OptionInstrument(
         venue='okx',
         symbol=code.symbol,
         base=code.base,
@@ -85,7 +86,7 @@ def parse(item: Row) -> m.OptionInstrument:
     )
 
 
-async def instrument(symbol: str) -> m.OptionInstrument:
+async def instrument(symbol: str) -> dm.OptionInstrument:
     return parse(one(await chain(options.series('okx', symbol).base, symbol)))
 
 
@@ -96,10 +97,10 @@ class OptionOrders(options.OptionOrders):
     path: str
     entries: list[Row]
 
-    def payload(self, req: m.PlaceOrder) -> Row:
+    def payload(self, req: dm.PlaceOrder) -> Row:
         return self.entry(req, self.items[0])
 
-    def entry(self, req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+    def entry(self, req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
         return {
             'instId': self.symbol,
             'clOrdId': leg.client_id,
@@ -112,9 +113,9 @@ class OptionOrders(options.OptionOrders):
 
     def preview(self, terms: Row) -> Row:
         result = super().preview(terms)
-        if isinstance(self.req, m.PlaceBatchOrders):
+        if isinstance(self.req, dm.PlaceBatchOrders):
             result.update(nativeOrders=[self.entry(self.req, leg) for leg in self.items])
-        if isinstance(self.req, m.PlaceOrder) and self.req.action == 'close':
+        if isinstance(self.req, dm.PlaceOrder) and self.req.action == 'close':
             result.update(
                 nativeReduceOnly=False,
                 warning='Ordinary OKX option order. No native reduce-only guarantee. A position change can reverse exposure.',
@@ -147,7 +148,7 @@ class OptionOrders(options.OptionOrders):
         config = api.one(await api.get(api.CONFIG, self.auth))
         if 'trade' not in adapter.account_permissions(config.get('perm')).split(','):
             raise ValueError('OKX trading permission unavailable')
-        if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
+        if isinstance(req, (dm.AmendOrder, dm.AmendBatchOrders)):
             self.entries = []
             for leg in self.items:
                 entry: Row = {'instId': self.symbol, 'ordId': leg.order_id}
@@ -161,7 +162,7 @@ class OptionOrders(options.OptionOrders):
             if self.spec != await instrument(self.symbol) or current != await self.snapshots():
                 raise ValueError('OKX option terms or order changed')
             return
-        if isinstance(req, m.CancelOrder):
+        if isinstance(req, dm.CancelOrder):
             self.entries = []
             for oid in req.order_ids:
                 item = await queries.detail(self.symbol, self.auth, ordId=oid)
@@ -170,7 +171,7 @@ class OptionOrders(options.OptionOrders):
                 self.entries.append({'instId': self.symbol, 'ordId': oid})
             self.path = api.CANCEL if len(self.entries) == 1 else api.CANCEL_BATCH
             return
-        if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
+        if not isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
         if (
             req.margin_mode == 'cross'
@@ -189,7 +190,7 @@ class OptionOrders(options.OptionOrders):
             raise ValueError('Unexpected OKX option position')
         selected = [i for i in positions if i['mgnMode'] == req.margin_mode]
         options.exposure(req, options.net(one(selected).get('pos') if selected else '0'))
-        self.path = api.ORDER if isinstance(req, m.PlaceOrder) else api.BATCH
+        self.path = api.ORDER if isinstance(req, dm.PlaceOrder) else api.BATCH
         self.entries = [self.entry(req, leg) for leg in self.items]
 
     async def send(self) -> list[Ack]:
@@ -217,9 +218,9 @@ class OKXOptions(options.Options):
             m.GetFillHistory,
             m.GetOrderHistory,
             m.GetBills,
-            m.PlaceBatchOrders,
-            m.AmendOrder,
-            m.AmendBatchOrders,
+            dm.PlaceBatchOrders,
+            dm.AmendOrder,
+            dm.AmendBatchOrders,
         ),
         batch_limit=20,
         partial_amend=True,
@@ -248,7 +249,7 @@ class OKXOptions(options.Options):
     _permissions = staticmethod(adapter.check_account)
 
     @staticmethod
-    async def _read(args: m.ReadRequest) -> int:
+    async def _read(args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetOpenOrders):
             limit = recent_limit(args.limit, 100)
             items = await queries.scoped(
@@ -271,5 +272,5 @@ class OKXOptions(options.Options):
         return await adapter.query(args)
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await OptionOrders(args).run()

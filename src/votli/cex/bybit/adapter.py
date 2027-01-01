@@ -3,7 +3,6 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.bybit import market, read
 from votli.cex.bybit.cancel import NativeCancel
@@ -15,8 +14,11 @@ from votli.cex.bybit.trade import BybitOrders
 from votli.cex.bybit.trailing import NativeTrailing
 from votli.cex.bybit.trigger import NativeTrigger
 from votli.cex.products import native_contract
+from votli.core import models as m
 from votli.core.events import emit
 from votli.core.rest import identifier
+from votli.products.derivatives import models as dm
+from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 if TYPE_CHECKING:
@@ -31,7 +33,7 @@ class Bybit(Derivative):
     closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
-    capabilities = m.DerivativeCapabilities(
+    capabilities = DerivativeCapabilities(
         position_mode_scope='symbol',
         position_mode_reference=False,
         margin_mode_scope='account',
@@ -42,13 +44,13 @@ class Bybit(Derivative):
                 m.GetInstrument,
                 m.GetInstruments,
                 m.GetTicker,
-                m.GetPositionMode,
-                m.SetPositionMode,
-                m.GetMarginMode,
-                m.SetMarginMode,
-                m.GetLeverage,
-                m.AdjustIsolatedMargin,
-                m.SetLeverage,
+                dm.GetPositionMode,
+                dm.SetPositionMode,
+                dm.GetMarginMode,
+                dm.SetMarginMode,
+                dm.GetLeverage,
+                dm.AdjustIsolatedMargin,
+                dm.SetLeverage,
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
@@ -61,29 +63,29 @@ class Bybit(Derivative):
                 m.GetFeeRates,
                 m.GetBalance,
                 m.GetPositions,
-                m.GetPositionHistory,
+                dm.GetPositionHistory,
                 m.GetBills,
                 m.GetOrder,
                 m.GetOpenOrders,
-                m.GetAlgoOrder,
-                m.GetOpenAlgoOrders,
+                dm.GetAlgoOrder,
+                dm.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetOrderHistory,
-                m.GetAlgoOrderHistory,
-                m.PlaceOrder,
-                m.ClosePosition,
-                m.PlaceTrailingStop,
-                m.PlaceTriggerOrder,
-                m.PlaceBatchOrders,
-                m.AmendBatchOrders,
-                m.AmendOrder,
-                m.CancelOrder,
+                dm.GetAlgoOrderHistory,
+                dm.PlaceOrder,
+                dm.ClosePosition,
+                dm.PlaceTrailingStop,
+                dm.PlaceTriggerOrder,
+                dm.PlaceBatchOrders,
+                dm.AmendBatchOrders,
+                dm.AmendOrder,
+                dm.CancelOrder,
                 m.CancelAllOrders,
-                m.PlaceBatchAlgoOrders,
-                m.PlaceAlgoOrder,
-                m.AmendAlgoOrder,
-                m.CancelAlgoOrder,
+                dm.PlaceBatchAlgoOrders,
+                dm.PlaceAlgoOrder,
+                dm.AmendAlgoOrder,
+                dm.CancelAlgoOrder,
             }
         ),
         algo_client_lookup=True,
@@ -141,7 +143,7 @@ class Bybit(Derivative):
     validate_client_id = staticmethod(identifier)
 
     @classmethod
-    async def _instrument(cls, symbol: str) -> m.Instrument:
+    async def _instrument(cls, symbol: str) -> dm.Instrument:
         return await market.instrument(symbol, quote_currency=cls.quote_currency, dated=cls.dated)
 
     @classmethod
@@ -151,7 +153,7 @@ class Bybit(Derivative):
         )
 
     @classmethod
-    def _parse_instrument(cls, data: Row) -> m.Instrument:
+    def _parse_instrument(cls, data: Row) -> dm.Instrument:
         return market.parse_instrument(data, quote_currency=cls.quote_currency, dated=cls.dated)
 
     @staticmethod
@@ -160,7 +162,7 @@ class Bybit(Derivative):
         return 0
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
@@ -178,13 +180,13 @@ class Bybit(Derivative):
         return 0
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await BybitOrders(args).run()
 
     def validate(self, request: m.Request) -> None:
         super().validate(request)
         if (
-            isinstance(request, m.GetPositionHistory)
+            isinstance(request, dm.GetPositionHistory)
             and (window := request.window())
             and window[1] - window[0] > 7 * 86_400_000
         ):
@@ -199,21 +201,21 @@ class USDCOrders(BybitOrders):
 CONTRACT_MANAGEMENT = (
     m.GetFillHistory,
     m.GetBills,
-    m.GetPositionHistory,
+    dm.GetPositionHistory,
     m.GetOrderHistory,
-    m.GetAlgoOrderHistory,
-    m.AmendOrder,
-    m.PlaceBatchOrders,
-    m.AmendBatchOrders,
+    dm.GetAlgoOrderHistory,
+    dm.AmendOrder,
+    dm.PlaceBatchOrders,
+    dm.AmendBatchOrders,
     m.CancelAllOrders,
-    m.ClosePosition,
-    m.PlaceAlgoOrder,
-    m.GetAlgoOrder,
-    m.AmendAlgoOrder,
-    m.CancelAlgoOrder,
-    m.PlaceBatchAlgoOrders,
-    m.PlaceTriggerOrder,
-    m.PlaceTrailingStop,
+    dm.ClosePosition,
+    dm.PlaceAlgoOrder,
+    dm.GetAlgoOrder,
+    dm.AmendAlgoOrder,
+    dm.CancelAlgoOrder,
+    dm.PlaceBatchAlgoOrders,
+    dm.PlaceTriggerOrder,
+    dm.PlaceTrailingStop,
 )
 
 
@@ -229,7 +231,7 @@ class BybitUSDC(Bybit):
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await USDCOrders(args).run()
 
 
@@ -248,7 +250,7 @@ class BybitInverse(Bybit):
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await CoinOrders(args).run()
 
 
@@ -271,7 +273,7 @@ class BybitCoinFutures(BybitInverse):
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await CoinFuturesOrders(args).run()
 
 
@@ -290,5 +292,5 @@ class BybitFutures(Bybit):
     )
 
     @staticmethod
-    async def _write(args: m.WriteRequest) -> int:
+    async def _write(args: dm.WriteRequest) -> int:
         return await FuturesOrders(args).run()

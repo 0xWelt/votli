@@ -12,13 +12,13 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.products.derivatives import models as dm
 
 
 class NativeTrailing(Trailing):
     lookup_suffix = ' --trailing'
 
-    def __init__(self, req: m.PlaceTrailingStop):
+    def __init__(self, req: dm.PlaceTrailingStop):
         super().__init__(req)
         self.orders = GateOrders(req.close())
         self.client_id = None

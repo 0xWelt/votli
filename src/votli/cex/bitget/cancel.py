@@ -9,7 +9,7 @@ from votli.core.rest import Call, row, rows, text
 
 
 if TYPE_CHECKING:
-    from votli import models as m
+    from votli.core import models as m
     from votli.core.values import Row
 
 

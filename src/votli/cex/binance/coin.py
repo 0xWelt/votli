@@ -5,7 +5,6 @@ import time
 from functools import partial
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, history, intent, market, preflight, read, receipt, request
@@ -19,10 +18,12 @@ from votli.cex.expiry import active, expiry
 from votli.cex.interest import observation
 from votli.cex.orders import Ack, Leg, Orders, amount
 from votli.cex.products import native_contract
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import decimal_string, one, recent_limit, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import models as dm
 from votli.products.market.candles import arrays, base_turnover
 from votli.products.market.funding import entry
 
@@ -43,7 +44,7 @@ def normalize_future(symbol: str) -> str:
     return market.delivery_symbol(symbol, inverse=True)
 
 
-def parse(item: Row, *, dated: bool = False) -> m.Instrument:
+def parse(item: Row, *, dated: bool = False) -> dm.Instrument:
     symbol = (normalize_future if dated else normalize)(text(item.get('symbol')))
     deadline = expiry(item.get('deliveryDate'), symbol[-6:]) if dated else None
     pair = symbol.partition('_')[0]
@@ -67,7 +68,7 @@ def parse(item: Row, *, dated: bool = False) -> m.Instrument:
 
     lot = rules('LOT_SIZE')
     size = rules('MARKET_LOT_SIZE')
-    return m.Instrument(
+    return dm.Instrument(
         venue='binance',
         product='coin_futures' if dated else 'coin_perpetual',
         expires_at=deadline,
@@ -98,7 +99,7 @@ async def info(symbol: str) -> Row:
     return one([i for i in await instruments() if i.get('symbol') == symbol])
 
 
-async def instrument(symbol: str, *, dated: bool = False) -> m.Instrument:
+async def instrument(symbol: str, *, dated: bool = False) -> dm.Instrument:
     return parse(await info(symbol), dated=dated)
 
 
@@ -175,7 +176,7 @@ async def detail(auth: BinanceAuth, symbol: str, oid: str | None, client: str | 
     return item
 
 
-async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
+async def query(auth: BinanceAuth, req: dm.ReadRequest) -> Row:
     if isinstance(req, m.GetBalance):
         data = api.rows(await api.get(api.CM_BALANCE, auth))
         return {'data': [fields.balance(one([i for i in data if i.get('asset') == req.asset]))]}
@@ -188,8 +189,8 @@ async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
                 for i in data
             ]
         }
-    if isinstance(req, (m.GetOrder, m.GetAlgoOrder)):
-        if isinstance(req, m.GetAlgoOrder):
+    if isinstance(req, (m.GetOrder, dm.GetAlgoOrder)):
+        if isinstance(req, dm.GetAlgoOrder):
             item = await read.detail(
                 auth,
                 req.symbol,
@@ -212,7 +213,7 @@ async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
             'data': [fields.execution(i) for i in items],
             'possiblyTruncated': len(items) >= limit,
         }
-    if isinstance(req, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
+    if isinstance(req, (m.GetOpenOrders, dm.GetOpenAlgoOrders)):
         limit = recent_limit(req.limit, 100)
         if isinstance(req, m.GetOpenOrders):
             items = api.rows(await api.get(api.CM_PENDING, auth, symbol=req.symbol), req.symbol)
@@ -240,7 +241,7 @@ async def permission(auth: BinanceAuth, one_way: bool) -> None:
         raise ValueError('Check COIN-M trading access and position mode')
 
 
-async def position_for(auth: BinanceAuth, req: m.Directional) -> Row:
+async def position_for(auth: BinanceAuth, req: dm.Directional) -> Row:
     selected = 'BOTH' if req.one_way else req.position_side.upper()
     active = one(
         [i for i in await positions(auth, req.symbol) if i.get('positionSide') == selected]
@@ -290,7 +291,7 @@ class CoinOrders(Orders):
     params: Row
     endpoint: api.Endpoint
 
-    def build(self, req: m.PlaceOrder) -> Row:
+    def build(self, req: dm.PlaceOrder) -> Row:
         data: Row = {
             'symbol': self.symbol,
             'side': req.side.upper(),
@@ -312,7 +313,7 @@ class CoinOrders(Orders):
         terms = self.check_terms(spec, tick)
         self.checked = spec
         self.mark = positive(tick['markPrice'])
-        if isinstance(self.req, m.PlaceOrder):
+        if isinstance(self.req, dm.PlaceOrder):
             self.params = self.build(self.req)
             self.check_rules(self.req, data)
         return terms
@@ -321,7 +322,7 @@ class CoinOrders(Orders):
         self.auth = api.credentials()
         req = self.req
         await permission(self.auth, req.one_way)
-        if isinstance(req, m.CancelOrder):
+        if isinstance(req, dm.CancelOrder):
             oid = req.order_ids[0]
             item = await detail(self.auth, self.symbol, oid)
             if item.get('status') not in ('NEW', 'PARTIALLY_FILLED') or item.get(
@@ -331,7 +332,7 @@ class CoinOrders(Orders):
             self.endpoint = api.CM_CANCEL
             self.params = {'symbol': self.symbol, 'order_id': oid}
             return
-        if not isinstance(req, m.PlaceOrder):
+        if not isinstance(req, dm.PlaceOrder):
             raise UnsupportedError(req.operation)
         self.endpoint = api.CM_PLACE
         active = await position_for(self.auth, req)
@@ -343,10 +344,10 @@ class CoinOrders(Orders):
             raise ValueError('COIN-M instrument changed')
         self.check_rules(req, data)
 
-    checked: m.Instrument
+    checked: dm.Instrument
     mark: Decimal
 
-    def check_rules(self, req: m.PlaceOrder, data: Row) -> None:
+    def check_rules(self, req: dm.PlaceOrder, data: Row) -> None:
         order_types = data.get('orderTypes')
         if not isinstance(order_types, list) or self.params['type'] not in order_types:
             raise ValueError('Unsupported COIN-M order type')
@@ -356,7 +357,7 @@ class CoinOrders(Orders):
             )
 
     @classmethod
-    def parse_rules(cls, item: Row) -> m.Instrument:
+    def parse_rules(cls, item: Row) -> dm.Instrument:
         return parse(item, dated=cls.product == 'coin_futures')
 
     async def send(self) -> list[Ack]:
@@ -380,7 +381,11 @@ class CoinOrders(Orders):
 
 class Management(
     Orders[
-        m.PlaceBatchOrders | m.AmendOrder | m.AmendBatchOrders | m.CancelOrder | m.CancelAlgoOrder
+        dm.PlaceBatchOrders
+        | dm.AmendOrder
+        | dm.AmendBatchOrders
+        | dm.CancelOrder
+        | dm.CancelAlgoOrder
     ]
 ):
     venue = 'binance'
@@ -389,13 +394,13 @@ class Management(
     endpoint: api.Endpoint
     params: Row
     auth: BinanceAuth
-    checked: m.Instrument
+    checked: dm.Instrument
 
     async def check(self) -> Row:
         data = await info(self.symbol)
         self.checked = parse(data, dated=self.product == 'coin_futures')
         tick = await ticker(self.symbol)
-        if isinstance(self.req, m.PlaceBatchOrders):
+        if isinstance(self.req, dm.PlaceBatchOrders):
             self.changes = [
                 entry | {'clOrdId': leg.client_id}
                 for entry, leg in zip(intent.entry(self.req), self.items, strict=True)
@@ -403,7 +408,7 @@ class Management(
             for item in self.changes:
                 item.pop('selfTradePreventionMode', None)
                 check_price(item, data, positive(tick['markPrice']))
-        elif isinstance(self.req, m.AmendBatchOrders):
+        elif isinstance(self.req, dm.AmendBatchOrders):
             self.changes = [intent.amendment(change) for change in self.req.changes()]
         else:
             self.changes = intent.targets(self.req)
@@ -414,20 +419,22 @@ class Management(
         req = self.req
         self.auth = api.credentials()
         await permission(self.auth, req.one_way)
-        if isinstance(req, m.PlaceBatchOrders):
+        if isinstance(req, dm.PlaceBatchOrders):
             await position_for(self.auth, req)
             self.endpoint = api.CM_BATCH
             _, self.params = request.build('batch', self.changes)
         else:
-            action = 'amend' if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)) else req.action
+            action = (
+                'amend' if isinstance(req, (dm.AmendOrder, dm.AmendBatchOrders)) else req.action
+            )
             self.changes = await preflight.changing(
                 self.auth, self.symbol, action, self.changes, net=req.one_way, inverse=True
             )
-            if isinstance(req, m.CancelAlgoOrder):
+            if isinstance(req, dm.CancelAlgoOrder):
                 self.endpoint = api.CM_CANCEL_ALGO
                 _, self.params = request.single('cancel-algo', self.changes[0])
                 return
-            if isinstance(req, m.CancelOrder):
+            if isinstance(req, dm.CancelOrder):
                 self.endpoint = api.CM_CANCEL_BATCH
                 _, self.params = request.build('cancel', self.changes)
                 return
@@ -439,7 +446,7 @@ class Management(
                     net_size(
                         current.get('positionAmt'), 'long' if change['side'] == 'buy' else 'short'
                     )
-            if isinstance(req, m.AmendOrder):
+            if isinstance(req, dm.AmendOrder):
                 self.endpoint = api.CM_AMEND
                 _, self.params = request.single('amend', self.changes[0])
             else:
@@ -467,7 +474,7 @@ class Management(
 
     async def send(self) -> list[Ack]:
         reply = await api.request(self.endpoint, self.auth, **self.params)
-        action = 'amend' if isinstance(self.req, m.AmendBatchOrders) else self.req.action
+        action = 'amend' if isinstance(self.req, dm.AmendBatchOrders) else self.req.action
         results, _ = receipt.classify(action, self.changes, reply)
         return [
             Ack(
@@ -489,11 +496,11 @@ def check_price(change: Row, data: Row, mark: Decimal) -> None:
 
 
 async def conditional_terms(
-    req: m.PlaceTriggerOrder | m.PlaceTrailingStop,
+    req: dm.PlaceTriggerOrder | dm.PlaceTrailingStop,
     product: str,
     kind: str,
-    previous: m.Instrument | None,
-) -> tuple[m.Instrument, Row]:
+    previous: dm.Instrument | None,
+) -> tuple[dm.Instrument, Row]:
     data = await info(req.symbol)
     spec = parse(data, dated=product == 'coin_futures')
     if previous is not None and spec != previous:
@@ -504,12 +511,12 @@ async def conditional_terms(
             'Unsupported COIN-M conditional type', capability='trigger_order_type'
         )
     tick = await ticker(req.symbol)
-    limit = req.price if isinstance(req, m.PlaceTriggerOrder) else None
+    limit = req.price if isinstance(req, dm.PlaceTriggerOrder) else None
     leg = Leg(quantity=amount(req.quantity), price=str(limit) if limit else None)
     leg.check_size(
         spec,
         market=not limit,
-        close=not isinstance(req, m.PlaceTriggerOrder) or req.action != 'open',
+        close=not isinstance(req, dm.PlaceTriggerOrder) or req.action != 'open',
         reference=positive(tick['lastPrice']),
     )
     price = one(
@@ -519,10 +526,10 @@ async def conditional_terms(
             if entry.get('filterType') == 'PRICE_FILTER'
         ]
     )
-    trigger = req.trigger_price if isinstance(req, m.PlaceTriggerOrder) else req.activation_price
+    trigger = req.trigger_price if isinstance(req, dm.PlaceTriggerOrder) else req.activation_price
     if trigger is not None:
         market.grid(trigger, price.get('minPrice'), price.get('maxPrice'), price.get('tickSize'))
-    if isinstance(req, m.PlaceTriggerOrder) and limit is not None:
+    if isinstance(req, dm.PlaceTriggerOrder) and limit is not None:
         validate_limit(data, str(limit), req.side, 'GTC', positive(tick['markPrice']))
     if spec.expires_at is not None:
         active(spec.expires_at)
@@ -530,11 +537,11 @@ async def conditional_terms(
 
 
 async def prepare_conditional(
-    req: m.PlaceTriggerOrder | m.PlaceTrailingStop, item: Row
+    req: dm.PlaceTriggerOrder | dm.PlaceTrailingStop, item: Row
 ) -> BinanceAuth:
     auth = api.credentials()
     await permission(auth, req.one_way)
-    selected = req if isinstance(req, m.PlaceTriggerOrder) else req.close()
+    selected = req if isinstance(req, dm.PlaceTriggerOrder) else req.close()
     pos = await position_for(auth, selected)
     if selected.action == 'close':
         available = positive(text(pos.get('positionAmt')).removeprefix('-'))
@@ -551,7 +558,7 @@ async def prepare_conditional(
 
 class CoinTrigger(NativeTrigger):
     endpoint = api.CM_PROTECT
-    checked: m.Instrument | None = None
+    checked: dm.Instrument | None = None
 
     async def check(self) -> str:
         self.checked, tick = await conditional_terms(
@@ -566,7 +573,7 @@ class CoinTrigger(NativeTrigger):
 
 class CoinTrail(NativeTrailing):
     endpoint = api.CM_PROTECT
-    checked: m.Instrument | None = None
+    checked: dm.Instrument | None = None
 
     async def check(self) -> str:
         self.checked, tick = await conditional_terms(
@@ -584,19 +591,19 @@ class CoinTrail(NativeTrailing):
 
 
 INVERSE_MANAGEMENT = (
-    m.AmendBatchOrders,
-    m.PlaceBatchOrders,
-    m.AmendOrder,
+    dm.AmendBatchOrders,
+    dm.PlaceBatchOrders,
+    dm.AmendOrder,
     m.CancelAllOrders,
     m.GetBills,
     m.GetFillHistory,
     m.GetOrderHistory,
-    m.GetAlgoOrderHistory,
-    m.GetAlgoOrder,
-    m.PlaceTriggerOrder,
-    m.PlaceTrailingStop,
-    m.CancelAlgoOrder,
-    m.PlaceAlgoOrder,
+    dm.GetAlgoOrderHistory,
+    dm.GetAlgoOrder,
+    dm.PlaceTriggerOrder,
+    dm.PlaceTrailingStop,
+    dm.CancelAlgoOrder,
+    dm.PlaceAlgoOrder,
 )
 
 
@@ -619,11 +626,11 @@ class BinanceInverse(Derivative):
     )
 
     @classmethod
-    async def _instrument(cls, symbol: str) -> m.Instrument:
+    async def _instrument(cls, symbol: str) -> dm.Instrument:
         return cls._parse_instrument(await info(symbol))
 
     @classmethod
-    def _parse_instrument(cls, item: Row) -> m.Instrument:
+    def _parse_instrument(cls, item: Row) -> dm.Instrument:
         return parse(item, dated=cls.product == 'coin_futures')
 
     _instruments = staticmethod(instruments)
@@ -652,7 +659,7 @@ class BinanceInverse(Derivative):
         return 0
 
     @classmethod
-    async def _read(cls, args: m.ReadRequest) -> int:
+    async def _read(cls, args: dm.ReadRequest) -> int:
         if isinstance(args, m.Archive):
             settle = args.symbol.partition('_')[0][:-3]
             result = await history.fetch(
@@ -672,11 +679,11 @@ class BinanceInverse(Derivative):
         return 0
 
     @classmethod
-    async def _write(cls, args: m.WriteRequest) -> int:
-        if isinstance(args, m.PlaceAlgoOrder):
+    async def _write(cls, args: dm.WriteRequest) -> int:
+        if isinstance(args, dm.PlaceAlgoOrder):
             return await CoinTrigger.protection(args).run(cls)
-        if isinstance(args, (m.AmendOrder, m.PlaceBatchOrders, m.CancelAlgoOrder)) or (
-            isinstance(args, m.CancelOrder) and len(args.order_ids) > 1
+        if isinstance(args, (dm.AmendOrder, dm.PlaceBatchOrders, dm.CancelAlgoOrder)) or (
+            isinstance(args, dm.CancelOrder) and len(args.order_ids) > 1
         ):
             return await cls.management(args).run()
         return await cls.orders(args).run()

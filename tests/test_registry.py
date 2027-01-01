@@ -11,27 +11,30 @@ import typer
 from typer.main import get_command
 
 from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
-from votli import models as m
 from votli.cex.base import CEX
 from votli.cex.spot import models as spot
 from votli.cli.arguments import register
 from votli.cli.capabilities import describe
+from votli.core import models as m
+from votli.core.capabilities import Features
 from votli.core.events import capture, emit
-from votli.registry import Action, CEXName, ExchangeRegistry
+from votli.core.registry import Action, ExchangeRegistry
+from votli.products.derivatives import models as dm
+from votli.registry import CEXName
 
 from tests.helpers import run
 
 
 if TYPE_CHECKING:
+    from votli.core.exchange import Registry
     from votli.core.values import Row
-    from votli.exchange import Registry
 
 
 class Example(Exchange):
     name = 'sample'
     product = 'spot'
     operations: ClassVar[Registry] = {}
-    capabilities = m.Features()
+    capabilities = Features()
 
     async def _dispatch(self, request: m.Request) -> int:
         raise AssertionError(f'Unexpected registry dispatch of {request.operation}')
@@ -44,7 +47,7 @@ class Outcomes(Example):
 def test_concurrent_results_are_isolated(capsys: pytest.CaptureFixture[str]) -> None:
     class Probe(Example):
         operations: ClassVar[Registry] = {'market': {'get_ticker': m.GetTicker}}
-        capabilities = m.Features(operations=frozenset({m.GetTicker}))
+        capabilities = Features(operations=frozenset({m.GetTicker}))
 
         async def _dispatch(self, request: m.Request) -> int:
             assert isinstance(request, m.GetTicker)
@@ -87,6 +90,36 @@ def test_concurrent_results_are_isolated(capsys: pytest.CaptureFixture[str]) -> 
 
     asyncio.run(verify())
     assert capsys.readouterr().out == ''
+
+
+def test_protection_rules_belong_to_the_request() -> None:
+    cash = spot.PlaceAlgoOrder(
+        symbol='BTC-USDT', side='sell', quantity='1', unit='base', tp='20', sl_type='last'
+    )
+    attached = dm.PlaceOrder(
+        symbol='BTC-USDT-SWAP',
+        side='buy',
+        position_side='long',
+        margin_mode='cross',
+        quantity='1',
+        order_type='market',
+        tp='20',
+        sl_type='last',
+    )
+    for req in (cash, attached):
+        with pytest.raises(ValueError, match='corresponding trigger'):
+            req.validate_legs()
+    standalone = dm.PlaceAlgoOrder(
+        symbol=attached.symbol,
+        position_side='long',
+        margin_mode='cross',
+        quantity='1',
+        tp='20',
+        sl_type='last',
+    )
+    standalone.validate_legs()
+    with pytest.raises(ValueError, match='corresponding trigger'):
+        standalone.model_copy(update={'sl_limit': '10'}).validate_legs()
 
 
 def test_multimarket_platform() -> None:
@@ -150,9 +183,10 @@ def test_product_specific_bindings() -> None:
     assert REGISTRY.action('market', 'place-order') is None
     assert REGISTRY.action('trade', 'place_order') is None
     assert REGISTRY.action('trade', 'unknown') is None
-    assert REGISTRY.resolve('okx', 'spot').operations['trade']['place_order'] is not m.PlaceOrder
+    assert REGISTRY.resolve('okx', 'spot').operations['trade']['place_order'] is not dm.PlaceOrder
     assert (
-        REGISTRY.resolve('okx', 'usdt_perpetual').operations['trade']['place_order'] is m.PlaceOrder
+        REGISTRY.resolve('okx', 'usdt_perpetual').operations['trade']['place_order']
+        is dm.PlaceOrder
     )
 
 
@@ -161,9 +195,9 @@ def test_read_scope(monkeypatch: pytest.MonkeyPatch) -> None:
         operations: ClassVar[Registry] = {
             'account': {'get_balance': m.GetBalance},
             'market': {'get_ticker': m.GetTicker},
-            'trade': {'cancel_order': m.CancelOrder},
+            'trade': {'cancel_order': dm.CancelOrder},
         }
-        capabilities = m.Features(
+        capabilities = Features(
             operations=frozenset({m.GetBalance, m.GetTicker}),
             public_reads=frozenset({m.GetBalance}),
         )
@@ -186,9 +220,9 @@ def test_read_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     assert command.main(args=['--asset', 'USD'], standalone_mode=False) == m.GetBalance(asset='USD')
 
     class Invalid(AddressAPI):
-        capabilities = m.Features(
-            operations=frozenset({m.CancelOrder}),
-            public_reads=frozenset({m.CancelOrder}),
+        capabilities = Features(
+            operations=frozenset({dm.CancelOrder}),
+            public_reads=frozenset({dm.CancelOrder}),
         )
 
     with pytest.raises(ValueError, match='Invalid public read'):
@@ -204,7 +238,7 @@ def test_product_identity_has_no_default_market_or_settlement() -> None:
         'base': 'HYPE',
         'quote': 'USDC',
     }
-    assert issubclass(m.Instrument, m.Pair)
+    assert issubclass(dm.Instrument, m.Pair)
     assert issubclass(spot.Instrument, m.Pair)
     assert m.Product.model_fields['product'].is_required()
     assert m.Pair.model_fields['quote'].is_required()

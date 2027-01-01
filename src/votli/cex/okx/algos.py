@@ -4,11 +4,11 @@ import re
 import time
 from typing import TYPE_CHECKING
 
-from votli import models as m
 from votli.cex.okx import client as okx
 from votli.cex.okx import queries
 from votli.cex.okx.order import check_size, instrument_type, price, protection
 from votli.core.values import Row, positive
+from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
@@ -85,8 +85,8 @@ async def detail(symbol: str, auth: okx.Auth, **by: str) -> Row:
     return summary(row)
 
 
-def target(args: m.AlgoWrite, terms: Row) -> Row:
-    if isinstance(args, m.CancelAlgoOrder):
+def target(args: dm.AlgoWrite, terms: Row) -> Row:
+    if isinstance(args, dm.CancelAlgoOrder):
         return {'instId': args.symbol, 'algoId': args.algo_id}
     check_size(
         args.quantity, terms, market=not args.limit_only, protected=True, limit_only=args.limit_only
@@ -113,7 +113,7 @@ def target(args: m.AlgoWrite, terms: Row) -> Row:
             if source:
                 raise ValueError('触发依据缺少对应触发价')
             continue
-        if isinstance(args, m.AmendAlgoOrder) and source is None:
+        if isinstance(args, dm.AmendAlgoOrder) and source is None:
             raise ValueError(f'改单须明确指定 --{leg}-type，避免意外改变触发依据')
         price(px, terms)
         limit = args.tp_limit if leg == 'tp' else args.sl_limit
@@ -129,7 +129,7 @@ def target(args: m.AlgoWrite, terms: Row) -> Row:
     return result
 
 
-def amendment(args: m.AmendAlgoOrder, desired: Row) -> Row:
+def amendment(args: dm.AmendAlgoOrder, desired: Row) -> Row:
     payload: Row = {
         'instId': args.symbol,
         'algoId': args.algo_id,
@@ -165,9 +165,9 @@ async def check_prices(item: Row) -> None:
             raise ValueError(f'{leg} 触发价已越过 {kind} 行情')
 
 
-async def existing(args: m.AmendAlgoOrder | m.CancelAlgoOrder, auth: okx.Auth) -> Row:
+async def existing(args: dm.AmendAlgoOrder | dm.CancelAlgoOrder, auth: okx.Auth) -> Row:
     old = await detail(args.symbol, auth, algoId=args.algo_id)
-    if isinstance(args, m.CancelAlgoOrder) and args.trigger:
+    if isinstance(args, dm.CancelAlgoOrder) and args.trigger:
         if (
             old.get('state') != 'live'
             or old.get('ordType') != 'trigger'
@@ -180,7 +180,7 @@ async def existing(args: m.AmendAlgoOrder | m.CancelAlgoOrder, auth: okx.Auth) -
         or old['ordType']
         not in (
             ('conditional', 'oco', 'move_order_stop')
-            if isinstance(args, m.CancelAlgoOrder)
+            if isinstance(args, dm.CancelAlgoOrder)
             else ('conditional', 'oco')
         )
         or not (
@@ -195,7 +195,7 @@ async def existing(args: m.AmendAlgoOrder | m.CancelAlgoOrder, auth: okx.Auth) -
         or old.get('tdMode') not in ('cross', 'isolated')
     ):
         raise ValueError('仅允许操作待触发的平仓止盈止损或 OCO')
-    if isinstance(args, m.AmendAlgoOrder):
+    if isinstance(args, dm.AmendAlgoOrder):
         if old.get('tpTriggerRatio') or old.get('slTriggerRatio'):
             raise ValueError('不支持修改比例保护')
         desired = target(args, {})
@@ -220,7 +220,7 @@ def verify_pending(current: Row, snapshot: Row) -> None:
 
 
 async def check_capacity(
-    args: m.PlaceAlgoOrder | m.PlaceTriggerOrder | m.PlaceTrailingStop,
+    args: dm.PlaceAlgoOrder | dm.PlaceTriggerOrder | dm.PlaceTrailingStop,
     auth: okx.Auth,
     item: Row,
     old: Row | None,

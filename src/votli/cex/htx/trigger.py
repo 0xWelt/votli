@@ -13,15 +13,15 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.cex.orders import Ack
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 class NativeTrigger(CheckedTrigger[HTXOrders]):
     lookup_suffix = ' --trigger'
 
-    def __init__(self, req: m.PlaceTriggerOrder):
+    def __init__(self, req: dm.PlaceTriggerOrder):
         super().__init__(req)
         self.orders = HTXOrders(self.child)
         self.client_id = self.orders.items[0].client_id
@@ -52,7 +52,7 @@ class NativeTrigger(CheckedTrigger[HTXOrders]):
 class NativeTrailing(Trailing):
     lookup_suffix = ' --trailing'
 
-    def __init__(self, req: m.PlaceTrailingStop):
+    def __init__(self, req: dm.PlaceTrailingStop):
         super().__init__(req)
         self.child = req.close()
         self.orders = HTXOrders(self.child)

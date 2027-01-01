@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from votli import models as m
+from votli.core import models as m
 from votli.core.rest import fields, row, rows, text
 from votli.core.values import Row, epoch_ms, number, positive
 from votli.dex.aster import market

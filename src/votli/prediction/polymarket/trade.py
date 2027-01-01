@@ -10,7 +10,7 @@ from votli.prediction.polymarket.order import CancelOrder, PlaceOrder
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-    from votli.native import Send
+    from votli.products.native import Send
 
 
 SITE = 'polymarket.com'

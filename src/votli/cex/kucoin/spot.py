@@ -3,7 +3,6 @@
 import re
 from decimal import Decimal
 
-from votli import models as m
 from votli.cex.kucoin import market
 from votli.cex.kucoin.client import Client, public, rejection
 from votli.cex.kucoin.read import fees
@@ -11,6 +10,7 @@ from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
+from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, row, rows, text
 from votli.core.values import Row, number, positive
 

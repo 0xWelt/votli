@@ -11,8 +11,8 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 class NativeSettings(Settings):
@@ -24,7 +24,7 @@ class NativeSettings(Settings):
 
     margin_field = 'isolatedWallet'
 
-    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
         if (
             await self.position_mode() != req.position_mode
             or (await self.config(req.symbol)).get('marginType') != 'ISOLATED'
@@ -38,7 +38,7 @@ class NativeSettings(Settings):
         size = net_size(target.get('positionAmt'), req.position_side)
         return isolated_state(format(size, 'f'), target.get('isolatedWallet'))
 
-    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
         kind = 1 if req.direction == 'add' else 2
         side = 'BOTH' if req.one_way else req.position_side.upper()
         reply = await api.request(
@@ -93,7 +93,7 @@ class NativeSettings(Settings):
             info.get('leverage'),
         )
 
-    async def set_leverage(self, req: m.SetLeverage, _target: Row) -> Ack:
+    async def set_leverage(self, req: dm.SetLeverage, _target: Row) -> Ack:
         value = leverage(req.leverage)
         reply = await api.request(api.SET_LEVERAGE, self.auth, symbol=req.symbol, leverage=value)
         data = api.row(reply.data)

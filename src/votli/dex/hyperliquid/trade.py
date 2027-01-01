@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
-from votli import models as m
 from votli.auth.terminal import hidden_input
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, row, text, unique
 from votli.core.values import Row, positive
@@ -18,7 +18,7 @@ from votli.dex.hyperliquid.client import ORIGIN, info
 
 
 if TYPE_CHECKING:
-    from votli.native import Send
+    from votli.products.native import Send
 
 
 class Action(m.Write, m.Symbol):

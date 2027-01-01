@@ -6,14 +6,14 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from votli.cex.common import side
 from votli.cex.expiry import calendar
 from votli.cex.expiry import expiry as contract_expiry
 from votli.core.values import Row, positive
+from votli.products.derivatives.models import side
 
 
 if TYPE_CHECKING:
-    from votli.models import Amount
+    from votli.core.models import Amount
 
 
 INSTRUMENT = 'ANTHROPIC-USDT-SWAP'

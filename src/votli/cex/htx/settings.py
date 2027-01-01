@@ -12,8 +12,8 @@ from votli.core.values import number, positive
 
 
 if TYPE_CHECKING:
-    from votli import models as m
     from votli.core.values import Row
+    from votli.products.derivatives import models as dm
 
 
 def level(value: object) -> str:
@@ -95,7 +95,7 @@ class NativeSettings(Settings):
             level(by_side['short'].get('lever_rate')),
         )
 
-    async def set_leverage(self, req: m.SetLeverage, _target: Row) -> Ack:
+    async def set_leverage(self, req: dm.SetLeverage, _target: Row) -> Ack:
         value = level(req.leverage)
         body: Row = {
             'contract_code': req.symbol,
@@ -122,7 +122,7 @@ class NativeSettings(Settings):
             return Ack()
         return ack
 
-    async def collateral(self, req: m.AdjustIsolatedMargin) -> Row:
+    async def collateral(self, req: dm.AdjustIsolatedMargin) -> Row:
         if await active_mode(self.api) != req.position_mode:
             raise ValueError('HTX mode mismatch')
         target = 'both' if req.one_way else req.position_side
@@ -142,7 +142,7 @@ class NativeSettings(Settings):
             decimal_string(item.get('volume')), decimal_string(item.get('margin'))
         )
 
-    async def adjust(self, req: m.AdjustIsolatedMargin) -> Ack:
+    async def adjust(self, req: dm.AdjustIsolatedMargin) -> Ack:
         ack, data = await self.change(
             'margin',
             {
