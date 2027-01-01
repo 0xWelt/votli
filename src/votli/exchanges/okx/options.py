@@ -7,7 +7,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import one, recent_limit, rows, text
 from votli.core.values import Row, positive
-from votli.exchanges.okx import adapter, greeks, market, queries
+from votli.exchanges.okx import adapter, greeks, market, precheck, queries
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
 from votli.products.derivatives import models as dm
@@ -97,6 +97,12 @@ async def instrument(symbol: str) -> dm.OptionInstrument:
     return parse(one(await chain(options.series('okx', symbol).base, symbol)))
 
 
+CLOSE_WARNING = (
+    'Ordinary OKX option order. No native reduce-only guarantee. '
+    'A position change can reverse exposure.'
+)
+
+
 class OptionOrders(options.OptionOrders):
     venue = 'okx'
     instrument = staticmethod(instrument)
@@ -125,7 +131,7 @@ class OptionOrders(options.OptionOrders):
         if isinstance(self.req, dm.PlaceOrder) and self.req.action == 'close':
             result.update(
                 nativeReduceOnly=False,
-                warning='Ordinary OKX option order. No native reduce-only guarantee. A position change can reverse exposure.',
+                warning=CLOSE_WARNING,
             )
         return result
 
@@ -180,6 +186,11 @@ class OptionOrders(options.OptionOrders):
             return
         if not isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
+        await self.check_position(req, config)
+        self.path = api.ORDER if isinstance(req, dm.PlaceOrder) else api.BATCH
+        self.entries = [self.entry(req, leg) for leg in self.items]
+
+    async def check_position(self, req: dm.PlaceOrder | dm.PlaceBatchOrders, config: Row) -> None:
         if (
             req.margin_mode == 'cross'
             and req.position_side == 'long'
@@ -197,8 +208,6 @@ class OptionOrders(options.OptionOrders):
             raise ValueError('Unexpected OKX option position')
         selected = [i for i in positions if i['mgnMode'] == req.margin_mode]
         options.exposure(req, options.net(one(selected).get('pos') if selected else '0'))
-        self.path = api.ORDER if isinstance(req, dm.PlaceOrder) else api.BATCH
-        self.entries = [self.entry(req, leg) for leg in self.items]
 
     async def send(self) -> list[Ack]:
         reply = await api.post(self.path, self.auth, self.entries, receipt={})
@@ -220,6 +229,7 @@ class OKXOptions(options.Options):
     name = 'okx'
     network_scope = api.NETWORK
     capabilities = options.capabilities(
+        order_precheck='margin_change',
         fill_history_window_days=7,
         fill_history_retention_months=3,
         order_history_window_days=7,
@@ -292,6 +302,23 @@ class OKXOptions(options.Options):
         if isinstance(args, m.GetTicker):
             await instrument(args.symbol)
         return await adapter.query(args)
+
+    @staticmethod
+    async def _precheck(request: dm.PlaceOrder) -> Row:
+        if request.client_id is not None:
+            raise UnsupportedError('OKX precheck excludes client IDs', capability='order_precheck')
+        orders = OptionOrders(request)
+        await orders.check()
+        orders.auth = api.credentials()
+        config = api.one(await api.get(api.CONFIG, orders.auth))
+        level = precheck.level(config)
+        await orders.check_position(request, config)
+        payload = orders.payload(request)
+        del payload['clOrdId']
+        report = await precheck.margin(orders.auth, level, payload)
+        if request.action == 'close':
+            report['warning'] = CLOSE_WARNING
+        return report
 
     @staticmethod
     async def _write(args: dm.WriteRequest) -> int:

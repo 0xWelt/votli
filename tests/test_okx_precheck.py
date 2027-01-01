@@ -10,7 +10,7 @@ import pytest
 from votli import OKX
 from votli.core.errors import InvalidRequestError
 
-from tests.fixtures import delivery, inverse, spot
+from tests.fixtures import delivery, inverse, options, spot
 from tests.fixtures.okx import page
 from tests.helpers import ID, LONG, PRODUCT, run
 from tests.rest_helpers import Wire
@@ -293,3 +293,55 @@ def test_cash_precheck_stops_before_private_access(api: Wire) -> None:
     assert run(spot.place('okx').replace('100', '100.005'), '--precheck') == 1
     assert len(api.calls) == 1
     assert 'OK-ACCESS-KEY' not in api.calls[0][2]
+
+
+def test_option_precheck(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    options.spec(api)
+    api.reply(page({'acctLv': '4'}), page(), page(METRICS))
+    assert run(options.order('okx').replace('isolated', 'cross'), '--precheck') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['premiumCurrency'] == 'BTC'
+    assert report['product'] == 'option'
+    assert report['optionType'] == 'call'
+    assert report['strikeCurrency'] == 'USD'
+    assert report['status'] == 'prechecked'
+    assert report['submitted'] is False
+    assert api.body() == {
+        'instId': options.OK,
+        'tdMode': 'cross',
+        'ordType': 'limit',
+        'side': 'buy',
+        'px': '0.1',
+        'sz': '1',
+    }
+    assert api.calls[-1][1].endswith('/trade/order-precheck')
+
+
+def test_option_close_requires_net_exposure(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    cmd = options.order('okx').replace('side buy', 'side sell')
+    options.spec(api)
+    api.reply(page({'acctLv': '3'}), page())
+    assert run(cmd, '--precheck') == 1
+    assert all(call[0] == 'GET' for call in api.calls)
+    capsys.readouterr()
+    options.spec(api)
+    api.reply(page({'acctLv': '3'}), page(options.position('okx')), page(METRICS))
+    assert run(cmd, '--precheck') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert 'reverse' in report['warning']
+    assert report['nativeReduceOnly'] is False
+    assert 'reduceOnly' not in api.body()
+    assert api.body()['side'] == 'sell'
+
+
+def test_option_constraints(api: Wire) -> None:
+    cmd = options.order('okx')
+    assert run(cmd + ' --client-id custom', '--precheck') == 3
+    assert not api.calls
+    options.spec(api)
+    assert run(cmd.replace('--price 0.1', '--price 0.100001'), '--precheck') == 1
+    assert len(api.calls) == 2
+    options.spec(api)
+    api.reply(page({'acctLv': '3'}))
+    assert run(cmd.replace('isolated', 'cross'), '--precheck') == 3
+    assert all(call[0] == 'GET' for call in api.calls)
