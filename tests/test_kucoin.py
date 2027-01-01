@@ -75,6 +75,39 @@ def test_public(api: Wire, operation: str, reply: object) -> None:
     assert all('KC-API-KEY' not in c[2] for c in api.calls)
 
 
+def test_null_spot_funds_preserves_reads(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.host = 'api.kucoin.com'
+    pair = SPOT | {'minFunds': None, 'quoteMinSize': '3'}
+    api.reply(*map(good, [[pair], pair, pair, {'price': '1'}, pair, DEPTH | {'time': MS}]))
+    assert run(S + 'market get-instruments', '') == 0
+    item = json.loads(capsys.readouterr().out)['data'][0]
+    assert item['min_notional'] is None
+    assert item['market_min_notional'] == '3'
+    assert item['minimum'] == SPOT['baseMinSize']
+    assert item['order_rule_gap'] == 'minFunds'
+    assert run(S + 'market get-instrument --symbol BTC-USDT', '') == 0
+    assert json.loads(capsys.readouterr().out)['order_rule_gap'] == 'minFunds'
+    for op in ('get-ticker', 'get-order-book'):
+        assert run(S + 'market ' + op + ' --symbol BTC-USDT', '') == 0
+    assert not api.queue
+
+
+@pytest.mark.parametrize('mode', ['--check', '--submit'])
+def test_null_funds_disallows_writes(api: Wire, mode: str) -> None:
+    api.host = 'api.kucoin.com'
+    api.reply(good(SPOT | {'minFunds': None}))
+    assert run(CASH, mode) == 3
+    assert len(api.calls) == 1
+    assert api.calls[0][1].endswith('/api/v2/symbols/BTC-USDT')
+
+
+@pytest.mark.parametrize('bad', ['', '0', 'invalid', False])
+def test_malformed_spot_funds_still_fail(api: Wire, bad: object) -> None:
+    api.host = 'api.kucoin.com'
+    api.reply(good(SPOT | {'minFunds': bad}))
+    assert run(S + 'market get-instrument --symbol BTC-USDT', '') == 1
+
+
 def test_spot_market(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     api.host = 'api.kucoin.com'
     volume = '1.234567891234567891234'
