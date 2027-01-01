@@ -3,10 +3,10 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.hyperliquid import market, read
+from votli.dex.hyperliquid import market, read, trade
 from votli.dex.hyperliquid.client import NETWORK
 from votli.exchange import Module, Operation, Registry
-from votli.native import Native
+from votli.native import Native, Send
 
 
 if TYPE_CHECKING:
@@ -25,6 +25,18 @@ class Features(m.Features):
     fill_window: int = 2000
     native_unit: str = 'base'
     book_limit: int = 20
+    signature: str = 'external_l1'
+    unit_required_for_quantity: bool = True
+    time_in_force: tuple[str, ...] = ('gtc', 'ioc', 'alo')
+    limit_order: bool = True
+    market_order: bool = False
+    reduce_only: bool = False
+    order_client_lookup: bool = True
+
+    def visible(self, model: type[m.Request], field: str) -> bool:
+        if field == 'reduce_only':
+            return self.reduce_only and self.supports(model)
+        return super().visible(model, field)
 
 
 class Market(Module['Hyperliquid']):
@@ -54,6 +66,8 @@ class Trade(Module):
     get_order = Operation(read.GetOrder)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
+    place_order = Operation(trade.PlaceOrder)
+    cancel_order = Operation(trade.CancelOrder)
 
 
 SHARED = frozenset(
@@ -71,6 +85,7 @@ SHARED = frozenset(
 )
 
 
+WRITES = frozenset({trade.PlaceOrder, trade.CancelOrder})
 PERP = SHARED | {market.GetFundingRate, m.GetOpenInterest, read.GetPositions}
 
 
@@ -79,7 +94,7 @@ class Hyperliquid(Native):
     name = 'hyperliquid'
     product = 'usdc_perpetual'
     operations = OPERATIONS
-    capabilities = Features(operations=PERP, public_reads=PERP)
+    capabilities = Features(operations=PERP | WRITES, public_reads=PERP, reduce_only=True)
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
@@ -94,6 +109,16 @@ class Hyperliquid(Native):
     @classmethod
     def network(cls) -> Network:
         return NETWORK
+
+    async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
+            return await trade.prepare(req, cash=self.cash)
+        return await super()._prepare(req)
+
+    async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
+            return await trade.authorize(req, plan)
+        return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, market.GetInstruments):
@@ -134,4 +159,4 @@ class Hyperliquid(Native):
 
 class HyperliquidSpot(Hyperliquid):
     product = 'spot'
-    capabilities = Features(operations=SHARED, public_reads=SHARED)
+    capabilities = Features(operations=SHARED | WRITES, public_reads=SHARED)

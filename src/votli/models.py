@@ -716,6 +716,9 @@ class Features(Model):
             feature = to_snake(model.__name__)
             raise UnsupportedError(feature, capability=feature)
 
+    def visible(self, model: type[Request], _field: str, /) -> bool:
+        return self.supports(model)
+
     def public(self, module: str, model: type[Request] | None) -> bool:
         if model is not None and issubclass(model, Write):
             return False

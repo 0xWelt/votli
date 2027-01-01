@@ -490,7 +490,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
                 ... if field.is_required() else field.default,
                 '--' + name.replace('_', '-'),
                 help=field.description or (HELP.get(name) if name in ('check', 'submit') else None),
-                hidden=not caps.supports(model),
+                hidden=not caps.visible(model, name),
             )
             params.append(
                 Parameter(
