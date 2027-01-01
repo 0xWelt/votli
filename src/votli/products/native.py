@@ -30,7 +30,7 @@ class Native(Exchange):
 
     def _event(self, request: m.Request, data: Row, /) -> Row:
         event = super()._event(request, data)
-        if isinstance(request, m.Archive):
+        if isinstance(request, m.Exportable):
             return export_history(event, request.export_dir)
         return event
 

@@ -8,7 +8,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.aster import client, history, market, read, trade
+from votli.exchanges.aster import bills, client, history, market, read, trade
 from votli.exchanges.aster.auth import Auth
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -43,6 +43,9 @@ class Features(BaseFeatures):
     candle_window: bool = True
     candle_intervals: tuple[str, ...] = market.INTERVALS
     candle_limit: int = 1500
+    bill_limit: int = bills.MAX_LIMIT
+    bill_filters: tuple[str, ...] = ('symbol', 'bill_type', 'page')
+    bill_page_ceiling: int | None = bills.MAX_OFFSET
     funding_history_limit: int = 0
     recent_trades_limit: int = 1000
 
@@ -52,6 +55,8 @@ class Features(BaseFeatures):
         return bool(self.position_sides)
 
     def visible(self, model: type[m.Request], field: str) -> bool:
+        if model is bills.GetBills and field in ('asset', 'symbol', 'bill_type', 'page'):
+            return field in self.bill_filters and self.supports(model)
         if not self.position_sides and field in ('position_side', 'reduce_only'):
             return False
         return super().visible(model, field)
@@ -80,6 +85,7 @@ class Account(Module):
     _registry = OPERATIONS
     get_balance = Operation(read.GetBalance)
     get_fee_rates = Operation(read.GetFeeRates)
+    get_bills = Operation(bills.GetBills)
     get_positions = Operation(read.GetPositions)
     get_position_mode = Operation(read.GetPositionMode)
 
@@ -105,6 +111,7 @@ CASH = frozenset(
         m.GetCandles,
         read.GetBalance,
         read.GetFeeRates,
+        bills.GetBills,
         read.GetOrder,
         history.GetOrderHistory,
         read.GetOpenOrders,
@@ -154,6 +161,8 @@ class Aster(Native):
         return await super()._authorize(req, plan)
 
     def _validate_request(self, request: m.Request) -> m.Request:
+        if isinstance(request, bills.GetBills):
+            request.check(cash=self.cash)
         if (
             not self.cash
             and isinstance(request, history.GetFillHistory)
@@ -164,12 +173,17 @@ class Aster(Native):
         return request
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, bills.GetBills):
+            return await bills.fetch(req, cash=self.cash)
         if isinstance(req, history.GetFillHistory):
             return await history.fills(req, cash=self.cash)
         if isinstance(req, history.GetOrderHistory):
             return await history.orders(req, cash=self.cash)
         if isinstance(req, Auth):
             return await read.read(req, cash=self.cash)
+        return await self._market(req)
+
+    async def _market(self, req: m.Request) -> Row:
         if isinstance(req, m.GetInstruments):
             items, unavailable, other = await market.universe(cash=self.cash)
             data = [
@@ -198,6 +212,8 @@ class AsterSpot(Aster):
     network_scope = Network(frozenset({client.host(cash=True)}))
     capabilities = Features(
         operations=CASH,
+        bill_filters=('asset', 'bill_type'),
+        bill_page_ceiling=None,
         position_sides=(),
         reduce_only_one_way=False,
         market_buy_units=('base', 'quote'),
