@@ -18,7 +18,7 @@ from votli.exchange import InvalidRequestError
 
 
 if TYPE_CHECKING:
-    from votli.cex.base import CEX
+    from votli.exchange import Exchange
 
 
 COMMANDS = {
@@ -584,7 +584,7 @@ def command(venue: str, product: str = 'usdt_perpetual') -> Any:
     return get_command(app)
 
 
-def arguments(venue: CEX, args: list[str]) -> SimpleNamespace | m.Request:
+def arguments(venue: Exchange, args: list[str]) -> SimpleNamespace | m.Request:
     if not args:
         fail()
     if len(args) >= 2 and args[0] in OPERATIONS:
