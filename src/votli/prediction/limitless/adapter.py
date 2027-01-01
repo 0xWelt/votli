@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.exchange import Module, Operation, Registry
 from votli.prediction import base
-from votli.prediction.limitless import client, market
+from votli.prediction.limitless import client, market, read
 from votli.transport import Network
 
 
@@ -24,6 +24,10 @@ class Features(m.Features):
     network: str = 'base'
     book_sides: tuple[str, ...] = ('yes',)
     book_quantity_unit: str = 'raw'
+    authentication: str = 'scoped_hmac'
+    order_client_lookup: bool = True
+    group_positions: bool = False
+    delegated_signing: bool = False
     page_limit: int = 25
     market_models: tuple[str, ...] = ('clob', 'amm')
 
@@ -48,16 +52,23 @@ class Market(Module['Limitless']):
 
 class Account(Module):
     _registry = OPERATIONS
+    get_positions = Operation(read.GetPositions)
+    get_permissions = Operation(read.GetPermissions)
 
 
 class Trade(Module):
     _registry = OPERATIONS
+    get_order = Operation(read.GetOrder)
+    get_open_orders = Operation(read.GetOpenOrders)
+    get_fills = Operation(read.GetFills)
 
 
 class Limitless(base.Prediction):
     name = 'limitless'
     operations = OPERATIONS
-    capabilities = Features(operations=frozenset(OPERATIONS['market'].values()))
+    capabilities = Features(
+        operations=frozenset(v for group in OPERATIONS.values() for v in group.values())
+    )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
@@ -67,7 +78,18 @@ class Limitless(base.Prediction):
 
     @classmethod
     def network(cls) -> Network:
-        return Network(frozenset({client.HOST}))
+        return Network(frozenset({client.HOST}), account=cls.name)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(
+            req,
+            (
+                read.GetPermissions,
+                read.GetOrder,
+                read.GetFills,
+                read.GetOpenOrders,
+                read.GetPositions,
+            ),
+        ):
+            return await read.read(req)
         return await market.read(req)
