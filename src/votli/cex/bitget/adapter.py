@@ -171,7 +171,9 @@ class USDCOrders(BitgetOrders):
 class BitgetUSDC(Bitget):
     product = 'usdc_perpetual'
     settlement = 'USDC'
-    capabilities = native_contract(Bitget.capabilities)
+    capabilities = native_contract(
+        Bitget.capabilities, extra=(m.GetFillHistory, m.GetBills, m.GetPositionHistory)
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:

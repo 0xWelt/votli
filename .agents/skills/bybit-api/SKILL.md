@@ -60,3 +60,5 @@ For [batch entries](https://bybit-exchange.github.io/docs/v5/order/batch-place),
 Use [tpslOrder](https://bybit-exchange.github.io/docs/v5/order/create-order) for a reserved cash trigger. The venue infers the direction from price. Check [stopOrderType](https://bybit-exchange.github.io/docs/v5/enum#stopordertype) and the untriggered state before [cancellation](https://bybit-exchange.github.io/docs/v5/order/cancel-order). Do not substitute the unfunded StopOrder route.
 
 In [batch placement](https://bybit-exchange.github.io/docs/v5/order/batch-place), specify each child execution type and any limit price on its parent. Check all row-level codes.
+
+For USDC [execution history](https://bybit-exchange.github.io/docs/v5/order/execution) and [closed PnL](https://bybit-exchange.github.io/docs/v5/position/close-pnl), scope the linear symbol exactly. Filter [transactions](https://bybit-exchange.github.io/docs/v5/account/transaction-log) by currency and category before reporting the symbol.

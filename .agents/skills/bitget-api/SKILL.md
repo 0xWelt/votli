@@ -52,3 +52,5 @@ Use single-symbol [entry batches](https://www.bitget.com/legacy-docs/classic/spo
 Attach spot exits only on a [normal order](https://www.bitget.com/legacy-docs/classic/spot/trade/Place-Order). Pair each preset price with its matching execute price. A separate TP/SL order cannot use these fields.
 
 [Cash plans](https://www.bitget.com/legacy-docs/classic/spot/plan/Place-Plan-Order) use amount for base size and fill_price for the last trade. Reconcile exact IDs in [current](https://www.bitget.com/legacy-docs/classic/spot/plan/Get-Current-Plan-Order) and [history](https://www.bitget.com/legacy-docs/classic/spot/plan/Get-History-Plan-Order) pages. Do not cancel an executing plan.
+
+Use the settlement-specific productType on [fill history](https://www.bitget.com/legacy-docs/classic/contract/trade/Get-Fill-History), [positions](https://www.bitget.com/legacy-docs/classic/contract/position/Get-History-Position) and [bills](https://www.bitget.com/legacy-docs/classic/contract/account/Get-Account-Bill). Filter ledger rows by symbol and settlement coin.

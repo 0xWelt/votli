@@ -87,3 +87,18 @@ def net_size(raw: object, direction: str) -> Decimal:
     if size and negative != (direction == 'short'):
         raise ValueError('Net position conflicts with the requested direction')
     return size
+
+
+def history_records(data: list[Row], identity: str, source: str, start: int, end: int) -> Row:
+    """Check native identifiers where supplied. Time bounds are half-open in the report."""
+    ids = [str(r[identity]) for r in data if r.get(identity) not in ('', None)]
+    if len(set(ids)) != len(ids):
+        raise ValueError('Duplicate native history record')
+    return {
+        'source': source,
+        'data': data,
+        'count': len(data),
+        'startTime': start,
+        'endTime': end + 1,
+        'possiblyTruncated': False,
+    }

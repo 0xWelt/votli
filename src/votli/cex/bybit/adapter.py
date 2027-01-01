@@ -195,7 +195,9 @@ class USDCOrders(BybitOrders):
 class BybitUSDC(Bybit):
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
-    capabilities = native_contract(Bybit.capabilities)
+    capabilities = native_contract(
+        Bybit.capabilities, extra=(m.GetFillHistory, m.GetBills, m.GetPositionHistory)
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
