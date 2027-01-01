@@ -12,7 +12,7 @@ from votli import Binance
 from votli.cex import order_history
 from votli.cex.binance import history
 
-from tests.binance_fixtures import ALGO, ORDER, STAMP
+from tests.binance_fixtures import ALGO, BILL, FILL, ORDER, STAMP
 from tests.helpers import run
 from tests.public import HOSTS
 from tests.rest_helpers import Wire
@@ -223,3 +223,75 @@ def test_duplicate_strategy(binance: Wire) -> None:
     binance.reply([CONDITION, CONDITION])
     assert run(STRATEGIES, '') == 1
     assert len(binance.calls) == 1
+
+
+USDC = '--venue binance --product usdc_perpetual '
+
+
+@pytest.mark.parametrize(
+    ('command', 'path'),
+    [
+        ('trade get-fill-history', 'userTrades'),
+        ('trade get-order-history', 'allOrders'),
+        ('account get-bills', 'income'),
+        ('trade get-algo-order-history', 'allAlgoOrders'),
+    ],
+)
+def test_usdc_archive(
+    binance: Wire, command: str, path: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    condition = CONDITION | {
+        'algoStatus': 'TRIGGERED',
+        'actualOrderId': '123',
+        'triggerTime': STAMP,
+        'actualQty': '0',
+    }
+    row = {
+        'allAlgoOrders': condition,
+        'allOrders': ACTIVE,
+        'userTrades': FILL | {'commissionAsset': 'BNB', 'time': END},
+        'income': BILL | {'asset': 'BNB'},
+    }[path]
+    count = 13 if path == 'userTrades' else 1
+    binance.reply(
+        *[[] for _ in range(count - 1)], [row | {'symbol': 'BTCUSDC', 'marginAsset': 'USDC'}]
+    )
+    assert run(USDC + command + ' --symbol BTCUSDC --export-dir .', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    report = json.loads(Path(result['file']).read_text())
+    assert report['quantityUnit'] == 'base'
+    assert report['instId'] == 'BTCUSDC'
+    assert report['product'] == 'usdc_perpetual'
+    assert report['settle'] == 'USDC'
+    assert len(binance.calls) == count
+    for i, (method, url, _, _) in enumerate(binance.calls):
+        assert method == 'GET'
+        assert '/fapi/v1/' + path + '?' in url
+        assert binance.params(i)['symbol'] == ['BTCUSDC']
+    (item,) = report['data']
+    if path == 'allAlgoOrders':
+        assert item['orderLookups'] == [
+            'vt ' + USDC + 'trade get-order --symbol BTCUSDC --order-id 123'
+        ]
+    if path == 'userTrades':
+        assert item['commissionAsset'] == 'BNB'
+    if path == 'income':
+        assert item['ccy'] == 'BNB'
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'symbol': 'BTCUSDT'},
+        {'symbol': 'BTCUSDC', 'marginAsset': 'USDT'},
+        {'symbol': 'BTCUSDC', 'quoteAsset': 'USD'},
+    ],
+)
+def test_usdc_scope_failure(binance: Wire, change: dict[str, str]) -> None:
+    cmd = USDC + 'trade get-order-history --export-dir . --symbol '
+    with pytest.raises(SystemExit):
+        run(cmd + 'BTCUSDT', '')
+    assert not binance.calls
+    binance.reply([ACTIVE | change])
+    assert run(cmd + 'BTCUSDC', '') == 1
+    assert not list(Path('.').glob('vt-*.json'))

@@ -80,7 +80,7 @@ async def check_account() -> int:
     return 0
 
 
-async def query(args: m.ReadRequest, *, settle: str = 'USDT') -> int:
+async def query(args: m.ReadRequest, *, settle: str, product: str) -> int:
     if isinstance(args, m.GetTicker):
         emit(
             venue='binance',
@@ -90,7 +90,7 @@ async def query(args: m.ReadRequest, *, settle: str = 'USDT') -> int:
         )
     else:
         read.validate(args)
-        emit(**(await read.query(args, credentials('只读查询'), settle=settle)))
+        emit(**(await read.query(args, credentials('只读查询'), settle=settle, product=product)))
     return 0
 
 
@@ -245,7 +245,7 @@ class Binance(Derivative):
 
     @classmethod
     async def _read(cls, args: m.ReadRequest) -> int:
-        return await query(args, settle=cls.settlement)
+        return await query(args, settle=cls.settlement, product=cls.product)
 
     @classmethod
     async def _write(cls, args: m.WriteRequest) -> int:
@@ -289,7 +289,10 @@ class Binance(Derivative):
 
 class BinanceUSDC(Binance):
     product = 'usdc_perpetual'
-    capabilities = native_contract(Binance.capabilities)
+    capabilities = native_contract(
+        Binance.capabilities,
+        extra=(m.GetBills, m.GetFillHistory, m.GetOrderHistory, m.GetAlgoOrderHistory),
+    )
     settlement = 'USDC'
 
 

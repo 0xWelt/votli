@@ -125,7 +125,7 @@ def validate(args: m.ReadRequest) -> None:
             fields.identifier(order_id)
 
 
-async def query(args: m.ReadRequest, auth: BinanceAuth, *, settle: str = 'USDT') -> Row:
+async def query(args: m.ReadRequest, auth: BinanceAuth, *, settle: str, product: str) -> Row:
     action = args.action
     result: Row = {'venue': 'binance', 'action': action}
     if isinstance(args, m.GetBalance):
@@ -135,7 +135,8 @@ async def query(args: m.ReadRequest, auth: BinanceAuth, *, settle: str = 'USDT')
     symbol = args.symbol
     result.update(instId=symbol, sizeUnit=symbol.partition('_')[0][:-4])
     if isinstance(args, m.Archive):
-        return result | await history.fetch(auth, symbol, args.kind)
+        result['settle'] = settle
+        return result | await history.fetch(auth, symbol, args.kind, product=product, settle=settle)
     if isinstance(args, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
         return result | (await open_orders(args, auth))
     if isinstance(args, m.GetPositions):

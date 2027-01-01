@@ -37,7 +37,7 @@ def historical_order(raw: Row) -> Row:
     return row | {'nativeState': raw['status'], 'cTime': str(fields.milliseconds(raw.get('time')))}
 
 
-def historical_strategy(raw: Row) -> Row:
+def historical_strategy(raw: Row, product: str) -> Row:
     row = fields.order(raw, strategy=True)
     created = fields.milliseconds(raw.get('createTime'))
     stamp = raw.get('triggerTime')
@@ -51,17 +51,17 @@ def historical_strategy(raw: Row) -> Row:
         cTime=str(created),
         nativeState=raw['algoStatus'],
         orderLookups=order_history.lookups(
-            'binance', str(raw['symbol']), [str(actual)] if actual else []
+            'binance', str(raw['symbol']), [str(actual)] if actual else [], product=product
         ),
     )
     return row
 
 
-def indexed(rows: list[Row], kind: str, start: int, end: int) -> Records:
+def indexed(rows: list[Row], kind: str, start: int, end: int, product: str) -> Records:
     items: Records = {}
     for raw in rows:
         if kind == 'algo_orders':
-            row = historical_strategy(raw)
+            row = historical_strategy(raw, product)
             key = ('algo_orders', str(row['algoId']))
         elif kind == 'orders':
             row = historical_order(raw)
@@ -85,7 +85,7 @@ def combine(left: Records, right: Records) -> Records:
     return left | right
 
 
-async def fetch(auth: BinanceAuth, symbol: str, kind: str) -> Row:
+async def fetch(auth: BinanceAuth, symbol: str, kind: str, *, product: str, settle: str) -> Row:
     endpoints = {
         'orders': api.ORDERS,
         'algo_orders': api.ALGO_HISTORY,
@@ -108,7 +108,13 @@ async def fetch(auth: BinanceAuth, symbol: str, kind: str) -> Row:
             (await api.get(endpoint, auth, symbol=symbol, start_time=lo, end_time=hi, limit=PAGE)),
             symbol,
         )
-        seen = indexed(raw, kind, lo, hi)
+        # Commission currency may differ from contract settlement.
+        if any(
+            i.get('marginAsset', settle) != settle or i.get('quoteAsset', settle) != settle
+            for i in raw
+        ):
+            raise ValueError('Binance history contract mismatch')
+        seen = indexed(raw, kind, lo, hi, product)
         if len(seen) < PAGE:
             return seen
         if len(seen) > PAGE or hi == lo:
