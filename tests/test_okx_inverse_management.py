@@ -10,6 +10,7 @@ import pytest
 from tests import test_algos as algo
 from tests import test_amend_batch as amend
 from tests import test_close_position as close
+from tests import test_delivery as d
 from tests import test_inverse as inv
 from tests import test_okx_algo_history as history
 from tests import test_order_history as ordinary
@@ -20,8 +21,39 @@ from tests.helpers import ID, run
 from tests.rest_helpers import Wire
 
 
-SYMBOL = 'BTC-USD-SWAP'
-P = '--venue okx --product coin_perpetual '
+class Series:
+    def __init__(self, symbol: str):
+        self.symbol = symbol
+        self.dated = symbol == d.OKX
+        self.kind = 'FUTURES' if self.dated else 'SWAP'
+        self.product = 'coin_futures' if self.dated else 'coin_perpetual'
+        self.spec = d.DATA[symbol] if self.dated else inv.OK
+        self.prefix = f'--venue okx --product {self.product} '
+
+    def records(self, items: list[object]) -> list[object]:
+        def native(record: dict[str, object]) -> dict[str, object]:
+            if record.get('instId') == self.symbol and self.dated:
+                if 'instType' in record:
+                    record['instType'] = self.kind
+                if 'ctVal' in record:
+                    record.update(instFamily='BTC-USD', expTime=str(d.DATE))
+            return record
+
+        return json.loads(
+            json.dumps(items)
+            .replace(ID, self.symbol)
+            .replace('ANTHROPIC', 'USD')
+            .replace('USDT', 'BTC')
+            .replace('"linear"', '"inverse"'),
+            object_hook=native,
+        )
+
+
+@pytest.fixture(params=['BTC-USD-SWAP', d.OKX])
+def series(request: pytest.FixtureRequest) -> Series:
+    return Series(request.param)
+
+
 MODE = {'posMode': 'long_short_mode', 'acctLv': '2'}
 
 
@@ -31,16 +63,6 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     wire.login()
     monkeypatch.setattr('votli.cex.okx.order_history.sleep', AsyncMock())
     return wire
-
-
-def swap(items: list[object]) -> list[object]:
-    return json.loads(
-        json.dumps(items)
-        .replace(ID, SYMBOL)
-        .replace('ANTHROPIC', 'USD')
-        .replace('USDT', 'BTC')
-        .replace('"linear"', '"inverse"')
-    )
 
 
 @pytest.mark.parametrize(
@@ -54,6 +76,7 @@ def swap(items: list[object]) -> list[object]:
     ],
 )
 def test_archives(
+    series: Series,
     api: Wire,
     cmd: str,
     record: dict[str, object],
@@ -62,38 +85,44 @@ def test_archives(
 ) -> None:
     end = history.END if 'algo' in cmd else ordinary.END
     monkeypatch.setattr('votli.cex.order_history.recent', lambda: (end - 604800000, end))
-    api.reply(history.page(record | {'instType': 'SWAP', 'instId': SYMBOL, 'settleCcy': 'BTC'}))
+    api.reply(
+        history.page(
+            record | {'instType': series.kind, 'instId': series.symbol, 'settleCcy': 'BTC'}
+        )
+    )
     if 'algo' in cmd:
         api.reply(*(history.page() for _ in range(8)))
-    assert run(P + cmd + ' --symbol ' + SYMBOL, '') == 0
+    assert run(series.prefix + cmd + ' --symbol ' + series.symbol, '') == 0
     result = json.loads(capsys.readouterr().out)
     assert result['count'] == 1
     assert result['quantityUnit'] == 'contract'
     assert result['settle'] == 'BTC'
     assert not api.queue
     for index in range(len(api.calls)):
-        assert api.params(index)['instType'] == ['SWAP']
-        assert api.params(index)['instId'] == [SYMBOL]
+        assert api.params(index)['instType'] == [series.kind]
+        assert api.params(index)['instId'] == [series.symbol]
     if 'algo' in cmd:
         assert result['data'][0]['orderLookups'] == [
-            f'vt --venue okx --product coin_perpetual trade get-order --symbol {SYMBOL} --order-id {key}'
+            f'vt --venue okx --product {series.product} trade get-order --symbol {series.symbol} --order-id {key}'
             for key in (34, 35)
         ]
 
 
-def test_wrong_settlement(api: Wire) -> None:
-    api.reply(history.page({'instId': SYMBOL, 'settleCcy': 'USDT', 'billId': '11'}))
-    assert run(P + 'account get-bills --symbol ' + SYMBOL, '') == 1
+def test_wrong_settlement(series: Series, api: Wire) -> None:
+    api.reply(history.page({'instId': series.symbol, 'settleCcy': 'USDT', 'billId': '11'}))
+    assert run(series.prefix + 'account get-bills --symbol ' + series.symbol, '') == 1
 
 
-def test_split_ratio_readback(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
-    tick = {'instId': SYMBOL, 'last': '101', 'ts': str(time.time_ns() // 1_000_000)}
+def test_split_ratio_readback(
+    series: Series, api: Wire, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tick = {'instId': series.symbol, 'last': '101', 'ts': str(time.time_ns() // 1_000_000)}
     api.reply(
-        history.page(inv.OK),
+        history.page(series.spec),
         history.page(MODE),
         history.page(tick),
         history.page(ratio.ACCEPT),
-        *swap(
+        *series.records(
             [
                 history.page(ratio.FILLED),
                 history.page(ratio.STOP, ratio.SECOND, ratio.FIRST),
@@ -102,11 +131,11 @@ def test_split_ratio_readback(api: Wire, capsys: pytest.CaptureFixture[str]) -> 
             ]
         ),
     )
-    assert run(P + ratio.SPLIT.replace('ANTUSDT', SYMBOL)) == 0
+    assert run(series.prefix + ratio.SPLIT.replace('ANTUSDT', series.symbol)) == 0
     result = json.loads(capsys.readouterr().out)
     assert result['protectionStatus'] == 'live'
     for key in ('lookup', 'protectionLookup'):
-        assert result[key].startswith('vt ' + P + 'trade ')
+        assert result[key].startswith('vt ' + series.prefix + 'trade ')
     assert [m for m, _, _, _ in api.calls if m != 'GET'] == ['POST']
     attachments = api.body(3)['attachAlgoOrds']
     assert isinstance(attachments, list)
@@ -114,7 +143,9 @@ def test_split_ratio_readback(api: Wire, capsys: pytest.CaptureFixture[str]) -> 
 
 
 @pytest.mark.parametrize('action', ['amend', 'trigger', 'trailing', 'close'])
-def test_modify_unknown(api: Wire, capsys: pytest.CaptureFixture[str], action: str) -> None:
+def test_modify_unknown(
+    series: Series, api: Wire, capsys: pytest.CaptureFixture[str], action: str
+) -> None:
     if action == 'amend':
         cmd = amend.cmd('okx')
         steps = amend.preflight('okx')
@@ -122,7 +153,7 @@ def test_modify_unknown(api: Wire, capsys: pytest.CaptureFixture[str], action: s
     elif action == 'close':
         cmd = close.command('okx')
         steps = [
-            history.page(inv.OK),
+            history.page(series.spec),
             *close.config('okx', net=False),
             close.position('okx', net=False),
         ]
@@ -135,11 +166,22 @@ def test_modify_unknown(api: Wire, capsys: pytest.CaptureFixture[str], action: s
         cmd = trigger.command('okx') if action == 'trigger' else trailing.command('okx')
         steps = prices + prep + prices
         route = 'order-algo'
-    api.reply(*swap(steps), TimeoutError())
-    assert run(inv.P + cmd.replace(ID, SYMBOL).replace('ANTUSDT', SYMBOL)) == 6
+    api.reply(*series.records(steps), TimeoutError())
+    assert (
+        run(
+            '--product '
+            + series.product
+            + ' '
+            + cmd.replace(ID, series.symbol).replace('ANTUSDT', series.symbol)
+        )
+        == 6
+    )
     result = json.loads(capsys.readouterr().out)
-    assert 'vt ' + P in str(result)
+    assert 'vt ' + series.prefix in str(result)
     assert result['status'] == 'unknown'
+    for index, _ in enumerate(api.calls):
+        if 'instType' in api.params(index):
+            assert api.params(index)['instType'] == [series.kind]
     assert [urlsplit(u).path for m, u, _, _ in api.calls if m != 'GET'] == [
         '/api/v5/trade/' + route
     ]
@@ -157,40 +199,52 @@ def test_modify_unknown(api: Wire, capsys: pytest.CaptureFixture[str], action: s
         'trade cancel-order --symbol ANTUSDT --order-ids 1 2',
     ],
 )
-def test_management_preview(api: Wire, cmd: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(P + cmd.replace('ANTUSDT', SYMBOL), '') == 0
+def test_management_preview(
+    series: Series, api: Wire, cmd: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(series.prefix + cmd.replace('ANTUSDT', series.symbol), '') == 0
     result = json.loads(capsys.readouterr().out)
-    assert SYMBOL in str(result)
-    assert result['product'] == 'coin_perpetual'
+    assert series.symbol in str(result)
+    assert result['product'] == series.product
     assert not api.calls
 
 
-def test_oco_and_detail(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+def test_oco_and_detail(series: Series, api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     page = history.page
     tick = {
-        'instId': SYMBOL,
+        'instId': series.symbol,
         'last': '100',
         'markPx': '101',
         'ts': str(time.time_ns() // 1_000_000),
     }
     api.reply(
-        page(inv.OK),
+        page(series.spec),
         page(MODE),
         page(),
         page(),
         page(),
-        page(algo.POS | {'instId': SYMBOL}),
+        page(algo.POS | {'instId': series.symbol}),
         page(),
         page(tick),
         page(tick),
         page(algo.ACK),
     )
-    assert run(P + algo.OCO.replace('ANTUSDT', SYMBOL)) == 0
+    assert run(series.prefix + algo.OCO.replace('ANTUSDT', series.symbol)) == 0
     assert api.body()['ordType'] == 'oco'
-    assert api.body()['instId'] == SYMBOL
+    assert api.body()['instId'] == series.symbol
     assert api.body()['sz'] == '2'
     capsys.readouterr()
-    api.reply(page(algo.CURRENT | {'instId': SYMBOL}))
-    assert run(P + 'trade get-algo-order --algo-id 456 --symbol ' + SYMBOL, '') == 0
-    assert json.loads(capsys.readouterr().out)['product'] == 'coin_perpetual'
+    api.reply(page(algo.CURRENT | {'instId': series.symbol}))
+    assert (
+        run(series.prefix + 'trade get-algo-order --algo-id 456 --symbol ' + series.symbol, '') == 0
+    )
+    assert json.loads(capsys.readouterr().out)['product'] == series.product
     assert [m for m, _, _, _ in api.calls if m != 'GET'] == ['POST']
+
+
+@pytest.mark.parametrize(
+    'bad', [{'instType': 'SWAP'}, {'instFamily': 'BTC-USDT'}, {'settleCcy': 'USDT'}]
+)
+def test_wrong_delivery_book(api: Wire, bad: dict[str, object]) -> None:
+    api.reply(history.page({'instId': d.OKX, 'instType': 'FUTURES', 'billId': '42'} | bad))
+    assert run(d.prefix(d.OKX) + 'account get-bills --symbol ' + d.OKX, '') == 1

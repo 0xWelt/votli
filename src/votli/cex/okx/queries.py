@@ -88,17 +88,24 @@ def summary(row: Row, action: str) -> Row:
     return result
 
 
+def matches(r: Row, symbol: str) -> bool:
+    kind = instrument_type(symbol)
+    base = symbol.partition('-')[0]
+    if r.get('instId') != symbol or r.get('instType', kind) != kind:
+        return False
+    if (
+        kind == 'FUTURES'
+        and r.get('instFamily', symbol.rsplit('-', 1)[0]) != symbol.rsplit('-', 1)[0]
+    ):
+        return False
+    if kind == 'FUTURES' or symbol.endswith('-USD-SWAP'):
+        return r.get('settleCcy', base) == base
+    return True
+
+
 async def scoped(path: str, symbol: str, auth: okx.Auth | None = None, **params: str) -> list[Row]:
     rows = await okx.get(path, auth, instId=symbol, **params)
-    if any(
-        r.get('instId') != symbol
-        or r.get('instType', instrument_type(symbol)) != instrument_type(symbol)
-        or (
-            symbol.endswith('-USD-SWAP')
-            and r.get('settleCcy', symbol.partition('-')[0]) != symbol.partition('-')[0]
-        )
-        for r in rows
-    ):
+    if any(not matches(r, symbol) for r in rows):
         raise ValueError('响应标的与请求不一致')
     return rows
 

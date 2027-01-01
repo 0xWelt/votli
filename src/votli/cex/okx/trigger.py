@@ -2,9 +2,10 @@ import time
 from typing import TYPE_CHECKING
 
 from votli.cex.common import positive
+from votli.cex.expiry import active
 from votli.cex.okx import algos, queries
 from votli.cex.okx import client as api
-from votli.cex.okx.order import check_size, price, product_terms
+from votli.cex.okx.order import check_size, instrument_type, price, product_terms
 from votli.cex.orders import Ack, amount
 from votli.cex.trigger import Trigger
 
@@ -34,8 +35,14 @@ class NativeTrigger(Trigger):
             self.payload['reduceOnly'] = True
 
     async def check(self) -> str:
-        product = api.one(await api.get(api.INSTRUMENTS, instType='SWAP', instId=self.symbol))
+        product = api.one(
+            await api.get(
+                api.INSTRUMENTS, instType=instrument_type(self.symbol), instId=self.symbol
+            )
+        )
         spec = product_terms(self.symbol, product, action=self.req.action)
+        if instrument_type(self.symbol) == 'FUTURES':
+            self.expires_at = active(spec.get('expTime'))
         check_size(self.req.quantity, spec, market=self.req.order_type == 'market')
         if positive(self.req.quantity) > positive(product.get('maxTriggerSz')):
             raise ValueError('Above OKX trigger limit')
@@ -43,7 +50,9 @@ class NativeTrigger(Trigger):
         if self.req.price is not None:
             price(self.req.price, spec)
         if self.mark:
-            tick = api.one(await queries.scoped(api.MARK, self.symbol, instType='SWAP'))
+            tick = api.one(
+                await queries.scoped(api.MARK, self.symbol, instType=instrument_type(self.symbol))
+            )
         else:
             tick = api.one(await queries.scoped(api.TICKER, self.symbol))
         if abs(time.time_ns() // 1_000_000 - positive(tick.get('ts'))) > 10000:
