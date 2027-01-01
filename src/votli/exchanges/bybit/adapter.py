@@ -21,7 +21,7 @@ from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
-from votli.products.strategies import CancelStrategy, GetStrategy
+from votli.products.strategies import CancelStrategy, GetStrategies, GetStrategy
 
 
 if TYPE_CHECKING:
@@ -85,6 +85,7 @@ class Bybit(Contract):
                 m.GetOpenOrders,
                 dm.GetAlgoOrder,
                 GetStrategy,
+                GetStrategies,
                 CancelStrategy,
                 dm.GetOpenAlgoOrders,
                 m.GetFills,
@@ -251,6 +252,7 @@ CONTRACT_MANAGEMENT = (
     dm.PlaceAlgoOrder,
     dm.GetAlgoOrder,
     GetStrategy,
+    GetStrategies,
     CancelStrategy,
     dm.AmendAlgoOrder,
     dm.CancelAlgoOrder,

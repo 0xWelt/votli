@@ -34,6 +34,14 @@ class GetStrategy(m.Symbol):
     history_page: int | None = Field(default=None, ge=1)
 
 
+class GetStrategies(m.Symbol):
+    strategy_type: Literal['twap', 'iceberg']
+    cursor: str | None = Field(default=None, min_length=1, max_length=2048)
+
+
+StrategyRequest = GetStrategy | GetStrategies | CancelStrategy
+
+
 class Support(m.Model):
     types: tuple[str, ...]
     children: Literal['order_ids', 'cursor', 'page']
@@ -42,6 +50,11 @@ class Support(m.Model):
 
 class StrategyFeatures(OrderFeatures):
     strategy: Support | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    def choices(self, model: type[m.Request], name: str) -> tuple[object, ...]:
+        if model is GetStrategies and name == 'strategy_type' and self.strategy:
+            return self.strategy.types
+        return super().choices(model, name)
 
     def visible(self, model: type[m.Request], name: str) -> bool:
         if model is GetStrategy and self.strategy:
@@ -55,6 +68,11 @@ class StrategyFeatures(OrderFeatures):
 
     def check(self, request: m.Request) -> None:
         super().check(request)
+        if isinstance(request, GetStrategies):
+            require_feature(
+                request.strategy_type in self.choices(GetStrategies, 'strategy_type'),
+                'strategy_type',
+            )
         if isinstance(request, GetStrategy):
             if (request.strategy_id is None) == (request.strategy_client_id is None):
                 raise ValueError('Specify one strategy reference')
@@ -70,7 +88,7 @@ def progress(total: object, filled: object) -> Row:
     return {'quantity': total, 'filled': filled, 'remaining': format(remaining, 'f')}
 
 
-def next_cursor(req: GetStrategy, value: object) -> str | None:
+def next_cursor(req: GetStrategy | GetStrategies, value: object) -> str | None:
     if value in ('', None):
         return None
     if (
@@ -93,11 +111,27 @@ class Strategy(ABC):
     @abstractmethod
     async def inspect(self, req: GetStrategy) -> Row: ...
 
-    async def run(self, req: GetStrategy) -> int:
+    async def candidates(self, _req: GetStrategies, /) -> tuple[list[Row], str | None]:
+        raise UnsupportedError('Strategy listing unavailable')
+
+    async def run(self, req: GetStrategy | GetStrategies) -> int:
         require_terminal()
-        data = await self.inspect(req)
-        if data.get('type') not in self.support.types:
-            raise ValueError('Unexpected strategy type')
+        if isinstance(req, GetStrategies):
+            items, cursor = await self.candidates(req)
+            if len({r['strategyId'] for r in items}) != len(items) or any(
+                r['type'] != req.strategy_type for r in items
+            ):
+                raise ValueError('Duplicate or mismatched strategy')
+            data: Row = {
+                'data': items,
+                'nextCursor': cursor,
+                'matchConfirmed': False,
+                'warning': 'Candidates only. Verify the exact strategy ID and its fills before acting.',
+            }
+        else:
+            data = await self.inspect(req)
+            if data.get('type') not in self.support.types:
+                raise ValueError('Unexpected strategy type')
         if self.product == 'spot':
             data['quantityUnit'] = 'base'
         emit(venue=self.venue, action=req.operation, instId=req.symbol, **data)
@@ -119,9 +153,9 @@ class Managed(Strategy):
     async def stop(self, sid: str) -> Row: ...
 
 
-async def execute(venue: Derivative | Spot, req: GetStrategy | CancelStrategy) -> int:
+async def execute(venue: Derivative | Spot, req: StrategyRequest) -> int:
     api = venue.strategy(venue.product)
-    if isinstance(req, GetStrategy):
+    if isinstance(req, (GetStrategy, GetStrategies)):
         return await api.run(req)
     if not isinstance(api, Managed):
         raise UnsupportedError('Cannot manage this strategy')

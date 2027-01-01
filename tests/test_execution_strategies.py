@@ -286,3 +286,71 @@ def test_one_reference(monkeypatch: pytest.MonkeyPatch, reference: str) -> None:
         run('trade get-strategy --symbol BTC-USDT-SWAP ' + reference, '')
     assert error.value.code == 2
     assert not api.calls
+
+
+BY_LIST = '--venue bybit trade get-strategies --symbol BTCUSDT --strategy-type twap'
+KR_LIST = '--venue kraken --product spot trade get-strategies --symbol XBTUSD --strategy-type twap'
+
+
+def test_kraken_candidates(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = f.wire(monkeypatch, 'kraken')
+    closed = f.KR | {'status': 'cancelled', 'strategy_id': 'ASABCDE-AAAAA-123456'}
+    other = {'details': {'symbol': 'ETH/USD', 'secret': 'sentinel'}}
+    api.reply(
+        f.KPAIR,
+        {'error': [], 'result': {'open': {f.KRID: f.KR}}},
+        {'error': [], 'result': {'closed': [other, closed], 'next_cursor': 'next'}},
+    )
+    assert run(KR_LIST, '') == 0
+    page = json.loads(capsys.readouterr().out)
+    assert not page['matchConfirmed']
+    assert [v['state'] for v in page['data']] == ['open', 'cancelled']
+    assert page['nextCursor'] == 'next'
+    api.reply(f.KPAIR, {'error': [], 'result': {'closed': [other]}})
+    assert run(KR_LIST + ' --cursor next', '') == 0
+    assert api.body()['cursor'] == 'next'
+    assert api.body()['strategy_type'] == 'twap'
+    assert len(api.calls) == 5
+
+
+def test_bybit_candidates(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = f.wire(monkeypatch, 'bybit')
+    api.reply(f.by(f.BY, 'next'))
+    assert run(BY_LIST, '') == 0
+    page = json.loads(capsys.readouterr().out)
+    assert not page['matchConfirmed']
+    assert page['data'][0]['strategyId'] == f.BYID
+    assert api.params() == {
+        'strategyType': ['twap'],
+        'symbol': ['BTCUSDT'],
+        'category': ['UTA_USDT'],
+        'pageSize': ['50'],
+    }
+    api.reply(f.by(f.BY, 'next'), f.by(f.BY | {'strategyType': 'iceberg'}))
+    assert run(BY_LIST + ' --cursor next', '') == 1
+    assert run(BY_LIST, '') == 1
+
+
+def test_list_capabilities(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = f.wire(monkeypatch, 'kraken')
+    assert run(KR_LIST.replace('twap', 'iceberg'), '') == 3
+    assert run(BY_LIST.replace('bybit', 'binance'), '') == 3
+    assert not api.calls
+
+
+def test_python_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = f.wire(monkeypatch, 'bybit')
+    for stream in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    api.reply(f.by(f.BY | {'category': 'UTA_SPOT', 'leverageType': 1}))
+
+    async def invoke() -> None:
+        async with create_exchange('bybit', product='spot') as ex:
+            r = await ex.trade.get_strategies(symbol='BTCUSDT', strategy_type='twap')
+            assert r.final['data'] == []
+
+    asyncio.run(invoke())
