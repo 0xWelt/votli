@@ -18,6 +18,7 @@ HOST = 'dydx-rest.publicnode.com'
 ORIGIN = 'https://' + HOST
 CHAIN = 'dydx-mainnet-1'
 TXS = '/cosmos/tx/v1beta1/txs'
+GAS_LIMIT = 1_000_000
 
 
 class GetChainHead(m.Request):

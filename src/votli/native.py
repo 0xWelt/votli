@@ -81,6 +81,6 @@ class Native(Exchange):
             result = {'status': 'unknown'}
         code = receipt_exit(result.get('status'))
         if code == Exit.UNKNOWN:
-            result = {'status': 'unknown'}
+            result = result | {'status': 'unknown'}
         record(lookup | result)
         return code
