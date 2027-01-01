@@ -118,7 +118,17 @@ jobs:
             vt --venue kraken --product spot trade place-order --symbol XBTUSD --side buy --unit quote --quantity 20 --order-type market | \
               jq -e '.ok and .status == "preview" and .product == "spot" and .venue == "kraken" and .quantityUnit == "quote"'
             vt --product usdc_perpetual capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "dydx", "hyperliquid", "kucoin", "mexc"])'
-            vt --product prediction capabilities | jq -e '.ok and .venues.polymarket.kind == "prediction" and .venues.polymarket.commands.market["get-resolution"].supported'
+            vt --product prediction capabilities | jq -e '
+              .ok and (.accountChecked == false) and (.instrumentChecked == false) and
+              (.venues | keys == ["forecastex", "hyperliquid", "kalshi", "limitless", "opinion", "polymarket"]) and
+              all(.venues[]; .kind == "prediction" and .commands.market["get-instrument"].supported) and
+              (.venues.forecastex.commands.market["get-instrument"].access == "private_read") and
+              (.venues.opinion.commands.market["get-instrument"].access == "public_read") and
+              .venues.polymarket.commands.market["get-resolution"].supported and
+              (.venues.hyperliquid.products == {"spot":"dex", "usdc_perpetual":"dex", "prediction":"prediction"})'
+            vt --venue forecastex --product prediction trade place-order --account U101 --symbol 409 --outcome yes \
+              --quantity 3 --unit contract --side buy --order-type limit --price 0.62 --time-in-force day --client-id sample | \
+              jq -e '.ok and .status == "preview" and .venue == "forecastex" and .product == "prediction" and .limitNotional == "1.86"'
             vt --venue uniswap --product swap capabilities | jq -e '.ok and .venues.uniswap.commands.market["get-quote"].access == "private_read" and (.venues.uniswap.broadcast | not)'
             for product in usdt_perpetual spot; do
               vt --venue aster --product "$product" capabilities | jq -e '.ok and .venues.aster.kind == "dex" and .venues.aster.apiVersion == 3'

@@ -6,11 +6,15 @@ Check the selected route’s `signature` field. For `external_l1`, pass the trad
 
 After explicit approval, the owner signs the exact mainnet `payload.action` with the same nonce, optional expiration and no vault. Preserve field order and decimal strings. The owner enters the resulting JSON signature (`r`, `s`, `v`) in the hidden terminal prompt. Never ask for keys, enter secrets in arguments or relay a signed payload. Stop if the signer or terms cannot be verified.
 
+For EIP-712, verify the domain, signer, funding account and typed message. Preserve nonce units. Never reuse a signature across reads or writes. Keep the API identity separate from the wallet signature. Verify returned IDs before reconciliation.
+
+For `cosmos_direct`, match the trading address, subaccount, CLOB pair, client ID, flags, network and expiration. Use block height for short-term actions and Unix seconds for stateful actions. Recheck the current chain head. Only the owner signs the exact displayed SignDoc with a trusted external signer after reviewing its sole message, sequence, account number and fee. The owner enters the compact signature as base64 at the terminal. An accepted CheckTx still requires reconciliation.
+
 ## Place an order
 
-Use `trade place-order` for one order. Use `--order-type limit` with `--price` or `--order-type market` without a price. Verify `limitOrder` or `marketOrder`, the exact side and native size. An entry without protection parameters is unprotected. State this in the preview. Never omit requested protection.
+Use `trade place-order` for one order. Check command help for the order type, price bound and signing requirements. Some native immediate orders require a price, while others have no bound. Verify `limitOrder` or `marketOrder`, the exact side and native size. An entry without protection parameters is unprotected. State this in the preview. Never omit requested protection.
 
-For a limit order choose at most one of `--time-in-force` and `--post-only`. Check `timeInForce` and `postOnly`. GTC stays open until filled or cancelled. IOC cancels any unfilled remainder. FOK requires a full fill or expires. A crossing post-only order can be cancelled or rejected.
+Check how the selected route combines `--time-in-force` and `--post-only`. Use only supported combinations. GTC stays open until filled or cancelled. IOC cancels any unfilled remainder. FOK requires a full fill or expires. A crossing post-only order can be cancelled or rejected.
 
 Offline example of discovering the arguments and previewing a cash order. Never submit the example.
 
@@ -25,7 +29,7 @@ vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --
 - `trade place-batch-orders` takes repeated `--order PRICE QUANTITY` rows. Confirm `batchAccount` eligibility and `batchTimeInForce`. Supply `--leverage` for all rows when `entryLeverageRequired` is true. If `batchStpModes` lists choices, ask for the self-trade policy and supply `--self-trade-prevention`. Check `batchLimit` and `batchProtection` before using `--order PRICE QUANTITY TP SL`. A null limit means the maximum is unknown. Use base units for spot limit batches. With spot attachments use `PRICE QUANTITY TP SL [TP_LIMIT SL_LIMIT]` and `-` for an unused leg. Respect `attachedLimitRequired` on each row. Verify each requested exit after the parent fills. Never split a batch to bypass a limit. Match every result by its client or exchange order ID, including after a partial response.
 - `trade place-ladder` calculates equally spaced price levels locally and sends one native entry batch. Supply `--lot` for offline sizing. Verify the quantities and total across levels.
 
-Both open positions. The execution policy applies to every leg. Match each receipt independently. Never replay a partially accepted batch.
+Check the effect of every leg. Match each receipt independently. Never replay a partially accepted batch.
 
 ## Amend, cancel or exit
 
@@ -35,12 +39,8 @@ Each change needs explicit approval. Check open quantities and fills immediately
 | --- | --- |
 | `trade amend-order` | Identify the limit order with `--order-id`. Quantity means the new total including fills. Check `partialAmend` for omitted fields, `amendUnfilledOnly` for prior fills and `amendReplacesOrder` for replacement. For spot size edits pass `--unit base`. Check `amendReductionOnly` and confirm the total exceeds fills. Recheck after any concurrent fills. An edit can lose queue priority. A native replacement can cancel the original even when the new order fails. Obtain approval for replacement and check both `originalLookup` and `lookup`. |
 | `trade amend-batch-orders` | Supply distinct `--order ID PRICE TOTAL` rows for one symbol within `amendBatchLimit`. Use `-` for one unchanged field only when partial edits are supported. |
-| `trade cancel-order` | Supply the exact approved ordinary `--order-ids` within `cancelLimit`. A null value means no published maximum. Strategy IDs are separate. |
+| `trade cancel-order` | Use the exact approved ID and required scope. Follow command help for `--order-id`, `--client-id` or `--order-ids`. Respect `cancelLimit`. Strategy IDs are separate. |
 | `trade cancel-all-orders` | Confirm one symbol and `--order-kind`. Spot `all` can include linked orders and exits. Check the before and after snapshots. Check `cancelAllKinds` and `cancelAllLimit`. Orders arriving during the request or protective stops may be affected. |
 | `trade close-position` | Confirm a whole-position market exit, side, modes and `closePositionMethod`. Omit size, unit and protection. Never substitute a full exit for a partial one. |
 
 Verify each order, fills, remaining exposure and active protection. `scopeEmpty` and `positionFlat` describe observations only. Neither establishes what happened to a particular order.
-
-For `external_eip712`, the owner checks the displayed production endpoint, signer and exact typed message. Keep the trading user distinct from the authorized signer, preserve nonce units, and never reuse a signature across reads or writes. Use `positionSides` and the market unit lists from discovery. Verify a returned client ID and reconcile by the original ID after a timeout.
-
-For `cosmos_direct`, match the trading address, subaccount, CLOB pair, client ID, flags, network and expiration. Use block height for short-term actions and Unix seconds for stateful actions. Recheck the current chain head. Only the owner signs the exact displayed SignDoc with a trusted external signer after reviewing its sole message, sequence, account number and fee. Enter the compact signature as base64 at the terminal. An accepted CheckTx still requires reconciliation.
