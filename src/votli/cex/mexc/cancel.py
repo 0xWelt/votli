@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
-from votli.cex.mexc import market, read, stops
+from votli.cex.mexc import read, stops
 from votli.cex.mexc.client import Client, rejection
 from votli.cex.rest import row
 
@@ -25,7 +25,7 @@ class NativeCancel(CancelAll):
         return [str(item['orderId']) for item in orders], False
 
     async def send(self) -> str:
-        symbol = market.normalize(self.symbol)
+        symbol = self.symbol
         status, raw = await self.api.contract(self.path, {'symbol': symbol})
         reply = row(raw)
         code = reply.get('code')

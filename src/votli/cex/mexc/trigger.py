@@ -83,7 +83,7 @@ class NativeTrailing(Trailing):
             self.payload['activePrice'] = amount(req.activation_price)
 
     async def check(self) -> str:
-        terms = await self.orders.check()
+        terms = await self.terms(self.orders)
         ticker = row(terms['ticker'])
         tick = positive(row(terms['instrument'])['price_tick'])
         return self.validate_prices(tick, ticker[self.req.trigger_type + 'Price'], direction=True)

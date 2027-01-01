@@ -1,0 +1,133 @@
+"""Check contract-count management without loading account configuration."""
+
+import json
+from urllib.parse import urlsplit
+
+import pytest
+
+from tests import test_kucoin as ku
+from tests import test_kucoin_actions as ka
+from tests import test_kucoin_batch as kb
+from tests import test_kucoin_stops as ks
+from tests import test_mexc as mx
+from tests import test_mexc_batch as mb
+from tests import test_mexc_plans as mp
+from tests import test_mexc_stops as ms
+from tests.helpers import run
+from tests.rest_helpers import Wire
+from tests.test_usdc import HOSTS, P
+
+
+def kucoin_cases() -> list[tuple[str, list[object], str]]:
+    base = [ku.SPEC, ku.SPEC, ku.MODE]
+    opened = [*base, ku.MARGIN]
+    held = [*opened, [ks.HEDGE]]
+    return [
+        (kb.OPEN, opened, 'v1/orders/multi'),
+        (kb.STOPS, held, 'v1/orders/multi'),
+        (ks.PROTECT + ' --tp 94', held, 'v1/orders'),
+        (ks.CANCEL, [*base, ks.ALGO], 'v1/orders/1234'),
+        (ks.SELL, [*opened, ku.SPEC, ku.SPEC], 'v1/orders'),
+        (ka.CLOSE, [ku.SPEC, ku.MODE, ku.MARGIN, [ka.HEDGE]], 'v1/orders'),
+        (ka.CANCEL + 'ordinary', [ku.SPEC, ka.active(ku.ORDER)['data']], 'v3/orders'),
+        (ka.CANCEL + 'algo', [ku.SPEC, ka.active(ks.ALGO)['data']], 'v1/stopOrders'),
+    ]
+
+
+def mexc_cases() -> list[tuple[str, list[object], str]]:
+    base = [mx.SPEC, mx.TICK, 1]
+    held = [*base, [mx.POS]]
+    return [
+        (mb.CMD, [*base, [mx.LEVEL]], 'order/submit_batch'),
+        (
+            mx.F
+            + 'trade amend-order --symbol BTC_USDT --order-id 1234 --price 51000 --quantity 2 --unit contract',
+            [*base, mx.ORDER],
+            'order/change_limit_order',
+        ),
+        (
+            mx.F + 'trade cancel-order --symbol BTC_USDT --order-ids 1234 1235',
+            [*base, mx.ORDER, mx.ORDER | {'orderId': '1235'}],
+            'order/cancel',
+        ),
+        (ms.TP, [*held, []], 'stoporder/place'),
+        (ms.AMEND, [*held, [ms.PLAN]], 'stoporder/change_plan_price'),
+        (ms.CANCEL, [*base, [ms.STOP]], 'stoporder/cancel'),
+        (mp.OPEN, [*base, [mx.LEVEL], mx.SPEC, mx.TICK], 'planorder/place/v2'),
+        (
+            mp.TRAIL + ' --position-mode one-way --activation-price 45000',
+            [mx.SPEC, mx.TICK, 2, [mx.POS | {'leverage': 6}], mx.SPEC, mx.TICK],
+            'trackorder/place',
+        ),
+        (mb.CANCEL + 'ordinary', [mx.SPEC, [mx.ORDER]], 'order/cancel_all'),
+        (mb.CANCEL + 'tp-sl', [mx.SPEC, [mb.PENDING]], 'stoporder/cancel_all'),
+    ]
+
+
+@pytest.mark.parametrize(('command', 'steps', 'route'), kucoin_cases() + mexc_cases())
+def test_usdc_ambiguous_writes(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    steps: list[object],
+    route: str,
+) -> None:
+    venue = 'kucoin' if 'kucoin' in command else 'mexc'
+    api = Wire(monkeypatch, venue, HOSTS[venue])
+    cmd = P + command.replace('USDT', 'USDC')
+    assert run(cmd, '') == 0
+    assert not api.calls
+    capsys.readouterr()
+    api.login()
+    good = ku.good if venue == 'kucoin' else mx.good
+    api.reply(
+        *(good(item) for item in json.loads(json.dumps(steps).replace('USDT', 'USDC'))),
+        TimeoutError(),
+    )
+    assert run(cmd) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'unknown'
+    assert result['product'] == 'usdc_perpetual'
+    if 'cancel-all-orders' in cmd:
+        assert result['scope'] == 'symbol'
+    else:
+        assert result['quantityUnit'] == 'contract'
+    assert f'vt --venue {venue} --product usdc_perpetual ' in str(result)
+    assert f'vt --venue {venue} trade' not in str(result)
+    assert 'USDT' not in str(api.calls)
+    assert len([m for m, _, _, _ in api.calls if m != 'GET']) == 1
+    assert urlsplit(api.calls[-1][1]).path.endswith('/' + route)
+    assert not api.queue
+    if 'cancel-all-orders' in cmd:
+        assert 'USDC' in str(api.calls[-1])
+
+
+@pytest.mark.parametrize(
+    ('command', 'reply'), [(ks.LOOKUP, ku.good(ks.ALGO)), (ms.LOOKUP, mx.good([ms.STOP]))]
+)
+def test_usdc_strategy_lookup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, reply: object
+) -> None:
+    venue = 'kucoin' if 'kucoin' in command else 'mexc'
+    api = Wire(monkeypatch, venue, HOSTS[venue])
+    api.login()
+    api.reply(json.loads(json.dumps(reply).replace('USDT', 'USDC')))
+    assert run(P + command.replace('USDT', 'USDC'), '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['quantityUnit'] == 'contract'
+    assert report['data'][0]['symbol'] in ('BTC_USDC', 'XBTUSDCM')
+
+
+@pytest.mark.parametrize(
+    ('raw', 'wrong'), [(ka.CANCEL + 'algo', 'XBTUSDTM'), (mb.CANCEL + 'ordinary', 'BTC_USDT')]
+)
+def test_cancel_requires_validated_usdc_contract(
+    monkeypatch: pytest.MonkeyPatch, raw: str, wrong: str
+) -> None:
+    venue = 'kucoin' if 'kucoin' in raw else 'mexc'
+    api = Wire(monkeypatch, venue, HOSTS[venue])
+    for symbol in (wrong, 'ALL'):
+        with pytest.raises(SystemExit) as failure:
+            run(P + raw.replace(wrong, symbol))
+        assert failure.value.code == 2
+    assert not api.calls

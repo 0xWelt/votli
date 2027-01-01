@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
 from votli.cex.close import Close
-from votli.cex.kucoin import market, read
+from votli.cex.kucoin import read
 from votli.cex.kucoin.client import Client, rejection
 from votli.cex.kucoin.settings import margin, mode
 from votli.cex.kucoin.trade import position_size
@@ -50,7 +50,7 @@ class NativeCancel(CancelAll):
         return ids, False
 
     async def send(self) -> str:
-        call = Call(self.route, {'symbol': market.normalize(self.symbol)}, method='DELETE')
+        call = Call(self.route, {'symbol': self.symbol}, method='DELETE')
         status, raw = await call.send(self.api.origin, self.api.sign)
         reply = row(raw)
         if status != 200 or reply.get('code') != '200000':

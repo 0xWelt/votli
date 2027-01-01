@@ -167,16 +167,43 @@ class USDCOrders(MEXCOrders):
     instrument = staticmethod(partial(market.instrument, quote_currency='USDC'))
 
 
+CONTRACT_MANAGEMENT = (
+    m.PlaceBatchOrders,
+    m.AmendOrder,
+    m.CancelAllOrders,
+    m.PlaceAlgoOrder,
+    m.AmendAlgoOrder,
+    m.GetAlgoOrder,
+    m.CancelAlgoOrder,
+    m.PlaceTriggerOrder,
+    m.PlaceTrailingStop,
+)
+
+
+class USDCBatch(NativeBatch):
+    product = USDCOrders.product
+    instrument = staticmethod(USDCOrders.instrument)
+
+
 class MEXCUSDC(MEXC):
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
     capabilities = native_contract(
         MEXC.capabilities,
-        extra=(m.GetFillHistory, m.GetPositionHistory, m.GetOrderHistory, m.GetAlgoOrderHistory),
+        multi_cancel=True,
+        extra=(
+            *CONTRACT_MANAGEMENT,
+            m.GetFillHistory,
+            m.GetPositionHistory,
+            m.GetOrderHistory,
+            m.GetAlgoOrderHistory,
+        ),
     )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
+        if isinstance(args, m.PlaceBatchOrders):
+            return await USDCBatch(args).run()
         return await USDCOrders(args).run()
 
 
