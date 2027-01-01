@@ -4,9 +4,10 @@ import re
 
 from votli.core import models as m
 from votli.core.rest import decimal_string, one, row, rows, text
-from votli.core.values import Row, epoch_ms, positive
-from votli.exchanges.htx.client import public
+from votli.core.values import Row, epoch_ms, number, positive
+from votli.exchanges.htx.client import DELIVERY, SWAP, public
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import ratios
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
 from votli.products.market.catalog import CatalogExclusionError
@@ -17,6 +18,7 @@ from votli.products.market.prints import report, trade
 from votli.products.spot.models import precision
 
 
+RATIO_PERIODS = ('5min', '15min', '30min', '60min', '4hour', '1day')
 CONTRACT = '/linear-swap-api/v1/swap_contract_info'
 MARKET = '/linear-swap-ex/market/'
 INTERVALS = {
@@ -263,3 +265,51 @@ async def trades(req: m.GetRecentTrades, *, spot: bool = False) -> Row:
             for i in items[: req.limit]
         ],
     )
+
+
+def ratio_point(item: Row, *, accounts: bool) -> Row:
+    result = ratios.shares(item.get('buy_ratio'), item.get('sell_ratio'))
+    if accounts:
+        locked = decimal_string(item.get('locked_ratio'))
+        if number(locked) > 1:
+            raise ValueError('Invalid locked share')
+        result['lockedShare'] = locked
+    return result | {'timestamp': epoch_ms(item.get('ts'))}
+
+
+async def long_short(spec: dm.Instrument, sample: str, period: str, limit: int) -> Row:
+    dated = spec.product.endswith('_futures')
+    code = spec.symbol
+    if spec.inverse:
+        prefix = DELIVERY if dated else SWAP
+        if dated:
+            code = spec.base
+    else:
+        prefix = '/linear-swap-api/v1/swap_'
+        if dated:
+            code = spec.base + '-USDT-FUTURES'
+    accounts = sample == 'top-accounts'
+    path = prefix + ('elite_account_ratio' if accounts else 'elite_position_ratio')
+    key = 'symbol' if spec.inverse and dated else 'contract_code'
+    response = await public(path, spot=False, period=period, **{key: code})
+    info = row(response.get('data'))
+    if info.get('symbol') != spec.base or info.get(key) != code:
+        raise ValueError('Wrong HTX market for sentiment')
+    if not spec.inverse and (
+        info.get('business_type') != ('futures' if dated else 'swap')
+        or info.get('pair') != spec.base + '-USDT'
+        or info.get('trade_partition', 'USDT') != 'USDT'
+    ):
+        raise ValueError('Wrong HTX linear family')
+    items = [ratio_point(item, accounts=accounts) for item in rows(info.get('list'))]
+    return ratios.report(
+        spec,
+        sample,
+        period,
+        items,
+        source=path,
+        scope='delivery_family' if dated else 'symbol',
+        cohort='venue_top_traders',
+        shares_only=True,
+        latest=limit,
+    ) | {'seriesId': code}

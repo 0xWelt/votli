@@ -48,6 +48,7 @@ NATIVE_SWAPS = NATIVE_CASH_AND_SWAPS | {
 SUPPORTED = {
     'htx': NATIVE_SWAPS
     | {
+        'get_long_short_ratio',
         'adjust_isolated_margin',
         'set_leverage',
         'set_position_mode',

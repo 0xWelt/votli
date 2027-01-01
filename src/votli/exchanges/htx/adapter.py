@@ -32,6 +32,9 @@ class HTX(Derivative):
     trigger = NativeTrigger
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
+        long_short_samples=('top-accounts', 'top-positions'),
+        long_short_periods=market.RATIO_PERIODS,
+        long_short_limit=30,
         fill_history_window_days=2,
         order_history_window_days=2,
         order_client_input=True,
@@ -45,6 +48,7 @@ class HTX(Derivative):
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetOpenInterest,
+                dm.GetLongShortRatio,
                 m.GetIndexPrice,
                 m.GetMarkPrice,
                 m.GetCandles,
@@ -142,6 +146,7 @@ class HTX(Derivative):
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _interest = staticmethod(market.interest)
+    _long_short = staticmethod(market.long_short)
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
     _fees = staticmethod(read.fees)
@@ -191,6 +196,7 @@ class HTXFutures(HTX):
         margin_modes=('cross',),
         multi_cancel=True,
         extra=(
+            dm.GetLongShortRatio,
             m.GetFillHistory,
             m.GetBills,
             m.GetOrderHistory,

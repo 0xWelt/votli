@@ -524,6 +524,9 @@ class HTXInverse(HTX):
     cancellation = coin_batch.SwapCancel
     product = 'coin_perpetual'
     capabilities = DerivativeCapabilities(
+        long_short_samples=('top-accounts', 'top-positions'),
+        long_short_periods=market.RATIO_PERIODS,
+        long_short_limit=30,
         fill_history_window_days=7,
         order_history_window_days=7,
         order_history_retention_days=90,
@@ -537,6 +540,7 @@ class HTXInverse(HTX):
                 m.GetInstruments,
                 m.GetTicker,
                 m.GetOpenInterest,
+                dm.GetLongShortRatio,
                 m.GetCandles,
                 m.GetIndexPrice,
                 m.GetMarkPrice,
@@ -716,6 +720,7 @@ class HTXCoinFutures(HTXInverse):
         funding=False,
         multi_cancel=True,
         extra=(
+            dm.GetLongShortRatio,
             m.GetOrderHistory,
             dm.GetAlgoOrderHistory,
             dm.GetAlgoOrder,

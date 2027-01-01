@@ -5,6 +5,8 @@ description: Check HTX spot, USDT-M V5 futures, market data and Signature V2 fie
 
 # HTX REST
 
+Read V1 top traders on [linear markets](https://huobiapi.github.io/docs/usdt_swap/v1/en/#general-query-top-trader-sentiment-index-function-account), [inverse swaps](https://huobiapi.github.io/docs/coin_margined_swap/v1/en/#query-top-trader-sentiment-index-function-account) or [inverse delivery](https://huobiapi.github.io/docs/dm/v1/en/#query-top-trader-sentiment-index-function-account). Delivery shares span expiries. Preserve the locked-account share separately from net long and net short.
+
 [Contract K-lines](https://huobiapi.github.io/docs/usdt_swap/v1/en/) use second bounds and a two-year page span. Daily, weekly and monthly samples start at midnight UTC+8. The spot endpoint returned recent data even with these bounds. The V5 funding history endpoint accepts milliseconds but truncates start times to seconds. Round the lower bound up to avoid repeating the previous settlement.
 
 Preserve Han characters in the native USDT swap code. Match both the base symbol and the complete contract_code, including the hyphen.
