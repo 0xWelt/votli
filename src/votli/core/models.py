@@ -209,6 +209,10 @@ type Amount = Annotated[str | Decimal, BeforeValidator(decimal_text)]
 TimeInForce = Literal['gtc', 'ioc', 'fok']
 
 
+class ClientReference(Model):
+    client_id: str | None = None
+
+
 class LimitPolicy(Model):
     batch: ClassVar[bool] = False
     post_only: bool = False

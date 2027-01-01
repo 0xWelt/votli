@@ -9,6 +9,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 Use `--venue binance --product spot` for the spot REST API. Verify `quoteOrderQtyMarketAllowed` before proposing a quote-sized market order. Reconcile using spot order IDs. [Trading](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) · [Filters](https://developers.binance.com/docs/binance-spot-api-docs/filters)
 
+Use a fresh `newClientOrderId` for each parent. On a linked order that ID identifies the working order. Reconcile the separate list ID independently.
+
 Query [account trades](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints) in windows up to 24 hours. Never combine `fromId` with time bounds. Split full pages by time and keep each commission asset.
 
 Read a [spot order list](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#get-order-list) with `--algo-type order_list`. The list ID can be zero. Query by `orderListId` or `origClientOrderId` using the list client ID. Check each member’s order and fills separately. For `openOrderList`, select the symbol locally before limiting results.

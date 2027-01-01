@@ -87,7 +87,7 @@ def check_levels(high: object, low: object, reference: object) -> None:
         raise ValueError('Cash exit triggers conflict with the order side or reference price')
 
 
-class PlaceOrder(m.Symbol, m.Write, m.LimitPolicy, m.FixedProtection):
+class PlaceOrder(m.Symbol, m.Write, m.ClientReference, m.LimitPolicy, m.FixedProtection):
     side: Literal['buy', 'sell']
     order_type: Literal['market', 'limit']
     quantity: m.Amount

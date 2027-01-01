@@ -1,6 +1,6 @@
 import asyncio
 import time
-from uuid import uuid4
+from uuid import NAMESPACE_OID, uuid4, uuid5
 
 from votli.auth.terminal import require_terminal
 from votli.core import models as m
@@ -172,6 +172,16 @@ def show_query(args: dm.ReadRequest, rows: list[Row]) -> int:
     return 0
 
 
+def identified(args: dm.WriteRequest, terms: Row, seed: str) -> list[Row]:
+    targets = plans.targets(args, terms)
+    if isinstance(args, dm.PlaceOrder) and args.client_id is not None:
+        # Attached IDs have a 29-character prefix budget. Include the full caller ID
+        # in the derivation so similarly prefixed parent orders keep distinct legs.
+        (item,) = identify(targets, uuid5(NAMESPACE_OID, args.client_id).hex)
+        return [item | {'clOrdId': args.client_id}]
+    return identify(targets, seed)
+
+
 async def preflight(args: dm.WriteRequest, items: list[Row], terms: Row) -> okx.Auth:
     auth = okx.credentials('实盘')
     symbol = args.symbol
@@ -179,8 +189,9 @@ async def preflight(args: dm.WriteRequest, items: list[Row], terms: Row) -> okx.
     if any(fresh.get(k) != v for k, v in terms.items()):
         raise ValueError('合约规格已变化，请重新预览')
     if (
-        identify(
-            plans.targets(args, fresh),
+        identified(
+            args,
+            fresh,
             str(items[0].get('clOrdId') or items[0].get('algoClOrdId', '')),
         )
         != items
@@ -337,7 +348,7 @@ async def trade(args: dm.WriteRequest) -> int:
     checked = args.check or (args.submit and isinstance(args, dm.PlaceLadder) and not args.lot)
     if checked:
         terms = await queries.product(symbol, args.action)
-    items = identify(plans.targets(args, terms), uuid4().hex)
+    items = identified(args, terms, uuid4().hex)
     preview: Row = {
         'status': 'preview',
         'action': args.action,
@@ -373,6 +384,7 @@ class OKX(Derivative):
     closing = NativeClose
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        order_client_input=True,
         position_mode_scope='account',
         position_mode_reference=False,
         margin_mode_scope='order',

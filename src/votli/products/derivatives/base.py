@@ -184,6 +184,8 @@ class Derivative(Exchange, BookReads):
             raise ValueError('Choose post-only or time in force')
         if isinstance(request, dm.PlaceOrder):
             request.validate_order()
+            if request.client_id is not None:
+                self.validate_client_id(request.client_id)
         if isinstance(request, (dm.PlaceBatchOrders, dm.PlaceLadder)) and request.side != side(
             request.position_side, opening=True
         ):
