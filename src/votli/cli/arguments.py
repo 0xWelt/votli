@@ -74,6 +74,7 @@ COMMANDS = {
     'get_open_orders': '普通挂单和待触发策略委托',
     'get_open_algo_orders': '待触发策略委托',
     'cancel_strategy': '停止单个执行策略，已成交部分不受影响',
+    'get_strategies': '按品种和类型查找执行策略编号，候选结果须逐笔核对',
     'get_strategy': '按执行策略编号核对原生状态和关联子单',
     'get_algo_order': '按策略标识查详情',
     'place_algo_order': '为持仓创建固定数量止盈或止损',

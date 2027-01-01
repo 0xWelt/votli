@@ -12,7 +12,7 @@ from votli.products.strategies import Managed, Support, next_cursor, progress
 
 
 if TYPE_CHECKING:
-    from votli.products.strategies import GetStrategy
+    from votli.products.strategies import GetStrategies, GetStrategy
 
 
 CATEGORIES = {
@@ -42,19 +42,23 @@ def verify(item: Row, query: Row) -> None:
 
 async def parent(client: Client, query: Row) -> Row:
     page = await client.get('strategy/list', **query)
-    item = one(rows(page.get('list')))
+    if page.get('nextCursor'):
+        raise ValueError('Ambiguous Bybit parent')
+    return summary(one(rows(page.get('list'))), query)
+
+
+def summary(item: Row, query: Row) -> Row:
     verify(item, query)
     status = item.get('status')
     if (
-        page.get('nextCursor')
-        or item.get('strategyType') not in ('twap', 'iceberg')
+        item.get('strategyType') not in ('twap', 'iceberg')
         or item.get('side') not in ('Buy', 'Sell')
         or type(status) is not int
         or status not in STATES
     ):
         raise ValueError('Unexpected Bybit strategy')
     return {
-        'strategyId': item['strategyId'],
+        'strategyId': strategy_id(item.get('strategyId')),
         'type': item['strategyType'],
         'state': STATES[status],
         'nativeStatus': status,
@@ -129,6 +133,22 @@ class BybitStrategy(Managed):
         if row(data.get('result')).get('strategyId') != sid:
             raise ValueError('Mismatched Bybit stop')
         return {'status': 'accepted', 'strategyId': sid}
+
+    async def candidates(self, req: GetStrategies) -> tuple[list[Row], str | None]:
+        query: Row = {
+            'category': CATEGORIES[self.product],
+            'symbol': req.symbol,
+            'strategyType': req.strategy_type,
+        }
+        page = await self.client.get(
+            'strategy/list', **query, pageSize=50, **({'cursor': req.cursor} if req.cursor else {})
+        )
+        items = [
+            summary(item, query)
+            for item in rows(page.get('list'))
+            if self.product != 'spot' or item.get('leverageType') != 1
+        ]
+        return items, next_cursor(req, page.get('nextCursor'))
 
     async def inspect(self, req: GetStrategy) -> Row:
         result = await self.current(req)

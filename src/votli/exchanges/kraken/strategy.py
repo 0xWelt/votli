@@ -4,7 +4,7 @@ import re
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from votli.core.rest import fields, one, row, signed_metric, text
+from votli.core.rest import fields, one, row, rows, signed_metric, text
 from votli.exchanges.kraken import market, read
 from votli.exchanges.kraken.client import Client, failure
 from votli.products.strategies import Managed, Support, next_cursor, progress
@@ -12,7 +12,7 @@ from votli.products.strategies import Managed, Support, next_cursor, progress
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-    from votli.products.strategies import GetStrategy
+    from votli.products.strategies import GetStrategies, GetStrategy
 
 
 def strategy_id(value: object) -> str:
@@ -35,7 +35,10 @@ async def pair(symbol: str) -> tuple[str, str]:
 
 async def parent(api: Client, sid: str, asset: str) -> Row:
     data = await api.get('QueryStrategies', strategy_ids=sid)
-    item = row(row(data.get('strategies')).get(sid))
+    return summary(row(row(data.get('strategies')).get(sid)), sid, asset)
+
+
+def summary(item: Row, sid: str, asset: str) -> Row:
     details = row(item.get('details'))
     if (
         item.get('strategy_id') != sid
@@ -87,6 +90,29 @@ class KrakenStrategy(Managed):
         if row(reply.get('result')).get('strategy_id') != sid:
             raise ValueError('Mismatched Kraken stop')
         return {'status': 'accepted', 'strategyId': sid}
+
+    async def candidates(self, req: GetStrategies) -> tuple[list[Row], str | None]:
+        _, asset = await pair(req.symbol)
+        items = []
+        if req.cursor is None:
+            pending = await self.client.get('GetOpenStrategies', strategy_type=req.strategy_type)
+            for sid, raw in row(pending.get('open')).items():
+                item = row(raw)
+                if row(item.get('details')).get('symbol') == asset:
+                    items.append(summary(item, strategy_id(sid), asset))
+        page = await self.client.get(
+            'GetClosedStrategies',
+            asset_class='forex',
+            strategy_type=req.strategy_type,
+            limit=100,
+            **({'cursor': req.cursor} if req.cursor else {}),
+        )
+        items.extend(
+            summary(item, strategy_id(item.get('strategy_id')), asset)
+            for item in rows(page.get('closed'))
+            if row(item.get('details')).get('symbol') == asset
+        )
+        return items, next_cursor(req, page.get('next_cursor'))
 
     async def inspect(self, req: GetStrategy) -> Row:
         sid = strategy_id(req.strategy_id)

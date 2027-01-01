@@ -70,6 +70,7 @@ class Account(Module['Spot']):
 class Trade(Module['Spot']):
     _registry = OPERATIONS
     get_strategy = Operation(strategies.GetStrategy)
+    get_strategies = Operation(strategies.GetStrategies)
     cancel_strategy = Operation(strategies.CancelStrategy)
     place_order = Operation(s.PlaceOrder)
     place_algo_order = Operation(s.PlaceAlgoOrder)
@@ -99,7 +100,7 @@ class GroupAck(Ack):
 
 class Features(TypedDict, total=False):
     strategy: strategies.Support
-    strategy_actions: tuple[type[strategies.CancelStrategy], ...]
+    strategy_actions: tuple[type[strategies.StrategyRequest], ...]
     display: Literal['icebergQty', 'displayvol']
     display_post_only: bool
     display_attached: bool
@@ -808,7 +809,7 @@ class Spot(Exchange, BookReads):
         raise UnsupportedError('amend_precheck')
 
     async def _dispatch(self, request: m.Request) -> int:
-        if isinstance(request, (strategies.GetStrategy, strategies.CancelStrategy)):
+        if isinstance(request, strategies.StrategyRequest):
             return await strategies.execute(self, request)
         if isinstance(request, (s.PlaceOrder, s.AmendOrder)) and request.precheck:
             require_terminal()

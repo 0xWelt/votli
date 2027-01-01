@@ -50,6 +50,8 @@ vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --
 
 ## Execution strategies
 
+If submission returns no ID and client lookup is unavailable, use `trade get-strategies` with `--symbol` and `--strategy-type`. Page through candidates with `--cursor`. Even a single candidate requires verification. Never resubmit on a missing receipt.
+
 Use `trade get-strategy` with `--symbol SYMBOL --strategy-id ID` for an execution strategy. When `strategy.client` is true, use `--strategy-client-id` alone in place of the exchange ID. Keep these references separate from stop orders. For `strategy.children=order_ids`, use `--child-order-id` to verify a particular execution. For paged results, pass `nextCursor` back as `--cursor`, even after an empty filtered page. If a parent is archived, use `--history-page` where available. Check remaining quantity and fees in their native units. A stopped strategy can have fills. Missing child data leaves reconciliation open.
 
 Use `trade cancel-strategy` with the exchange strategy ID after checking the parent, outstanding children and existing fills. Obtain a separate approval to stop it. The exchange may still fill an in-flight child. Check `after` and follow `lookup` before any further action.
