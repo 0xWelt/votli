@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.rest import decimal_string, one, row, text
-from votli.core.values import Row, epoch_ms, number
+from votli.core.values import Row, epoch_ms, number, positive
 from votli.exchanges.kraken import market
 from votli.exchanges.kraken.client import Client, public
 from votli.products.fees import rate, rates, schedule
@@ -260,3 +260,52 @@ async def bills(api: Client, asset: str) -> Row:
         'default wallet',
         'Includes non-trade and margin changes in the default wallet. Review each entry type and fee.',
     )
+
+
+def active_group(req: s.CancelAlgoOrder, key: str, items: Row) -> Row:
+    members = []
+    for oid, raw in items.items():
+        order = row(raw)
+        if order.get('group_id') != req.algo_id:
+            continue
+        if oid == req.algo_id or order.get('group_type') != req.algo_type:
+            raise ValueError('Mismatched Kraken group')
+        member = parse(order, req.symbol, key, oid)
+        size = positive(member.get('sz'))
+        done = number(member.get('accFillSz'))
+        if (
+            member['state'] not in ('live', 'pending', 'partially_filled', 'template')
+            or member.get('side') not in ('buy', 'sell')
+            or (member['quantityUnit'] == 'base' and done >= size)
+            or (member['state'] == 'template' and done)
+        ):
+            raise ValueError('Inactive or inconsistent Kraken group member')
+        members.append(member)
+    verify_roles(req.algo_type, members)
+    return {
+        'state': 'live',
+        'algoId': req.algo_id,
+        'algoType': req.algo_type,
+        'instId': req.symbol,
+        'orders': members,
+    }
+
+
+def verify_roles(kind: str, members: list[Row]) -> None:
+    roles = [text(item.get('group_role')) for item in members]
+    if not roles:
+        raise ValueError('No open Kraken group members')
+    if kind == 'oco':
+        if roles != ['child', 'child'] or len({m['side'] for m in members}) != 1:
+            raise ValueError('Expected two same-side OCO children')
+        return
+    primary = roles.count('primary')
+    if (
+        primary > 1
+        or not set(roles) <= {'primary', 'template', 'secondary'}
+        or roles.count('template') != primary * (2 if kind == 'bracket' else 1)
+    ):
+        raise ValueError('Inconsistent Kraken group roles')
+    exits = {m['side'] for m in members if m['group_role'] != 'primary'}
+    if len(exits) != 1 or any(m['side'] in exits for m in members if m['group_role'] == 'primary'):
+        raise ValueError('Mismatched Kraken group sides')

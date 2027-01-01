@@ -1,6 +1,7 @@
 """Spot strategies with a separate venue identifier and lookup route."""
 
 import asyncio
+from shlex import quote
 from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
@@ -62,11 +63,13 @@ def report(
     cancel_id: str | None = None,
 ) -> int:
     prefix = f'vt --venue {venue.name} --product spot trade'
-    suffix = f'--symbol {symbol} --algo-type {kind}'
+    suffix = f'--symbol {quote(symbol)} --algo-type {kind}'
     if cancel_id and ack.status == 'accepted' and ack.order_id != cancel_id:
         ack = Ack()
     oid = cancel_id or ack.order_id
-    if oid:
+    if cancel_id and not venue.capabilities.supports(s.GetAlgoOrder):
+        lookup = f'{prefix} get-open-orders --symbol {quote(symbol)}'
+    elif oid:
         lookup = f'{prefix} get-algo-order {suffix} --algo-id {oid}'
     elif client and venue.capabilities.algo_client_lookup:
         lookup = f'{prefix} get-algo-order {suffix} --algo-client-id {client}'

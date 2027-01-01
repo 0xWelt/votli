@@ -658,16 +658,19 @@ class Spot(Exchange, BookReads):
             ack = Ack()
         return self.report(req, ack, oid, client)
 
+    def group_lookups(self, symbol: str, members: tuple[str, ...]) -> list[str]:
+        prefix = (
+            f'vt --venue {self.name} --product spot trade get-order --symbol {shell_quote(symbol)}'
+        )
+        return [f'{prefix} --order-id {member}' for member in members]
+
     def group_fields(self, symbol: str, ack: Ack) -> Row:
         if not isinstance(ack, GroupAck):
             return {}
         return {
             'groupId': ack.group_id,
             'groupOrderIds': ack.member_ids,
-            'groupLookups': [
-                f'vt --venue {self.name} --product spot trade get-order --symbol {shell_quote(symbol)} --order-id {member}'
-                for member in ack.member_ids
-            ],
+            'groupLookups': self.group_lookups(symbol, ack.member_ids),
         }
 
     def report(self, req: SingleWrite, ack: Ack, oid: str | None, client: str | None) -> int:
