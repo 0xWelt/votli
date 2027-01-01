@@ -12,7 +12,7 @@ from votli.core.events import emit, receipt_exit
 from votli.core.rest import text
 from votli.core.values import Row, positive
 from votli.products.receipts import trade_prefix
-from votli.products.strategies import GetStrategy, Managed, Twap
+from votli.products.strategies import GetStrategy, Managed, Placement, PlaceTwapOrder, Twap
 
 
 if TYPE_CHECKING:
@@ -20,14 +20,13 @@ if TYPE_CHECKING:
     from votli.products.derivatives.models import Instrument as Contract
     from votli.products.spot.base import Spot
     from votli.products.spot.models import Instrument as Cash
-    from votli.products.strategies import PlaceTwapOrder
 
 
-class Execution(Managed):
+class Execution[T: Placement = PlaceTwapOrder](Managed):
     twap: Twap
     client_ref: str | None = None
 
-    def verify_parent(self, req: PlaceTwapOrder, current: Row) -> None:
+    def verify_parent(self, req: T, current: Row) -> None:
         if (
             current['type'] != req.kind
             or text(current['side']).lower() != req.side
@@ -36,13 +35,13 @@ class Execution(Managed):
             raise ValueError('Strategy terms do not match')
 
     @abstractmethod
-    def payload(self, req: PlaceTwapOrder) -> Row: ...
+    def payload(self, req: T) -> Row: ...
 
     @abstractmethod
-    async def check(self, req: PlaceTwapOrder, spec: Contract | Cash) -> Row: ...
+    async def check(self, req: T, spec: Contract | Cash) -> Row: ...
 
     @abstractmethod
-    async def authorize(self, req: PlaceTwapOrder, payload: Row) -> None: ...
+    async def authorize(self, req: T, payload: Row) -> None: ...
 
     @abstractmethod
     async def create(self, payload: Row) -> Row: ...
@@ -57,7 +56,7 @@ def expiry(req: PlaceTwapOrder, deadline: int | None, buffer: int = 0) -> None:
 
 
 async def verify(
-    venue: Derivative | Spot, api: Execution, req: PlaceTwapOrder
+    venue: Derivative | Spot, api: Execution[Placement], req: Placement
 ) -> tuple[Contract | Cash, Row]:
     spec = await venue.market.get_instrument(req.symbol)
     if spec.symbol != req.symbol or spec.product != api.product or spec.venue != api.venue:
@@ -67,11 +66,12 @@ async def verify(
         raise ValueError('Invalid strategy quantity')
     if req.price is not None and spec.price_tick and positive(req.price) % spec.price_tick:
         raise ValueError('Invalid strategy limit')
-    expiry(req, getattr(spec, 'expires_at', None))
+    if isinstance(req, PlaceTwapOrder):
+        expiry(req, getattr(spec, 'expires_at', None))
     return spec, await api.check(req, spec)
 
 
-async def dispatch(api: Execution, req: PlaceTwapOrder, payload: Row, plan: Row) -> int:
+async def dispatch(api: Execution[Placement], req: Placement, payload: Row, plan: Row) -> int:
     prefix = trade_prefix(api.venue, api.product)
     lookup = f'{prefix} get-strategy --symbol {quote(req.symbol)}'
     result: Row = {'status': 'unknown', 'lookup': plan['lookup'], 'executionVerified': False}
@@ -122,7 +122,7 @@ async def dispatch(api: Execution, req: PlaceTwapOrder, payload: Row, plan: Row)
     return receipt_exit(result['status'])
 
 
-async def place(venue: Derivative | Spot, api: Managed, req: PlaceTwapOrder) -> int:
+async def place(venue: Derivative | Spot, api: Managed, req: Placement) -> int:
     if not isinstance(api, Execution):
         raise UnsupportedError('No verified strategy creation path')
     payload = api.payload(req)
@@ -142,7 +142,11 @@ async def place(venue: Derivative | Spot, api: Managed, req: PlaceTwapOrder) -> 
         'productChecked': req.submit or req.check,
         'lookup': lookup,
         'quantityUnit': req.unit,
-        'durationSeconds': req.duration,
+        **(
+            {'durationSeconds': req.duration}
+            if isinstance(req, PlaceTwapOrder)
+            else {'pricing': 'fixed', 'makerOnlyGuaranteed': False}
+        ),
         'warning': 'Native execution can stop early or fill partially. Reconcile the parent, children and fees. Never replay an uncertain submission.',
     }
     if req.position_side:

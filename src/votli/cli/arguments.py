@@ -14,7 +14,7 @@ from votli.core import models as m
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.spot import models as s
-from votli.products.strategies import PlaceTwapOrder
+from votli.products.strategies import PlaceIcebergOrder, PlaceTwapOrder
 from votli.registry import PRODUCT_NAMES, adapter_for
 
 
@@ -75,6 +75,7 @@ COMMANDS = {
     'get_open_orders': '普通挂单和待触发策略委托',
     'get_open_algo_orders': '待触发策略委托',
     'cancel_strategy': '停止单个执行策略，已成交部分不受影响',
+    'place_iceberg_order': '交易所原生固定价冰山单，可成交为挂单方或吃单方',
     'place_twap_order': '提交交易所原生时间加权策略，按秒设置执行时长',
     'get_strategies': '按品种和类型查找执行策略编号，候选结果须逐笔核对',
     'get_strategy': '按执行策略编号核对原生状态和关联子单',
@@ -315,6 +316,14 @@ def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | 
 
 def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | None:
     hint = common_hint(model, name, caps)
+    if model is PlaceIcebergOrder:
+        hint = {
+            'price': '所有子单使用的固定限价',
+            'order_count': f'拆分笔数，上限 {caps.iceberg_max_children}，与 --sub-size 互斥',
+            'sub_size': '每笔显示数量，与 --order-count 互斥',
+            'unit': '数量与子单均为基础币',
+            'position_mode': '当前持仓模式，不切换账户',
+        }.get(name, hint)
     if model is PlaceTwapOrder:
         return {
             'position_mode': '当前持仓模式，不切换账户',

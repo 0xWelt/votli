@@ -21,7 +21,13 @@ from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
-from votli.products.strategies import CancelStrategy, GetStrategies, GetStrategy, PlaceTwapOrder
+from votli.products.strategies import (
+    CancelStrategy,
+    GetStrategies,
+    GetStrategy,
+    PlaceIcebergOrder,
+    PlaceTwapOrder,
+)
 
 
 if TYPE_CHECKING:
@@ -40,6 +46,7 @@ class Bybit(Contract):
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
         twap=strategy.twap,
+        iceberg_max_children=strategy.iceberg_max_children,
         strategy=BybitStrategy.support,
         order_precheck='margin_rates',
         precheck_margin_modes=('cross', 'portfolio'),
@@ -89,6 +96,7 @@ class Bybit(Contract):
                 GetStrategies,
                 CancelStrategy,
                 PlaceTwapOrder,
+                PlaceIcebergOrder,
                 dm.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
@@ -275,7 +283,7 @@ class BybitUSDC(Bybit):
         Bybit.capabilities,
         precheck=True,
         multi_cancel=True,
-        extra=(*CONTRACT_MANAGEMENT, PlaceTwapOrder),
+        extra=(*CONTRACT_MANAGEMENT, PlaceTwapOrder, PlaceIcebergOrder),
     )
 
 
@@ -343,5 +351,5 @@ class BybitFutures(Bybit):
         precheck=True,
         funding=False,
         multi_cancel=True,
-        extra=(*RATIO_CONTRACTS, PlaceTwapOrder),
+        extra=(*RATIO_CONTRACTS, PlaceTwapOrder, PlaceIcebergOrder),
     )

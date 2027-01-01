@@ -50,6 +50,8 @@ vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --
 
 ## Execution strategies
 
+For `trade place-iceberg-order`, provide a total base quantity and fixed limit price. Choose either `--sub-size` in the same unit or `--order-count` within `icebergMaxChildren`. Price is fixed across native children. Taker fees can apply. Reconcile by strategy ID.
+
 For `trade place-twap-order`, confirm the total base quantity, order type, price for limits and duration in seconds. Check `twap.seconds`, `twap.types` and any `twap.intervals`. Specify the existing margin mode, position side and position mode for contracts. Review the open or close effect. Only one parent is submitted. Native child prices, fills and fees can vary. Confirm the state even after an accepted receipt.
 
 If submission returns no ID and client lookup is unavailable, use `trade get-strategies` with `--symbol` and `--strategy-type`. Page through candidates with `--cursor`. Even a single candidate requires verification. Never resubmit on a missing receipt.

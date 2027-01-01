@@ -10,14 +10,21 @@ from votli.core.values import Row, number, positive
 from votli.exchanges.bybit import market, read
 from votli.exchanges.bybit.client import ORIGIN, Client, get, records
 from votli.exchanges.bybit.trade import rejected, verify_margin, verify_position
-from votli.products.strategies import Support, Twap, next_cursor, progress
+from votli.products.strategies import (
+    PlaceIcebergOrder,
+    Placement,
+    Support,
+    Twap,
+    next_cursor,
+    progress,
+)
 from votli.products.strategy_orders import Execution
 
 
 if TYPE_CHECKING:
     from votli.products.derivatives.models import Instrument as Contract
     from votli.products.spot.models import Instrument as Cash
-    from votli.products.strategies import GetStrategies, GetStrategy, PlaceTwapOrder
+    from votli.products.strategies import GetStrategies, GetStrategy
 
 
 CATEGORIES = {
@@ -69,7 +76,7 @@ def summary(item: Row, query: Row) -> Row:
         'nativeStatus': status,
         **fields(
             item,
-            'side reduceOnly duration interval createdTimeE3 updatedTimeE3 executedAvgPrice executedStartTimeE3 executedEndTimeE3 terminateType',
+            'side reduceOnly limitPrice duration interval createdTimeE3 updatedTimeE3 executedAvgPrice executedStartTimeE3 executedEndTimeE3 terminateType',
         ),
         **progress(item.get('size'), item.get('executedSize')),
     }
@@ -102,35 +109,78 @@ def child(item: Row, query: Row, side: object) -> Row:
     )
 
 
-class BybitStrategy(Execution):
+def iceberg_rules(req: PlaceIcebergOrder, spec: Contract | Cash) -> Row:
+    if not spec.minimum or not spec.limit_max or not spec.min_notional:
+        raise ValueError('Unverified Bybit iceberg limits')
+    spot = spec.product == 'spot'
+    total = positive(req.quantity)
+    price = positive(req.price)
+    if req.sub_size is not None:
+        largest = positive(req.sub_size)
+        if largest % spec.step:
+            raise ValueError('Invalid Bybit child increment')
+        smallest = total % largest or largest
+    else:
+        count = req.order_count
+        if not count:
+            raise ValueError('Missing split count')
+        steps = total // spec.step
+        smallest = (steps // count) * spec.step
+        largest = smallest + (spec.step if steps % count else 0)
+    total_max = spec.limit_max * (100 if spot else 500)
+    child_max = spec.limit_max * (1 if spot else 5)
+    if (
+        total > total_max
+        or largest > child_max
+        or smallest < spec.minimum
+        or smallest * price < spec.min_notional
+    ):
+        raise ValueError('Bybit iceberg quantity outside limits')
+    return {
+        'totalMaximum': format(total_max, 'f'),
+        'childMaximum': format(child_max, 'f'),
+        'childMinimum': format(spec.minimum, 'f'),
+    }
+
+
+class BybitStrategy(Execution[Placement]):
+    iceberg_max_children = 200
     venue = 'bybit'
     support = Support(types=('twap', 'iceberg'), children='cursor')
 
     twap = Twap(seconds=(300, 86400), types=('market',), intervals=(5, 10, 15, 30, 60, 120))
 
-    def verify_parent(self, req: PlaceTwapOrder, current: Row) -> None:
+    def verify_parent(self, req: Placement, current: Row) -> None:
         super().verify_parent(req, current)
-        if (
-            current.get('duration') != req.duration
-            or current.get('interval') != (req.interval or 30)
-            or (self.product != 'spot' and current.get('reduceOnly') is not req.closing)
+        if self.product != 'spot' and current.get('reduceOnly') is not req.closing:
+            raise ValueError('Unexpected Bybit reduce-only mode')
+        if isinstance(req, PlaceIcebergOrder):
+            if positive(current.get('limitPrice')) != positive(req.price):
+                raise ValueError('Bybit iceberg price mismatch')
+        elif current.get('duration') != req.duration or current.get('interval') != (
+            req.interval or 30
         ):
             raise ValueError('Bybit execution terms mismatch')
 
-    def payload(self, req: PlaceTwapOrder) -> Row:
-        interval = req.interval or 30
-        if req.duration % interval:
-            raise ValueError('TWAP interval must divide duration')
+    def payload(self, req: Placement) -> Row:
         data: Row = {
             'category': CATEGORIES[self.product],
             'symbol': req.symbol,
             'side': req.side.title(),
             'size': req.quantity,
             'strategyType': req.kind,
-            'duration': req.duration,
-            'interval': interval,
-            'isRandom': False,
         }
+        if isinstance(req, PlaceIcebergOrder):
+            data['limitPrice'] = req.price
+            if req.sub_size is not None:
+                data['subSize'] = req.sub_size
+            else:
+                data['orderCount'] = req.order_count
+        else:
+            interval = req.interval or 30
+            if req.duration % interval:
+                raise ValueError('TWAP interval must divide duration')
+            data.update(duration=req.duration, interval=interval, isRandom=False)
         if self.product == 'spot':
             data['leverageType'] = 0
         else:
@@ -144,7 +194,9 @@ class BybitStrategy(Execution):
             )
         return data
 
-    async def check(self, req: PlaceTwapOrder, spec: Contract | Cash) -> Row:
+    async def check(self, req: Placement, spec: Contract | Cash) -> Row:
+        if isinstance(req, PlaceIcebergOrder):
+            return iceberg_rules(req, spec)
         if self.product == 'spot':
             page = await get(Call('/v5/market/tickers', {'symbol': req.symbol, 'category': 'spot'}))
             ticker = one(records(page, 'spot'))
@@ -166,10 +218,37 @@ class BybitStrategy(Execution):
             raise ValueError('TWAP child quantity outside Bybit limits')
         return {'lastPrice': str(last), 'childCount': count, 'childMaximum': format(cap, 'f')}
 
-    async def authorize(self, req: PlaceTwapOrder, payload: Row) -> None:
+    async def check_active(self, req: PlaceIcebergOrder) -> None:
+        seen: set[str] = set()
+        for status in (2, 5, 6):
+            page = await self.client.get(
+                'strategy/list', strategyType='iceberg', status=str(status), pageSize=50
+            )
+            if page.get('nextCursor'):
+                raise ValueError('Incomplete Bybit iceberg list')
+            for item in rows(page.get('list')):
+                sid = strategy_id(item.get('strategyId'))
+                if (
+                    sid in seen
+                    or item.get('strategyType') != 'iceberg'
+                    or item.get('status') != status
+                ):
+                    raise ValueError('Inconsistent Bybit iceberg list')
+                if (
+                    text(item.get('symbol')) == req.symbol
+                    and text(item.get('category')) == CATEGORIES[self.product]
+                ):
+                    raise ValueError('Existing iceberg for this market')
+                seen.add(sid)
+        if len(seen) >= 10:
+            raise ValueError('Bybit iceberg limit reached')
+
+    async def authorize(self, req: Placement, payload: Row) -> None:
         spot = self.product == 'spot'
         if (await read.permissions(self.client, spot=spot))['canTrade'] is not True:
             raise ValueError('Bybit order permission unavailable')
+        if isinstance(req, PlaceIcebergOrder):
+            await self.check_active(req)
         if not spot:
             await verify_margin(self.client, text(req.margin_mode))
             await verify_position(

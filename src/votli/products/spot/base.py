@@ -71,6 +71,7 @@ class Trade(Module['Spot']):
     _registry = OPERATIONS
     get_strategy = Operation(strategies.GetStrategy)
     place_twap_order = Operation(strategies.PlaceTwapOrder)
+    place_iceberg_order = Operation(strategies.PlaceIcebergOrder)
     get_strategies = Operation(strategies.GetStrategies)
     cancel_strategy = Operation(strategies.CancelStrategy)
     place_order = Operation(s.PlaceOrder)
@@ -100,6 +101,7 @@ class GroupAck(Ack):
 
 
 class Features(TypedDict, total=False):
+    iceberg_max_children: int
     twap: strategies.Twap
     strategy: strategies.Support
     strategy_actions: tuple[type[strategies.StrategyRequest], ...]
@@ -192,6 +194,7 @@ def supported(
             }
         ),
         twap=features.get('twap'),
+        iceberg_max_children=features.get('iceberg_max_children', 0),
         strategy=features.get('strategy'),
         display_quantity_field=features.get('display'),
         display_post_only=features.get('display_post_only', False),

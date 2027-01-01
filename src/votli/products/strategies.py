@@ -63,13 +63,21 @@ class PlaceTwapOrder(StrategyOrder):
     strategy_client_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
+class PlaceIcebergOrder(StrategyOrder):
+    kind: ClassVar[Literal['iceberg']] = 'iceberg'
+    price: m.Amount
+    sub_size: m.Amount | None = None
+    order_count: int | None = Field(default=None, ge=1)
+
+
 class Twap(m.Model):
     seconds: tuple[int, int]
     types: tuple[Literal['limit', 'market'], ...]
     intervals: tuple[int, ...] = ()
 
 
-StrategyRequest = GetStrategy | GetStrategies | CancelStrategy | PlaceTwapOrder
+Placement = PlaceTwapOrder | PlaceIcebergOrder
+StrategyRequest = GetStrategy | GetStrategies | CancelStrategy | Placement
 
 
 class Support(m.Model):
@@ -83,6 +91,7 @@ POSITION_FIELDS = ('position_side', 'margin_mode', 'position_mode')
 
 class StrategyFeatures(OrderFeatures):
     strategy_positions: ClassVar[bool] = False
+    iceberg_max_children: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
     twap: Twap | None = Field(default=None, exclude_if=lambda v: v is None)
     strategy: Support | None = Field(default=None, exclude_if=lambda v: v is None)
 
@@ -135,6 +144,18 @@ class StrategyFeatures(OrderFeatures):
                 self.visible(PlaceTwapOrder, 'strategy_client_id'), 'strategy_client_id'
             )
 
+    def check_iceberg(self, req: PlaceIcebergOrder) -> None:
+        positive(req.price)
+        if (req.sub_size is None) == (req.order_count is None):
+            raise ValueError('Choose sub-size or order-count')
+        if req.sub_size is not None:
+            total = positive(req.quantity)
+            qty = positive(req.sub_size)
+            if qty > total or qty * self.iceberg_max_children < total:
+                raise ValueError('Invalid iceberg split size')
+        elif req.order_count is not None and req.order_count > self.iceberg_max_children:
+            raise ValueError('Too many iceberg children')
+
     def check(self, request: m.Request) -> None:
         super().check(request)
         if isinstance(request, StrategyOrder) and any(
@@ -143,6 +164,8 @@ class StrategyFeatures(OrderFeatures):
             raise ValueError('Provide side and margin and position modes only on contracts')
         if isinstance(request, PlaceTwapOrder):
             self.check_twap(request)
+        if isinstance(request, PlaceIcebergOrder):
+            self.check_iceberg(request)
         if isinstance(request, GetStrategies):
             require_feature(
                 request.strategy_type in self.choices(GetStrategies, 'strategy_type'),
@@ -234,7 +257,7 @@ async def execute(venue: Derivative | Spot, req: StrategyRequest) -> int:
         return await api.run(req)
     if not isinstance(api, Managed):
         raise UnsupportedError('Cannot manage this strategy')
-    if isinstance(req, PlaceTwapOrder):
+    if isinstance(req, Placement):
         from votli.products.strategy_orders import place
 
         return await place(venue, api, req)

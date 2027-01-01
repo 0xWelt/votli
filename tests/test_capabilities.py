@@ -128,6 +128,7 @@ CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 MISSING = {
     'gate': {
+        'place_iceberg_order',
         'get_strategies',
         'place_twap_order',
         'cancel_strategy',
@@ -138,6 +139,7 @@ MISSING = {
         'get_leverage_brackets',
     },
     'bitget': {
+        'place_iceberg_order',
         'get_strategies',
         'place_twap_order',
         'cancel_strategy',
@@ -150,6 +152,7 @@ MISSING = {
         'get_leverage_brackets',
     },
     'okx': {
+        'place_iceberg_order',
         'get_strategies',
         'place_twap_order',
         'cancel_strategy',
@@ -159,6 +162,7 @@ MISSING = {
         'get_leverage_brackets',
     },
     'binance': {
+        'place_iceberg_order',
         'get_strategies',
         'place_batch_algo_orders',
         'get_max_order_size',
