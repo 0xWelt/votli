@@ -60,6 +60,7 @@ class GateSpot(Spot):
     separator = '_'
     _fees = staticmethod(fees)
     capabilities = supported(
+        batch_protection=True,
         exits=('limit',),
         algo_types=('price',),
         attached='limit',

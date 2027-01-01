@@ -42,6 +42,7 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
+        batch_protection=True,
         exits=('market', 'limit'),
         oco=True,
         oco_buy_limit_required=True,

@@ -369,7 +369,11 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
     elif name == 'order' and model in (m.AmendBatchOrders, s.AmendBatchOrders):
         hint = f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。保留原值用 -'
     elif name == 'order' and caps.batch_protection:
-        hint = HELP[name] + '，可追加 TP SL'
+        hint = HELP[name] + (
+            '，可追加 TP SL [TP_LIMIT SL_LIMIT]，缺项用 -'
+            if model is s.PlaceBatchOrders
+            else '，可追加 TP SL'
+        )
     return hint
 
 

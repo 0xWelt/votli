@@ -59,3 +59,5 @@ Use [native batches](https://www.okx.com/docs-v5/en/#order-book-trading-trade-po
 For [spot order attachments](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order) send fixed triggers in a single `attachAlgoOrds` entry. Market buys must spend quote and market sells must sell base. A parent receipt does not confirm activation.
 
 [Cash strategies](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-place-algo-order) use conditional for one trigger and oco for both. Set tgtCcy to base_ccy only for a market conditional buy. A buy OCO cannot specify the market sizing unit. Check both execution limits and use the strategy ID for cancellation.
+
+For [spot batches](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders) keep each attachAlgoOrds array on its own order. Reconcile each parent ID separately.
