@@ -144,6 +144,9 @@ def test_option_candles(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
         assert candles[0]['quoteVolume'] is None
         assert 'from' in api.params()
         assert 'to' in api.params()
+        fetch(api, capsys, 'get-candles --start-time 1704067200000 --end-time 1704070800000', [])
+        assert api.params()['from'] == ['1704067200']
+        assert api.params()['to'] == ['1704070799']
 
 
 def test_bad_band_or_permission_stops_before_write(monkeypatch: pytest.MonkeyPatch) -> None:

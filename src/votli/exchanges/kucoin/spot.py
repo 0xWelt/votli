@@ -9,6 +9,7 @@ from votli.core.values import Row, number, positive
 from votli.exchanges.kucoin import market
 from votli.exchanges.kucoin.client import SPOT_NETWORK, Client, public, rejection
 from votli.exchanges.kucoin.read import fees
+from votli.products.market.candles import Grid
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import batch, records
@@ -49,6 +50,7 @@ def fill(item: Row, symbol: str) -> Row:
 
 
 class KuCoinSpot(Spot):
+    candle_grid = Grid(week_offset_days=0)
     name = 'kucoin'
     order_retention_days = 7
     fill_retention_days = 7
@@ -72,6 +74,7 @@ class KuCoinSpot(Spot):
         bills=True,
         recent_trades_limit=100,
         book_limit=100,
+        candle_window=True,
         intervals=market.CASH,
         limit=100,
         buy=('base', 'quote'),

@@ -2,6 +2,7 @@
 
 import re
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import pairwise
 from typing import TYPE_CHECKING
@@ -11,6 +12,8 @@ from votli.products.market import windows
 
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from votli.core import models as m
 
 
@@ -112,6 +115,46 @@ def series(req: m.GetCandles, data: list[Row], *, fixed_ms: int | None = None) -
         'interval': req.interval,
         'quoteUnit': 'USDT',
         'data': data,
+    }
+
+
+@dataclass(frozen=True)
+class Grid:
+    """Venues that select a page by its opening boundaries instead of a row count."""
+
+    # Monday is four days after the Unix epoch. Some venues use epoch weeks.
+    week_offset_days: int = 4
+
+    def ceil(self, stamp: int, interval: str) -> int:
+        width = width_ms(interval)
+        anchor = self.week_offset_days * 86_400_000 if interval in ('1w', '7d') else 0
+        return stamp + (anchor - stamp) % width
+
+
+async def fetch(
+    req: m.GetCandles, read: Callable[[m.GetCandles], Awaitable[list[Row]]], grid: Grid | None
+) -> Row:
+    window = req.window()
+    if grid is None or not window:
+        return series(req, await read(req))
+    start = grid.ceil(window[0], req.interval)
+    if start >= window[1]:
+        return series(req, [])
+    width = width_ms(req.interval)
+    end = min(grid.ceil(window[1], req.interval), start + req.limit * width)
+    page = req.model_copy(update={'start_time': start, 'end_time': end})
+    data = await read(page)
+    for item in data:
+        stamp = epoch_ms(item['openTime'])
+        if not start <= stamp < end or (stamp - start) % width:
+            raise ValueError('Unexpected native candle opening')
+    result = series(req, data)
+    # The next page starts at a known bucket, even if this one had no trades.
+    remaining = [{'startMs': end, 'endMs': window[1]}] if end < window[1] else []
+    return result | {
+        'remainingWindows': remaining,
+        'possiblyTruncated': bool(remaining),
+        'missingIntervals': (end - start) // width - len(data),
     }
 
 

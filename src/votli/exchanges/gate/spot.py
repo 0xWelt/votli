@@ -7,11 +7,12 @@ from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, decimal_string, fields, one, row, rows, text
 from votli.core.values import Row, epoch_ms, number, positive
+from votli.exchanges.gate import market
 from votli.exchanges.gate.client import NETWORK, ORIGIN, Client, client_id
 from votli.exchanges.gate.fees import fees
 from votli.exchanges.gate.trade import reject
 from votli.products.market.book import snapshot
-from votli.products.market.candles import candle
+from votli.products.market.candles import Grid, candle
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.prints import report, trade
 from votli.products.receipts import Ack, OrderRef, order_id
@@ -55,6 +56,7 @@ def fill(item: Row, symbol: str) -> Row:
 
 
 class GateSpot(Spot):
+    candle_grid = Grid()
     name = 'gate'
     network_scope = NETWORK
     fill_warning = 'Gate spot trade history can include other funding accounts. Match the order ID before attributing a cash fill.'
@@ -76,6 +78,7 @@ class GateSpot(Spot):
         bills=True,
         recent_trades_limit=100,
         book_limit=100,
+        candle_window=True,
         intervals=INTERVALS,
         limit=1000,
         buy=('quote',),
@@ -156,7 +159,7 @@ class GateSpot(Spot):
     async def bars(self, req: m.GetCandles) -> list[Row]:
         data = await get(
             'candlesticks',
-            {'currency_pair': req.symbol, 'interval': req.interval, 'limit': req.limit},
+            {'currency_pair': req.symbol, 'interval': req.interval, **market.candle_range(req)},
         )
         if not isinstance(data, list) or len(data) > req.limit:
             raise ValueError('Expected Gate candle list')

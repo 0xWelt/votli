@@ -354,7 +354,7 @@ class Spot(Exchange, BookReads):
             }
         if isinstance(req, m.GetCandles):
             spec = await self.instrument(req.symbol)
-            return candles.series(req, await self.bars(req)) | {
+            return await candles.fetch(req, self.bars, self.candle_grid) | {
                 'quoteUnit': spec.quote,
                 'baseUnit': spec.base,
             }

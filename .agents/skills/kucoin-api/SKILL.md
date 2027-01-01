@@ -3,6 +3,8 @@ name: kucoin-api
 description: Verify KuCoin Classic spot and futures REST paths, signing, position modes, sizing and receipts for Votli development.
 ---
 
+[Spot candle](https://www.kucoin.com/docs-new/rest/spot-trading/market-data/get-klines) ranges use seconds and exclude the upper bound. [Futures](https://www.kucoin.com/docs-new/rest/futures-trading/market-data/get-klines) use milliseconds. Public weekly candles start on Thursday for spot and Monday for futures in the verified samples.
+
 # KuCoin Classic
 
 Follow the [Votli workflow](../votli/SKILL.md). Use synthetic keys and intercepted responses for development.

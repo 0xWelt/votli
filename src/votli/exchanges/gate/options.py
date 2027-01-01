@@ -18,7 +18,7 @@ from votli.products.derivatives import options
 from votli.products.derivatives.positions import net_size
 from votli.products.fees import rate
 from votli.products.market.book import snapshot
-from votli.products.market.candles import candle
+from votli.products.market.candles import Grid, candle
 from votli.products.market.interest import observation
 from votli.products.market.prints import report
 from votli.products.market.prints import trade as print_trade
@@ -171,9 +171,12 @@ async def trades(req: m.GetRecentTrades) -> Row:
 async def candles(req: m.GetCandles) -> list[Row]:
     symbol, interval, limit = req.symbol, req.interval, req.limit
     # A limit without an explicit time range can return the oldest bars.
-    end = time.time_ns() // 1_000_000_000
-    span = INTERVALS[interval]
-    start = end // span * span - (limit - 1) * span
+    if window := req.window():
+        start, end = window[0] // 1000, (window[1] - 1) // 1000
+    else:
+        end = time.time_ns() // 1_000_000_000
+        span = INTERVALS[interval]
+        start = end // span * span - (limit - 1) * span
     data = rows(
         await get(
             Call(
@@ -403,6 +406,7 @@ class OptionCancel(NativeCancel):
 
 
 class GateOptions(options.Options):
+    candle_grid = Grid()
     name = 'gate'
     network_scope = NETWORK
     capabilities = options.capabilities(
@@ -423,6 +427,7 @@ class GateOptions(options.Options):
         position_history_kind='position_close',
         amend_unfilled_only=True,
         market_order=True,
+        candle_window=True,
         intervals=tuple(INTERVALS),
         candle_limit=1000,
         tif=('gtc', 'ioc'),

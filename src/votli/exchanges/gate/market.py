@@ -147,8 +147,15 @@ async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
 INTERVALS = {v: v for v in ('1m', '5m', '15m', '30m', '1h', '4h', '8h', '1d', '1w')}
 
 
+def candle_range(req: m.GetCandles) -> Row:
+    # Gate rejects limit in conjunction with native time bounds.
+    if window := req.window():
+        return {'from': window[0] // 1000, 'to': (window[1] - 1) // 1000}
+    return {'limit': req.limit}
+
+
 async def candles(req: m.GetCandles) -> list[Row]:
-    symbol, interval, limit = req.symbol, req.interval, req.limit
+    symbol, interval = req.symbol, req.interval
     items = rows(
         await get(
             Call(
@@ -156,7 +163,7 @@ async def candles(req: m.GetCandles) -> list[Row]:
                 {
                     'contract': symbol,
                     'interval': INTERVALS[interval],
-                    'limit': limit,
+                    **candle_range(req),
                     'timezone': 'utc0',
                 },
             )

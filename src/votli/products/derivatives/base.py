@@ -220,7 +220,7 @@ class Derivative(Exchange, BookReads):
                 self.validate_client_id(client)
 
     async def _market_read(self, request: dm.MarketRead) -> Row:
-        from votli.products.market.candles import series
+        from votli.products.market.candles import fetch
         from votli.products.market.funding import report
         from votli.products.market.prices import reference_price
 
@@ -240,7 +240,7 @@ class Derivative(Exchange, BookReads):
         if isinstance(request, (m.GetFundingRate, m.GetFundingRateHistory)):
             return report(request, await self._funding(request))
         if isinstance(request, m.GetCandles):
-            return series(request, await self._candles(request)) | {
+            return await fetch(request, self._candles, self.candle_grid) | {
                 'quoteUnit': spec.quote,
                 **({'baseUnit': spec.base} if spec.inverse else {}),
             }

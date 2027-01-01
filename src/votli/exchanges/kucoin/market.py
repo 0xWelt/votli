@@ -164,11 +164,21 @@ async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
 
 async def candles(req: m.GetCandles, *, spot: bool = False) -> list[Row]:
     symbol, interval, limit = req.symbol, req.interval, req.limit
-    raw = (
-        await public('/api/v1/market/candles', spot=True, symbol=symbol, type=CASH[interval])
-        if spot
-        else await public('/api/v1/kline/query', symbol=symbol, granularity=INTERVALS[interval])
-    )
+    window = req.window()
+    if spot:
+        bounds = {'startAt': window[0] // 1000, 'endAt': window[1] // 1000} if window else {}
+        raw = await public(
+            '/api/v1/market/candles', spot=True, symbol=symbol, type=CASH[interval], **bounds
+        )
+    else:
+        bounds = {'from': window[0], 'to': window[1] - 1} if window else {}
+        raw = await public(
+            '/api/v1/kline/query',
+            spot=False,
+            symbol=symbol,
+            granularity=INTERVALS[interval],
+            **bounds,
+        )
     if type(raw) is not list:
         raise ValueError('Missing KuCoin candles')
     result = []
@@ -179,6 +189,8 @@ async def candles(req: m.GetCandles, *, spot: bool = False) -> list[Row]:
         if spot:
             values = [values[0] + '000', values[1], values[3], values[4], values[2], *values[5:]]
         result.append(candle(values))
+    if window:
+        return result
     return sorted(result, key=lambda item: epoch_ms(item['openTime']))[-limit:]
 
 

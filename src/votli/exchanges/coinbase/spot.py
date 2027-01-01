@@ -7,6 +7,7 @@ from votli.core.rest import identifier, one, row, rows, text
 from votli.core.values import Row, positive
 from votli.exchanges.coinbase import market, read
 from votli.exchanges.coinbase.client import NETWORK, Client, public
+from votli.products.market.candles import Grid
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import batch
@@ -30,6 +31,7 @@ def configuration(req: s.PlaceOrder) -> Row:
 
 
 class CoinbaseSpot(Spot):
+    candle_grid = Grid()
     name = 'coinbase'
     network_scope = NETWORK
     batch_read_delay = 0.06
@@ -46,6 +48,7 @@ class CoinbaseSpot(Spot):
         amend='both',
         recent_trades_limit=100,
         book_limit=100,
+        candle_window=True,
         intervals=market.INTERVALS,
         limit=350,
         buy=('base', 'quote'),

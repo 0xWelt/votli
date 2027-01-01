@@ -196,3 +196,25 @@ def test_recent_only_does_not_drop_python_bounds() -> None:
                 await ex.market.get_candles(symbol='XBTUSD', start_time=START, end_time=END)
 
     asyncio.run(check())
+
+
+def test_sparse_time_page(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 00:00 UTC, January 1, 2024. The request starts inside a bucket.
+    start = 1704067200000
+    cmd = f'--venue gate market get-candles --symbol {SYMBOLS["gate"]} --limit 2 --start-time {start + 1} --end-time {start + 4 * HOUR}'
+    api = public(monkeypatch, 'gate')
+    api.reply([])
+    assert run(cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['missingIntervals'] == 2
+    assert result['remainingWindows'] == [{'startMs': start + 3 * HOUR, 'endMs': start + 4 * HOUR}]
+    assert 'limit' not in api.params()
+    assert api.params()['from'] == [str((start + HOUR) // 1000)]
+    assert api.params()['to'] == [str((start + 3 * HOUR) // 1000 - 1)]
+    assert api.calls[-1][2]['X-Gate-Size-Decimal'] == '1'
+    for invalid in [start, start + HOUR + 1000, start + 3 * HOUR]:
+        api = public(monkeypatch, 'gate')
+        api.reply([raw('gate', invalid)])
+        assert run(cmd, '') == 1
