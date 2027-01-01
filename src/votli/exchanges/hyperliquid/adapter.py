@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.capabilities import require_feature
 from votli.core.exchange import Module, Operation, Registry
-from votli.exchanges.hyperliquid import bars, history, ledger, market, read, trade
+from votli.exchanges.hyperliquid import bars, batch, history, ledger, market, read, trade
 from votli.exchanges.hyperliquid.client import NETWORK
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -40,6 +40,7 @@ class Features(BaseFeatures):
     market_order: bool = False
     reduce_only: bool = False
     order_client_lookup: bool = True
+    cancel_limit: int | None = None
 
     def visible(self, model: type[m.Request], field: str) -> bool:
         if field == 'reduce_only':
@@ -82,7 +83,7 @@ class Trade(Module):
     get_fills = Operation(read.GetFills)
     get_fill_history = Operation(history.GetFillHistory)
     place_order = Operation(trade.PlaceOrder)
-    cancel_order = Operation(trade.CancelOrder)
+    cancel_order = Operation(batch.CancelOrder)
 
 
 SHARED = frozenset(
@@ -105,7 +106,7 @@ SHARED = frozenset(
 )
 
 
-WRITES = frozenset({trade.PlaceOrder, trade.CancelOrder})
+WRITES = frozenset({trade.PlaceOrder, batch.CancelOrder})
 PERP = SHARED | {
     market.GetFundingRate,
     m.GetFundingRateHistory,
@@ -151,11 +152,15 @@ class Hyperliquid(Native):
         return request
 
     async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, batch.CancelOrder) and req.many:
+            return await batch.prepare(req, cash=self.cash)
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
             return await trade.prepare(req, cash=self.cash)
         return await super()._prepare(req)
 
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, batch.CancelOrder) and req.many:
+            return await batch.authorize(req, plan)
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
             return await trade.authorize(req, plan)
         return await super()._authorize(req, plan)

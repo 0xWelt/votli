@@ -1,4 +1,4 @@
-"""Single native limit orders and cancellations. The caller signs externally."""
+"""Native order terms and single-action external signing."""
 
 import json
 import re
@@ -18,6 +18,8 @@ from votli.exchanges.hyperliquid.client import ORIGIN, info
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from votli.products.native import Send
 
 
@@ -105,6 +107,11 @@ async def prepare(req: PlaceOrder | CancelOrder, *, cash: bool) -> Row:
             )
         if cash and req.reduce_only:
             raise UnsupportedError('Spot has no reduce-only flag', capability='reduce_only')
+    spec = await resolve(req, cash=cash)
+    return envelope(req, action(req, spec), 'spot' if cash else 'usdc_perpetual', spec is not None)
+
+
+async def resolve(req: Action, *, cash: bool) -> market.Instrument | None:
     if cash:
         if req.asset_id < 10000 or req.symbol != (
             'PURR/USDC' if req.asset_id == 10000 else f'@{req.asset_id - 10000}'
@@ -117,10 +124,14 @@ async def prepare(req: PlaceOrder | CancelOrder, *, cash: bool) -> Row:
         spec = market.resolve(await market.instruments(cash=cash), req.symbol)
         if spec.asset_id != req.asset_id or spec.delisted:
             raise ValueError('Native asset ID or listing changed')
-    return envelope(req, action(req, spec), 'spot' if cash else 'usdc_perpetual', spec is not None)
+    return spec
 
 
 def envelope(req: PlaceOrder | CancelOrder, native: Row, product: str, checked: bool) -> Row:
+    return packet(req, native, checked) | {'lookup': lookup(req, product)}
+
+
+def packet(req: Action, native: Row, checked: bool) -> Row:
     nonce = req.nonce or time.time_ns() // 1_000_000
     payload: Row = {'action': native, 'nonce': nonce}
     if req.expires_after:
@@ -132,7 +143,6 @@ def envelope(req: PlaceOrder | CancelOrder, native: Row, product: str, checked: 
         'quantityUnit': 'base',
         'payload': payload,
         'instrumentChecked': checked,
-        'lookup': lookup(req, product),
     }
 
 
@@ -161,6 +171,10 @@ async def authorize(req: PlaceOrder | CancelOrder, plan: Row) -> Send:
         current = await read.order(req)
         if current.get('nativeStatus') not in ('open', 'triggered'):
             raise ValueError('No matching active order')
+    return await signed_send(req, plan, lambda code, reply: receipt(req, code, reply))
+
+
+async def signed_send(req: Action, plan: Row, interpret: Callable[[int, Row], Row]) -> Send:
     payload = row(plan['payload'])
     (signed,) = hidden_input('Hyperliquid mainnet external signature', ('JSON (r, s, v)',))
     signature = row(json.loads(signed, object_pairs_hook=unique))
@@ -185,7 +199,7 @@ async def authorize(req: PlaceOrder | CancelOrder, plan: Row) -> Send:
         code, data = await Call(
             '/exchange', method='POST', payload=payload | {'signature': signature}
         ).send(ORIGIN)
-        return receipt(req, code, row(data))
+        return interpret(code, row(data))
 
     return send
 
