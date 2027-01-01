@@ -7,41 +7,20 @@ from votli.core.errors import UnsupportedError
 from votli.core.rest import identifier, row, rows, text
 from votli.core.values import Row, positive
 from votli.exchanges.kraken import market, read
-from votli.exchanges.kraken.client import NETWORK, Client
+from votli.exchanges.kraken.client import NETWORK, Client, failure
 from votli.exchanges.kraken.strategy import KrakenStrategy
 from votli.products.market.candles import Grid
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import models as s
 from votli.products.spot.base import GroupAck, Spot, supported
+from votli.products.strategies import CancelStrategy
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from votli.core import models as m
-
-
-def failure(status: int, errors: object) -> Ack:
-    if (
-        status < 500
-        and isinstance(errors, list)
-        and len(errors) == 1
-        and errors[0]
-        in (
-            'EOrder:Insufficient funds',
-            'EOrder:Order minimum not met',
-            'EOrder:Cost minimum not met',
-            'EOrder:Tick size check failed',
-            'EOrder:Invalid price',
-            'EAPI:Invalid key',
-            'EAPI:Invalid signature',
-            'EAPI:Invalid nonce',
-            'EGeneral:Permission denied',
-        )
-    ):
-        return Ack('rejected', code=str(errors[0]))
-    return Ack()
 
 
 class KrakenSpot(Spot):
@@ -53,6 +32,7 @@ class KrakenSpot(Spot):
     validate_client = staticmethod(read.client_id)
     validate_algo_id = staticmethod(read.txid)
     capabilities = supported(
+        strategy_actions=(CancelStrategy,),
         strategy=KrakenStrategy.support,
         display='displayvol',
         permissions='spot_and_margin',

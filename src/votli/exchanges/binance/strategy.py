@@ -1,12 +1,14 @@
 """USD-M execution strategies use SAPI, separate from conditional orders."""
 
 import re
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from votli.core.rest import fields, one, signed_metric, text
 from votli.exchanges.binance import client as api
 from votli.exchanges.binance.fields import identifier
-from votli.products.strategies import Strategy, Support, progress
+from votli.exchanges.binance.receipt import REJECTIONS
+from votli.products.strategies import Managed, Support, progress
 
 
 if TYPE_CHECKING:
@@ -36,7 +38,8 @@ def matches(req: GetStrategy, data: object) -> list[Row]:
 
 async def parent(auth: api.BinanceAuth, req: GetStrategy) -> Row:
     orders = matches(req, await api.get(api.EXEC_OPEN, auth))
-    if not orders:
+    archived = not orders
+    if archived:
         orders = matches(
             req,
             await api.get(
@@ -45,7 +48,8 @@ async def parent(auth: api.BinanceAuth, req: GetStrategy) -> Row:
         )
     item = one(orders)
     if (
-        item.get('algoType') != 'TWAP'
+        (archived and item.get('algoStatus') == 'WORKING')
+        or item.get('algoType') != 'TWAP'
         or item.get('side') not in ('SELL', 'BUY')
         or item.get('positionSide') not in ('LONG', 'SHORT', 'BOTH')
     ):
@@ -76,9 +80,43 @@ def child(order: Row, strategy: Row) -> Row:
     }
 
 
-class BinanceStrategy(Strategy):
+class BinanceStrategy(Managed):
     venue = 'binance'
     support = Support(types=('twap',), children='page', client=True)
+
+    active_states = ('WORKING',)
+    final_states = ('CANCELLED', 'CANCELED', 'EXPIRED', 'FINISHED')
+    validate_id = staticmethod(identifier)
+
+    @cached_property
+    def auth(self) -> api.BinanceAuth:
+        return api.credentials()
+
+    async def current(self, req: GetStrategy) -> Row:
+        return await parent(self.auth, req)
+
+    async def stop(self, sid: str) -> Row:
+        reply = await api.request(api.EXEC_STOP, self.auth, algo_id=sid)
+        data = api.row(reply.data)
+        code = data.get('code')
+        if (
+            reply.status != 200
+            or type(code) is not int
+            or code != 0
+            or data.get('success') is not True
+        ):
+            if (
+                reply.status < 500
+                and type(code) is int
+                and code in REJECTIONS
+                and data.get('success') is not True
+                and not data.get('algoId')
+            ):
+                return {'status': 'rejected', 'code': str(code)}
+            return {'status': 'unknown'}
+        if identifier(data.get('algoId')) != sid:
+            raise ValueError('Mismatched Binance stop')
+        return {'status': 'accepted', 'strategyId': sid}
 
     async def inspect(self, req: GetStrategy) -> Row:
         if req.strategy_id:
@@ -88,11 +126,10 @@ class BinanceStrategy(Strategy):
         if req.cursor is not None and not re.fullmatch('[1-9][0-9]{0,8}', req.cursor):
             raise ValueError('Expected a sub-order page')
         page = int(req.cursor or '1')
-        auth = api.credentials()
-        result = await parent(auth, req)
+        result = await self.current(req)
         raw = api.row(
             await api.get(
-                api.EXEC_ORDERS, auth, algo_id=result['strategyId'], page=page, page_size=100
+                api.EXEC_ORDERS, self.auth, algo_id=result['strategyId'], page=page, page_size=100
             )
         )
         orders = [child(r, result) for r in api.rows(raw.get('subOrders'), req.symbol)]

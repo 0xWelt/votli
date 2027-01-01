@@ -187,7 +187,9 @@ OPT_CANCEL_BATCH = Endpoint(TRADE, 'opt_cancel_batch', '/eapi/v1/batchOrders', '
 OPT_CANCEL_ALL = Endpoint(TRADE, 'opt_cancel_all', '/eapi/v1/allOpenOrders', 'DELETE')
 # Both tests use the same signed field checks as their placement counterparts.
 ORDER_TESTS = {SPOT_TEST: SPOT_PLACE, FUTURES_TEST: PLACE}
+EXEC_STOP = Endpoint(TRADE, 'stop_strategy', '/sapi/v1/algo/futures/order', 'DELETE')
 WRITES = (
+    EXEC_STOP,
     *ORDER_TESTS,
     OPT_CANCEL_ALL,
     OPT_BATCH,
@@ -391,6 +393,7 @@ REQUIRED = {
     OPT_CANCEL_ALL: {'symbol'},
     OPT_BATCH: {'orders'},
     OPT_CANCEL_BATCH: {'symbol', 'order_ids'},
+    EXEC_STOP: {'algo_id'},
     CM_CANCEL_ALGO: {'algo_id'},
     CM_BATCH: {'batch_orders'},
     CM_AMEND: {'symbol', 'order_id', 'price', 'quantity', 'side'},

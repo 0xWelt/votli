@@ -1,12 +1,14 @@
 """Bybit UTA execution strategies carry product-specific categories and paged children."""
 
+from functools import cached_property
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from votli.core.rest import fields, one, rows, text
+from votli.core.rest import Call, fields, one, row, rows, text
 from votli.core.values import Row, number
-from votli.exchanges.bybit.client import Client
-from votli.products.strategies import Strategy, Support, next_cursor, progress
+from votli.exchanges.bybit.client import ORIGIN, Client
+from votli.exchanges.bybit.trade import rejected
+from votli.products.strategies import Managed, Support, next_cursor, progress
 
 
 if TYPE_CHECKING:
@@ -91,19 +93,51 @@ def child(item: Row, query: Row, side: object) -> Row:
     )
 
 
-class BybitStrategy(Strategy):
+class BybitStrategy(Managed):
     venue = 'bybit'
     support = Support(types=('twap', 'iceberg'), children='cursor')
 
-    async def inspect(self, req: GetStrategy) -> Row:
+    active_states = ('running',)
+    final_states = ('terminated', 'terminated_unfilled')
+    validate_id = staticmethod(strategy_id)
+
+    @cached_property
+    def client(self) -> Client:
+        return Client()
+
+    async def current(self, req: GetStrategy) -> Row:
         query: Row = {
             'symbol': req.symbol,
             'category': CATEGORIES[self.product],
             'strategyId': strategy_id(req.strategy_id),
         }
-        api = Client()
-        result = await parent(api, query)
-        page = await api.get(
+        return await parent(self.client, query)
+
+    async def stop(self, sid: str) -> Row:
+        status, raw = await Call(
+            '/v5/strategy/stop', method='POST', payload={'strategyId': sid}
+        ).send(ORIGIN, self.client.sign)
+        data = row(raw)
+        code = data.get('retCode')
+        if status != 200 or type(code) is not int or code != 0:
+            ack = rejected(code)
+            return (
+                {'status': 'unknown'}
+                if status >= 500 or data.get('result')
+                else {'status': ack.status, 'code': ack.code}
+            )
+        if row(data.get('result')).get('strategyId') != sid:
+            raise ValueError('Mismatched Bybit stop')
+        return {'status': 'accepted', 'strategyId': sid}
+
+    async def inspect(self, req: GetStrategy) -> Row:
+        result = await self.current(req)
+        query: Row = {
+            'symbol': req.symbol,
+            'category': CATEGORIES[self.product],
+            'strategyId': req.strategy_id,
+        }
+        page = await self.client.get(
             'strategy/order-list',
             strategyId=req.strategy_id,
             symbol=req.symbol,

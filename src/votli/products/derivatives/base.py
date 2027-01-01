@@ -70,6 +70,7 @@ class Trade(Module):
     place_trailing_stop = Operation(dm.PlaceTrailingStop)
     place_trigger_order = Operation(dm.PlaceTriggerOrder)
     get_strategy = Operation(strategies.GetStrategy)
+    cancel_strategy = Operation(strategies.CancelStrategy)
     place_order = Operation(dm.PlaceOrder)
     place_batch_orders = Operation(dm.PlaceBatchOrders)
     place_ladder = Operation(dm.PlaceLadder)
@@ -330,8 +331,8 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
         raise UnsupportedError('order_precheck')
 
     async def _dispatch(self, request: m.Request) -> int:
-        if isinstance(request, strategies.GetStrategy):
-            return await self.strategy(self.product).run(request)
+        if isinstance(request, (strategies.GetStrategy, strategies.CancelStrategy)):
+            return await strategies.execute(self, request)
         if isinstance(request, dm.PlaceOrder) and request.precheck:
             require_terminal()
             emit(

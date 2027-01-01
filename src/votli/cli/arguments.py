@@ -73,6 +73,7 @@ COMMANDS = {
     'amend_order': '改限价或总数量',
     'get_open_orders': '普通挂单和待触发策略委托',
     'get_open_algo_orders': '待触发策略委托',
+    'cancel_strategy': '停止单个执行策略，已成交部分不受影响',
     'get_strategy': '按执行策略编号核对原生状态和关联子单',
     'get_algo_order': '按策略标识查详情',
     'place_algo_order': '为持仓创建固定数量止盈或止损',

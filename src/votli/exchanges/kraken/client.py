@@ -10,6 +10,7 @@ from votli.auth.profiles import credential
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, row
 from votli.core.transport import Network
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:
@@ -19,6 +20,28 @@ if TYPE_CHECKING:
 HOST = 'api.kraken.com'
 ORIGIN = 'https://' + HOST
 NETWORK = Network(frozenset({HOST}), account='kraken')
+
+
+def failure(status: int, errors: object) -> Ack:
+    if (
+        status < 500
+        and isinstance(errors, list)
+        and len(errors) == 1
+        and errors[0]
+        in (
+            'EOrder:Insufficient funds',
+            'EOrder:Order minimum not met',
+            'EOrder:Cost minimum not met',
+            'EOrder:Tick size check failed',
+            'EOrder:Invalid price',
+            'EAPI:Invalid key',
+            'EAPI:Invalid signature',
+            'EAPI:Invalid nonce',
+            'EGeneral:Permission denied',
+        )
+    ):
+        return Ack('rejected', code=str(errors[0]))
+    return Ack()
 
 
 def result(status: int, raw: object) -> Row:
