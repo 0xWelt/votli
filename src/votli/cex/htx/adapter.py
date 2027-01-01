@@ -60,6 +60,8 @@ class HTX(Derivative):
                 m.GetOrder,
                 m.GetFills,
                 m.GetFillHistory,
+                m.GetOrderHistory,
+                m.GetAlgoOrderHistory,
                 m.GetBills,
                 m.PlaceOrder,
                 m.ClosePosition,
@@ -150,7 +152,9 @@ class HTX(Derivative):
         if isinstance(args, m.GetTicker):
             await cls._instrument(args.symbol)
             data = {'data': [await market.ticker(args.symbol)]}
-        elif isinstance(args, (m.GetFillHistory, m.GetBills)):
+        elif isinstance(
+            args, (m.GetFillHistory, m.GetBills, m.GetOrderHistory, m.GetAlgoOrderHistory)
+        ):
             data = await history.fetch(Client(), args)
         else:
             data = await read.query(Client(), args)
@@ -170,7 +174,12 @@ class DeliveryOrders(HTXOrders):
 class HTXFutures(HTX):
     product = 'usdt_futures'
     normalize_symbol = staticmethod(market.delivery_symbol)
-    capabilities = native_contract(HTX.capabilities, funding=False, margin_modes=('cross',))
+    capabilities = native_contract(
+        HTX.capabilities,
+        funding=False,
+        margin_modes=('cross',),
+        extra=(m.GetFillHistory, m.GetBills, m.GetOrderHistory, m.GetAlgoOrderHistory),
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
