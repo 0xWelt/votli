@@ -3,9 +3,9 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.dydx import indexer, market, node, read
+from votli.dex.dydx import indexer, market, node, read, sign, trade
 from votli.exchange import Module, Operation, Registry
-from votli.native import Native
+from votli.native import Native, Send
 from votli.transport import Network
 
 
@@ -25,6 +25,14 @@ class Features(m.Features):
     native_unit: str = 'base'
     account_scope: str = 'address_and_subaccount'
     order_client_lookup: bool = True
+    signature: str = 'cosmos_direct'
+    order_flags: tuple[int, ...] = (0, 64)
+    limit_order: bool = True
+    market_order: bool = False
+    time_in_force: tuple[str, ...] = ('native', 'ioc', 'post-only')
+    short_block_window: int = trade.SHORT_WINDOW
+    stateful_window_days: int = trade.LONG_WINDOW_DAYS
+    unit_required_for_quantity: bool = True
     book_limit: int = 100
     candle_intervals: tuple[str, ...] = tuple(market.INTERVALS)
     candle_limit: int = 1000
@@ -63,6 +71,8 @@ class Trade(Module):
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
     get_transaction = Operation(node.GetTransaction)
+    place_order = Operation(trade.PlaceOrder)
+    cancel_order = Operation(trade.CancelOrder)
 
 
 MARKET = frozenset(
@@ -96,7 +106,9 @@ class Dydx(Native):
     name = 'dydx'
     product = 'usdc_perpetual'
     operations = OPERATIONS
-    capabilities = Features(operations=READS, public_reads=READS)
+    capabilities = Features(
+        operations=READS | {trade.PlaceOrder, trade.CancelOrder}, public_reads=READS
+    )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
@@ -107,6 +119,16 @@ class Dydx(Native):
     @classmethod
     def network(cls) -> Network:
         return Network(frozenset({indexer.HOST, node.HOST}))
+
+    async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, trade.Action):
+            return await trade.prepare(req)
+        return await super()._prepare(req)
+
+    async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, trade.Action):
+            return await sign.authorize(req, plan)
+        return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, node.GetChainHead):
