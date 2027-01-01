@@ -16,6 +16,7 @@ from votli.exchanges.polymarket import (
     prices,
     read,
     trade,
+    wallet,
 )
 from votli.products import prediction
 
@@ -73,6 +74,7 @@ class Market(Module['Polymarket']):
 class Account(Module):
     _registry = OPERATIONS
     get_positions = Operation(data.GetPositions)
+    get_positions_snapshot = Operation(wallet.GetPositionsSnapshot)
     get_permissions = Operation(read.GetPermissions)
     get_balance = Operation(read.GetBalance)
     check_approval = Operation(approval.CheckApproval)
@@ -97,7 +99,7 @@ class Polymarket(prediction.Prediction):
     capabilities = Features(
         operations=frozenset(v for group in OPERATIONS.values() for v in group.values()),
         public_reads=frozenset(OPERATIONS['market'].values())
-        | {data.GetPositions, approval.CheckApproval},
+        | {data.GetPositions, wallet.GetPositionsSnapshot, approval.CheckApproval},
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -119,14 +121,20 @@ class Polymarket(prediction.Prediction):
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, approval.CheckApproval):
             return await approval.inspect(req)
-        if isinstance(req, m.GetOpenInterest):
-            return await data.interest(req)
-        if isinstance(req, prices.GetPriceHistory):
-            return await prices.history(req)
+        if isinstance(req, wallet.GetPositionsSnapshot):
+            return await wallet.snapshot(req)
         if isinstance(req, data.Page):
             return await data.read(req)
         if isinstance(req, read.Auth):
             return await (
                 history.fills(req) if isinstance(req, history.GetFillHistory) else read.read(req)
             )
+        return await self._market(req)
+
+    @staticmethod
+    async def _market(req: m.Request) -> Row:
+        if isinstance(req, m.GetOpenInterest):
+            return await data.interest(req)
+        if isinstance(req, prices.GetPriceHistory):
+            return await prices.history(req)
         return await market.read(req)
