@@ -26,4 +26,4 @@ Read sizes and `volume` in `quantityUnit`. Read `baseVolume` in `baseUnit` and `
 
 - Check `candleWindow` or `fundingHistoryWindow` before passing both `--start-time` (inclusive) and `--end-time` (exclusive) in UTC milliseconds. Use the exact `openTime` or `fundingTime` without rounding.
 - Respect `candleWindowDays` for the whole request. A page may also be capped by `candlePageLimit` or `candlePageDays`. Follow every `remainingWindows` range with the same symbol and interval. Monthly bars can follow a calendar or a fixed duration.
-- Check ascending timestamps, duplicates and gaps across pages. A short page cannot prove full retention. Never fill gaps with synthetic data.
+- Check ascending timestamps, duplicates and gaps across pages. Check `retentionLimit` when present. A short page cannot prove full retention. Never fill gaps with synthetic data.

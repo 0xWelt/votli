@@ -190,11 +190,11 @@ def test_bad_period(window: str, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_recent_only_does_not_drop_python_bounds() -> None:
     async def check() -> None:
-        async with create_exchange('kraken', product='spot') as ex:
+        async with create_exchange('htx', product='spot') as ex:
             assert not ex.capabilities.visible(m.GetCandles, 'start_time')
             assert not ex.capabilities.describe()['candle_window']
             with pytest.raises(UnsupportedError):
-                await ex.market.get_candles(symbol='XBTUSD', start_time=START, end_time=END)
+                await ex.market.get_candles(symbol='BTCUSDT', start_time=START, end_time=END)
 
     asyncio.run(check())
 

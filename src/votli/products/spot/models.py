@@ -220,6 +220,7 @@ type Batch = PlaceBatchOrders | AmendBatchOrders | CancelOrder
 
 
 class Capabilities(OrderFeatures):
+    candle_retention_limit: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
     market_buy_units: tuple[Unit, ...]
     market_sell_units: tuple[Unit, ...]
     limit_units: tuple[Unit, ...] = ('base',)

@@ -135,9 +135,7 @@ async def candles(req: m.GetCandles, *, spot_interval: str | None = None) -> lis
                 params['startTime'] = start
         else:
             # Historical data excludes the current bucket, even if it was requested.
-            grid = SPOT_GRID if spot else CONTRACT_GRID
-            current = grid.bucket(now, req.interval)
-            params.update(startTime=start, endTime=grid.opening(current + 1, req.interval) - 1)
+            params.update(startTime=start, endTime=end - 1)
     data = arrays(await get(Call(prefix + path, params)))
     if len(data) > req.limit:
         raise ValueError('Bitget candle response exceeds requested page')

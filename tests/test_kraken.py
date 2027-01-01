@@ -841,3 +841,41 @@ def test_explicit_history_dates(api: Wire, cmd: str, key: str) -> None:
     assert run(cmd + ' --start-time 1767225601012 --end-time 1767225601013', '') == 0
     assert api.body(1)['start'] == 1767225600
     assert api.body(1)['end'] == 1767225602
+
+
+def test_retained_range(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    start = 1704067200000
+    hour = 3600000
+    data = [[(start + i * hour) // 1000, *BAR[1:]] for i in range(4)]
+    cmd = (
+        P + f'market get-candles --symbol XBTUSD --start-time {start} --end-time {start + 2 * hour}'
+    )
+    api.reply(SPEC, good({KEY: data, 'last': data[-2][0]}))
+    assert run(cmd, '') == 0
+    out = json.loads(capsys.readouterr().out)
+    assert api.params()['since'] == [str(start // 1000)]
+    assert out['retentionLimit'] == 720
+    assert not out['includesOpenCandle']
+    assert [i['closed'] for i in out['data']] == [True, True]
+    for invalid in [[*data, data[-1]], [data[0], data[0][:-1] + [33]], data[::-1]]:
+        api.reply(SPEC, good({KEY: invalid}))
+        assert run(cmd, '') == 1
+
+
+def test_same_current_twice(
+    api: Wire, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = 1704067200000
+    monkeypatch.setattr('time.time_ns', lambda: (start + 123) * 1000000)
+    live = [start // 1000, *BAR[1:]]
+    api.reply(SPEC, good({KEY: [live, live], 'last': start // 1000}))
+    cmd = (
+        P + f'market get-candles --symbol XBTUSD --start-time {start} --end-time {start + 86400000}'
+    )
+    assert run(cmd, '') == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out['count'] == 1
+    assert out['includesOpenCandle']
+    assert not out['data'][0]['closed']
+    assert out['missingIntervals'] == 0
+    assert not out['remainingWindows']

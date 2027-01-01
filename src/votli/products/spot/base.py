@@ -95,6 +95,7 @@ class GroupAck(Ack):
 
 class Features(TypedDict, total=False):
     candle_window: bool
+    candle_retention_limit: int
     candle_page_limit: int | None
     fees: bool
     fill_history: bool
@@ -201,6 +202,7 @@ def supported(
         market_buy_units=buy,
         market_sell_units=sell,
         candle_window=features.get('candle_window', False),
+        candle_retention_limit=features.get('candle_retention_limit'),
         candle_page_limit=features.get('candle_page_limit'),
         candle_intervals=tuple(intervals),
         candle_limit=limit,
@@ -356,7 +358,10 @@ class Spot(Exchange, BookReads):
             }
         if isinstance(req, m.GetCandles):
             spec = await self.instrument(req.symbol)
-            return await candles.fetch(req, self.bars, self.candle_grid) | {
+            result = await candles.fetch(req, self.bars, self.candle_grid)
+            if self.capabilities.candle_retention_limit:
+                result['retentionLimit'] = self.capabilities.candle_retention_limit
+            return result | {
                 'quoteUnit': spec.quote,
                 'baseUnit': spec.base,
             }
