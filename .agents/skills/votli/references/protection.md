@@ -12,6 +12,8 @@ Some cash exits use a separate ID. If `cashAlgoTypes` lists the requested kind, 
 
 ## Protect an entry
 
+If `attachedFullPosition` is true, an attachment can exit the entire position, including earlier fills. Confirm that scope separately before using `--protect-full-position`. Check `attachedMarketOnly` and `attachedDefaultTrigger`. Never use this for a fixed-size exit.
+
 - For fixed prices check `attachedProtection` and `attachedTriggerTypes`. Use `--tp` or `--sl` for trigger levels and `--tp-type` or `--sl-type` for their sources. Verify any shared or fixed basis.
 - The child defaults to market execution. Check `attachedLimitProtection` before adding `--tp-limit` or `--sl-limit`. A triggered limit can remain unfilled.
 - For spot, check `attachedProtection` for limit entries. Market entries also require the selected unit in `attachedMarketBuyUnits` or `attachedMarketSellUnits`. Check `attachedTimeInForce` for a limit entry. If `attachedLimitRequired` is true, each trigger needs an explicit execution limit. A buy exits by selling and a sell exits by buying. Confirm the actual fill, available assets and each active exit. A parent receipt alone cannot verify coverage. A group receipt may include inactive template IDs. Use the supplied lookup to locate the entry and verify the resulting live orders separately.

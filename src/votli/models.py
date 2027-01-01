@@ -440,6 +440,7 @@ class FixedProtection(Model):
 
 
 class PlaceOrder(Single, LimitPolicy, FixedProtection):
+    protect_full_position: bool = False
     leverage: Amount | None = None
     reduce_only: bool = False
     side: Literal['buy', 'sell']
@@ -756,6 +757,9 @@ class Capabilities(Model):
     time_in_force: tuple[TimeInForce, ...] = ()
     post_only: bool = False
     attached_protection: bool = False
+    attached_full_position: bool = False
+    attached_market_only: bool = False
+    attached_default_trigger: Literal['last', 'mark'] | None = None
     attached_trigger_types: tuple[Literal['last', 'mark'], ...] = ()
     attached_limit_protection: bool = False
     position_limit_protection: bool = False
@@ -1009,8 +1013,20 @@ class Capabilities(Model):
             _need(self.market_order, 'market_order')
         else:
             _need(self.limit_order, 'limit_order')
+        if request.protect_full_position:
+            _need(self.attached_full_position, 'attached_full_position')
+            if request.tp is None and request.sl is None:
+                raise ValueError('Whole-position protection requires a TP or SL')
         if request.tp is not None or request.sl is not None:
             _need(self.attached_protection, 'attached_protection')
+            _need(
+                request.protect_full_position == self.attached_full_position,
+                'attached_full_position',
+            )
+            _need(
+                not self.attached_market_only or request.order_type == 'market',
+                'attached_market_only',
+            )
             for src in (request.tp_type, request.sl_type):
                 if src:
                     _need(src in self.attached_trigger_types, 'attached_trigger_types')
