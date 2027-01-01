@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 HOST = 'openapi.okx.com'
 ORIGIN = 'https://' + HOST
 NETWORK = Network(frozenset({HOST}), account='okx')
+OPTION_SUMMARY = '/api/v5/public/opt-summary'
 OPTION_BANDS = '/api/v5/public/instrument-tick-bands'
 INSTRUMENTS = '/api/v5/public/instruments'
 PRODUCT = f'{INSTRUMENTS}?instType=SWAP&instId={INSTRUMENT}'
@@ -203,6 +204,7 @@ async def get(path: str, auth: Auth | None = None, **params: str) -> list[Row]:
         else {
             INSTRUMENTS,
             OPTION_BANDS,
+            OPTION_SUMMARY,
             BOOK,
             OPEN_INTEREST,
             TIERS,

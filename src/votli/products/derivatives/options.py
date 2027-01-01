@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
-from votli.core.rest import decimal_string, rows
+from votli.core.events import emit
+from votli.core.exchange import Operation, Registry
+from votli.core.rest import decimal_string, rows, text
 from votli.core.values import Row, number, positive
+from votli.products.derivatives import base
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
@@ -234,8 +237,42 @@ def capabilities(
     )
 
 
+def metric(value: object) -> str | None:
+    """Preserve signed sensitivities beyond the precision of an order price."""
+    if value is None or value == '':
+        return None
+    raw = text(value)
+    if not re.fullmatch(r'-?[0-9]{1,40}(?:[.][0-9]{1,64})?', raw):
+        raise ValueError('Invalid option metric')
+    return raw
+
+
+class GetOptionSummary(m.Symbol):
+    """Inspect one contract's Greeks, volatility and forward price."""
+
+
+OPERATIONS: Registry = {group: dict(actions) for group, actions in base.OPERATIONS.items()}
+
+
+class Market(base.Market):
+    _registry = OPERATIONS
+    get_option_summary = Operation(GetOptionSummary)
+
+
+class Account(base.Account):
+    _registry = OPERATIONS
+
+
+class Trade(base.Trade):
+    _registry = OPERATIONS
+
+
 class Options(Derivative):
     product = 'option'
+    operations = OPERATIONS
+    market_type = Market
+    account_type = Account
+    trade_type = Trade
     chain: ClassVar[Callable[[str], Awaitable[list[Row]]]]
 
     @classmethod
@@ -245,6 +282,22 @@ class Options(Derivative):
     @staticmethod
     async def _permissions() -> int:
         raise UnsupportedError('get_permissions')
+
+    @staticmethod
+    async def _summary(_spec: dm.OptionInstrument, /) -> Row:
+        raise UnsupportedError('get_option_summary')
+
+    async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, GetOptionSummary):
+            spec = await self._instrument(request.symbol)
+            emit(
+                venue=self.name,
+                action=request.operation,
+                instId=spec.symbol,
+                **await self._summary(spec),
+            )
+            return 0
+        return await super()._dispatch(request)
 
     async def _catalog(self, request: m.GetInstruments) -> Row:
         base = (request.base or '').upper()
