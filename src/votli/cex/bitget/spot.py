@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bitget import market
-from votli.cex.bitget.client import ORIGIN, Client, get
+from votli.cex.bitget.client import NETWORK, ORIGIN, Client, get
 from votli.cex.bitget.fees import fees
 from votli.cex.bitget.trade import correlate, reject
 from votli.cex.common import order_id
@@ -65,6 +65,7 @@ def fill(item: Row, symbol: str) -> Row:
 
 class BitgetSpot(Spot):
     name = 'bitget'
+    network_scope = NETWORK
     batch_read_delay = 0.11
     _fees = staticmethod(fees)
     capabilities = supported(

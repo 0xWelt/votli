@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from votli.cex.base import Derivative
 from votli.cex.bybit import market, read
 from votli.cex.bybit.cancel import NativeCancel
-from votli.cex.bybit.client import Client
+from votli.cex.bybit.client import NETWORK, Client
 from votli.cex.bybit.close import NativeClose
 from votli.cex.bybit.fees import fees
 from votli.cex.bybit.settings import NativeSettings
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 class Bybit(Derivative):
     name = 'bybit'
+    network_scope = NETWORK
     quote_currency = 'USDT'
     dated = False
     settings = NativeSettings

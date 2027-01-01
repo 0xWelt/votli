@@ -104,6 +104,7 @@ READS = MARKET | {
 
 class Dydx(Native):
     name = 'dydx'
+    network_scope = Network(frozenset({indexer.HOST, node.HOST}))
     product = 'usdc_perpetual'
     operations = OPERATIONS
     capabilities = Features(
@@ -115,10 +116,6 @@ class Dydx(Native):
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
-
-    @classmethod
-    def network(cls) -> Network:
-        return Network(frozenset({indexer.HOST, node.HOST}))
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, trade.Action):

@@ -10,13 +10,13 @@ import pytest
 from pydantic import ValidationError
 from pydantic.alias_generators import to_snake
 
-from votli import CEX, OKX, PRODUCTS, VENUES, Binance, Exchange, UnsupportedError, create_exchange
+from votli import OKX, PRODUCTS, Binance, Exchange, UnsupportedError, create_exchange
 from votli.cex.base import OPERATIONS, Derivative
 from votli.core import models as m
 from votli.products.derivatives import models as dm
 
 from tests.binance_fixtures import product
-from tests.helpers import PRODUCT, reply, run, success
+from tests.helpers import PERPETUAL_ADAPTERS, PRODUCT, reply, run, success
 
 
 if TYPE_CHECKING:
@@ -26,12 +26,12 @@ if TYPE_CHECKING:
 
 
 def test_three_modules() -> None:
-    assert inspect.isabstract(CEX)
+    assert inspect.isabstract(Derivative)
     assert set(OPERATIONS) == {'market', 'account', 'trade'}
-    for name, adapter in VENUES.items():
+    for name, adapter in PERPETUAL_ADAPTERS.items():
         venue = create_exchange(name)
         assert isinstance(venue, adapter)
-        assert isinstance(venue, CEX)
+        assert isinstance(venue, Derivative)
         assert venue.name == name
         assert not hasattr(venue, 'algo')
         assert not hasattr(venue, 'history')
@@ -312,7 +312,7 @@ def test_closing_side_cannot_drop_protection_or_open(
 ) -> None:
     command = f'--venue {venue} trade {tail} --side buy --position-side short --margin-mode cross --symbol {symbol} --unit {unit}'
     action = tail.split(maxsplit=1)[0].replace('-', '_')
-    if not VENUES[venue].capabilities.supports(OPERATIONS['trade'][action]):
+    if not PERPETUAL_ADAPTERS[venue].capabilities.supports(OPERATIONS['trade'][action]):
         assert run(command) == 3
     else:
         with pytest.raises(SystemExit) as exc:

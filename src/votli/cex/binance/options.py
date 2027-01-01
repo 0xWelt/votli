@@ -420,6 +420,7 @@ class OptionOrders(options.OptionOrders):
 
 class BinanceOptions(options.Options):
     name = 'binance'
+    network_scope = api.OPTION_NETWORK
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
         explicit_unit=True,

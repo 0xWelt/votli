@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import aiohttp
 import pytest
 
-from votli import ALL_VENUES, REGISTRY, create_exchange
+from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, create_exchange
 from votli.auth import profiles
 from votli.core.transport import Network, Pool, bind, send
 
@@ -121,6 +121,22 @@ def test_reject_cross_venue_hosts(venue: str, monkeypatch: pytest.MonkeyPatch) -
 def test_product_origins(product: str, expected: str | None) -> None:
     hosts = create_exchange('binance', product=product).network().hosts
     assert hosts == {'api.binance.com'} | ({expected + '.binance.com'} if expected else set())
+
+
+def test_networks_belong_to_their_venue() -> None:
+    for routes in PRODUCTS.values():
+        for name, adapter in routes.items():
+            scope = adapter.network()
+            assert scope.hosts
+            assert scope.account in (None, name)
+
+
+def test_foreign_account_rejected_before_session() -> None:
+    class Foreign(OKX):
+        name = 'foreign'
+
+    with pytest.raises(ValueError, match='account scope'):
+        Foreign.network()
 
 
 def test_account_isolation(monkeypatch: pytest.MonkeyPatch) -> None:

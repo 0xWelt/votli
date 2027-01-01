@@ -138,6 +138,7 @@ async def trade(args: dm.WriteRequest, *, product: str = 'usdt_perpetual') -> in
 
 class Binance(Derivative):
     name = 'binance'
+    network_scope = api.CONTRACT_NETWORK
     settings = NativeSettings
     cancellation = NativeCancel
     trigger = NativeTrigger

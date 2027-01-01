@@ -8,11 +8,10 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import VENUES
 from votli.auth import profiles
 
 from tests.binance_fixtures import product, quote
-from tests.helpers import FAKES, LONG, run, success
+from tests.helpers import FAKES, LONG, PERPETUAL_ADAPTERS, run, success
 
 
 if TYPE_CHECKING:
@@ -319,7 +318,7 @@ def test_invalid_write_switches(
     wire.connect.assert_not_called()
 
 
-@pytest.mark.parametrize('venue', list(VENUES))
+@pytest.mark.parametrize('venue', list(PERPETUAL_ADAPTERS))
 def test_help_for_all_operations(venue: str, capsys: pytest.CaptureFixture[str]) -> None:
     from votli.cex.base import OPERATIONS
 
@@ -331,7 +330,7 @@ def test_help_for_all_operations(venue: str, capsys: pytest.CaptureFixture[str])
             assert exc.value.code == 0
             output = capsys.readouterr().out
             assert command in output
-            caps = VENUES[venue].capabilities
+            caps = PERPETUAL_ADAPTERS[venue].capabilities
             supported = caps.supports(group[action])
             assert ('不支持此操作' in output) == (not supported)
             if not supported:

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli.cex import options
 from votli.cex.bybit import market, read, trade
 from votli.cex.bybit.cancel import NativeCancel
-from votli.cex.bybit.client import Client
+from votli.cex.bybit.client import NETWORK, Client
 from votli.cex.bybit.fees import fees
 from votli.cex.interest import observation
 from votli.core import models as m
@@ -225,6 +225,7 @@ class OptionCancel(NativeCancel):
 
 class BybitOptions(options.Options):
     name = 'bybit'
+    network_scope = NETWORK
     capabilities = options.capabilities(
         unit=m.QuantityUnit.BASE,
         market_order=True,

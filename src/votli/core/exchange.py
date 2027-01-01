@@ -30,6 +30,7 @@ class Exchange(ABC):
     capabilities = Features()
     product: ClassVar[str]
     operations: ClassVar[Registry]
+    network_scope: ClassVar[transport.Network] = transport.Network(frozenset())
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         self.sink = sink
@@ -37,7 +38,10 @@ class Exchange(ABC):
 
     @classmethod
     def network(cls) -> transport.Network:
-        return transport.Network(frozenset())
+        scope = cls.network_scope
+        if scope.account is not None and scope.account != cls.name:
+            raise ValueError('Invalid account scope')
+        return scope
 
     async def __aenter__(self) -> Self:
         if self.pool is not None:

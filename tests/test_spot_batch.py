@@ -8,14 +8,14 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import SPOT_VENUES, create_exchange
+from votli import create_exchange
 from votli.cex.okx.spot import OKXSpot
 
 from tests import spot_fixtures as fx
 from tests import test_htx as ht
 from tests import test_kucoin as ku
 from tests import test_mexc as mx
-from tests.helpers import run
+from tests.helpers import SPOT_ADAPTERS, run
 from tests.rest_helpers import Wire
 
 
@@ -155,7 +155,7 @@ def test_no_split(okx: Wire) -> None:
 def desk(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Wire:
     v = request.param
     ids = iter(['t-cid1', 't-cid2'])
-    monkeypatch.setattr(SPOT_VENUES[v], 'new_id', staticmethod(lambda: next(ids)))
+    monkeypatch.setattr(SPOT_ADAPTERS[v], 'new_id', staticmethod(lambda: next(ids)))
     return Wire(monkeypatch, v, fx.ORIGINS[v])
 
 
@@ -249,7 +249,7 @@ def test_entry_ids(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], venue: str, case: str
 ) -> None:
     ids = iter(['cid1', 'cid2'])
-    monkeypatch.setattr(SPOT_VENUES[venue], 'new_id', staticmethod(lambda: next(ids)))
+    monkeypatch.setattr(SPOT_ADAPTERS[venue], 'new_id', staticmethod(lambda: next(ids)))
     host = {'kucoin': 'api.kucoin.com', 'mexc': 'api.mexc.com', 'htx': 'api.huobi.pro'}[venue]
     api = Wire(monkeypatch, venue, host)
     api.login()
@@ -338,8 +338,8 @@ def test_htx_id_cancel(
 @pytest.fixture
 def bitget(monkeypatch: pytest.MonkeyPatch) -> Wire:
     ids = iter(('fresh1', 'fresh2'))
-    monkeypatch.setattr(SPOT_VENUES['bitget'], 'new_id', staticmethod(lambda: next(ids)))
-    monkeypatch.setattr(SPOT_VENUES['bitget'], 'batch_read_delay', 0)
+    monkeypatch.setattr(SPOT_ADAPTERS['bitget'], 'new_id', staticmethod(lambda: next(ids)))
+    monkeypatch.setattr(SPOT_ADAPTERS['bitget'], 'batch_read_delay', 0)
     api = Wire(monkeypatch, 'bitget', fx.ORIGINS['bitget'])
     api.login()
     api.reply(fx.product('bitget'))

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from votli.cex.kraken import market, read
-from votli.cex.kraken.client import Client
+from votli.cex.kraken.client import NETWORK, Client
 from votli.cex.orders import Ack, Leg
 from votli.cex.spot import models as s
 from votli.cex.spot.base import GroupAck, Spot, supported
@@ -43,6 +43,7 @@ def failure(status: int, errors: object) -> Ack:
 
 class KrakenSpot(Spot):
     name = 'kraken'
+    network_scope = NETWORK
     validate_id = staticmethod(read.txid)
     capabilities = supported(
         exits=('market', 'limit'),

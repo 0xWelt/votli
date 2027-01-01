@@ -615,6 +615,7 @@ class BinanceInverse(Derivative):
     amend_batch = management
     cancellation = CoinCancel
     name = 'binance'
+    network_scope = api.COIN_NETWORK
     validate_client_id = staticmethod(fields.client_id)
     _fees = staticmethod(fees)
     product = 'coin_perpetual'

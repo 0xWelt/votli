@@ -7,9 +7,12 @@ import time
 from votli.auth.profiles import credential
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, row
+from votli.core.transport import Network
 
 
-ORIGIN = 'https://api.bitget.com'
+HOST = 'api.bitget.com'
+ORIGIN = 'https://' + HOST
+NETWORK = Network(frozenset({HOST}), account='bitget')
 PRODUCT = 'USDT-FUTURES'
 PREFIX = '/api/v2/mix/'
 

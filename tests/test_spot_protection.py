@@ -5,11 +5,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import SPOT_VENUES
 from votli.core import transport
 
 from tests import spot_fixtures as fx
-from tests.helpers import run
+from tests.helpers import SPOT_ADAPTERS, run
 from tests.rest_helpers import Wire
 
 
@@ -18,7 +17,7 @@ if TYPE_CHECKING:
 
 
 def exchange(v: str, monkeypatch: pytest.MonkeyPatch) -> Wire:
-    monkeypatch.setattr(SPOT_VENUES[v], 'new_id', staticmethod(lambda: fx.NATIVE[v]))
+    monkeypatch.setattr(SPOT_ADAPTERS[v], 'new_id', staticmethod(lambda: fx.NATIVE[v]))
     return Wire(monkeypatch, v, fx.ORIGINS[v])
 
 

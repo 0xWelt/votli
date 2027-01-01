@@ -3,14 +3,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import VENUES
 from votli.cex.gate.trade import GateOrders
 from votli.cex.orders import Orders
 
 from tests import test_bitget as bg
 from tests import test_bybit as by
 from tests import test_gate as gt
-from tests.helpers import CLIENT_ID, ID, LONG, PRODUCT, reply, run
+from tests.helpers import CLIENT_ID, ID, LONG, PERPETUAL_ADAPTERS, PRODUCT, reply, run
 from tests.public import SYMBOLS, public
 
 
@@ -33,7 +32,7 @@ NET = ' --position-mode one-way'
 def test_preview(
     venue: str, pos: str, side: str, effect: str, capsys: pytest.CaptureFixture[str], wire: Mock
 ) -> None:
-    unit = VENUES[venue].capabilities.native_unit.value
+    unit = PERPETUAL_ADAPTERS[venue].capabilities.native_unit.value
     cmd = f'--venue {venue} trade place-order --symbol {SYMBOLS[venue]} --side {side} --position-side {pos} --order-type market --quantity 1 --unit {unit} --margin-mode cross'
     assert run(cmd + NET, '') == 0
     data = json.loads(capsys.readouterr().out)

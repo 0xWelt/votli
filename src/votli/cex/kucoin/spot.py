@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 
 from votli.cex.kucoin import market
-from votli.cex.kucoin.client import Client, public, rejection
+from votli.cex.kucoin.client import SPOT_NETWORK, Client, public, rejection
 from votli.cex.kucoin.read import fees
 from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch, records
@@ -49,6 +49,7 @@ def fill(item: Row, symbol: str) -> Row:
 
 class KuCoinSpot(Spot):
     name = 'kucoin'
+    network_scope = SPOT_NETWORK
     separator = '-'
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)

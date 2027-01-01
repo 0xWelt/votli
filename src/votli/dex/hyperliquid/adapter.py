@@ -13,7 +13,6 @@ from votli.products.native import Native, Send
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.core.transport import Network
     from votli.core.values import Row
 
 
@@ -92,6 +91,7 @@ PERP = SHARED | {market.GetFundingRate, m.GetOpenInterest, read.GetPositions}
 
 class Hyperliquid(Native):
     name = 'hyperliquid'
+    network_scope = NETWORK
     product = 'usdc_perpetual'
     operations = OPERATIONS
     capabilities = Features(operations=PERP | WRITES, public_reads=PERP, reduce_only=True)
@@ -105,10 +105,6 @@ class Hyperliquid(Native):
     @property
     def cash(self) -> bool:
         return self.product == 'spot'
-
-    @classmethod
-    def network(cls) -> Network:
-        return NETWORK
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):

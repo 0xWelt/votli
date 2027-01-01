@@ -3,7 +3,7 @@
 from votli.cex.common import order_id
 from votli.cex.fees import rates, schedule
 from votli.cex.htx import market
-from votli.cex.htx.client import Client, envelope, public
+from votli.cex.htx.client import SPOT_NETWORK, Client, envelope, public
 from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
@@ -102,6 +102,7 @@ async def history_page(
 
 class HTXSpot(Spot):
     name = 'htx'
+    network_scope = SPOT_NETWORK
     capabilities = supported(
         exits=('limit',),
         fill_history=True,

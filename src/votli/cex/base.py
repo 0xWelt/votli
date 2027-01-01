@@ -1,4 +1,4 @@
-"""Centralized exchange modules and request validation."""
+"""Derivative modules and request validation."""
 
 from abc import abstractmethod
 from decimal import localcontext
@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from votli.auth.terminal import require_terminal
 from votli.cex.common import export_history, order_id
-from votli.cex.network import network
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
@@ -14,6 +13,7 @@ from votli.core.exchange import Exchange, Module, Operation, Registry
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+from votli.products.market.base import BookReads
 
 
 if TYPE_CHECKING:
@@ -24,32 +24,10 @@ if TYPE_CHECKING:
     from votli.cex.settings import Settings
     from votli.cex.trailing import Trailing
     from votli.cex.trigger import Trigger
-    from votli.core.transport import Network
     from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
-
-
-class CEX(Exchange):
-    """Centralized exchanges with API-key authenticated account access."""
-
-    product = 'usdt_perpetual'
-    operations = OPERATIONS
-
-    @classmethod
-    def network(cls) -> Network:
-        return network(cls.name, cls.product)
-
-    @staticmethod
-    async def _fees(symbol: str, *, spot: bool) -> Row:
-        raise NotImplementedError
-
-    async def _trades(self, req: m.GetRecentTrades) -> Row:
-        raise NotImplementedError
-
-    async def _book(self, req: m.GetOrderBook) -> Row:
-        raise NotImplementedError
 
 
 class Market(Module['Derivative']):
@@ -120,7 +98,9 @@ class NativeBatch(Protocol):
     async def run(self) -> int: ...
 
 
-class Derivative(CEX):
+class Derivative(Exchange, BookReads):
+    product = 'usdt_perpetual'
+    operations = OPERATIONS
     capabilities: DerivativeCapabilities
     algo_batch: ClassVar[Callable[[dm.PlaceBatchAlgoOrders], NativeBatch]]
     amend_batch: ClassVar[Callable[[dm.AmendBatchOrders], NativeBatch]]

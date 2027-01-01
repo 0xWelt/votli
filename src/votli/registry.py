@@ -2,7 +2,6 @@
 
 from typing import TYPE_CHECKING, Literal, overload
 
-from votli.cex.base import Derivative
 from votli.cex.binance.adapter import Binance, BinanceFutures, BinanceUSDC
 from votli.cex.binance.coin import BinanceCoinFutures, BinanceInverse
 from votli.cex.binance.options import BinanceOptions
@@ -27,7 +26,6 @@ from votli.cex.mexc.spot import MEXCSpot
 from votli.cex.okx.adapter import OKX, OKXFutures, OKXInverse
 from votli.cex.okx.options import OKXOptions
 from votli.cex.okx.spot import OKXSpot
-from votli.cex.spot.base import Spot
 from votli.core.registry import ExchangeRegistry
 from votli.dex.aster.adapter import Aster, AsterSpot
 from votli.dex.dydx.adapter import Dydx
@@ -42,6 +40,8 @@ from votli.prediction.polymarket.adapter import Polymarket
 
 
 if TYPE_CHECKING:
+    from votli.cex.base import Derivative
+    from votli.cex.spot.base import Spot
     from votli.core.exchange import Exchange
 
 
@@ -104,11 +104,8 @@ REGISTRY = ExchangeRegistry(
 )
 PRODUCTS = REGISTRY.products
 ALL_VENUES = REGISTRY.venues
-VENUES = {k: v for k, v in PRODUCTS['usdt_perpetual'].items() if issubclass(v, Derivative)}
-SPOT_VENUES = {k: v for k, v in PRODUCTS['spot'].items() if issubclass(v, Spot)}
-
-
-type CEXName = Literal[
+type DerivativeVenue = Literal['okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx']
+type CashVenue = Literal[
     'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'coinbase', 'kraken'
 ]
 
@@ -164,12 +161,12 @@ def create_exchange(
 
 
 @overload
-def create_exchange(name: CEXName, *, product: Literal['spot']) -> Spot: ...
+def create_exchange(name: CashVenue, *, product: Literal['spot']) -> Spot: ...
 
 
 @overload
 def create_exchange(
-    name: CEXName,
+    name: DerivativeVenue,
     *,
     product: Literal[
         'usdt_perpetual',

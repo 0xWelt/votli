@@ -14,7 +14,6 @@ from votli.prediction import base
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.core.transport import Network
     from votli.core.values import Row
     from votli.products.native import Send
 
@@ -79,6 +78,7 @@ ACTIONS = frozenset(v for group in OPERATIONS.values() for v in group.values())
 
 class HyperliquidOutcomes(base.Prediction):
     name = 'hyperliquid'
+    network_scope = NETWORK
     operations = OPERATIONS
     capabilities = Features(
         operations=ACTIONS, public_reads=frozenset(v for v in ACTIONS if not issubclass(v, m.Write))
@@ -89,10 +89,6 @@ class HyperliquidOutcomes(base.Prediction):
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
-
-    @classmethod
-    def network(cls) -> Network:
-        return NETWORK
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (orders.PlaceOrder, orders.CancelOrder)):

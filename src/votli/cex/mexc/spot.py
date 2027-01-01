@@ -3,7 +3,7 @@
 import json
 
 from votli.cex.mexc import market
-from votli.cex.mexc.client import SPOT, Client, public
+from votli.cex.mexc.client import NETWORK, SPOT, Client, public
 from votli.cex.mexc.read import fees
 from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch, records
@@ -28,6 +28,7 @@ STATES = {
 
 class MEXCSpot(Spot):
     name = 'mexc'
+    network_scope = NETWORK
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)
     capabilities = supported(

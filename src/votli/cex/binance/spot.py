@@ -38,6 +38,7 @@ def reject(response: api.Reply, body: Row) -> Ack:
 
 class BinanceSpot(Spot):
     name = 'binance'
+    network_scope = api.SPOT_NETWORK
     _fees = staticmethod(fees)
     capabilities = supported(
         exits=('market', 'limit'),

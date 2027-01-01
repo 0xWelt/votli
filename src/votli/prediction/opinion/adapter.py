@@ -81,6 +81,7 @@ class Trade(Module):
 
 class Opinion(base.Prediction):
     name = 'opinion'
+    network_scope = Network(frozenset({client.HOST}), account=name)
     operations = OPERATIONS
     capabilities = Features(
         operations=frozenset(v for group in OPERATIONS.values() for v in group.values())
@@ -91,10 +92,6 @@ class Opinion(base.Prediction):
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
-
-    @classmethod
-    def network(cls) -> Network:
-        return Network(frozenset({client.HOST}), account=cls.name)
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (order.PlaceOrder, order.CancelOrder)):

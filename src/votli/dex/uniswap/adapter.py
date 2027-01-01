@@ -52,6 +52,7 @@ class Trade(Module):
 
 class Uniswap(Native):
     name = 'uniswap'
+    network_scope = Network(frozenset({client.HOST}), account=name)
     product = 'swap'
     operations = OPERATIONS
     capabilities = Features(
@@ -73,10 +74,6 @@ class Uniswap(Native):
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
-
-    @classmethod
-    def network(cls) -> Network:
-        return Network(frozenset({client.HOST}), account=cls.name)
 
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, quote.GetSupportedChains):

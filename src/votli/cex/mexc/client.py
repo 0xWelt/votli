@@ -12,13 +12,16 @@ from votli.cex.orders import Ack
 from votli.core import transport
 from votli.core.errors import RejectedError
 from votli.core.rest import invalid, json_body, row, unique
+from votli.core.transport import Network
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-ORIGIN = 'https://api.mexc.com'
+HOST = 'api.mexc.com'
+ORIGIN = 'https://' + HOST
+NETWORK = Network(frozenset({HOST}), account='mexc')
 CONTRACT = '/api/v1/contract/'
 SPOT = '/api/v3/'
 PRIVATE = '/api/v1/private/'

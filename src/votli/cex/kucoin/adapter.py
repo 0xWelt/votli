@@ -7,7 +7,7 @@ from votli.cex.base import Derivative
 from votli.cex.common import client_id
 from votli.cex.kucoin import market, read
 from votli.cex.kucoin.actions import NativeCancel, NativeClose
-from votli.cex.kucoin.client import Client
+from votli.cex.kucoin.client import CONTRACT_NETWORK, Client
 from votli.cex.kucoin.settings import NativeSettings
 from votli.cex.kucoin.trade import KuCoinOrders, NativeBatchStops, NativeTrigger
 from votli.cex.products import native_contract
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 class KuCoin(Derivative):
     name = 'kucoin'
+    network_scope = CONTRACT_NETWORK
     quote_currency = 'USDT'
     dated = False
     settings = NativeSettings

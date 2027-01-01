@@ -367,6 +367,7 @@ async def trade(args: dm.WriteRequest) -> int:
 
 class OKX(Derivative):
     name = 'okx'
+    network_scope = okx.NETWORK
     settings = NativeSettings
     closing = NativeClose
     trigger = NativeTrigger
