@@ -41,7 +41,11 @@ class NativeCancel(CancelAll):
         return ids, len(ids) == 100
 
     async def send(self) -> str:
-        symbol = market.normalize(self.symbol)
+        symbol = (
+            market.delivery_symbol(self.symbol)
+            if '-USDT-' in self.symbol
+            else market.normalize(self.symbol)
+        )
         status, reply = await self.api.request(
             '/v5/trade/cancel_all_orders', {'contract_code': symbol}
         )

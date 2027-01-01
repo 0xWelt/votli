@@ -76,7 +76,7 @@ class NativeTrailing(Trailing):
         return super().preview(venue) | {'referencePriceType': 'last', 'orderCeilingChecked': False}
 
     async def check(self) -> str:
-        terms = await self.orders.check()
+        terms = await self.terms(self.orders)
         # The live tracking basis is controlled by HTX. Last is a local reference only.
         return self.validate_prices(
             positive(row(terms['instrument'])['price_tick']), row(terms['ticker'])['lastPrice']

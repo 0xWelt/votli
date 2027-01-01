@@ -86,7 +86,7 @@ class HTX(Derivative):
         hedge_reduce_only_via='position-side',
         attached_protection=True,
         attached_trigger_types=('last', 'mark'),
-        cancel_limit=1,
+        cancel_limit=10,
         cancel_all_kinds=('ordinary',),
         close_position_method='close-position',
         batch_limit=None,
@@ -178,7 +178,21 @@ class HTXFutures(HTX):
         HTX.capabilities,
         funding=False,
         margin_modes=('cross',),
-        extra=(m.GetFillHistory, m.GetBills, m.GetOrderHistory, m.GetAlgoOrderHistory),
+        multi_cancel=True,
+        extra=(
+            m.GetFillHistory,
+            m.GetBills,
+            m.GetOrderHistory,
+            m.GetAlgoOrderHistory,
+            m.PlaceBatchOrders,
+            m.CancelAllOrders,
+            m.ClosePosition,
+            m.GetAlgoOrder,
+            m.PlaceAlgoOrder,
+            m.CancelAlgoOrder,
+            m.PlaceTriggerOrder,
+            m.PlaceTrailingStop,
+        ),
     )
 
     @staticmethod
