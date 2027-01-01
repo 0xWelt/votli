@@ -140,7 +140,6 @@ MISSING = {
         'place_ladder',
         'get_position_tiers',
         'get_leverage_brackets',
-        'get_long_short_ratio',
     },
     'okx': {
         'place_batch_algo_orders',

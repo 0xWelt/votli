@@ -9,6 +9,7 @@ from votli.core.rest import Call, fields, one, row, rows, text
 from votli.core.values import Row, epoch_ms, positive
 from votli.exchanges.bitget.client import PREFIX, get, product_type
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import ratios
 from votli.products.market.book import snapshot
 from votli.products.market.candles import Grid, arrays
 from votli.products.market.funding import entry
@@ -217,3 +218,23 @@ async def interest(symbol: str) -> Row:
     )
     item = one(rows(data.get('openInterestList')))
     return observation(symbol, item.get('symbol'), item.get('size'), data.get('ts'))
+
+
+async def long_short(spec: dm.Instrument, sample: str, period: str, limit: int) -> Row:
+    key = 'Account' if sample == 'active-accounts' else 'Position'
+    path = PREFIX + 'market/' + key.lower() + '-long-short'
+    raw = await get(Call(path, {'symbol': spec.symbol, 'period': period}))
+    items = rows(raw)
+    data = []
+    for item in items:
+        if item.get('symbol', spec.symbol) != spec.symbol:
+            raise ValueError('Wrong Bitget ratio market')
+        data.append(
+            ratios.point(item.get('ts'), item.get('longShort' + key + 'Ratio'))
+            | ratios.shares(item.get('long' + key + 'Ratio'), item.get('short' + key + 'Ratio'))
+        )
+    result = ratios.report(spec, sample, period, data, source=path, cohort='active_traders')
+    return result | {
+        'data': sorted(data, key=lambda v: epoch_ms(v['timestamp']))[-limit:],
+        'sourceCount': len(data),
+    }
