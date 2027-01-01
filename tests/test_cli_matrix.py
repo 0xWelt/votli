@@ -1,0 +1,88 @@
+"""Compare the command parser and the independent action registry without opening a session."""
+
+import json
+from inspect import signature
+
+import pytest
+
+from votli import PRODUCTS
+from votli import models as m
+from votli.cex.spot import models as s
+from votli.cli.arguments import command
+
+from tests.helpers import run
+
+
+def choices(*items: object) -> str:
+    return '<' + '|'.join(map(str, items)) + '>'
+
+
+@pytest.mark.parametrize(
+    ('product', 'venue'), [(p, v) for p, venues in PRODUCTS.items() for v in venues]
+)
+def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[str]) -> None:
+    adapter = PRODUCTS[product][venue]
+    caps = adapter.capabilities
+    exchange = adapter()
+    app = command(venue, product)
+    assert run(f'--venue {venue} --product {product} capabilities', '') == 0
+    metadata = json.loads(capsys.readouterr().out)['venues'][venue]
+    for group, actions in adapter.operations.items():
+        for name, model in actions.items():
+            key = name.replace('_', '-')
+            command_meta = metadata['commands'][group][key]
+            route = app.commands[group].commands[key]
+            params = {param.name: param for param in route.params}
+            assert set(params) == set(model.model_fields)
+            assert set(signature(getattr(getattr(exchange, group), name)).parameters) == set(params)
+            assert caps.supports(model) == command_meta['supported']
+            assert command_meta['access'] == (
+                'write'
+                if issubclass(model, m.Write)
+                else 'public_read'
+                if group == 'market'
+                else 'private_read'
+            )
+            flags = {n for n, v in params.items() if not v.hidden}
+            if not command_meta['supported']:
+                assert not flags
+                continue
+            assert ('submit' in flags) == issubclass(model, m.Write)
+            if issubclass(model, m.PositionedWrite):
+                assert params['position_mode'].metavar == choices(*metadata['positionModes'])
+            if issubclass(model, (m.Directional, m.ClosePosition, m.PlaceTrailingStop)):
+                assert params['margin_mode'].metavar == choices(*metadata['orderMarginModes'])
+            if 'time_in_force' in flags:
+                policy = 'batchTimeInForce' if name == 'place_batch_orders' else 'timeInForce'
+                assert params['time_in_force'].metavar == choices(*metadata[policy])
+            if 'algo_type' in flags:
+                assert params['algo_type'].metavar == choices(
+                    *metadata[
+                        'cashAlgoTypes' if isinstance(caps, s.Capabilities) else 'algoLookupTypes'
+                    ]
+                )
+            if model is m.PlaceOrder:
+                assert ('reduce_only' in flags) == metadata['reduceOnly']
+                assert ('protect_full_position' in flags) == metadata['attachedFullPosition']
+                assert ('tp_type' in flags) == bool(metadata['attachedTriggerTypes'])
+            if model is m.GetOrder:
+                assert ('client_id' in flags) == metadata['orderClientLookup']
+            if model in (m.GetAlgoOrder, s.GetAlgoOrder):
+                assert ('algo_client_id' in flags) == metadata['algoClientLookup']
+
+
+def test_option_help(capsys: pytest.CaptureFixture[str]) -> None:
+    for venue in ('gate', 'okx'):
+        with pytest.raises(SystemExit) as exc:
+            run(f'--venue {venue} --product option trade place-order --help', '')
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        assert '--position-mode <one-way>' in out
+        assert '[default: hedge]' not in out
+        if venue == 'gate':
+            assert '--margin-mode <native>' in out
+            assert '--time-in-force <gtc|ioc>' in out
+            assert 'fok' not in out
+        else:
+            assert '--order-type <limit>' in out
+            assert '--reduce-only' not in out

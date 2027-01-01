@@ -308,7 +308,7 @@ def leverage_sides(caps: m.Capabilities) -> tuple[str, ...]:
     return ('long', 'short', 'both')
 
 
-def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
+def common_hint(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
     hint = HELP.get(name)
     if (
         isinstance(caps, s.Capabilities)
@@ -321,6 +321,16 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
         hint = '指定相应触发价时必填，仅支持触发后限价'
     if name == 'base' and caps.catalog_base_required:
         hint = '必填，选择期权标的资产，例如 BTC'
+    if name == 'unit' and not isinstance(caps, s.Capabilities):
+        hint = (
+            '指定数量时必填'
+            if caps.explicit_unit or caps.native_unit.requires_explicit
+            else '未指定时按原生合约张数计算'
+        )
+    if name == 'order_type' and model in (m.PlaceOrder, s.PlaceOrder) and not caps.market_order:
+        hint = '仅限价委托，须指定 --price'
+    if name == 'position_mode' and caps.position_modes == ('hedge',):
+        hint = '仅支持 hedge，不会切换账户模式'
     if name == 'position_mode' and caps.position_modes == ('one-way',):
         hint = '须显式指定 one-way，不会切换账户模式'
     if name == 'margin_mode' and len(caps.order_margin_modes) == 1:
@@ -331,6 +341,11 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             if model is m.PlaceBatchOrders
             else '开仓必填正整数杠杆，平仓省略'
         )
+    return hint
+
+
+def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
+    hint = common_hint(model, name, caps)
     hint = {
         (
             s.PlaceOrder,
@@ -378,9 +393,12 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             else '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage',
         }.get(name, hint)
     if name == 'order' and model is m.PlaceBatchAlgoOrders:
-        hint = f'tp|sl TRIGGER QUANTITY [LIMIT]，2 至 {caps.algo_batch_limit} 笔'
+        suffix = ' [LIMIT]' if caps.position_limit_protection else ''
+        hint = f'tp|sl TRIGGER QUANTITY{suffix}，2 至 {caps.algo_batch_limit} 笔'
     elif name == 'order' and model in (m.AmendBatchOrders, s.AmendBatchOrders):
-        hint = f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。保留原值用 -'
+        hint = f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。' + (
+            '保留原值用 -' if caps.partial_amend else '价格和总量均必填'
+        )
     elif name == 'order' and caps.batch_protection:
         hint = HELP[name] + (
             '，可追加 TP SL [TP_LIMIT SL_LIMIT]，缺项用 -'
@@ -388,6 +406,54 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             else '，可追加 TP SL'
         )
     return hint
+
+
+def choices(model: type[m.Request], name: str, caps: m.Capabilities) -> tuple[object, ...]:
+    """Limit help to native values. Keep parsing separate for structured errors."""
+    if name == 'position_mode' and issubclass(model, m.PositionedWrite):
+        return caps.position_modes
+    if name == 'margin_mode' and issubclass(
+        model, (m.Directional, m.ClosePosition, m.PlaceTrailingStop)
+    ):
+        return caps.order_margin_modes
+    if name == 'order_type' and model in (m.PlaceOrder, s.PlaceOrder):
+        return tuple(
+            k
+            for k, enabled in [('market', caps.market_order), ('limit', caps.limit_order)]
+            if enabled
+        )
+    if name == 'time_in_force':
+        return (
+            caps.batch_time_in_force
+            if model in (m.PlaceBatchOrders, s.PlaceBatchOrders)
+            else caps.time_in_force
+        )
+    return specific_choices(model, name, caps)
+
+
+def specific_choices(model: type[m.Request], name: str, caps: m.Capabilities) -> tuple[object, ...]:
+    if name == 'algo_type':
+        return caps.cash_algo_types if isinstance(caps, s.Capabilities) else caps.algo_lookup_types
+    if name in ('tp_type', 'sl_type'):
+        if isinstance(caps, s.Capabilities) and model is s.PlaceAlgoOrder:
+            return caps.exit_trigger_types
+        if model in (m.PlaceOrder, s.PlaceOrder):
+            return caps.attached_trigger_types
+    if isinstance(caps, s.Capabilities) and name == 'unit' and model is s.PlaceOrder:
+        return tuple(
+            dict.fromkeys((*caps.limit_units, *caps.market_buy_units, *caps.market_sell_units))
+        )
+    return {
+        (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
+        (m.SetLeverage, 'margin_mode'): caps.leverage_write_modes,
+        (m.SetLeverage, 'position_side'): leverage_sides(caps),
+        (m.CancelAllOrders, 'order_kind'): caps.cancel_all_kinds,
+        (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
+        (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,
+        (m.PlaceTriggerOrder, 'validity_hours'): caps.trigger_validity_hours,
+        (m.PlaceTrailingStop, 'price_match'): caps.trailing_price_matches,
+        (m.PlaceTrailingStop, 'trigger_type'): caps.trailing_trigger_types,
+    }.get((model, name), ())
 
 
 def register(
@@ -447,36 +513,15 @@ def register(
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
         hint = field_help(model, name, caps)
-        choices = {
-            (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
-            (m.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
-            (s.PlaceBatchOrders, 'time_in_force'): caps.batch_time_in_force,
-            (s.PlaceAlgoOrder, 'tp_type'): caps.exit_trigger_types
-            if isinstance(caps, s.Capabilities)
-            else (),
-            (s.PlaceAlgoOrder, 'sl_type'): caps.exit_trigger_types
-            if isinstance(caps, s.Capabilities)
-            else (),
-            (s.PlaceOrder, 'tp_type'): caps.attached_trigger_types,
-            (s.PlaceOrder, 'sl_type'): caps.attached_trigger_types,
-            (m.SetLeverage, 'margin_mode'): caps.leverage_write_modes,
-            (m.SetLeverage, 'position_side'): leverage_sides(caps),
-            (m.CancelAllOrders, 'order_kind'): caps.cancel_all_kinds,
-            (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
-            (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,
-            (m.PlaceTriggerOrder, 'validity_hours'): caps.trigger_validity_hours,
-            (m.PlaceTrailingStop, 'price_match'): caps.trailing_price_matches,
-            (m.PlaceTrailingStop, 'trigger_type'): caps.trailing_trigger_types,
-        }.get((model, name))
-        if isinstance(caps, s.Capabilities) and name == 'algo_type':
-            choices = caps.cash_algo_types
+        allowed = choices(model, name, caps)
         # Still parse unsupported inputs so callers get a structured capability error.
         binding = typer.Option(
             default,
             '--' + name.replace('_', '-'),
             help=hint,
             hidden=not visible(model, name, caps),
-            metavar='<' + '|'.join(map(str, choices)) + '>' if choices else None,
+            metavar='<' + '|'.join(map(str, allowed)) + '>' if allowed else None,
+            show_default=not (allowed and default not in allowed),
         )
         params.append(
             Parameter(name, Parameter.KEYWORD_ONLY, default=binding, annotation=annotation)
