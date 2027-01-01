@@ -12,7 +12,7 @@ import pytest
 from votli.exchanges.mexc import read
 from votli.exchanges.mexc.client import decode
 
-from tests.fixtures.mexc import CASH, LEVEL, MS, ORDER, POS, SO, SPEC, SYM, TICK, F, S, good
+from tests.fixtures.mexc import CASH, LEVEL, MS, ORDER, POS, SO, SPEC, SPOT, SYM, TICK, F, S, good
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -316,6 +316,65 @@ def test_cancel_amend(api: Wire) -> None:
         == 0
     )
     assert api.body() == {'orderId': 1234, 'vol': '2', 'price': '51000'}
+
+
+def test_spot_zero_minimum_preserves_market_data(
+    api: Wire, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pair = SPOT | {
+        'baseSizePrecision': '0',
+        'baseAssetPrecision': 2,
+        'quoteAmountPrecision': '3',
+    }
+    market = S + 'market '
+    single = {'symbols': [pair]}
+    api.reply(
+        {'symbols': [pair, pair | {'status': '2'}]},
+        single,
+        single,
+        {'symbol': 'BTCUSDT', 'lastPrice': '10'},
+        single,
+        {'bids': [['9', '1']], 'asks': [['11', '1']], 'lastUpdateId': 5},
+    )
+    assert run(market + 'get-instruments', '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert (report['count'], report['excluded']) == (1, 1)
+    item = report['data'][0]
+    assert item['minimum'] is None
+    assert item['order_rule_gap'] == 'baseSizePrecision'
+    assert item['step'] == '0.01'
+    assert item['min_notional'] == '3'
+    assert run(market + 'get-instrument --symbol BTCUSDT', '') == 0
+    assert json.loads(capsys.readouterr().out)['order_rule_gap'] == 'baseSizePrecision'
+    for op in ('get-ticker', 'get-order-book'):
+        assert run(market + op + ' --symbol BTCUSDT', '') == 0
+    assert not api.queue
+
+
+@pytest.mark.parametrize('raw', [None, '', '-1', '0e0', 0, False])
+def test_spot_invalid_minimum_still_fails(api: Wire, raw: object) -> None:
+    api.reply({'symbols': [SPOT | {'baseSizePrecision': raw}]})
+    assert run(S + 'market get-instrument --symbol BTCUSDT', '') == 1
+
+
+@pytest.mark.parametrize(
+    'command',
+    [
+        SPOT_ORDER,
+        S
+        + 'trade place-batch-orders --symbol BTCUSDT --unit base --side buy --order 99 1 --order 98 2',
+        S + 'trade cancel-order --symbol BTCUSDT --order-ids abc12',
+        S + 'trade cancel-all-orders --symbol BTCUSDT --order-kind all',
+    ],
+)
+@pytest.mark.parametrize('flag', [' --submit', ' --check'])
+def test_spot_unverified_rule_stops_before_private_access(
+    api: Wire, command: str, flag: str
+) -> None:
+    api.reply({'symbols': [SPOT | {'baseSizePrecision': '0.000'}]})
+    assert run(command, flag) == 3
+    assert len(api.calls) == 1
+    assert api.calls[0][1].endswith('/api/v3/exchangeInfo?symbol=BTCUSDT')
 
 
 def test_spot(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:

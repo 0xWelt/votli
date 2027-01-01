@@ -7,6 +7,8 @@ description: Check official MEXC Spot V3 and Futures V1 fields, authentication, 
 
 Use the [Votli workflow](../votli/SKILL.md). Keep account access and trades out of development. Use the [Spot V3 introduction](https://www.mexc.com/api-docs/spot-v3/introduction) and [Futures introduction](https://www.mexc.com/api-docs/futures/integration-guide) to check signature inputs. Both APIs use `api.mexc.com`. Futures signs the sorted query or actual serialized body with key and timestamp.
 
+For [spot exchange information](https://www.mexc.com/api-docs/spot-v3/market-data-endpoints/exchange-information), distinguish baseSizePrecision (minimum quantity) from baseAssetPrecision (quantity precision) and quoteAmountPrecision (minimum amount). A zero minimum leaves order eligibility unverified. Preserve market reads.
+
 - Check [cash orders](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/new-order) and [cash order status](https://www.mexc.com/api-docs/spot-v3/spot-account-trade/query-order). Keep alphanumeric IDs. A response may omit the client ID.
 - For [position history](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-historical-positions), use numbered pages and verify each position ID and update time within the requested interval. Keep funding, fees, close PnL and realized results distinct. Position fields cannot reconstruct a full account ledger.
 - Check [contract rules](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-info) and [order parameters](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/place-order). Preserve contract units, margin mode, native directional codes, existing leverage and the external order ID.

@@ -59,6 +59,8 @@ async def cancel_all(venue: Derivative | Spot, req: m.CancelAllOrders) -> int:
     }
     if req.submit or req.check:
         spec = await venue.market.get_instrument(req.symbol)
+        if validate := getattr(spec, 'require_order_rules', None):
+            validate()
     if not req.submit:
         emit(**plan, status='preview')
         return 0

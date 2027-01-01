@@ -41,9 +41,11 @@ def validate_sizes(spec: s.Instrument, req: s.Batch) -> None:
     if isinstance(req, s.PlaceBatchOrders):
         for order in req.rows():
             spec.validate_order(order)
-    if isinstance(req, s.AmendBatchOrders):
+    elif isinstance(req, s.AmendBatchOrders):
         for change in req.changes():
             spec.validate_amend(change)
+    else:
+        spec.require_order_rules()
 
 
 async def amendments(

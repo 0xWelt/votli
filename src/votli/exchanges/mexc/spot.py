@@ -4,7 +4,7 @@ import json
 
 from votli.core import models as m
 from votli.core.rest import fields, identifier, row, rows, text
-from votli.core.values import Row, positive
+from votli.core.values import Row, number
 from votli.exchanges.mexc import market
 from votli.exchanges.mexc.client import NETWORK, SPOT, Client, public
 from votli.exchanges.mexc.read import fees
@@ -66,11 +66,13 @@ class MEXCSpot(Spot):
             or not sides
         ):
             raise ValueError('MEXC cash instrument unavailable')
+        minimum = number(entry.get('baseSizePrecision'))
         return s.Instrument(
             **cls.pair(entry, 'symbol', 'baseAsset', 'quoteAsset'),
             price_tick=s.precision(entry.get('quotePrecision')),
             step=s.precision(entry.get('baseAssetPrecision')),
-            minimum=positive(entry.get('baseSizePrecision')),
+            minimum=minimum or None,
+            order_rule_gap=None if minimum else 'baseSizePrecision',
             quote_step=s.precision(entry.get('quoteAssetPrecision')),
             min_notional=s.optional(entry.get('quoteAmountPrecision')),
             max_notional=s.optional(entry.get('maxQuoteAmount')),

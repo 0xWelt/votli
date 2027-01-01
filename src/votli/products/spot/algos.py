@@ -90,7 +90,7 @@ async def cancel(venue: Spot, req: s.CancelAlgoOrder) -> int:
     if req.submit:
         require_terminal()
     if req.submit or req.check:
-        await venue.instrument(req.symbol)
+        (await venue.instrument(req.symbol)).require_order_rules()
     plan: Row = {
         'scope': 'cash',
         'instId': req.symbol,
