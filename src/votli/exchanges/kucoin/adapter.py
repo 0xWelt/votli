@@ -1,5 +1,6 @@
 """Native KuCoin perpetual products."""
 
+import time
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -33,6 +34,8 @@ class KuCoin(Derivative):
     cancellation = NativeCancel
     closing = NativeClose
     capabilities = DerivativeCapabilities(
+        fill_history_window_days=7,
+        fill_history_retention_months=3,
         order_history_window_days=7,
         order_client_input=True,
         operations=frozenset(
@@ -117,7 +120,7 @@ class KuCoin(Derivative):
     def validate(self, request: m.Request) -> None:
         super().validate(request)
         if isinstance(request, dm.GetPositionHistory) and self.capabilities.position_history_kind:
-            read.check_retention(request)
+            request.check_months(time.time_ns() // 1_000_000, 3)
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:

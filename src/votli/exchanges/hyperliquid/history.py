@@ -27,9 +27,10 @@ class GetOrderHistory(m.Archive):
     address: Address
 
 
-class GetFillHistory(m.GetFillHistory):
+class GetFillHistory(m.Archive):
     """Unaggregated fills within an explicit UTC window and the last 10,000 account fills."""
 
+    kind = 'fills'
     address: Address
     start_time: int = Field(description='Inclusive UTC milliseconds')
     end_time: int = Field(description='Exclusive UTC milliseconds')

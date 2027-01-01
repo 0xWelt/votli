@@ -169,7 +169,7 @@ async def fetch(api: Client, req: m.Archive) -> Row:
         raise ValueError('Unsupported Gate dated history')
     if isinstance(req, (m.GetOrderHistory, dm.GetAlgoOrderHistory)):
         return await orders(api, req)
-    start, end = order_history.recent()
+    start, end = order_history.selected(req)
     info: Row = {}
     if isinstance(req, m.GetBills):
         path, key, columns = 'account_book', 'time', read.BILL
@@ -180,7 +180,6 @@ async def fetch(api: Client, req: m.Archive) -> Row:
         }
     elif isinstance(req, dm.GetPositionHistory):
         path, key = 'position_close', 'time'
-        start, end = req.window() or (start, end)
         records, columns, info = await closes(api, req.symbol)
     else:
         path, key, columns = 'my_trades', 'create_time', read.FILL

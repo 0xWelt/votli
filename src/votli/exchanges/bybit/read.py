@@ -12,7 +12,7 @@ from votli.exchanges.bybit.client import Client, category, records
 from votli.products import order_history
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.positions import bounds
-from votli.products.history import history_records
+from votli.products.history import fill_window, history_records
 
 
 if TYPE_CHECKING:
@@ -333,6 +333,8 @@ async def history(api: Client, req: m.Archive, settle: str) -> Row:
         cursor = next_cursor(page, seen)
         if not cursor:
             identity = 'id' if keys == BILL else 'execId' if keys == FILL else 'orderId'
+            if isinstance(req, m.GetFillHistory) and (window := req.window()):
+                return fill_window(data, 'execId', path, window, 'execTime')
             return {'windowDays': 7} | history_records(data, identity, path, start, end)
         query['cursor'] = cursor
     raise ValueError('Bybit history page limit reached')

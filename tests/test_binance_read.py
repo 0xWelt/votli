@@ -262,7 +262,7 @@ def test_history_fills(exchange: Exchange, capsys: pytest.CaptureFixture[str]) -
     assert report['count'] == 2
     assert [r['tradeId'] for r in report['data']] == ['41', '0']
     assert report['startMs'] == first
-    assert report['endMs'] == STAMP
+    assert report['endMs'] == STAMP + 1
     expected = first
     for _, path, params in exchange.calls:
         assert path == '/fapi/v1/userTrades'

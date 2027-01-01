@@ -16,6 +16,8 @@ class DerivativeCapabilities(OrderFeatures):
 
     native_unit: m.QuantityUnit
     order_history_window_days: int = Field(default=0, ge=0)
+    fill_history_window_days: int = Field(default=0, ge=0)
+    fill_history_retention_months: int | None = Field(default=None, gt=0)
     order_history_retention_days: int | None = Field(default=None, gt=0)
     explicit_unit: bool = Field(default=False, exclude=True)
     order_margin_modes: tuple[str, ...] = ('cross', 'isolated')
@@ -105,6 +107,8 @@ class DerivativeCapabilities(OrderFeatures):
             return False
         flags: dict[tuple[type[m.Request], str], bool] = {
             (m.GetOrderHistory, 'start_time'): bool(self.order_history_window_days),
+            (m.GetFillHistory, 'start_time'): bool(self.fill_history_window_days),
+            (m.GetFillHistory, 'end_time'): bool(self.fill_history_window_days),
             (m.GetOrderHistory, 'end_time'): bool(self.order_history_window_days),
             (dm.PlaceTriggerOrder, 'leverage'): self.entry_leverage_required,
             (dm.PlaceBatchOrders, 'leverage'): self.entry_leverage_required,
@@ -207,6 +211,12 @@ class DerivativeCapabilities(OrderFeatures):
         )
 
     def _check_scope(self, request: m.Request) -> None:
+        if isinstance(request, m.GetFillHistory) and request.window():
+            require_feature(self.fill_history_window_days > 0, 'fill_history_window')
+            now = time.time_ns() // 1_000_000
+            request.check_window(now, self.fill_history_window_days)
+            if self.fill_history_retention_months:
+                request.check_months(now, self.fill_history_retention_months)
         if isinstance(request, m.GetOrderHistory) and request.window():
             require_feature(self.order_history_window_days > 0, 'order_history_window')
             request.check_window(

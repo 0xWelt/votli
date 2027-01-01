@@ -11,7 +11,7 @@ from votli.core.values import epoch_ms, number
 from votli.exchanges.gate.client import DELIVERY
 from votli.products import order_history
 from votli.products.derivatives import models as dm
-from votli.products.history import history_records
+from votli.products.history import fill_window, history_records
 from votli.products.receipts import order_id as checked_id
 
 
@@ -224,6 +224,23 @@ async def order_history_rows(api: Client, req: m.GetOrderHistory | dm.GetAlgoOrd
     ) | {'windowField': 'create_time', 'settle': api.currency}
 
 
+def selected_fills(data: list[Row], path: str, window: tuple[int, int]) -> Row:
+    start, end = window
+    selected = []
+    for item in data:
+        raw = item.get('create_time_ms')
+        stamp = (
+            number(decimal_string(raw))
+            if raw is not None
+            else number(decimal_string(item.get('create_time'))) * 1000
+        )
+        if not start // 1000 <= stamp / 1000 < (end + 999) // 1000 + 1:
+            raise ValueError('Gate fill outside requested seconds')
+        if start <= stamp < end:
+            selected.append(item | {'createdMs': int(stamp)})
+    return fill_window(selected, 'id', path, window, 'createdMs')
+
+
 async def history(api: Client, req: m.Archive) -> Row:
     if isinstance(req, (m.GetOrderHistory, dm.GetAlgoOrderHistory)):
         return await order_history_rows(api, req)
@@ -236,7 +253,7 @@ async def history(api: Client, req: m.Archive) -> Row:
     )
     end = time.time_ns() // 1_000_000_000
     query = {'from': end - 7 * 86400 + 1, 'to': end}
-    if isinstance(req, dm.GetPositionHistory) and (window := req.window()):
+    if isinstance(req, m.WindowedArchive) and (window := req.window()):
         query = {'from': window[0] // 1000, 'to': (window[1] + 999) // 1000}
     result: list[Row] = []
     previous: list[Row] = []
@@ -251,6 +268,8 @@ async def history(api: Client, req: m.Archive) -> Row:
         previous = page
         result.extend(fields(scoped(i, req.symbol), columns) for i in page)
         if len(page) < 100:
+            if isinstance(req, m.GetFillHistory) and (selected := req.window()):
+                return selected_fills(result, path, selected) | {'settle': api.currency}
             return history_records(
                 result, 'id', path, query['from'] * 1000, (query['to'] + 1) * 1000
             ) | {'windowDays': 7, 'settle': api.currency}

@@ -81,7 +81,7 @@ class Trade(Module['Spot']):
     get_order = Operation(m.GetOrder)
     get_open_orders = Operation(s.GetOpenOrders)
     get_fills = Operation(m.GetFills)
-    get_fill_history = Operation(s.GetFillHistory)
+    get_fill_history = Operation(m.GetFillHistory)
     get_order_history = Operation(m.GetOrderHistory)
 
 
@@ -166,7 +166,7 @@ def supported(
                 m.GetOrder,
                 s.GetOpenOrders,
                 m.GetFills,
-                *([s.GetFillHistory] if features.get('fill_history') else []),
+                *([m.GetFillHistory] if features.get('fill_history') else []),
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
@@ -299,7 +299,7 @@ class Spot(Exchange, BookReads):
     async def cancel(self, symbol: str, oid: str) -> Ack: ...
 
     def validate(self, req: m.Request) -> None:
-        if isinstance(req, (m.GetOrderHistory, s.GetFillHistory)):
+        if isinstance(req, (m.GetOrderHistory, m.GetFillHistory)):
             req.check_window(
                 records.now_ms(),
                 7,
@@ -368,7 +368,7 @@ class Spot(Exchange, BookReads):
             return await self.bills(req.asset.upper())
         if isinstance(req, m.GetOrderHistory):
             return await self.order_history(req.symbol, req.window())
-        if isinstance(req, s.GetFillHistory):
+        if isinstance(req, m.GetFillHistory):
             archive = await self.fill_history(req.symbol, req.window())
             if self.fill_warning:
                 archive.update(fundingModeVerified=False, warning=self.fill_warning)

@@ -30,6 +30,7 @@ class HTX(Derivative):
     trigger = NativeTrigger
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
+        fill_history_window_days=2,
         order_history_window_days=2,
         order_client_input=True,
         operations=frozenset(

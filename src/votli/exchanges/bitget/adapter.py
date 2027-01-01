@@ -35,6 +35,7 @@ class Bitget(Derivative):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        fill_history_window_days=7,
         order_history_window_days=7,
         order_history_retention_days=90,
         order_client_input=True,

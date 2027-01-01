@@ -4,6 +4,7 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
+from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.values import number
 from votli.exchanges.binance import client as api
@@ -12,7 +13,6 @@ from votli.products import order_history
 
 
 if TYPE_CHECKING:
-    from votli.core import models as m
     from votli.core.values import Row
     from votli.exchanges.binance.client import BinanceAuth
 
@@ -148,6 +148,8 @@ async def fetch(auth: BinanceAuth, req: m.Archive, *, product: str, settle: str)
 
     end = time.time_ns() // 1_000_000
     start = end - LOOKBACK + 1
+    if isinstance(req, m.GetFillHistory) and (interval := req.window()):
+        start, end = interval[0], interval[1] - 1
     records: Records = {}
     width = 7 * DAY if kind == 'fills' else LOOKBACK
     for lo in range(start, end + 1, width):
@@ -156,8 +158,8 @@ async def fetch(auth: BinanceAuth, req: m.Archive, *, product: str, settle: str)
     return {
         'kind': kind,
         'startMs': start,
-        'endMs': end,
+        'endMs': end + 1 if kind == 'fills' else end,
         'count': len(data),
         'data': data,
-        'warning': '仅所选合约的原生记录。区间为最近 89 天，交易所留存和入账延时可能影响结果。',
+        'warning': '仅所选合约的原生记录。交易所留存和入账延时可能影响结果。',
     }

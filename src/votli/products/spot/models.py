@@ -25,10 +25,6 @@ class GetBills(m.Request):
     export_dir: str | None = None
 
 
-class GetFillHistory(m.WindowedArchive):
-    kind = 'fills'
-
-
 class GetOpenOrders(m.Recent):
     pass
 
