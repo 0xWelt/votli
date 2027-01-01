@@ -9,6 +9,7 @@ import pytest
 
 from votli import create_exchange
 from votli.cex.bitget.spot import BitgetSpot
+from votli.cex.spot.base import Spot
 
 from tests import spot_fixtures as fx
 from tests import test_kucoin as ku
@@ -54,6 +55,7 @@ def test_amend_preview(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
 def test_amend_sdk(api: Wire) -> None:
     async def preview() -> None:
         async with create_exchange(api.venue, product='spot') as ex:
+            assert isinstance(ex, Spot)
             result = await ex.trade.amend_order(
                 symbol=fx.SYMBOLS[api.venue], order_id='123', quantity='0.4', unit='base'
             )
