@@ -27,7 +27,15 @@ class Features(BaseFeatures):
     account_scope: str = 'address_and_subaccount'
     order_client_lookup: bool = True
     signature: str = 'cosmos_direct'
-    order_flags: tuple[int, ...] = (0, 64)
+    order_flags: tuple[int, ...] = (0, trade.CONDITIONAL, 64)
+    conditional_order_flag: int = trade.CONDITIONAL
+    trigger_order_types: tuple[str, ...] = ('market', 'limit')
+    trigger_price_types: tuple[str, ...] = ('native',)
+    trigger_close_modes: tuple[str, ...] = ('one-way',)
+    trigger_direction: str = 'explicit'
+    trigger_market_price_required: bool = True
+    reduce_only: bool = True
+    reduce_only_time_in_force: tuple[str, ...] = ('ioc',)
     limit_order: bool = True
     market_order: bool = False
     time_in_force: tuple[str, ...] = ('native', 'ioc', 'post-only')
@@ -78,6 +86,7 @@ class Trade(Module):
     get_fill_history = Operation(history.GetFillHistory)
     get_transaction = Operation(node.GetTransaction)
     place_order = Operation(trade.PlaceOrder)
+    place_trigger_order = Operation(trade.PlaceTriggerOrder)
     cancel_order = Operation(trade.CancelOrder)
 
 
@@ -116,7 +125,7 @@ class Dydx(Native):
     product = 'usdc_perpetual'
     operations = OPERATIONS
     capabilities = Features(
-        operations=READS | {trade.PlaceOrder, trade.CancelOrder},
+        operations=READS | {trade.PlaceOrder, trade.CancelOrder, trade.PlaceTriggerOrder},
         public_reads=READS,
         funding_history_window=True,
     )

@@ -39,6 +39,8 @@ vt --venue okx --product usdt_perpetual trade place-order --symbol BTC-USDT-SWAP
 
 When `triggerFullPosition` is available, use `--full-position` only for an approved market close of the entire matching exposure at trigger time. Omit quantity, unit and reduce-only. A price protection threshold can delay activation. If the receipt points to an ordinary order, follow that ID and compare its original and current order type.
 
+For `conditionalOrderFlag`, use the reported flag for both placement and cancellation with a stateful expiry. Use `--trigger-type native` only with approval for the protocol trigger basis. For an IOC market child confirm its price bound. Check `reduceOnlyTimeInForce` before requesting a reduction. Verify the original order UUID before and after activation.
+
 Check the reference before approval and again before submission. If `triggerDirection` is inferred, a crossing in transit can change the outcome. Verify the triggered child and its fills. Never submit the child yourself.
 
 ## Verify protection
