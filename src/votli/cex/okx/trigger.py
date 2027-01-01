@@ -5,9 +5,10 @@ from votli.cex.expiry import active
 from votli.cex.okx import algos, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.order import check_size, instrument_type, price, product_terms
-from votli.cex.orders import Ack, amount
+from votli.cex.orders import amount
 from votli.cex.trigger import Trigger
 from votli.core.values import positive
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

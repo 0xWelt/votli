@@ -3,11 +3,9 @@
 from urllib.parse import quote
 from uuid import uuid4
 
-from votli.cex.common import order_id
 from votli.cex.gate.client import NETWORK, ORIGIN, Client, client_id
 from votli.cex.gate.fees import fees
 from votli.cex.gate.trade import reject
-from votli.cex.orders import Ack, Leg
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
@@ -18,6 +16,7 @@ from votli.core.values import Row, epoch_ms, number, positive
 from votli.products.market.book import snapshot
 from votli.products.market.candles import candle
 from votli.products.market.prints import report, trade
+from votli.products.receipts import Ack, OrderRef, order_id
 
 
 PREFIX = '/api/v4/spot/'
@@ -452,7 +451,9 @@ class GateSpot(Spot):
     def cancel_payload(self, symbol: str, oid: str) -> Row:
         return {'currency_pair': symbol, 'account': 'spot', 'id': oid}
 
-    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+    async def submit_batch(
+        self, req: s.Batch, legs: list[OrderRef], bodies: list[Row]
+    ) -> list[Ack]:
         if isinstance(req, s.PlaceBatchOrders):
             path = 'batch_orders'
         elif isinstance(req, s.AmendBatchOrders):
@@ -564,7 +565,7 @@ def normalize(item: Row, symbol: str) -> Row:
     return data
 
 
-def batch_result(leg: Leg, payload: Row, item: Row, symbol: str) -> Ack:
+def batch_result(leg: OrderRef, payload: Row, item: Row, symbol: str) -> Ack:
     if (
         item.get('currency_pair') != symbol
         or item.get('account', 'spot') != 'spot'

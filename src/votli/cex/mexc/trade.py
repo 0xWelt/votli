@@ -3,16 +3,16 @@
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from votli.cex.common import order_id
 from votli.cex.mexc import market, plans, read, stops
 from votli.cex.mexc.client import Client, rejection
 from votli.cex.mexc.settings import active_mode, current, levels
-from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.orders import Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import decimal_string, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import Ack, order_id
 
 
 if TYPE_CHECKING:

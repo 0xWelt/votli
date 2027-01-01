@@ -5,10 +5,9 @@ from votli.cex.bitget import read
 from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
 from votli.cex.bitget.trade import reject
 from votli.cex.close import Close
-from votli.cex.common import order_id
-from votli.cex.orders import Ack
 from votli.core.rest import Call, one, row, rows, text
 from votli.core.values import number
+from votli.products.receipts import Ack, order_id
 
 
 if TYPE_CHECKING:

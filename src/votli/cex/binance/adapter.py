@@ -15,7 +15,6 @@ from votli.cex.binance.fields import client_id
 from votli.cex.binance.settings import NativeSettings
 from votli.cex.binance.trailing import NativeTrailing
 from votli.cex.binance.trigger import NativeTrigger
-from votli.cex.common import references
 from votli.cex.expiry import active
 from votli.cex.products import native_contract
 from votli.core import models as m
@@ -24,6 +23,7 @@ from votli.core.events import emit
 from votli.core.values import number, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.receipts import references
 
 
 if TYPE_CHECKING:

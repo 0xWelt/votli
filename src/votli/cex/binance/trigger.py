@@ -4,11 +4,11 @@ from urllib.parse import parse_qsl
 from votli.cex.binance import client as api
 from votli.cex.binance import fields, intent, market, preflight, receipt
 from votli.cex.expiry import active
-from votli.cex.orders import Ack
 from votli.cex.trigger import Trigger
 from votli.core.errors import UnsupportedError
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

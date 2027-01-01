@@ -3,8 +3,8 @@
 import time
 from typing import TYPE_CHECKING
 
-from votli.cex.products import trade_prefix
 from votli.core.values import epoch_ms
+from votli.products.receipts import trade_prefix
 
 
 if TYPE_CHECKING:

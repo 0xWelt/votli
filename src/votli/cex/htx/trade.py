@@ -2,15 +2,15 @@
 
 import secrets
 
-from votli.cex.common import order_id
 from votli.cex.htx import market, read
 from votli.cex.htx.client import Client
-from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.orders import Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, one, row, rows
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+from votli.products.receipts import Ack, order_id
 
 
 def payload(req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:

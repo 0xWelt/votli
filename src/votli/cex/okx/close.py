@@ -3,13 +3,13 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from votli.cex.close import Close
-from votli.cex.common import net_size
 from votli.cex.okx import client as api
 from votli.cex.okx import queries
 from votli.cex.okx.settings import NativeSettings
-from votli.cex.orders import Ack
+from votli.cex.positions import net_size
 from votli.core.rest import one, rows
 from votli.core.values import number
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

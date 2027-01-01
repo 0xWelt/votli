@@ -6,13 +6,13 @@ from decimal import Decimal
 from votli.cex.kucoin import market
 from votli.cex.kucoin.client import SPOT_NETWORK, Client, public, rejection
 from votli.cex.kucoin.read import fees
-from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
 from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, row, rows, text
 from votli.core.values import Row, number, positive
+from votli.products.receipts import Ack, OrderRef
 
 
 ORDERS = '/api/v1/hf/orders'
@@ -395,7 +395,9 @@ class KuCoinSpot(Spot):
             return Ack()
         return Ack('accepted', identifier(text(data.get('newOrderId'))), '200000')
 
-    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+    async def submit_batch(
+        self, req: s.Batch, legs: list[OrderRef], bodies: list[Row]
+    ) -> list[Ack]:
         call = Call(ORDERS + '/multi', method='POST', payload={'orderList': bodies})
         status, raw = await call.send(self.api.origin, self.api.sign)
         reply = row(raw)

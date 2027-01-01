@@ -4,13 +4,13 @@ from asyncio import sleep
 from typing import TYPE_CHECKING
 
 from votli.cex import options, order_history
-from votli.cex.common import order_id
 from votli.cex.gate import read
 from votli.cex.gate.client import DELIVERY, OPTIONS
 from votli.core import models as m
 from votli.core.rest import decimal_string, fields, rows, text
 from votli.core.values import epoch_ms, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import order_id
 
 
 if TYPE_CHECKING:

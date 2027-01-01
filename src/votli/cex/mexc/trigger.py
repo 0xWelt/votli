@@ -2,15 +2,15 @@
 
 from typing import TYPE_CHECKING
 
-from votli.cex.common import order_id
 from votli.cex.mexc.client import Client, rejection
 from votli.cex.mexc.settings import active_mode
 from votli.cex.mexc.trade import MEXCOrders, order
-from votli.cex.orders import Ack, amount
+from votli.cex.orders import amount
 from votli.cex.trailing import Trailing
 from votli.cex.trigger import CheckedTrigger
 from votli.core.rest import row
 from votli.core.values import positive
+from votli.products.receipts import Ack, order_id
 
 
 if TYPE_CHECKING:

@@ -17,7 +17,8 @@ from votli.products.derivatives import models as dm
 
 
 if TYPE_CHECKING:
-    from votli.cex.orders import Ack, Leg
+    from votli.cex.orders import Leg
+    from votli.products.receipts import Ack
 
 
 def parse(item: Row) -> dm.OptionInstrument:

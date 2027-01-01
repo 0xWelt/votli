@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING
 from votli.cex.htx.client import Client
 from votli.cex.htx.read import active_mode, scoped
 from votli.cex.htx.trade import reject
-from votli.cex.orders import Ack
 from votli.cex.settings import Settings, isolated_state, leverage, margin, order_margin, state
 from votli.core.rest import decimal_string, one, row, text
 from votli.core.values import number, positive
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

@@ -1,15 +1,20 @@
 """Classic futures native writes. Never synthesize OCO or reattach dropped stops."""
 
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from votli.cex.bitget import market, read
 from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
-from votli.cex.common import order_id
-from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.orders import Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import Ack, OrderRef, order_id
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 def order(req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:
@@ -78,7 +83,7 @@ def reject(code: object) -> Ack:
     return Ack()
 
 
-def correlate(legs: list[Leg], data: Row, *, symbol: str | None = None) -> list[Ack]:
+def correlate(legs: Sequence[OrderRef], data: Row, *, symbol: str | None = None) -> list[Ack]:
     ok = rows(data.get('successList'))
     failed = rows(data.get('failureList'))
     indexed: dict[str, Ack] = {}

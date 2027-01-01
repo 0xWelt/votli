@@ -7,10 +7,9 @@ from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
 from votli.cex.expiry import active
-from votli.cex.orders import Ack
-from votli.cex.products import venue_prefix
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
+from votli.products.receipts import Ack, venue_prefix
 
 
 if TYPE_CHECKING:

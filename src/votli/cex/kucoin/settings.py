@@ -5,10 +5,10 @@ from uuid import uuid4
 
 from votli.cex.kucoin import read
 from votli.cex.kucoin.client import Client, rejection
-from votli.cex.orders import Ack
 from votli.cex.settings import Settings, isolated_state, leverage, state
 from votli.core.rest import Call, decimal_string, identifier, one, row, text
 from votli.core.values import number, positive
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

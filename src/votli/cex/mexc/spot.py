@@ -5,7 +5,6 @@ import json
 from votli.cex.mexc import market
 from votli.cex.mexc.client import NETWORK, SPOT, Client, public
 from votli.cex.mexc.read import fees
-from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
@@ -14,6 +13,7 @@ from votli.core import models as m
 from votli.core.rest import fields, identifier, row, rows, text
 from votli.core.values import Row, positive
 from votli.products.market.candles import arrays
+from votli.products.receipts import Ack, OrderRef
 
 
 INTERVALS = {k: k for k in ('1m', '5m', '15m', '30m', '4h', '1d', '1M')} | {'1h': '60m', '1w': '1W'}
@@ -183,7 +183,9 @@ class MEXCSpot(Spot):
             return Ack('accepted', identifier(records.reference(item, 'orderId')))
         return rejection(status, item)
 
-    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+    async def submit_batch(
+        self, req: s.Batch, legs: list[OrderRef], bodies: list[Row]
+    ) -> list[Ack]:
         data = json.dumps(bodies, ensure_ascii=False, separators=(',', ':'))
         status, raw = await self.api.spot('batchOrders', 'POST', batchOrders=data)
         if status != 200:

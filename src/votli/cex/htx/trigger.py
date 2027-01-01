@@ -13,9 +13,9 @@ from votli.core.values import positive
 
 
 if TYPE_CHECKING:
-    from votli.cex.orders import Ack
     from votli.core.values import Row
     from votli.products.derivatives import models as dm
+    from votli.products.receipts import Ack
 
 
 class NativeTrigger(CheckedTrigger[HTXOrders]):

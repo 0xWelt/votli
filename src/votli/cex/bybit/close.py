@@ -5,9 +5,9 @@ from votli.cex.bybit.client import ORIGIN, category
 from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import receipt, rejected
 from votli.cex.close import Close
-from votli.cex.orders import Ack, Leg
 from votli.core.rest import Call, one, row
 from votli.core.values import number
+from votli.products.receipts import Ack, OrderRef
 
 
 if TYPE_CHECKING:
@@ -66,4 +66,6 @@ class NativeClose(Close):
         code = data.get('retCode')
         if status != 200 or type(code) is not int or code != 0:
             return rejected(code) if status < 500 else Ack()
-        return receipt(Leg(client_id=self.client_id), row(data.get('result')), code, self.symbol)
+        return receipt(
+            OrderRef(client_id=self.client_id), row(data.get('result')), code, self.symbol
+        )

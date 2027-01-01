@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from votli.auth.profiles import credential
-from votli.cex.orders import Ack
 from votli.core import transport
 from votli.core.errors import RejectedError
 from votli.core.rest import invalid, json_body, row, unique
 from votli.core.transport import Network
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

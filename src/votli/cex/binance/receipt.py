@@ -5,10 +5,9 @@ from typing import TYPE_CHECKING
 
 from votli.cex.binance import fields
 from votli.cex.binance.intent import CAUTION
-from votli.cex.common import references
-from votli.cex.products import trade_prefix
 from votli.core.events import receipt_exit
 from votli.core.values import Row, number, positive
+from votli.products.receipts import references, trade_prefix
 
 
 if TYPE_CHECKING:

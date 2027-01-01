@@ -4,9 +4,9 @@ from typing import TYPE_CHECKING
 
 from votli.cex.bybit import read
 from votli.cex.bybit.client import ORIGIN, Client
-from votli.cex.orders import Ack
 from votli.cex.settings import Settings, isolated_state, margin, state
 from votli.core.rest import Call, one, row
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

@@ -4,11 +4,11 @@ import asyncio
 from typing import TYPE_CHECKING, ClassVar
 
 from votli.auth.terminal import require_terminal
-from votli.cex.orders import Ack
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from votli.cex import order_history
-from votli.cex.common import order_id
 from votli.cex.fees import rates, schedule
 from votli.cex.kucoin.client import Client
 from votli.cex.positions import bounds
@@ -16,6 +15,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, fields, identifier, one, recent_limit, row, rows, text
 from votli.core.values import epoch_ms, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import order_id
 
 
 if TYPE_CHECKING:

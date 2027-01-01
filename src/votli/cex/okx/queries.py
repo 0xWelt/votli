@@ -4,11 +4,12 @@ import re
 from decimal import Decimal
 
 from votli.cex import options
-from votli.cex.common import net_size, remaining
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import check_size, instrument_type, price, product_terms, protection
+from votli.cex.positions import net_size
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import remaining
 
 
 ORDER_FIELDS = 'ordId clOrdId side posSide tdMode ordType px sz accFillSz avgPx state uTime'

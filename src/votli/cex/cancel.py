@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
 from votli.cex.expiry import active
-from votli.cex.products import trade_prefix
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
+from votli.products.receipts import trade_prefix
 
 
 if TYPE_CHECKING:

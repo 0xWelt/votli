@@ -5,12 +5,12 @@ from uuid import uuid4
 
 from votli.cex.coinbase import market, read
 from votli.cex.coinbase.client import NETWORK, Client, public
-from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
 from votli.core.rest import identifier, one, row, rows, text
 from votli.core.values import Row, positive
+from votli.products.receipts import Ack, OrderRef
 
 
 if TYPE_CHECKING:
@@ -221,7 +221,9 @@ class CoinbaseSpot(Spot):
             return Ack('rejected', code='edit_failed')
         return Ack()
 
-    async def submit_batch(self, req: s.Batch, legs: list[Leg], _bodies: list[Row]) -> list[Ack]:
+    async def submit_batch(
+        self, req: s.Batch, legs: list[OrderRef], _bodies: list[Row]
+    ) -> list[Ack]:
         if not isinstance(req, s.CancelOrder):
             return []
         status, reply = await self.api.post(

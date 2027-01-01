@@ -5,12 +5,12 @@ from uuid import uuid4
 
 from votli.cex.kraken import market, read
 from votli.cex.kraken.client import NETWORK, Client
-from votli.cex.orders import Ack, Leg
 from votli.cex.spot import models as s
 from votli.cex.spot.base import GroupAck, Spot, supported
 from votli.core.errors import UnsupportedError
 from votli.core.rest import identifier, row, rows, text
 from votli.core.values import Row, positive
+from votli.products.receipts import Ack, OrderRef
 
 
 if TYPE_CHECKING:
@@ -246,7 +246,9 @@ class KrakenSpot(Spot):
             if data.get('state') not in ('live', 'partially_filled') or item.get('group_id'):
                 raise ValueError('Expected independent active cash orders')
 
-    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+    async def submit_batch(
+        self, req: s.Batch, legs: list[OrderRef], bodies: list[Row]
+    ) -> list[Ack]:
         cancel = isinstance(req, s.CancelOrder)
         if isinstance(req, s.CancelOrder):
             status, reply = await self.api.request('CancelOrderBatch', orders=list(req.order_ids))
@@ -279,7 +281,7 @@ class KrakenSpot(Spot):
         return failure(status, reply.get('error'))
 
 
-def submission(leg: Leg, item: Row, symbol: str) -> Ack:
+def submission(leg: OrderRef, item: Row, symbol: str) -> Ack:
     if item.get('cl_ord_id', leg.client_id) != leg.client_id or item.get('pair', symbol) != symbol:
         return Ack()
     if item.get('error'):

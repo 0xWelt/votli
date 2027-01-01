@@ -6,8 +6,6 @@ from votli.cex.bitget import market
 from votli.cex.bitget.client import NETWORK, ORIGIN, Client, get
 from votli.cex.bitget.fees import fees
 from votli.cex.bitget.trade import correlate, reject
-from votli.cex.common import order_id
-from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch, records
 from votli.cex.spot import models as s
 from votli.cex.spot.base import Spot, supported
@@ -15,6 +13,7 @@ from votli.core import models as m
 from votli.core.rest import Call, fields, one, row, rows, text
 from votli.core.values import epoch_ms, positive
 from votli.products.market.candles import arrays
+from votli.products.receipts import Ack, OrderRef, order_id
 
 
 if TYPE_CHECKING:
@@ -423,7 +422,9 @@ class BitgetSpot(Spot):
             return Ack()
         return Ack('accepted', order_id(text(data.get('orderId'))), '00000')
 
-    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+    async def submit_batch(
+        self, req: s.Batch, legs: list[OrderRef], bodies: list[Row]
+    ) -> list[Ack]:
         if isinstance(req, s.AmendBatchOrders):
             path = 'batch-cancel-replace-order'
             data: Row = {'orderList': bodies}
@@ -500,7 +501,7 @@ def normalize(item: Row, symbol: str) -> Row:
     )
 
 
-def replacements(symbol: str, legs: list[Leg], items: list[Row]) -> list[Ack]:
+def replacements(symbol: str, legs: list[OrderRef], items: list[Row]) -> list[Ack]:
     result: dict[str, Ack] = {}
     for item in items:
         client = text(item.get('clientOid'))

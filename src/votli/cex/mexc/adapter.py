@@ -4,7 +4,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from votli.cex.base import Derivative
-from votli.cex.common import client_id
 from votli.cex.mexc import market, read
 from votli.cex.mexc.batch import STP, NativeBatch
 from votli.cex.mexc.cancel import NativeCancel
@@ -17,6 +16,7 @@ from votli.core import models as m
 from votli.core.events import emit
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.receipts import client_id
 
 
 if TYPE_CHECKING:

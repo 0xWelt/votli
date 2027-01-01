@@ -117,12 +117,3 @@ def native_contract(
         cancel_limit=source.cancel_limit if multi_cancel else 1,
         **source.model_dump(include=terms),
     )
-
-
-def venue_prefix(venue: str, product: str) -> str:
-    scope = '' if product == 'usdt_perpetual' else f' --product {product}'
-    return f'vt --venue {venue}{scope}'
-
-
-def trade_prefix(venue: str, product: str) -> str:
-    return venue_prefix(venue, product) + ' trade'
