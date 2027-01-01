@@ -36,6 +36,9 @@ class Bitget(Derivative):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        long_short_samples=('active-accounts', 'active-positions'),
+        long_short_periods=('5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1Dutc'),
+        long_short_limit=30,
         fill_history_window_days=7,
         order_history_window_days=7,
         order_history_retention_days=90,
@@ -63,6 +66,7 @@ class Bitget(Derivative):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                dm.GetLongShortRatio,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -133,6 +137,7 @@ class Bitget(Derivative):
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
+    _long_short = staticmethod(market.long_short)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
