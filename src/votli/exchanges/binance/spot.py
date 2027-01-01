@@ -45,7 +45,7 @@ class BinanceSpot(Spot):
         exits=('market', 'limit'),
         oco=True,
         algo_types=('order_list',),
-        algo_operations=(s.GetAlgoOrder,),
+        algo_operations=(s.GetAlgoOrder, s.GetOpenAlgoOrders),
         algo_client=True,
         attached='market-or-limit',
         recent_trades_limit=1000,
@@ -187,7 +187,12 @@ class BinanceSpot(Spot):
             )
             raw = await api.get(api.SPOT_ORDER_LIST, self.auth, **ref)
             return [spot_lists.record(api.row(raw, req.symbol))]
-        return await super().algo_orders(req)
+        items = spot_lists.for_symbol(
+            api.rows(await api.get(api.SPOT_OPEN_LISTS, self.auth)), req.symbol
+        )
+        if any(item['state'] != 'live' for item in items):
+            raise ValueError('Inactive Binance list in open orders')
+        return items[: req.limit]
 
     async def order_history(self, symbol: str) -> Row:
         archive = records.OrderHistory(symbol, api.SPOT_HISTORY.path, 'time')
