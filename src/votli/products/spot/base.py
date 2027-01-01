@@ -104,6 +104,7 @@ class Features(TypedDict, total=False):
     oco: bool
     oco_buy_limit_required: bool
     algo_types: tuple[str, ...]
+    algo_operations: tuple[type[s.AlgoQuery | s.CancelAlgoOrder], ...]
     algo_client: bool
     attached: Literal['market-or-limit', 'limit']
     attached_tif: tuple[m.TimeInForce, ...]
@@ -149,7 +150,9 @@ def supported(
                 s.PlaceOrder,
                 *([s.PlaceAlgoOrder] if features.get('exits') else []),
                 *(
-                    [s.GetAlgoOrder, s.GetOpenAlgoOrders, s.CancelAlgoOrder]
+                    features.get(
+                        'algo_operations', (s.GetAlgoOrder, s.GetOpenAlgoOrders, s.CancelAlgoOrder)
+                    )
                     if features.get('algo_types')
                     else []
                 ),

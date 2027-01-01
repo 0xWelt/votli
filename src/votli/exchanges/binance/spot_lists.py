@@ -5,8 +5,9 @@ from uuid import uuid4
 
 from votli.core.errors import UnsupportedError
 from votli.core.rest import rows, text
-from votli.core.values import Row, positive
+from votli.core.values import Row, epoch_ms, positive
 from votli.exchanges.binance import client as api
+from votli.exchanges.binance.fields import client_id, identifier
 from votli.products.receipts import Ack, order_id
 from votli.products.spot import models as s
 from votli.products.spot import records
@@ -216,3 +217,52 @@ def receipt(req: s.PlaceOrder | s.PlaceAlgoOrder, data: Row, reply: Row) -> Ack:
         group_id=str(gid),
         member_ids=tuple(ids.values()),
     )
+
+
+def list_id(value: str) -> str:
+    result = identifier(value, zero=True)
+    if int(result) >= 1 << 63:
+        raise ValueError('Order list ID exceeds signed long')
+    return result
+
+
+def record(item: Row) -> Row:
+    symbol = text(item.get('symbol'))
+    kind = text(item.get('contingencyType'))
+    status = text(item.get('listOrderStatus'))
+    update = text(item.get('listStatusType'))
+    state = {
+        ('EXEC_STARTED', 'EXECUTING'): 'live',
+        ('UPDATED', 'EXECUTING'): 'live',
+        ('ALL_DONE', 'ALL_DONE'): 'finished',
+        ('RESPONSE', 'REJECT'): 'rejected',
+    }.get((update, status))
+    if not state or type(item.get('orderListId')) is not int:
+        raise ValueError('Malformed Binance list reference or status')
+    members = records.scoped(rows(item.get('orders')), symbol)
+    if len(members) not in {'OCO': (2,), 'OTO': (2, 3)}.get(kind, ()):
+        raise ValueError('Unexpected order list membership')
+    orders = []
+    for member in members:
+        if type(member.get('orderId')) is not int:
+            raise ValueError('Invalid order list member')
+        orders.append(
+            {
+                'ordId': order_id(str(member['orderId'])),
+                'clOrdId': client_id(text(member.get('clientOrderId'))),
+            }
+        )
+    if any(len({v[key] for v in orders}) != len(orders) for key in ('ordId', 'clOrdId')):
+        raise ValueError('Duplicate order list member')
+    return {
+        'instId': symbol,
+        'algoType': 'order_list',
+        'algoId': list_id(str(item['orderListId'])),
+        'algoClOrdId': client_id(text(item.get('listClientOrderId'))),
+        'state': state,
+        'contingencyType': kind,
+        'listOrderStatus': status,
+        'listStatusType': update,
+        'transactionTime': epoch_ms(item.get('transactionTime')),
+        'orders': orders,
+    }
