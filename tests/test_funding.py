@@ -159,3 +159,19 @@ def test_no_silent_funding_fallback(args: str, monkeypatch: pytest.MonkeyPatch) 
         run(f'--venue bybit market {args} --symbol BTCUSDT', '')
     assert error.value.code == 2
     assert not wire.calls
+
+
+def test_gate_exclusive_seconds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = public(monkeypatch, 'gate')
+    api.reply([{'t': MS // 1000 + 1, 'r': '-0.0002'}])
+    cmd = f'--venue gate market get-funding-rate-history --symbol {SYMBOLS["gate"]} --start-time {MS + 1}'
+    assert run(cmd + f' --end-time {MS + 1001}', '') == 0
+    assert api.params()['from'] == [str(MS // 1000 + 1)]
+    assert api.params()['to'] == [str(MS // 1000 + 2)]
+    assert json.loads(capsys.readouterr().out)['data'][0]['fundingTime'] == MS + 1000
+    api = public(monkeypatch, 'gate')
+    assert run(cmd + f' --end-time {MS + 1000}', '') == 0
+    assert not json.loads(capsys.readouterr().out)['data']
+    assert len(api.calls) == 1

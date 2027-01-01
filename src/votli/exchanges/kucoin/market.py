@@ -135,8 +135,7 @@ async def interest(symbol: str) -> Row:
 
 async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
     symbol = req.symbol
-    limit = req.limit if isinstance(req, m.GetFundingRateHistory) else None
-    if limit is None:
+    if isinstance(req, m.GetFundingRate):
         item = row(await public(f'/api/v1/funding-rate/{symbol}/current'))
         if not re.fullmatch(r'\.' + re.escape(symbol) + r'FPI\d+H', text(item.get('symbol'))):
             raise ValueError('Funding index mismatch')
@@ -146,19 +145,23 @@ async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
             )
         ]
     now = time.time_ns() // 1_000_000
+    window = req.window()
+    start, end = window or (now - 30 * 86400000, now + 1)
     items = rows(
         await public(
-            '/api/v1/contract/funding-rates',
-            symbol=symbol,
-            **{'from': now - 30 * 86400000, 'to': now},
+            '/api/v1/contract/funding-rates', symbol=symbol, **{'from': start, 'to': end - 1}
         )
     )
     if any(i.get('symbol') != symbol for i in items):
         raise ValueError('Unexpected funding symbol')
+    if window:
+        times = {epoch_ms(i.get('timepoint')) for i in items}
+        if len(times) != len(items) or any(not start <= stamp < end for stamp in times):
+            raise ValueError('Unexpected settlement outside the requested window or repeated time')
     items.sort(key=lambda i: epoch_ms(i.get('timepoint')), reverse=True)
     return [
         entry(decimal_string(i.get('fundingRate')), i.get('timepoint'), 'fundingRate')
-        for i in items[:limit]
+        for i in items[: req.limit]
     ]
 
 

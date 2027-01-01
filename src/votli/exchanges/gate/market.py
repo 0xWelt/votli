@@ -202,8 +202,7 @@ async def candles(req: m.GetCandles) -> list[Row]:
 
 async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
     symbol = req.symbol
-    limit = req.limit if isinstance(req, m.GetFundingRateHistory) else None
-    if limit is None:
+    if isinstance(req, m.GetFundingRate):
         i = row(await get(Call(prefix(symbol) + 'contracts/' + quote_path(symbol, safe=''))))
         if i.get('name') != symbol:
             raise ValueError('Gate funding contract mismatch')
@@ -215,9 +214,13 @@ async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
                 kind='current',
             )
         ]
-    data = rows(
-        await get(Call(prefix(symbol) + 'funding_rate', {'contract': symbol, 'limit': limit}))
-    )
+    params: Row = {'contract': symbol, 'limit': req.limit}
+    if window := req.window():
+        start, end = ((t + 999) // 1000 for t in window)
+        if start >= end:
+            return []
+        params.update({'from': start, 'to': end})
+    data = rows(await get(Call(prefix(symbol) + 'funding_rate', params)))
     return [entry(i.get('r'), str(i.get('t')) + '000', 'r') for i in data]
 
 

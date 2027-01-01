@@ -95,6 +95,7 @@ class Gate(Derivative):
         position_history_kind='position_close',
         candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
+        funding_history_window=True,
         funding_history_limit=100,
         amend_batch_limit=10,
         trailing_scope='quantity',

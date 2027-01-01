@@ -115,6 +115,7 @@ class KuCoin(Derivative):
         candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=200,
+        funding_history_window=True,
         funding_history_limit=90,
         book_limit=100,
         recent_trades_limit=100,
