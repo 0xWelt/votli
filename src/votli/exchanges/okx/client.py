@@ -64,6 +64,7 @@ SET_POSITION_MODE = '/api/v5/account/set-position-mode'
 SET_LEVERAGE = '/api/v5/account/set-leverage'
 CONFIG = '/api/v5/account/config'
 ORDER = '/api/v5/trade/order'
+PRECHECK = '/api/v5/trade/order-precheck'
 # Timeouts, system errors, repeated requests and the dual-use 51412 code
 # cannot establish whether the requested change took effect.
 UNCERTAIN = {'50004', '50026', '50042', '51054', '51149', '51412'}

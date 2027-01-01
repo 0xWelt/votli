@@ -247,6 +247,12 @@ type Amount = Annotated[str | Decimal, BeforeValidator(decimal_text)]
 TimeInForce = Literal['gtc', 'ioc', 'fok']
 
 
+class Precheck(Model):
+    """Explicit signed estimate. Never combined with public checks or live writes."""
+
+    precheck: bool = Field(default=False, exclude_if=lambda value: not value)
+
+
 class ClientReference(Model):
     client_id: str | None = None
 

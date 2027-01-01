@@ -1,5 +1,9 @@
 # Orders
 
+## Signed precheck
+
+When `orderPrecheck` is present, `trade place-order --precheck` uses the local terminal and signed account access. Use it alone, without `--check` or `--submit`. Match the exact terms and review any `notEvaluated` fields. `margin_change` returns current requirements and signed deltas in USD. An estimate cannot confirm acceptance, fills or protection. Never switch to submission on failure.
+
 ## Externally signed requests
 
 Check the selected route’s `signature` field. For `external_l1`, pass the trading user’s `--address`, the exact `--symbol` and its numeric `--asset-id`. Use `--unit base` and a unique `--client-id` when placing an order. Keep `--nonce` (signer timestamp in milliseconds) and any `--expires-after` unchanged between preview, check and submission. The signer must allocate a fresh nonce for each new action.

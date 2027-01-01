@@ -7,7 +7,7 @@ from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, positive
-from votli.exchanges.okx import algos, history, market, plans, queries, split
+from votli.exchanges.okx import algos, history, market, plans, precheck, queries, split
 from votli.exchanges.okx import client as okx
 from votli.exchanges.okx.amend import NativeAmend
 from votli.exchanges.okx.capacity import max_size
@@ -374,7 +374,9 @@ class OKX(Contract):
     settings = NativeSettings
     closing = NativeClose
     trigger = NativeTrigger
+    _precheck = staticmethod(precheck.estimate)
     capabilities = DerivativeCapabilities(
+        order_precheck='margin_change',
         fill_history_window_days=7,
         fill_history_retention_months=3,
         order_history_window_days=7,
@@ -594,7 +596,12 @@ class OKXInverse(OKX):
     product = 'coin_perpetual'
     normalize_symbol = staticmethod(inverse_symbol)
     capabilities = native_contract(
-        OKX.capabilities, inverse=True, extra=INVERSE_MANAGEMENT, multi_cancel=True, ratios=True
+        OKX.capabilities,
+        inverse=True,
+        extra=INVERSE_MANAGEMENT,
+        multi_cancel=True,
+        ratios=True,
+        precheck=True,
     )
 
 
@@ -613,6 +620,7 @@ class OKXFutures(OKXInverse):
         extra=INVERSE_MANAGEMENT,
         multi_cancel=True,
         ratios=True,
+        precheck=True,
     )
 
     @staticmethod

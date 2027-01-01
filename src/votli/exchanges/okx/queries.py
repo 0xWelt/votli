@@ -34,6 +34,11 @@ async def product(symbol: str, action: str) -> Row:
 
 async def verify_mode(args: dm.WriteRequest, auth: okx.Auth) -> Row:
     config = okx.one(await okx.get(okx.CONFIG, auth))
+    await check_mode(args, auth, config)
+    return config
+
+
+async def check_mode(args: dm.WriteRequest, auth: okx.Auth, config: Row) -> None:
     if config.get('posMode') != ('net_mode' if args.one_way else 'long_short_mode'):
         raise ValueError('账户持仓模式不符，未修改账户模式')
     if (
@@ -42,7 +47,6 @@ async def verify_mode(args: dm.WriteRequest, auth: okx.Auth) -> Row:
         and args.action != 'close'
     ):
         await check_entry(args.symbol, auth, args.position_side, args.margin_mode)
-    return config
 
 
 def valid_field(key: str, value: str) -> bool:

@@ -63,6 +63,9 @@ class Features(m.Model):
 class OrderFeatures(Features):
     """Order book and execution policies shared by cash and derivative products."""
 
+    order_precheck: Literal['margin_change'] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     order_client_lookup: bool = True
     order_client_input: bool = False
     recent_trades_limit: int = Field(default=0, ge=0)
@@ -107,6 +110,8 @@ class OrderFeatures(Features):
     def visible(self, model: type[m.Request], name: str) -> bool:
         if not super().visible(model, name):
             return False
+        if name == 'precheck':
+            return issubclass(model, m.Precheck) and self.order_precheck is not None
         if issubclass(model, m.ClientReference) and name == 'client_id':
             return self.order_client_input
         if model is m.GetOrder and name == 'client_id':
@@ -140,6 +145,8 @@ class OrderFeatures(Features):
 
     def check(self, request: m.Request) -> None:
         self.require(type(request))
+        if isinstance(request, m.Precheck) and request.precheck:
+            require_feature(self.visible(type(request), 'precheck'), 'order_precheck')
         if isinstance(request, m.ClientReference) and request.client_id is not None:
             require_feature(self.order_client_input, 'order_client_input')
         if isinstance(request, m.GetOrder) and request.client_id is not None:

@@ -13,7 +13,7 @@ from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.exchange import Operation, Registry
-from votli.core.rest import decimal_string, rows, text
+from votli.core.rest import decimal_string, rows, signed_metric, text
 from votli.core.values import Row, epoch_ms, number, positive
 from votli.products.derivatives import account, base
 from votli.products.derivatives import models as dm
@@ -240,16 +240,6 @@ def capabilities(
     )
 
 
-def metric(value: object) -> str | None:
-    """Preserve signed sensitivities beyond the precision of an order price."""
-    if value is None or value == '':
-        return None
-    raw = text(value)
-    if not re.fullmatch(r'-?[0-9]{1,40}(?:[.][0-9]{1,64})?', raw):
-        raise ValueError('Invalid option metric')
-    return raw
-
-
 class GetGreeks(m.Request):
     """Read account sensitivities aggregated by the venue for one asset or all assets."""
 
@@ -280,7 +270,7 @@ def account_greeks(
             {
                 'asset': coin,
                 'timestamp': epoch_ms(item.get(stamp)) if stamp else None,
-                **{key: metric(item.get(key)) for key in fields},
+                **{key: signed_metric(item.get(key)) for key in fields},
             }
         )
     return result

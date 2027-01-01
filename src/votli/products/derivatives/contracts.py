@@ -62,6 +62,7 @@ def native_contract(
     inverse: bool = False,
     multi_cancel: bool = False,
     ratios: bool = False,
+    precheck: bool = False,
     extra: tuple[type[m.Request], ...] = (),
     margin_modes: tuple[str, ...] | None = None,
 ) -> DerivativeCapabilities:
@@ -94,6 +95,7 @@ def native_contract(
     terms = {key for operation in enabled for key in _TERMS.get(operation, ())}
     return DerivativeCapabilities(
         operations=enabled,
+        order_precheck=source.order_precheck if precheck else None,
         order_client_lookup=source.order_client_lookup,
         order_client_input=source.order_client_input,
         native_unit=m.QuantityUnit.CONTRACT if inverse else source.native_unit,

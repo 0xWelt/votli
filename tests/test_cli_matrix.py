@@ -96,6 +96,7 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
             assert ('submit' in flags) == issubclass(model, m.Write)
             if not isinstance(caps, OrderFeatures):
                 continue
+            assert ('precheck' in flags) == (model is dm.PlaceOrder and 'orderPrecheck' in metadata)
             if issubclass(model, dm.PositionedWrite):
                 assert params['position_mode'].metavar == choices(*metadata['positionModes'])
             if issubclass(model, (dm.Directional, dm.ClosePosition, dm.PlaceTrailingStop)):
