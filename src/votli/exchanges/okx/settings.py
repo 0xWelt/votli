@@ -3,10 +3,12 @@
 import json
 from typing import TYPE_CHECKING
 
+from votli.core.errors import UnsupportedError
 from votli.core.rest import one, rows
 from votli.core.values import positive
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx import queries
+from votli.exchanges.okx.order import instrument_type
 from votli.products.derivatives.positions import net_size
 from votli.products.derivatives.settings import (
     Settings,
@@ -23,6 +25,38 @@ from votli.products.receipts import Ack
 if TYPE_CHECKING:
     from votli.core.values import Row
     from votli.products.derivatives import models as dm
+
+
+async def inverse_config(auth: api.Auth, margin_mode: str, capability: str) -> tuple[str, str]:
+    config = api.one(await api.get(api.CONFIG, auth))
+    level = config.get('acctLv')
+    position = mode(config.get('posMode'), 'long_short_mode', 'net_mode')
+    if (
+        not isinstance(level, str)
+        or level not in ('2', '3', '4')
+        or (level == '4' and (position != 'one-way' or margin_mode == 'cross'))
+    ):
+        raise UnsupportedError('Inapplicable OKX account or margin mode', capability=capability)
+    return position, level
+
+
+def leverage_state(items: list[Row], symbol: str, margin_mode: str, position: str) -> Row:
+    if not items or any(
+        i.get('instId') != symbol or i.get('mgnMode') != margin_mode for i in items
+    ):
+        raise ValueError('OKX leverage response mismatch')
+    by_side = {str(i.get('posSide')): leverage(i.get('lever')) for i in items}
+    if len(by_side) != len(items):
+        raise ValueError('Repeated OKX leverage side')
+    if by_side.keys() == {'long', 'short'} and position == 'hedge':
+        return state(position, margin_mode, by_side['long'], by_side['short'])
+    if (
+        len(items) != 1
+        or items[0].get('posSide') not in ('net', '', None)
+        or (position == 'hedge' and margin_mode == 'isolated')
+    ):
+        raise ValueError('Incomplete OKX leverage response')
+    return state(position, margin_mode, items[0]['lever'], items[0]['lever'])
 
 
 class NativeSettings(Settings):
@@ -75,22 +109,7 @@ class NativeSettings(Settings):
     async def leverage(self, symbol: str, margin_mode: str) -> Row:
         position = await self.position_mode()
         items = await api.get(api.LEVERAGE, self.auth, instId=symbol, mgnMode=margin_mode)
-        if not items or any(
-            i.get('instId') != symbol or i.get('mgnMode') != margin_mode for i in items
-        ):
-            raise ValueError('OKX leverage response mismatch')
-        by_side = {str(i.get('posSide')): leverage(i.get('lever')) for i in items}
-        if len(by_side) != len(items):
-            raise ValueError('Repeated OKX leverage side')
-        if by_side.keys() == {'long', 'short'} and position == 'hedge':
-            return state(position, margin_mode, by_side['long'], by_side['short'])
-        if (
-            len(items) != 1
-            or items[0].get('posSide') not in ('net', '', None)
-            or (position == 'hedge' and margin_mode == 'isolated')
-        ):
-            raise ValueError('Incomplete OKX leverage response')
-        return state(position, margin_mode, items[0]['lever'], items[0]['lever'])
+        return leverage_state(items, symbol, margin_mode, position)
 
     async def set_leverage(self, req: dm.SetLeverage, _target: Row) -> Ack:
         params: Row = {
@@ -134,3 +153,32 @@ class NativeSettings(Settings):
         if code == '0' and one(rows(data.get('data'))).get('posMode') == native:
             return Ack('accepted', code=code)
         return Ack('rejected' if code in ('51000', '50113', '50120') else 'unknown', code=code)
+
+
+class InverseSettings(NativeSettings):
+    async def leverage(self, symbol: str, margin_mode: str) -> Row:
+        await queries.product(symbol, 'close')
+        position, level = await inverse_config(self.auth, margin_mode, 'get_leverage')
+        items = await api.get(api.LEVERAGE, self.auth, instId=symbol, mgnMode=margin_mode)
+        settle = symbol.partition('-')[0]
+        kind = instrument_type(symbol)
+        sides = ('long', 'short') if position == 'hedge' else ('net',)
+        for item in items:
+            if (
+                item.get('ccy', '') not in ('', settle)
+                or item.get('instType', kind) != kind
+                or item.get('posSide') not in sides
+            ):
+                raise ValueError('Wrong inverse leverage scope')
+            positive(item.get('lever'))
+        scope = 'contract'
+        if margin_mode == 'cross' and kind == 'FUTURES':
+            scope = 'underlying'
+        elif margin_mode == 'isolated' and position == 'hedge':
+            scope = 'contract_side'
+        return leverage_state(items, symbol, margin_mode, position) | {
+            'leverageScope': scope,
+            'settle': settle,
+            'accountLevel': level,
+            'leverageSource': 'leverage-info',
+        }
