@@ -119,6 +119,7 @@ class Hyperliquid(Native):
         public_reads=PERP,
         reduce_only=True,
         funding_history_limit=bars.FUNDING_PAGE,
+        funding_history_window=True,
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):

@@ -170,3 +170,35 @@ def test_candle_bounds(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert api.params()['fromISO'] == ['2024-01-01T00:00:00.001Z']
     assert api.params()['toISO'] == ['2024-01-01T00:59:59.999Z']
     assert json.loads(capsys.readouterr().out)['count'] == 0
+
+
+def test_effective_cursor(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    cmd = (
+        PREFIX
+        + 'market get-funding-rate-history'
+        + ASSET
+        + ' --start-time 1704067200001 --end-time 1704067201000 --limit 2'
+    )
+
+    def rate(ms: int) -> Row:
+        return {'ticker': SYMBOL, 'rate': '0.01', 'effectiveAt': f'2024-01-01T00:00:00.{ms:03d}Z'}
+
+    api.reply(META, {'historicalFunding': [rate(3), rate(0)]})
+    assert run(cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert api.params() == {'limit': ['2'], 'effectiveBeforeOrAt': ['2024-01-01T00:00:00.999Z']}
+    assert result['count'] == 1
+    assert not result['possiblyTruncated']
+    api.reply(META, {'historicalFunding': [rate(3), rate(2)]})
+    assert run(cmd, '') == 0
+    assert json.loads(capsys.readouterr().out)['remainingWindows'] == [
+        {'startMs': 1704067200001, 'endMs': 1704067200002}
+    ]
+    for events in (
+        [rate(2), rate(3)],
+        [rate(3), rate(3)],
+        [rate(5), rate(3), rate(0)],
+        [rate(1) | {'effectiveAt': DATE}],
+    ):
+        api.reply(META, {'historicalFunding': events})
+        assert run(cmd, '') == 1

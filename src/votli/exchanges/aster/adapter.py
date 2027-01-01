@@ -43,6 +43,7 @@ class Features(BaseFeatures):
     candle_window: bool = True
     candle_intervals: tuple[str, ...] = market.INTERVALS
     candle_limit: int = 1500
+    funding_history_limit: int = 0
     recent_trades_limit: int = 1000
 
     @computed_field
@@ -126,7 +127,9 @@ class Aster(Native):
     network_scope = Network(frozenset({client.host(cash=False)}))
     product = 'usdt_perpetual'
     operations = OPERATIONS
-    capabilities = Features(operations=PERP)
+    capabilities = Features(
+        operations=PERP, funding_history_window=True, funding_history_limit=market.FUNDING_LIMIT
+    )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)

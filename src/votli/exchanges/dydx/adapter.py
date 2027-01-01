@@ -38,6 +38,7 @@ class Features(BaseFeatures):
     candle_window: bool = True
     candle_intervals: tuple[str, ...] = tuple(market.INTERVALS)
     candle_limit: int = 1000
+    funding_history_limit: int = market.FUNDING_LIMIT
     recent_trades_limit: int = 1000
 
 
@@ -113,7 +114,9 @@ class Dydx(Native):
     product = 'usdc_perpetual'
     operations = OPERATIONS
     capabilities = Features(
-        operations=READS | {trade.PlaceOrder, trade.CancelOrder}, public_reads=READS
+        operations=READS | {trade.PlaceOrder, trade.CancelOrder},
+        public_reads=READS,
+        funding_history_window=True,
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):

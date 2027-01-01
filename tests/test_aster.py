@@ -187,3 +187,23 @@ def test_calendar_candles(
     assert json.loads(capsys.readouterr().out)['missingIntervals'] == 1
     api.reply(catalog(cash=cash), [[jan + 1, *first[1:]]])
     assert run(cmd, '') == 1
+
+
+def test_aster_funding_window(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = connect(monkeypatch, cash=False)
+    api.reply(
+        catalog(cash=False), [{'symbol': SYMBOL, 'fundingRate': '0.00022', 'fundingTime': TIME + 1}]
+    )
+    cmd = (
+        PERP
+        + 'market get-funding-rate-history'
+        + ASSET
+        + f' --limit 1 --start-time {TIME} --end-time {TIME + 20}'
+    )
+    assert run(cmd, '') == 0
+    assert api.params()['startTime'] == [str(TIME)]
+    assert api.params()['endTime'] == [str(TIME + 19)]
+    result = json.loads(capsys.readouterr().out)
+    assert result['remainingWindows'] == [{'startMs': TIME + 2, 'endMs': TIME + 20}]
