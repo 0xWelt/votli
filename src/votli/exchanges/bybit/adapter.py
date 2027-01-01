@@ -36,6 +36,9 @@ class Bybit(Derivative):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        long_short_samples=('accounts',),
+        long_short_periods=('5min', '15min', '30min', '1h', '4h', '1d'),
+        long_short_limit=500,
         fill_history_window_days=7,
         order_history_window_days=7,
         order_client_input=True,
@@ -63,6 +66,7 @@ class Bybit(Derivative):
                 m.GetCandles,
                 m.GetOpenInterest,
                 dm.GetPositionTiers,
+                dm.GetLongShortRatio,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -140,6 +144,7 @@ class Bybit(Derivative):
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
     _tiers = staticmethod(market.tiers)
+    _long_short = staticmethod(market.long_short)
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
@@ -254,6 +259,9 @@ class BybitUSDC(Bybit):
         return await USDCOrders(args).run()
 
 
+RATIO_CONTRACTS = (*CONTRACT_MANAGEMENT, dm.GetLongShortRatio)
+
+
 class CoinOrders(BybitOrders):
     product = 'coin_perpetual'
     instrument = staticmethod(partial(market.instrument, quote_currency='USD'))
@@ -265,7 +273,7 @@ class BybitInverse(Bybit):
     product = 'coin_perpetual'
     quote_currency = 'USD'
     capabilities = native_contract(
-        Bybit.capabilities, inverse=True, extra=CONTRACT_MANAGEMENT, multi_cancel=True
+        Bybit.capabilities, inverse=True, extra=RATIO_CONTRACTS, multi_cancel=True
     )
 
     @staticmethod
@@ -287,7 +295,7 @@ class BybitCoinFutures(BybitInverse):
         Bybit.capabilities,
         inverse=True,
         funding=False,
-        extra=CONTRACT_MANAGEMENT,
+        extra=RATIO_CONTRACTS,
         multi_cancel=True,
     )
 
@@ -307,7 +315,7 @@ class BybitFutures(Bybit):
     amend_batch = FuturesOrders
     algo_batch = FuturesOrders
     capabilities = native_contract(
-        Bybit.capabilities, funding=False, multi_cancel=True, extra=CONTRACT_MANAGEMENT
+        Bybit.capabilities, funding=False, multi_cancel=True, extra=RATIO_CONTRACTS
     )
 
     @staticmethod

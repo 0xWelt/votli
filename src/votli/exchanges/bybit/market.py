@@ -7,10 +7,11 @@ from decimal import Decimal
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, decimal_string, fields, one, row, rows
-from votli.core.values import Row, number, positive
+from votli.core.values import Row, epoch_ms, number, positive
 from votli.exchanges.bybit.client import category as contract_category
 from votli.exchanges.bybit.client import get, records
 from votli.products.derivatives import models as dm
+from votli.products.derivatives import ratios
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
 from votli.products.market.expiry import calendar, expiry
@@ -310,3 +311,28 @@ async def tiers(req: dm.GetPositionTiers, spec: dm.Instrument) -> Row:
         'tierUnit': spec.settle,
         'data': result,
     }
+
+
+async def long_short(spec: dm.Instrument, sample: str, period: str, limit: int) -> Row:
+    path = '/v5/market/account-ratio'
+    category = contract_category(spec.symbol)
+    page = await get(
+        Call(path, {'category': category, 'symbol': spec.symbol, 'period': period, 'limit': limit})
+    )
+    items = records(page, category)
+    if len(items) > limit or any(v.get('symbol') != spec.symbol for v in items):
+        raise ValueError('Wrong Bybit account ratio page')
+    data = [
+        {'timestamp': epoch_ms(v.get('timestamp'))}
+        | ratios.shares(v.get('buyRatio'), v.get('sellRatio'))
+        for v in items
+    ]
+    return ratios.report(
+        spec,
+        sample,
+        period,
+        data,
+        source=path,
+        cohort='all_holders',
+        shares_only=True,
+    ) | {'category': category, 'hasMore': bool(page.get('nextPageCursor'))}

@@ -32,11 +32,12 @@ def report(
     source: str,
     cohort: str,
     scope: str = 'symbol',
+    shares_only: bool = False,
 ) -> Row:
     if len({p['timestamp'] for p in data}) != len(data):
         raise ValueError('Repeated long/short observation')
     unit = 'position_size' if sample.endswith('positions') else 'accounts'
-    return {
+    result: Row = {
         'instId': spec.symbol,
         'baseUnit': spec.base,
         'quoteUnit': spec.quote,
@@ -45,8 +46,10 @@ def report(
         'sample': sample,
         'period': period,
         'cohort': cohort,
-        **({'shareDenominator': 'cohort_' + unit} if data and 'longShare' in data[0] else {}),
-        'ratioNumerator': 'long_' + unit,
-        'ratioDenominator': 'short_' + unit,
         'data': data,
     }
+    if shares_only or (data and 'longShare' in data[0]):
+        result['shareDenominator'] = 'cohort_' + unit
+    if not shares_only:
+        result.update(ratioNumerator='long_' + unit, ratioDenominator='short_' + unit)
+    return result
