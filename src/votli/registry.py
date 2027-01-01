@@ -42,6 +42,7 @@ from votli.dex.hyperliquid.prediction import HyperliquidOutcomes
 from votli.dex.uniswap.adapter import Uniswap
 from votli.exchange import Exchange
 from votli.prediction.kalshi.adapter import Kalshi
+from votli.prediction.limitless.adapter import Limitless
 from votli.prediction.polymarket.adapter import Polymarket
 
 
@@ -166,6 +167,7 @@ REGISTRY = ExchangeRegistry(
     Polymarket,
     Kalshi,
     HyperliquidOutcomes,
+    Limitless,
 )
 PRODUCTS = REGISTRY.products
 ALL_VENUES = REGISTRY.venues
@@ -176,6 +178,10 @@ SPOT_VENUES = {k: v for k, v in PRODUCTS['spot'].items() if issubclass(v, Spot)}
 type CEXName = Literal[
     'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'coinbase', 'kraken'
 ]
+
+
+@overload
+def create_exchange(name: Literal['limitless'], *, product: Literal['prediction']) -> Limitless: ...
 
 
 @overload
