@@ -35,12 +35,20 @@ CLOSED = (
 POSITION = 'symbol positionIdx side size avgPrice markPrice liqPrice unrealisedPnl leverage positionStatus isReduceOnly takeProfit stopLoss trailingStop positionIM updatedTime'
 
 
-async def permissions(api: Client) -> Row:
+async def permissions(api: Client, *, spot: bool = False) -> Row:
     info = await api.get('user/query-api')
     mode = info.get('readOnly')
     if type(mode) is not int or mode not in (0, 1):
         raise ValueError('Missing key permissions')
-    contract = row(info.get('permissions')).get('ContractTrade')
+    flags = row(info.get('permissions'))
+    if spot:
+        spot_flags = flags.get('Spot')
+        if spot_flags is None:
+            return {'readOnly': mode == 1, 'canTrade': False if mode else None}
+        if not isinstance(spot_flags, list) or not all(isinstance(v, str) for v in spot_flags):
+            raise ValueError('Invalid Bybit spot permissions')
+        return {'readOnly': mode == 1, 'canTrade': mode == 0 and 'SpotTrade' in spot_flags}
+    contract = flags.get('ContractTrade')
     if not isinstance(contract, list) or not all(isinstance(v, str) for v in contract):
         raise ValueError('Missing contract permissions')
     trade = mode == 0 and 'Order' in contract

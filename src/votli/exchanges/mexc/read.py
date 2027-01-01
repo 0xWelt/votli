@@ -30,10 +30,26 @@ FILL = (
 )
 
 
-async def permissions(api: Client) -> Row:
+async def permissions(api: Client, *, spot: bool = False) -> Row:
     item = row(await api.get('apiKeyInfo'))
-    flags = set(text(item.get('permissions')).split(','))
-    active = item.get('status') == 'VALID' and item.get('remainingValidity') != 0
+    flags = {flag.strip() for flag in text(item.get('permissions')).split(',')}
+    validity = item.get('remainingValidity')
+    active = None
+    if item.get('status') in ('FROZEN', 'DELETE'):
+        active = False
+    elif (
+        item.get('status') == 'VALID'
+        and type(validity) is int
+        and (validity >= 0 or validity == -999)
+    ):
+        active = validity != 0
+    if spot:
+        return {
+            'active': active,
+            'canTrade': active and 'SPOT_DEAL_WRITE' in flags,
+            'canRead': active and 'SPOT_ACCOUNT_READ' in flags,
+            'canReadOrders': active and 'SPOT_DEAL_READ' in flags,
+        }
     return {
         'authenticated': True,
         'canTrade': active and 'CONTRACT_DEAL_WRITE' in flags,

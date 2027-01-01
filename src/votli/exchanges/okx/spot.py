@@ -44,6 +44,7 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
+        permissions='key_wide',
         order_client_input=True,
         batch_protection=True,
         exits=('market', 'limit'),
@@ -71,6 +72,18 @@ class OKXSpot(Spot):
     )
     validate_client = staticmethod(client_id)
     auth: api.Auth
+
+    async def permissions(self) -> Row:
+        config = api.one(await api.get(api.CONFIG, self.auth))
+        raw = api.account_permissions(config.get('perm'))
+        if raw == 'unknown':
+            return {'canRead': None, 'canTrade': None, 'canWithdraw': None}
+        flags = raw.split(',')
+        return {
+            'canRead': 'read_only' in flags,
+            'canTrade': 'trade' in flags,
+            'canWithdraw': 'withdraw' in flags,
+        }
 
     def authorize(self) -> None:
         self.auth = api.credentials()

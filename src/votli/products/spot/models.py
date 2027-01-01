@@ -219,7 +219,11 @@ class AmendBatchOrders(m.Symbol, m.Write):
 type Batch = PlaceBatchOrders | AmendBatchOrders | CancelOrder
 
 
+type PermissionScope = Literal['key_wide', 'spot_and_margin', 'spot', 'parent_key']
+
+
 class Capabilities(OrderFeatures):
+    permission_scope: PermissionScope | None = Field(default=None, exclude_if=lambda v: v is None)
     candle_retention_limit: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
     market_buy_units: tuple[Unit, ...]
     market_sell_units: tuple[Unit, ...]

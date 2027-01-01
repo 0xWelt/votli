@@ -24,9 +24,10 @@ POSITION = 'symbol positionSide currentQty isOpen crossMode avgEntryPrice markPr
 FILL = 'symbol tradeId orderId side price size fee feeCurrency feeRate liquidity tradeTime createdAt positionSide'
 
 
-async def permissions() -> Row:
-    data = row(await Client(spot=True).get('/api/v1/user/api-key'))
-    flags = text(data.get('permission')).split(',')
+async def permissions(api: Client | None = None) -> Row:
+    api = api or Client(spot=True)
+    data = row(await api.get('/api/v1/user/api-key'))
+    flags = {flag.strip() for flag in text(data.get('permission')).split(',')}
     return {
         'authenticated': True,
         'canTrade': 'Futures' in flags,

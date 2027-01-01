@@ -5,7 +5,7 @@ from asyncio import sleep
 from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
-from votli.exchanges.bybit import market
+from votli.exchanges.bybit import market, read
 from votli.exchanges.bybit.client import NETWORK, ORIGIN, Client, get
 from votli.exchanges.bybit.fees import fees
 from votli.exchanges.bybit.read import ORDER_WARNING, next_cursor, order_rows
@@ -78,6 +78,7 @@ class BybitSpot(Spot):
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     _fees = staticmethod(fees)
     capabilities = supported(
+        permissions='spot',
         order_client_input=True,
         batch_protection=True,
         exits=('market', 'limit'),
@@ -101,6 +102,9 @@ class BybitSpot(Spot):
     )
     validate_id = staticmethod(identifier)
     api: Client
+
+    async def permissions(self) -> Row:
+        return await read.permissions(self.api, spot=True)
 
     def authorize(self) -> None:
         self.api = Client()

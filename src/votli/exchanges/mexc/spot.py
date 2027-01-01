@@ -6,7 +6,7 @@ import re
 from votli.core import models as m
 from votli.core.rest import fields, identifier, row, rows, text
 from votli.core.values import Row, number
-from votli.exchanges.mexc import market
+from votli.exchanges.mexc import market, read
 from votli.exchanges.mexc.client import NETWORK, SPOT, Client, public
 from votli.exchanges.mexc.read import fees
 from votli.products.market.candles import Grid, arrays
@@ -38,6 +38,7 @@ class MEXCSpot(Spot):
     validate_id = staticmethod(identifier)
     _fees = staticmethod(fees)
     capabilities = supported(
+        permissions='spot',
         order_client_input=True,
         fill_history=True,
         order_history=True,
@@ -68,6 +69,9 @@ class MEXCSpot(Spot):
         if value.find(')') >= 32 or not re.fullmatch(WRAPPED_ASSET + '[A-Z0-9]{1,32}', value):
             raise CatalogExclusionError('symbol', 'Invalid MEXC spot pair')
         return value
+
+    async def permissions(self) -> Row:
+        return await read.permissions(self.api, spot=True)
 
     def authorize(self) -> None:
         self.api = Client()

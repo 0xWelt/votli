@@ -33,11 +33,13 @@ CLOSED = 'symbol positionId holdSide openAvgPrice closeAvgPrice openTotalPos clo
 BILL = 'symbol billId amount fee businessType coin balance cTime'
 
 
-async def permissions(api: Client) -> Row:
+async def permissions(api: Client, *, spot: bool = False) -> Row:
     data = row(await get(Call('/api/v2/spot/account/info'), api))
     flags = data.get('authorities')
     if not isinstance(flags, list) or not all(isinstance(flag, str) for flag in flags):
         raise ValueError('Missing key authorities')
+    if spot:
+        return {'canTrade': 'stow' in flags, 'canReadOrders': 'stor' in flags or 'stow' in flags}
     trade = 'coow' in flags
     return {
         'authenticated': True,

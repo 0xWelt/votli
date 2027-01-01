@@ -14,7 +14,7 @@ If a command asks for an address, confirm the trading account or subaccount. An 
 
 | Command | What to verify |
 | --- | --- |
-| `account get-permissions` | Check authentication and reported permissions separately from product eligibility. |
+| `account get-permissions` | Read `scope` and `tradeScope` before interpreting `canTrade`. Null or omitted flags are unknown. A key can authenticate while the account or instrument remains ineligible. |
 | `account get-balance` | Distinguish available funds from equity. Select `--asset` when `balanceAssetRequired` is true. |
 | `account get-positions` | Match symbol, side, mode, margin and available size. Account for pending closes and active protection. |
 | `account get-max-order-size` | Read `maxSizeScope` and supply the requested price, leverage, margin mode or side. For `order_price_type` supply `--order-price-type` from `maxSizePriceTypes`. A single-order ceiling does not establish available capacity. |

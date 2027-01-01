@@ -153,7 +153,7 @@ class OptionOrders(options.OptionOrders):
         req = self.req
         self.auth = api.credentials()
         config = api.one(await api.get(api.CONFIG, self.auth))
-        if 'trade' not in adapter.account_permissions(config.get('perm')).split(','):
+        if 'trade' not in api.account_permissions(config.get('perm')).split(','):
             raise ValueError('OKX trading permission unavailable')
         if isinstance(req, (dm.AmendOrder, dm.AmendBatchOrders)):
             self.entries = []
