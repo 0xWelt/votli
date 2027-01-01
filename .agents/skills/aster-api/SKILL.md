@@ -11,6 +11,8 @@ Use a signed `commissionRate` request for one symbol on its product host. Check 
 
 Query `allOrders` once per V3 signature. Use an order ID or a time range of up to seven days. Spot excludes older orders. Futures can omit older unfilled cancelled and expired orders. The futures order ID is a lower bound.
 
+Read one signed `transactionHistory` page for spot or `incomePage` for futures. Spot can return both sides of a flow. A futures transaction ID is unique within an income type and user. Keep identical bounds across pages and narrow the window if page times limit would exceed 100,000.
+
 For `userTrades`, `orderId` filters fills of a single order. Futures gives that filter priority. Use `fromId` for a trade cursor without time bounds. Each result is a single signed page. Preserve trade IDs even when order and timestamp match.
 
 Send a signed order as a form POST, a cancellation as a form DELETE. Check `positionSide` before any perpetual order. Hedge mode forbids `reduceOnly`. Check cash `quoteOrderQty` independently of base lots. Treat backend timeouts as unknown and reconcile using the original order reference.

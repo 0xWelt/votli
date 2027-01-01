@@ -167,10 +167,13 @@ class GetOpenOrders(Recent):
     ordinary_only: bool = False
 
 
-class Archive(Symbol):
+class Exportable(Request):
+    export_dir: str | None = None
+
+
+class Archive(Symbol, Exportable):
     action: ClassVar = 'history'
     kind: ClassVar[str]
-    export_dir: str | None = None
 
 
 class WindowedArchive(Archive, TimeBounds):
