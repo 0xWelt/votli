@@ -232,7 +232,7 @@ def test_invalid_usage(command: str, capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_exact_request_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    caps = m.Capabilities(native_unit=m.QuantityUnit.CONTRACT)
+    caps = m.DerivativeCapabilities(native_unit=m.QuantityUnit.CONTRACT)
     for group in OPERATIONS.values():
         for action, model in group.items():
             assert not caps.supports(model)
@@ -247,7 +247,9 @@ def test_exact_request_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_feature_is_independent_of_operation() -> None:
-    caps = m.Capabilities(native_unit=m.QuantityUnit.BASE, operations=frozenset({m.PlaceOrder}))
+    caps = m.DerivativeCapabilities(
+        native_unit=m.QuantityUnit.BASE, operations=frozenset({m.PlaceOrder})
+    )
     order = m.PlaceOrder(
         symbol='BTCUSDT',
         quantity='1',

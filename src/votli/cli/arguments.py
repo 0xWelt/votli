@@ -20,6 +20,9 @@ if TYPE_CHECKING:
     from votli.exchange import Exchange
 
 
+type OrderOptions = m.DerivativeCapabilities | s.Capabilities
+
+
 COMMANDS = {
     'adjust_isolated_margin': '为指定方向逐仓仓位增加或减少保证金，只输入正数',
     'place_batch_algo_orders': '原生批量只减仓策略单，各单独立，不互撤',
@@ -166,7 +169,7 @@ def normalize(args: list[str]) -> list[str]:
     return out
 
 
-def amend_description(caps: m.Capabilities) -> str:
+def amend_description(caps: m.DerivativeCapabilities) -> str:
     label = COMMANDS['amend_order'] if caps.partial_amend else '须同时提供新价格和新总量'
     if caps.amend_unfilled_only:
         label += '，仅限尚未成交的挂单'
@@ -175,7 +178,7 @@ def amend_description(caps: m.Capabilities) -> str:
     return label
 
 
-def description(action: str, model: type[m.Request], caps: m.Capabilities) -> str:
+def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
     if not caps.supports(model):
         return '不支持此操作'
     if isinstance(caps, s.Capabilities):
@@ -230,90 +233,15 @@ def description(action: str, model: type[m.Request], caps: m.Capabilities) -> st
     return label
 
 
-def visible(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
-    if not caps.supports(model):
-        return False
-    flags: dict[tuple[type[m.Request], str], bool] = {
-        (s.PlaceOrder, 'bracket'): isinstance(caps, s.Capabilities) and caps.buy_bracket,
-        (s.AmendOrder, 'price'): not (
-            isinstance(caps, s.Capabilities) and caps.amend_reduction_only
-        ),
-        (m.PlaceTriggerOrder, 'leverage'): caps.entry_leverage_required,
-        (m.PlaceBatchOrders, 'leverage'): caps.entry_leverage_required,
-        (m.PlaceTriggerOrder, 'validity_hours'): bool(caps.trigger_validity_hours),
-        (m.GetAlgoOrder, 'algo_type'): bool(caps.algo_lookup_types),
-        (m.CancelAlgoOrder, 'algo_type'): bool(caps.algo_lookup_types),
-        (m.GetBalance, 'asset'): caps.balance_asset_required,
-        (m.PlaceBatchOrders, 'self_trade_prevention'): bool(caps.batch_stp_modes),
-        (m.GetOrder, 'client_id'): caps.order_client_lookup,
-        (m.PlaceOrder, 'reduce_only'): caps.reduce_only,
-        (m.PlaceOrder, 'protect_full_position'): caps.attached_full_position,
-    }
-    if (model, name) in flags:
-        return flags[model, name]
-    if model is m.PlaceTrailingStop:
-        return {
-            'full_position': caps.trailing_scope == 'position',
-            'quantity': caps.trailing_scope == 'quantity',
-            'unit': caps.trailing_scope == 'quantity',
-            'callback_pct': 'pct' in caps.trailing_callbacks,
-            'callback_distance': 'distance' in caps.trailing_callbacks,
-            'trigger_type': len(caps.trailing_trigger_types) > 1
-            or 'native' in caps.trailing_trigger_types,
-            'price_match': bool(caps.trailing_price_matches),
-        }.get(name, True)
-    if model is m.GetMaxOrderSize:
-        return (
-            name in ('symbol', caps.max_size_scope)
-            or (name == 'price' and caps.max_size_scope != 'order_price_type')
-            or (name == 'leverage' and caps.max_size_scope in ('margin_mode', 'price_leverage'))
-        )
-    if name == 'trigger' and model in (m.GetOpenAlgoOrders, m.GetAlgoOrder):
-        return caps.trigger_filter
-    return protection_field(model, name, caps)
-
-
-def protection_field(model: type[m.Request], name: str, caps: m.Capabilities) -> bool:
-    if model is s.PlaceAlgoOrder and isinstance(caps, s.Capabilities):
-        return {
-            'bracket': bool(caps.bracket_sides),
-            'tp_limit': 'limit' in caps.exit_order_types,
-            'sl_limit': 'limit' in caps.exit_order_types,
-        }.get(name, True)
-    if name == 'trailing':
-        return caps.trailing_filter
-    if name in ('tp_limit', 'sl_limit'):
-        return (
-            caps.attached_limit_protection
-            if model in (m.PlaceOrder, s.PlaceOrder)
-            else model is m.PlaceAlgoOrder and caps.position_limit_protection
-        )
-    if model in (m.PlaceOrder, s.PlaceOrder):
-        return {
-            'leverage': caps.entry_leverage_required,
-            'tp_type': bool(caps.attached_trigger_types),
-            'sl_type': bool(caps.attached_trigger_types),
-            'tp': caps.attached_protection,
-            'sl': caps.attached_protection,
-            'tp_pct': caps.dynamic_protection,
-            'sl_pct': caps.dynamic_protection,
-            'trigger_type': caps.dynamic_protection,
-            'tp_quantities': caps.split_take_profit,
-        }.get(name, True)
-    return name != 'algo_client_id' or caps.algo_client_lookup
-
-
-def leverage_sides(caps: m.Capabilities) -> tuple[str, ...]:
-    if caps.leverage_write_modes == ('cross',) or caps.isolated_hedge_leverage == 'shared':
-        return ('both',)
-    return ('long', 'short', 'both')
-
-
-def common_hint(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
+def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | None:
     hint = HELP.get(name)
     if name in ('tp_limit', 'sl_limit') and (
         (model in (m.PlaceOrder, s.PlaceOrder) and caps.attached_limit_required)
-        or (model is m.PlaceAlgoOrder and caps.position_limit_required)
+        or (
+            isinstance(caps, m.DerivativeCapabilities)
+            and model is m.PlaceAlgoOrder
+            and caps.position_limit_required
+        )
         or (
             isinstance(caps, s.Capabilities)
             and model is s.PlaceAlgoOrder
@@ -321,9 +249,11 @@ def common_hint(model: type[m.Request], name: str, caps: m.Capabilities) -> str 
         )
     ):
         hint = '指定相应触发价时必填，仅支持触发后限价'
+    if isinstance(caps, s.Capabilities):
+        return hint
     if name == 'base' and caps.catalog_base_required:
         hint = '必填，选择期权标的资产，例如 BTC'
-    if name == 'unit' and not isinstance(caps, s.Capabilities):
+    if name == 'unit':
         hint = (
             '指定数量时必填'
             if caps.explicit_unit or caps.native_unit.requires_explicit
@@ -346,7 +276,7 @@ def common_hint(model: type[m.Request], name: str, caps: m.Capabilities) -> str 
     return hint
 
 
-def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str | None:
+def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | None:
     hint = common_hint(model, name, caps)
     hint = {
         (
@@ -371,6 +301,22 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             'unit',
         ): '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities',
     }.get((model, name), hint)
+    if name == 'order' and model in (m.AmendBatchOrders, s.AmendBatchOrders):
+        return f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。' + (
+            '保留原值用 -' if caps.partial_amend else '价格和总量均必填'
+        )
+    if (
+        name == 'order'
+        and model in (m.PlaceBatchOrders, s.PlaceBatchOrders)
+        and caps.batch_protection
+    ):
+        return HELP[name] + (
+            '，可追加 TP SL [TP_LIMIT SL_LIMIT]，缺项用 -'
+            if model is s.PlaceBatchOrders
+            else '，可追加 TP SL'
+        )
+    if isinstance(caps, s.Capabilities):
+        return hint
     if name in ('tp_type', 'sl_type') and model is m.PlaceOrder and caps.shared_attached_trigger:
         return '止盈止损共用同一触发依据，双保护的两项须一致'
     if model is m.PlaceTrailingStop and name == 'trigger_type':
@@ -393,80 +339,19 @@ def field_help(model: type[m.Request], name: str, caps: m.Capabilities) -> str |
             'margin_mode': '选择已生效的保证金模式，不会自动切换',
             'position_mode': '按当前持仓模式核对设置范围',
             'position_side': '多空共用同一设置'
-            if leverage_sides(caps) == ('both',)
+            if caps.leverage_sides() == ('both',)
             else '默认 both，逐仓双向设置的作用范围见 isolatedHedgeLeverage',
         }.get(name, hint)
     if name == 'order' and model is m.PlaceBatchAlgoOrders:
         suffix = ' [LIMIT]' if caps.position_limit_protection else ''
         hint = f'tp|sl TRIGGER QUANTITY{suffix}，2 至 {caps.algo_batch_limit} 笔'
-    elif name == 'order' and model in (m.AmendBatchOrders, s.AmendBatchOrders):
-        hint = f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。' + (
-            '保留原值用 -' if caps.partial_amend else '价格和总量均必填'
-        )
-    elif name == 'order' and caps.batch_protection:
-        hint = HELP[name] + (
-            '，可追加 TP SL [TP_LIMIT SL_LIMIT]，缺项用 -'
-            if model is s.PlaceBatchOrders
-            else '，可追加 TP SL'
-        )
     return hint
-
-
-def choices(model: type[m.Request], name: str, caps: m.Capabilities) -> tuple[object, ...]:
-    """Limit help to native values. Keep parsing separate for structured errors."""
-    if name == 'position_mode' and issubclass(model, m.PositionedWrite):
-        return caps.position_modes
-    if name == 'margin_mode' and issubclass(
-        model, (m.Directional, m.ClosePosition, m.PlaceTrailingStop)
-    ):
-        return caps.order_margin_modes
-    if name == 'order_type' and model in (m.PlaceOrder, s.PlaceOrder):
-        return tuple(
-            k
-            for k, enabled in [('market', caps.market_order), ('limit', caps.limit_order)]
-            if enabled
-        )
-    if name == 'time_in_force':
-        return (
-            caps.batch_time_in_force
-            if model in (m.PlaceBatchOrders, s.PlaceBatchOrders)
-            else caps.time_in_force
-        )
-    return specific_choices(model, name, caps)
-
-
-def specific_choices(model: type[m.Request], name: str, caps: m.Capabilities) -> tuple[object, ...]:
-    if name == 'algo_type':
-        return caps.cash_algo_types if isinstance(caps, s.Capabilities) else caps.algo_lookup_types
-    if name in ('tp_type', 'sl_type'):
-        if isinstance(caps, s.Capabilities) and model is s.PlaceAlgoOrder:
-            return caps.exit_trigger_types
-        if model in (m.PlaceOrder, s.PlaceOrder):
-            return caps.attached_trigger_types
-        if issubclass(model, m.PlaceAlgoOrder):
-            return caps.position_trigger_types
-    if isinstance(caps, s.Capabilities) and name == 'unit' and model is s.PlaceOrder:
-        return tuple(
-            dict.fromkeys((*caps.limit_units, *caps.market_buy_units, *caps.market_sell_units))
-        )
-    return {
-        (m.PlaceBatchAlgoOrders, 'trigger_type'): caps.position_trigger_types,
-        (m.PlaceBatchOrders, 'self_trade_prevention'): caps.batch_stp_modes,
-        (m.SetLeverage, 'margin_mode'): caps.leverage_write_modes,
-        (m.SetLeverage, 'position_side'): leverage_sides(caps),
-        (m.CancelAllOrders, 'order_kind'): caps.cancel_all_kinds,
-        (m.PlaceTriggerOrder, 'order_type'): caps.trigger_order_types,
-        (m.PlaceTriggerOrder, 'trigger_type'): caps.trigger_price_types,
-        (m.PlaceTriggerOrder, 'validity_hours'): caps.trigger_validity_hours,
-        (m.PlaceTrailingStop, 'price_match'): caps.trailing_price_matches,
-        (m.PlaceTrailingStop, 'trigger_type'): caps.trailing_trigger_types,
-    }.get((model, name), ())
 
 
 def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.Features) -> None:
 
     def parse(**values: object) -> m.Request:
-        if isinstance(caps, m.Capabilities):
+        if isinstance(caps, (m.DerivativeCapabilities, s.Capabilities)):
             for key in ('order_ids', 'tp_pct', 'tp_quantities', 'bracket'):
                 raw = values.get(key)
                 if isinstance(raw, str):
@@ -486,7 +371,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
 
     params = []
     for name, field in model.model_fields.items():
-        if not isinstance(caps, m.Capabilities):
+        if not isinstance(caps, (m.DerivativeCapabilities, s.Capabilities)):
             binding = typer.Option(
                 ... if field.is_required() else field.default,
                 '--' + name.replace('_', '-'),
@@ -499,46 +384,32 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
                 )
             )
             continue
-        default = (
-            ...
-            if field.is_required()
-            or (name == 'order_price_type' and caps.max_size_scope == name)
-            or (name == 'self_trade_prevention' and caps.batch_stp_modes)
-            or (
-                model is m.PlaceBatchOrders
-                and name == 'leverage'
-                and caps.entry_leverage_required
-                and caps.supports(model)
-            )
-            or (name == 'validity_hours' and caps.trigger_validity_hours and caps.supports(model))
-            or (
-                model is m.PlaceTrailingStop
-                and (
-                    (name == 'price_match' and caps.trailing_price_matches)
-                    or (name == 'trigger_type' and caps.trailing_trigger_types == ('native',))
-                )
-            )
-            else field.default
-        )
+        required = field.is_required() or caps.required(model, name)
+        default = ... if required else field.default
         annotation: Any = field.annotation
-        if name == 'unit' and model is not s.PlaceOrder:
+        if name == 'unit' and isinstance(caps, m.DerivativeCapabilities):
             annotation = (
                 Literal['base'] if caps.native_unit == m.QuantityUnit.BASE else Literal['contract']
             )
-        elif model is m.PlaceOrder and name == 'trigger_type' and caps.dynamic_protection:
+        elif (
+            isinstance(caps, m.DerivativeCapabilities)
+            and model is m.PlaceOrder
+            and name == 'trigger_type'
+            and caps.dynamic_protection
+        ):
             annotation = Literal['last']
         elif name == 'order':
             annotation = list[str]
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
         hint = field_help(model, name, caps)
-        allowed = choices(model, name, caps)
+        allowed = caps.choices(model, name)
         # Still parse unsupported inputs so callers get a structured capability error.
         binding = typer.Option(
             default,
             '--' + name.replace('_', '-'),
             help=hint,
-            hidden=not visible(model, name, caps),
+            hidden=not caps.visible(model, name),
             metavar='<' + '|'.join(map(str, allowed)) + '>' if allowed else None,
             show_default=not (allowed and default not in allowed),
         )
@@ -547,7 +418,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.F
         )
     # Expose only this operation's fields to Typer, never arbitrary **kwargs.
     vars(parse)['__signature__'] = Signature(params)
-    if isinstance(caps, m.Capabilities):
+    if isinstance(caps, (m.DerivativeCapabilities, s.Capabilities)):
         label = description(action, model, caps)
     elif caps.supports(model):
         label = model.__doc__ or COMMANDS.get(action)

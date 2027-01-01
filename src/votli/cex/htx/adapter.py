@@ -26,7 +26,7 @@ class HTX(Derivative):
     closing = NativeClose
     trigger = NativeTrigger
     trailing = NativeTrailing
-    capabilities = m.Capabilities(
+    capabilities = m.DerivativeCapabilities(
         operations=frozenset(
             {
                 m.GetInstrument,

@@ -5,9 +5,7 @@ from typing import TYPE_CHECKING
 from pydantic.alias_generators import to_camel
 
 from votli import PRODUCTS, REGISTRY
-from votli import models as m
 from votli.cex.runtime import emit
-from votli.cex.spot import models as s
 
 
 if TYPE_CHECKING:
@@ -33,61 +31,7 @@ def describe(adapter: type[Exchange]) -> Row:
             'supported': model is not None and caps.supports(model),
         }
 
-    if isinstance(caps, s.Capabilities):
-        names = {
-            'market_order',
-            'limit_order',
-            'time_in_force',
-            'post_only',
-            'market_buy_units',
-            'market_sell_units',
-            'limit_units',
-            'buy_bracket',
-            'bracket_stop_limit',
-            'bracket_sides',
-            'cash_algo_types',
-            'order_client_lookup',
-            'algo_client_lookup',
-            'exit_order_types',
-            'exit_trigger_types',
-            'oco',
-            'oco_buy_limit_required',
-            'attached_protection',
-            'attached_trigger_types',
-            'attached_limit_protection',
-            'attached_limit_required',
-            'attached_time_in_force',
-            'attached_market_buy_units',
-            'attached_market_sell_units',
-            'batch_protection',
-            'recent_trades_limit',
-            'book_limit',
-            'book_depths',
-            'candle_intervals',
-            'candle_limit',
-            'partial_amend',
-            'amend_replaces_order',
-            'amend_reduction_only',
-            'batch_limit',
-            'batch_time_in_force',
-            'amend_batch_limit',
-            'cancel_limit',
-            'cancel_all_limit',
-            'cancel_all_kinds',
-            'recent_limit',
-        }
-        return {
-            'unitRequiredForQuantity': True,
-            'scope': 'cash',
-            'commands': commands,
-            **{to_camel(k): v for k, v in caps.model_dump(mode='json', include=names).items()},
-        }
-    fields = {to_camel(k): v for k, v in caps.model_dump(mode='json').items()}
-    if isinstance(caps, m.Capabilities):
-        fields['unitRequiredForQuantity'] = caps.explicit_unit or caps.native_unit.requires_explicit
-        default = m.PositionedWrite.model_fields['position_mode'].default
-        if default in caps.position_modes and caps.supports(m.PlaceOrder):
-            fields['defaultPositionMode'] = default
+    fields = {to_camel(k): v for k, v in caps.describe().items()}
     return fields | {'commands': commands}
 
 

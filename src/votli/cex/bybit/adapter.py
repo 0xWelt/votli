@@ -31,7 +31,7 @@ class Bybit(Derivative):
     closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
-    capabilities = m.Capabilities(
+    capabilities = m.DerivativeCapabilities(
         position_mode_scope='symbol',
         position_mode_reference=False,
         margin_mode_scope='account',

@@ -79,6 +79,16 @@ def test_spot_capabilities(api: Wire, capsys: pytest.CaptureFixture[str]) -> Non
     assert data['marketSellUnits'] == (['base'] if v in ('gate', 'bitget') else ['base', 'quote'])
     assert data['limitUnits'] == ['base']
     assert 'positionModes' not in data
+    capabilities = SPOT_VENUES[v].capabilities
+    assert isinstance(capabilities, m.OrderFeatures)
+    assert not isinstance(capabilities, m.DerivativeCapabilities)
+    assert {'position_modes', 'funding_history_limit', 'leverage_write_modes'}.isdisjoint(
+        type(capabilities).model_fields
+    )
+    assert capabilities.describe().keys() == capabilities.model_dump().keys() | {
+        'scope',
+        'unit_required_for_quantity',
+    }
     for group, ops in data['commands'].items():
         for verb, op in ops.items():
             model = OPERATIONS[group].get(verb.replace('-', '_'))

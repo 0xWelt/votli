@@ -27,7 +27,7 @@ class MEXC(Derivative):
     trigger = NativeTrigger
     cancellation = NativeCancel
     trailing = NativeTrailing
-    capabilities = m.Capabilities(
+    capabilities = m.DerivativeCapabilities(
         operations=frozenset(
             {
                 m.GetInstrument,

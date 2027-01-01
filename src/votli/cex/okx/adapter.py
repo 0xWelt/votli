@@ -398,7 +398,7 @@ class OKX(Derivative):
     settings = NativeSettings
     closing = NativeClose
     trigger = NativeTrigger
-    capabilities = m.Capabilities(
+    capabilities = m.DerivativeCapabilities(
         position_mode_scope='account',
         position_mode_reference=False,
         margin_mode_scope='order',

@@ -31,7 +31,7 @@ class Bitget(Derivative):
     closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
-    capabilities = m.Capabilities(
+    capabilities = m.DerivativeCapabilities(
         position_mode_scope='product',
         position_mode_reference=True,
         margin_mode_scope='symbol',

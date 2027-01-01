@@ -2,7 +2,7 @@
 
 import re
 from decimal import Decimal
-from typing import Literal, NamedTuple
+from typing import ClassVar, Literal, NamedTuple
 
 from pydantic import Field
 
@@ -159,6 +159,7 @@ class PlaceAlgoOrder(m.Symbol, m.Write, CashProtection):
 
 
 class PlaceBatchOrders(m.Symbol, m.Write, m.LimitPolicy):
+    batch: ClassVar[bool] = True
     side: Literal['buy', 'sell']
     order: tuple[tuple[m.Amount, ...], ...] = Field(min_length=2)
     unit: Literal['base']
@@ -213,8 +214,7 @@ class AmendBatchOrders(m.Symbol, m.Write):
 type Batch = PlaceBatchOrders | AmendBatchOrders | CancelOrder
 
 
-class Capabilities(m.Capabilities):
-    native_unit: m.QuantityUnit = m.QuantityUnit.BASE
+class Capabilities(m.OrderFeatures):
     market_buy_units: tuple[Unit, ...]
     market_sell_units: tuple[Unit, ...]
     limit_units: tuple[Unit, ...] = ('base',)
@@ -235,6 +235,33 @@ class Capabilities(m.Capabilities):
     exit_trigger_types: tuple[Literal['last'], ...] = ()
     attached_market_buy_units: tuple[Unit, ...] = ()
     attached_market_sell_units: tuple[Unit, ...] = ()
+
+    def describe(self) -> dict[str, object]:
+        return super().describe() | {'unit_required_for_quantity': True, 'scope': 'cash'}
+
+    def choices(self, model: type[m.Request], name: str) -> tuple[object, ...]:
+        if name == 'algo_type':
+            return self.cash_algo_types
+        if model is PlaceAlgoOrder and name in ('tp_type', 'sl_type'):
+            return self.exit_trigger_types
+        if model is PlaceOrder and name == 'unit':
+            return tuple(
+                dict.fromkeys((*self.limit_units, *self.market_buy_units, *self.market_sell_units))
+            )
+        return super().choices(model, name)
+
+    def visible(self, model: type[m.Request], name: str) -> bool:
+        if not super().visible(model, name):
+            return False
+        if model is PlaceOrder:
+            return self.buy_bracket if name == 'bracket' else self.attachment_field(name)
+        if model is PlaceAlgoOrder:
+            return {
+                'bracket': bool(self.bracket_sides),
+                'tp_limit': 'limit' in self.exit_order_types,
+                'sl_limit': 'limit' in self.exit_order_types,
+            }.get(name, True)
+        return not (model is AmendOrder and name == 'price' and self.amend_reduction_only)
 
     def check_exits(self, order: PlaceOrder) -> None:
         if order.bracket:
@@ -320,8 +347,6 @@ class Capabilities(m.Capabilities):
         if isinstance(request, PlaceBatchOrders):
             if self.batch_limit is not None and len(request.order) > self.batch_limit:
                 raise UnsupportedError('Too many cash orders', capability='batch_limit')
-            if request.time_in_force and request.time_in_force not in self.batch_time_in_force:
-                raise UnsupportedError('Unsupported batch policy', capability='batch_time_in_force')
             for order in request.rows():
                 if order.attached and not self.batch_protection:
                     raise UnsupportedError(
