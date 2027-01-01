@@ -15,6 +15,8 @@ For [order creation](https://bybit-exchange.github.io/docs/v5/order/create-order
 
 Read [holder shares](https://bybit-exchange.github.io/docs/v5/market/long-short-ratio) only for USDT and inverse contracts. Each side uses total holders as its denominator. Preserve the two published values.
 
+Read [account info](https://bybit-exchange.github.io/docs/v5/account/account-info) for margin mode. Check [UTA generation](https://bybit-exchange.github.io/docs/v5/acct-mode) before applying the result to inverse products. Only UTA 2.0 includes them in the unified account. Portfolio margin is a separate mode.
+
 Use [V5 risk tiers](https://bybit-exchange.github.io/docs/v5/market/risk-limit) with the exact linear or inverse symbol. Keep native risk IDs. The position value and maintenance deduction use settlement currency, independently of order quantity.
 
 ## USDT perpetuals

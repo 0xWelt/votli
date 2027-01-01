@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING
 
+from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, one, row
 from votli.exchanges.bybit import read
 from votli.exchanges.bybit.client import ORIGIN, Client
@@ -12,6 +13,45 @@ from votli.products.receipts import Ack
 if TYPE_CHECKING:
     from votli.core.values import Row
     from votli.products.derivatives import models as dm
+
+
+class ContractSettings(Settings):
+    category = 'linear'
+
+    def __init__(self) -> None:
+        self.api = Client()
+
+    async def unified(self) -> Row:
+        info = await self.api.get('account/info')
+        version = info.get('unifiedMarginStatus')
+        if (
+            type(version) is not int
+            or version not in (3, 4, 5, 6)
+            or (self.category == 'inverse' and version in (3, 4))
+        ):
+            raise UnsupportedError(
+                'This contract is not in the verified unified account', capability='unified_margin'
+            )
+        native = info.get('marginMode')
+        active = (
+            'portfolio'
+            if native == 'PORTFOLIO_MARGIN'
+            else margin(native, 'REGULAR_MARGIN', 'ISOLATED_MARGIN')
+        )
+        return {
+            'marginMode': active,
+            'nativeMarginMode': native,
+            'unifiedMarginStatus': version,
+            'utaVersion': '2.0' if version >= 5 else '1.0',
+            'pro': version in (4, 6),
+        }
+
+    async def margin_info(self, _symbol: str) -> Row:
+        return await self.unified() | {'source': '/v5/account/info'}
+
+
+class InverseSettings(ContractSettings):
+    category = 'inverse'
 
 
 class NativeSettings(Settings):
