@@ -199,6 +199,11 @@ jobs:
               jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "binance"'
             vt --venue htx --product coin_perpetual trade place-order --symbol BTC-USD --margin-mode native --position-side short --side buy --order-type limit --price 100 --quantity 1 --unit contract | \
               jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "htx"'
+            for product in usd_futures usd_perpetual; do
+              vt --venue kraken --product "$product" capabilities | jq -e '
+                .ok and .venues.kraken.commands.market["get-order-book"].supported and
+                (.venues.kraken.commands.account["get-balance"].supported | not)'
+            done
             vt --venue okx --product usd_futures capabilities | jq -e '
               .ok and .venues.okx.commands.market["get-index-price"].supported and
               (.venues.okx.commands.trade["place-order"].supported | not)'

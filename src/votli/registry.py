@@ -69,6 +69,8 @@ _ENTRIES = (
     ('usdt_futures', 'htx.adapter.HTXFutures'),
     ('usdt_futures', 'gate.adapter.GateFutures'),
     ('usd_futures', 'okx.usd.OKXUSD'),
+    ('usd_perpetual', 'kraken.futures.KrakenPerpetual'),
+    ('usd_futures', 'kraken.futures.KrakenFutures'),
     ('option', 'okx.options.OKXOptions'),
     ('option', 'bybit.options.BybitOptions'),
     ('option', 'binance.options.BinanceOptions'),
@@ -137,7 +139,9 @@ def catalog() -> ExchangeRegistry:
     return ExchangeRegistry(*(adapter_for(*key) for key in _TARGETS))
 
 
-type DerivativeVenue = Literal['okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx']
+type DerivativeVenue = Literal[
+    'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'kraken'
+]
 type CashVenue = Literal[
     'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'coinbase', 'kraken'
 ]
@@ -220,6 +224,7 @@ def create_exchange(
         'coin_futures',
         'usdt_futures',
         'usd_futures',
+        'usd_perpetual',
     ] = 'usdt_perpetual',
 ) -> Derivative[Account]: ...
 
