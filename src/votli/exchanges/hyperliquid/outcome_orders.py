@@ -9,7 +9,7 @@ from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import row, rows, text
 from votli.core.values import number, positive
-from votli.exchanges.hyperliquid import outcomes, read, trade
+from votli.exchanges.hyperliquid import history, outcomes, read, trade
 from votli.exchanges.hyperliquid.client import info
 
 
@@ -35,6 +35,26 @@ class GetOpenOrders(outcomes.Side, read.GetOpenOrders):
 
 class GetFills(outcomes.Side, read.GetFills):
     """This side's fills among the address's 2,000 most recent fills."""
+
+
+class GetOrderHistory(outcomes.Side, history.GetOrderHistory):
+    """Orders for one exact outcome side in the address's recent order history."""
+
+
+class GetFillHistory(outcomes.Side, history.GetFillHistory):
+    """Unaggregated fills for one side in a bounded UTC window across retained fills."""
+
+
+async def archive(req: GetOrderHistory | GetFillHistory) -> Row:
+    spec, settlement = await outcomes.historical_instrument(req.symbol)
+    side = spec.outcomes[int(req.outcome)]
+    page = await history.archive(req, coin=side.coin, asset_id=side.asset_id)
+    return page | {
+        'coin': side.coin,
+        'sideIndex': side.id,
+        'label': side.label,
+        'outcomeSettled': settlement is not None,
+    }
 
 
 class PlaceOrder(outcomes.Side, trade.PlaceOrder):

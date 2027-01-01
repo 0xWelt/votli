@@ -8,7 +8,7 @@ from votli.core import models as m
 from votli.core.rest import row, rows, text
 from votli.core.values import Row, epoch_ms
 from votli.exchanges.hyperliquid.client import info
-from votli.exchanges.hyperliquid.market import instruments, resolve, uint
+from votli.exchanges.hyperliquid.market import uint
 from votli.exchanges.hyperliquid.read import Address, fill_records, order_record
 
 
@@ -45,8 +45,31 @@ class GetFillHistory(m.Archive, AccountWindow):
     kind = 'fills'
 
 
-async def orders(req: GetOrderHistory, *, cash: bool) -> Row:
-    market = resolve(await instruments(cash=cash), req.symbol)
+async def archive(req: GetOrderHistory | GetFillHistory, *, coin: str, asset_id: int) -> Row:
+    if isinstance(req, GetOrderHistory):
+        page = await orders(req, coin, asset_id)
+    else:
+        page = await fills(req, coin, asset_id)
+    return {
+        'kind': req.kind,
+        'address': req.address,
+        'instId': req.symbol,
+        'assetId': asset_id,
+        'quantityUnit': 'base',
+        **page,
+    }
+
+
+def matches(item: Row, coin: str, asset_id: int) -> bool:
+    same = text(item.get('coin')) == coin
+    if (same and uint(item.get('asset', asset_id)) != asset_id) or (
+        not same and item.get('asset') == asset_id
+    ):
+        raise ValueError('History coin and asset disagree')
+    return same
+
+
+async def orders(req: GetOrderHistory, coin: str, asset_id: int) -> Row:
     raw = rows(await info('historicalOrders', user=req.address))
     if len(raw) > ORDER_WINDOW:
         raise ValueError('Unexpected historical order count')
@@ -54,10 +77,11 @@ async def orders(req: GetOrderHistory, *, cash: bool) -> Row:
     seen = set()
     for state in raw:
         item = row(state.get('order'))
-        if text(item.get('coin')) != market.symbol:
+        if not matches(item, coin, asset_id):
             continue
-        if uint(item.get('asset', market.asset_id)) != market.asset_id or (
-            text(state.get('user', req.address)).lower() != req.address.lower()
+        if uint(state.get('asset', asset_id)) != asset_id or any(
+            text(entry.get('user', req.address)).lower() != req.address.lower()
+            for entry in (state, item)
         ):
             raise ValueError('Historical order identity mismatch')
         record = order_record(item)
@@ -68,11 +92,6 @@ async def orders(req: GetOrderHistory, *, cash: bool) -> Row:
         record.update(nativeStatus=text(state.get('status')), statusTimestamp=updated)
         data.append(record)
     return {
-        'kind': req.kind,
-        'address': req.address,
-        'instId': market.symbol,
-        'assetId': market.asset_id,
-        'quantityUnit': 'base',
         'scope': 'recent_account_orders',
         'source': 'historicalOrders',
         'accountWindow': ORDER_WINDOW,
@@ -107,8 +126,7 @@ async def fill_page(req: GetFillHistory, cursor: int) -> dict[FillKey, Row]:
     return page
 
 
-async def fills(req: GetFillHistory, *, cash: bool) -> Row:
-    market = resolve(await instruments(cash=cash), req.symbol)
+async def fills(req: GetFillHistory, coin: str, asset_id: int) -> Row:
     cursor = req.start_time
     retained: dict[FillKey, Row] = {}
     expected: set[FillKey] = set()
@@ -135,16 +153,10 @@ async def fills(req: GetFillHistory, *, cash: bool) -> Row:
         cursor = boundary
         expected = {key for key in page if key[0] == cursor}
 
-    for key, item in retained.items():
-        if key[1] == req.symbol and uint(item.get('asset', market.asset_id)) != market.asset_id:
-            raise ValueError('Mismatched fill asset')
-    data = fill_records([retained[key] for key in sorted(retained)], market.symbol)
+    data = fill_records(
+        [retained[k] for k in sorted(retained) if matches(retained[k], coin, asset_id)], coin
+    )
     return {
-        'kind': req.kind,
-        'address': req.address,
-        'instId': market.symbol,
-        'assetId': market.asset_id,
-        'quantityUnit': 'base',
         'scope': 'retained_account_fills',
         'source': 'userFillsByTime',
         'startMs': req.start_time,

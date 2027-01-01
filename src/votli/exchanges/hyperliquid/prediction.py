@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
+from votli.exchanges.hyperliquid import history, outcomes, trade
 from votli.exchanges.hyperliquid import outcome_orders as orders
-from votli.exchanges.hyperliquid import outcomes, trade
 from votli.exchanges.hyperliquid.client import NETWORK
 from votli.products import prediction
 
@@ -30,6 +30,8 @@ class Features(BaseFeatures):
     account_scope: str = 'address'
     signature: str = 'external_l1'
     fill_window: int = 2000
+    order_window: int = history.ORDER_WINDOW
+    fill_history_window: int = history.FILL_RETENTION
     unit_required_for_quantity: bool = True
     time_in_force: tuple[str, ...] = ('gtc', 'ioc', 'alo')
     limit_order: bool = True
@@ -69,6 +71,8 @@ class Trade(Module):
     get_order = Operation(orders.GetOrder)
     get_open_orders = Operation(orders.GetOpenOrders)
     get_fills = Operation(orders.GetFills)
+    get_order_history = Operation(orders.GetOrderHistory)
+    get_fill_history = Operation(orders.GetFillHistory)
     place_order = Operation(orders.PlaceOrder)
     cancel_order = Operation(orders.CancelOrder)
 
@@ -102,6 +106,8 @@ class HyperliquidOutcomes(prediction.Prediction):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, (orders.GetOrderHistory, orders.GetFillHistory)):
+            return await orders.archive(req)
         if isinstance(req, (orders.GetBalance, orders.GetPositions)):
             return await orders.inventory(req)
         if isinstance(req, (orders.GetOrder, orders.GetOpenOrders, orders.GetFills)):

@@ -35,6 +35,8 @@ Read `account get-redemptions` for the exact funding wallet. Use `--condition` f
 
 Use `account get-positions-snapshot` with `--address` and `--date YYYY-MM-DD` for a closed UTC day. Keep the date and wallet fixed across cursors. Read daily totals once from the first page. Check `priceSource` and the share threshold before comparing valuations. Settlement values cannot confirm a redemption.
 
+For history with `--address` and `--outcome`, supply the original market and exact side index. Use UTC milliseconds for fill bounds. Order and fill limits can apply to the entire address before filtering. `outcomeSettled` refers to the market, independently of order status or a payout.
+
 For `trade get-fill-history` with `--signer` and `--maker`, match the funding wallet to the condition. Use paired UTC millisecond bounds aligned to seconds for older matches. Multiple orders can share a transaction hash. Check the settlement state on each match.
 
 For `trade get-order-history` with `--statuses`, repeat the flag to narrow the states. A full page with `possiblyTruncated` and no cursor cannot establish complete history.
