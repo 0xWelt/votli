@@ -142,7 +142,9 @@ OPT_PLACE = Endpoint(TRADE, 'opt_place', '/eapi/v1/order', 'POST')
 OPT_CANCEL = Endpoint(TRADE, 'opt_cancel', '/eapi/v1/order', 'DELETE')
 OPT_BATCH = Endpoint(TRADE, 'opt_batch', '/eapi/v1/batchOrders', 'POST')
 OPT_CANCEL_BATCH = Endpoint(TRADE, 'opt_cancel_batch', '/eapi/v1/batchOrders', 'DELETE')
+OPT_CANCEL_ALL = Endpoint(TRADE, 'opt_cancel_all', '/eapi/v1/allOpenOrders', 'DELETE')
 WRITES = (
+    OPT_CANCEL_ALL,
     OPT_BATCH,
     OPT_CANCEL_BATCH,
     OPT_PLACE,
@@ -326,6 +328,7 @@ REQUIRED = {
     SPOT_OTOCO: DUAL_EXIT | {'pending_quantity'},
     OPT_PLACE: {'symbol', 'type', 'price', 'quantity', 'side', 'client_order_id'},
     OPT_CANCEL: {'symbol', 'order_id'},
+    OPT_CANCEL_ALL: {'symbol'},
     OPT_BATCH: {'orders'},
     OPT_CANCEL_BATCH: {'symbol', 'order_ids'},
     CM_CANCEL_ALGO: {'algo_id'},
