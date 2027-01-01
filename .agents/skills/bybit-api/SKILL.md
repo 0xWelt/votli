@@ -7,6 +7,8 @@ description: Use for Bybit V5 cash spot and USDT perpetual orders, market rules,
 
 [Pre Check Order](https://bybit-exchange.github.io/docs/v5/order/pre-check-order) quotes initial and maintenance margin rates as E4 integers. Divide by 10,000 for fractional rates. Only use verified UTA cross or portfolio margin. Inverse requires portfolio on UTA 2.0. The support list excludes cash, isolated margin and conditional orders. Never use simulated IDs for reconciliation.
 
+For a [fixed-price iceberg](https://www.bybit.com/en/help-center/article/Iceberg-Order), use `limitPrice` and one split parameter. Check each size, active strategies and the account ceiling. Omit `postOnly` for fixed-price orders.
+
 For [TWAP creation](https://bybit-exchange.github.io/docs/v5/strategy/create-strategy), verify the category, slice interval and duration, minimum size and notional per child and the derivatives half-maximum. Keep random sizing off. Check cash leverage type or the actual contract position index.
 
 Use the [strategy ID](https://bybit-exchange.github.io/docs/v5/strategy/strategy-list) and category to verify [children](https://bybit-exchange.github.io/docs/v5/strategy/order-list). Search by symbol, category and type if the ID is missing. Preserve failed attempts and retry parent IDs. [Stopping](https://bybit-exchange.github.io/docs/v5/strategy/stop-strategy) is irreversible. A terminated strategy can have unfilled quantity.
