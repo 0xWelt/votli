@@ -82,6 +82,7 @@ SPOT_OTOCO = Endpoint(TRADE, 'spot_otoco', '/api/v3/orderList/otoco', 'POST')
 SPOT_AMEND = Endpoint(TRADE, 'spot_amend', '/api/v3/order/amend/keepPriority', 'PUT')
 SPOT_CANCEL_ALL = Endpoint(TRADE, 'spot_cancel_all', '/api/v3/openOrders', 'DELETE')
 SPOT_CANCEL = Endpoint(TRADE, 'spot_cancel', '/api/v3/order', 'DELETE')
+SPOT_CANCEL_LIST = Endpoint(TRADE, 'spot_cancel_list', '/api/v3/orderList', 'DELETE')
 
 FUNDING = Endpoint(MARKET, 'funding_rate_history', '/fapi/v1/fundingRate')
 CANDLES = Endpoint(MARKET, 'klines', '/fapi/v1/klines')
@@ -194,6 +195,7 @@ WRITES = (
     SPOT_OTO,
     SPOT_OTOCO,
     SPOT_CANCEL,
+    SPOT_CANCEL_LIST,
     SPOT_CANCEL_ALL,
     SPOT_AMEND,
     CANCEL_ALL,
@@ -373,6 +375,7 @@ REQUIRED = {
     CM_CANCEL: {'symbol', 'order_id'},
     SPOT_PLACE: {'symbol', 'side', 'type', 'new_client_order_id', 'new_order_resp_type'},
     SPOT_CANCEL: {'symbol', 'order_id'},
+    SPOT_CANCEL_LIST: {'symbol', 'order_list_id', 'list_client_order_id'},
     SPOT_CANCEL_ALL: {'symbol'},
     SPOT_AMEND: {'symbol', 'order_id', 'new_qty', 'new_client_order_id'},
     CANCEL_ALL: {'symbol'},

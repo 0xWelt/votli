@@ -13,7 +13,7 @@ from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
 from votli.core.exchange import Exchange, Module, Operation
-from votli.core.rest import identifier, one, row, text
+from votli.core.rest import identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.cancel import cancel_all
 from votli.products.history import export_history
@@ -557,6 +557,10 @@ class Spot(Exchange, BookReads):
     async def algo_orders(self, req: s.AlgoQuery, /) -> list[Row]:
         raise NotImplementedError
 
+    async def active_algo(self, req: s.CancelAlgoOrder) -> Row:
+        lookup = s.GetAlgoOrder(symbol=req.symbol, algo_type=req.algo_type, algo_id=req.algo_id)
+        return one(rows((await algos.read(self, lookup))['data']))
+
     async def cancel_algo(self, req: s.CancelAlgoOrder, current: Row, /) -> Ack:
         raise NotImplementedError
 
@@ -654,6 +658,18 @@ class Spot(Exchange, BookReads):
             ack = Ack()
         return self.report(req, ack, oid, client)
 
+    def group_fields(self, symbol: str, ack: Ack) -> Row:
+        if not isinstance(ack, GroupAck):
+            return {}
+        return {
+            'groupId': ack.group_id,
+            'groupOrderIds': ack.member_ids,
+            'groupLookups': [
+                f'vt --venue {self.name} --product spot trade get-order --symbol {shell_quote(symbol)} --order-id {member}'
+                for member in ack.member_ids
+            ],
+        }
+
     def report(self, req: SingleWrite, ack: Ack, oid: str | None, client: str | None) -> int:
         if isinstance(req, s.PlaceAlgoOrder) and (kind := self.algo_kind(req)):
             return algos.report(self, req.symbol, kind, ack, client=client)
@@ -670,18 +686,7 @@ class Spot(Exchange, BookReads):
             clOrdId=client,
             status=ack.status,
             code=ack.code,
-            **(
-                {
-                    'groupId': ack.group_id,
-                    'groupOrderIds': ack.member_ids,
-                    'groupLookups': [
-                        f'vt --venue {self.name} --product spot trade get-order --symbol {shell_quote(req.symbol)} --order-id {member}'
-                        for member in ack.member_ids
-                    ],
-                }
-                if isinstance(ack, GroupAck)
-                else {}
-            ),
+            **self.group_fields(req.symbol, ack),
             **({'amendId': ack.amend_id} if ack.amend_id else {}),
             lookup=lookup,
             warning='Verify fills, balances and any requested exits separately. Never automatically retry an uncertain order.',

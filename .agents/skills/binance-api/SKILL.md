@@ -15,6 +15,8 @@ Read a [spot order list](https://github.com/binance/binance-spot-api-docs/blob/m
 
 [Order list history](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#all-order-list) takes `fromId` or a time range of up to 24 hours. The range selects status updates by `transactionTime`. The page limit applies to all symbols.
 
+For [list cancellation](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#delete-order-list), verify each member and send both list references with the symbol. Match `origClientOrderId` in each cancellation report. A completed entry can have pending exits.
+
 ## USDT perpetuals
 
 Use the [Votli workflow](../votli/SKILL.md). Confirm the venue and position mode. Specify `--unit base` for every quantity. Never inherit OKX permissions, sizes or identifiers.

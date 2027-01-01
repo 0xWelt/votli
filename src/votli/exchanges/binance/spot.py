@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl
 
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
-from votli.core.rest import fields, rows, text
+from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, number, positive
 from votli.exchanges.binance import client as api
 from votli.exchanges.binance import market, spot_lists
@@ -45,7 +45,12 @@ class BinanceSpot(Spot):
         exits=('market', 'limit'),
         oco=True,
         algo_types=('order_list',),
-        algo_operations=(s.GetAlgoOrder, s.GetOpenAlgoOrders, s.GetAlgoOrderHistory),
+        algo_operations=(
+            s.GetAlgoOrder,
+            s.GetOpenAlgoOrders,
+            s.GetAlgoOrderHistory,
+            s.CancelAlgoOrder,
+        ),
         algo_client=True,
         attached='market-or-limit',
         recent_trades_limit=1000,
@@ -348,6 +353,36 @@ class BinanceSpot(Spot):
         ):
             return Ack()
         return Ack('accepted', order_id(str(raw.get('orderId'))))
+
+    async def active_algo(self, req: s.CancelAlgoOrder) -> Row:
+        listing = await super().active_algo(req)
+        if listing['state'] != 'live':
+            raise ValueError('Expected an active order list')
+        details = []
+        for member in rows(listing['orders']):
+            order = one(
+                await self.orders(m.GetOrder(symbol=req.symbol, order_id=text(member['ordId'])))
+            )
+            spot_lists.check_member(req.algo_id, member, order)
+            details.append(order)
+        if all(order['state'] == 'filled' for order in details):
+            raise ValueError('No live orders left in the list')
+        return listing | {'orders': details}
+
+    async def cancel_algo(self, req: s.CancelAlgoOrder, current: Row) -> Ack:
+        response = await api.request(
+            api.SPOT_CANCEL_LIST,
+            self.auth,
+            symbol=req.symbol,
+            order_list_id=req.algo_id,
+            list_client_order_id=current['algoClOrdId'],
+        )
+        data = api.row(response.data)
+        if response.status != 200 or 'code' in data:
+            return (
+                Ack() if 'orderListId' in data or 'orderReports' in data else reject(response, data)
+            )
+        return spot_lists.cancel_receipt(current, data)
 
     async def active(self, symbol: str, oid: str) -> Row:
         current = await super().active(symbol, oid)
