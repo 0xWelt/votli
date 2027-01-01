@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.polymarket import client, data, market, order, read, trade
+from votli.exchanges.polymarket import client, data, market, order, prices, read, trade
 from votli.products import prediction
 
 
@@ -27,6 +27,7 @@ class Features(BaseFeatures):
     native_unit: str = 'share'
     page_limit: int = 100
     position_limit: int = 1000
+    price_history_limit: int = prices.LIMIT
     signature_types: tuple[int, ...] = (0, 1, 2, 3)
     authentication: str = 'clob_l2'
     signature: str = 'external_eip712'
@@ -49,6 +50,7 @@ class Market(Module['Polymarket']):
             return await market.resolve(symbol)
 
     get_recent_trades = Operation(data.GetRecentTrades)
+    get_price_history = Operation(prices.GetPriceHistory)
     get_events = Operation(market.GetEvents)
     get_event = Operation(prediction.GetEvent)
     get_instruments = Operation(market.GetInstruments)
@@ -101,6 +103,8 @@ class Polymarket(prediction.Prediction):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, prices.GetPriceHistory):
+            return await prices.history(req)
         if isinstance(req, data.Page):
             return await data.read(req)
         if isinstance(req, read.Auth):
