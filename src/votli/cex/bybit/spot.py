@@ -7,7 +7,7 @@ from votli.cex.bybit import market
 from votli.cex.bybit.client import ORIGIN, Client, get
 from votli.cex.bybit.fees import fees
 from votli.cex.bybit.read import ORDER_WARNING, next_cursor, order_rows
-from votli.cex.bybit.trade import receipt, rejected
+from votli.cex.bybit.trade import batch_receipts, rejected
 from votli.cex.candles import arrays
 from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack, Leg
@@ -409,19 +409,7 @@ class BybitSpot(Spot):
         code = data.get('retCode')
         if status != 200 or type(code) is not int or code != 0:
             return [rejected(code)] * len(legs) if status < 500 and not data.get('result') else []
-        result = row(data.get('result'))
-        items = rows(result.get('list'))
-        details = rows(row(data.get('retExtInfo')).get('list'))
-        if (
-            result.get('category', 'spot') != 'spot'
-            or len(items) != len(legs)
-            or len(details) != len(items)
-        ):
-            return []
-        return [
-            receipt(leg, item, detail.get('code'), req.symbol, product='spot')
-            for leg, item, detail in zip(legs, items, details, strict=True)
-        ]
+        return batch_receipts(data, legs, req.symbol, 'spot')
 
     async def cancel(self, symbol: str, oid: str) -> Ack:
         return await self.submit(

@@ -74,3 +74,5 @@ Keep the expiry suffix on USDT delivery requests and lookups. Verify the series 
 For inverse delivery, keep the quarter code and use the inverse category. Carry the base settlement coin and native contract count separately. A USDT fee does not change settlement.
 
 For [closed option positions](https://bybit-exchange.github.io/docs/v5/position/close-position), use up to seven days within the six-month retention period. Preserve delivery fees separately from open and close fees. Use the exact USDT option symbol and the option category for orders, executions and account entries.
+
+[Option batches](https://bybit-exchange.github.io/docs/v5/order/batch-place) have a separate five-order limit. Use the exact series, base quantity and a distinct orderLinkId per order. Pair each result with its retExtInfo code and look up any unconfirmed order.

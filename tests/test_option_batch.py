@@ -104,3 +104,89 @@ def test_exact_cancel(okx: Wire, *, bad: bool) -> None:
     else:
         assert okx.calls[-1][1].endswith('/cancel-batch-orders')
         assert json.loads(okx.calls[-1][3]) == [{'instId': o.OK, 'ordId': i} for i in ('12', '13')]
+
+
+@pytest.fixture
+def bybit(monkeypatch: pytest.MonkeyPatch) -> Wire:
+    return api_for('bybit', monkeypatch)
+
+
+def by_ack(case: str) -> object:
+    if case == 'timeout':
+        return TimeoutError()
+    details = [{'code': 0}, {'code': 110007 if case == 'partial' else 0}]
+    entries = [
+        {'orderId': '12', 'orderLinkId': 'option1', 'category': 'option', 'symbol': o.BY},
+        {
+            'orderId': '12' if case == 'duplicate' else '13',
+            'orderLinkId': 'option2',
+            'symbol': o.BY,
+            'category': 'linear' if case == 'other' else 'option',
+        },
+    ]
+    if case == 'swapped':
+        entries.reverse()
+    if case == 'short':
+        details.pop()
+    return o.reply({'list': entries}) | {'retExtInfo': {'list': details}}
+
+
+@pytest.mark.parametrize(
+    ('case', 'code'),
+    [
+        ('success', 0),
+        ('partial', 5),
+        ('timeout', 6),
+        ('other', 6),
+        ('swapped', 6),
+        ('duplicate', 6),
+        ('short', 6),
+    ],
+)
+@pytest.mark.parametrize('action', ['cancel', 'create'])
+def test_option_batch_v5(
+    bybit: Wire, case: str, code: int, action: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if action == 'cancel':
+        cmd = cancel('bybit')
+        o.spec(bybit)
+        bybit.reply(o.KEY, o.order_info('bybit'), o.order_info('bybit', orderId='13'))
+    else:
+        cmd = batch('bybit') + ' --post-only'
+        o.ready(bybit)
+    assert run(cmd, '') == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert not bybit.calls
+    bybit.reply(by_ack(case))
+    assert run(cmd) == code
+    result = json.loads(capsys.readouterr().out)
+    assert result['product'] == 'option'
+    assert sum(m == 'POST' for m, *_ in bybit.calls) == 1
+    assert bybit.calls[-1][1].endswith('/v5/order/' + action + '-batch')
+    assert bybit.body()['category'] == 'option'
+    entries = bybit.body()['request']
+    assert isinstance(entries, list)
+    if action == 'create':
+        assert preview['nativeOrders'] == entries
+        assert all(
+            'positionIdx' not in i and i['timeInForce'] == 'PostOnly' and i['symbol'] == o.BY
+            for i in entries
+        )
+        assert [i['qty'] for i in entries] == ['0.01', '0.02']
+    else:
+        assert entries == [{'symbol': o.BY, 'orderId': i} for i in ('12', '13')]
+
+
+def test_bybit_option_limit_and_scope(bybit: Wire) -> None:
+    assert run(batch('bybit') + ' --order 5000 0.01' * 4, '') == 3
+    assert run(cancel('bybit') + ' 14 15 16 17', '') == 3
+    assert not bybit.calls
+    o.spec(bybit)
+    bybit.reply(
+        o.KEY,
+        o.order_info('bybit'),
+        o.order_info('bybit', orderId='13', symbol=o.BY.replace('-C-', '-P-')),
+    )
+    assert run(cancel('bybit')) == 1
+    assert not bybit.queue
+    assert all(m == 'GET' for m, *_ in bybit.calls)

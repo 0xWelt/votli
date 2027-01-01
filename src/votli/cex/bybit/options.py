@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex import options
 from votli.cex.bybit import market, read, trade
-from votli.cex.bybit.client import ORIGIN, Client
+from votli.cex.bybit.client import Client
 from votli.cex.bybit.fees import fees
 from votli.cex.common import Row, number, positive
 from votli.cex.interest import observation
@@ -14,7 +14,7 @@ from votli.cex.runtime import UnsupportedError, emit
 
 
 if TYPE_CHECKING:
-    from votli.cex.orders import Ack
+    from votli.cex.orders import Ack, Leg
 
 
 def parse(item: Row) -> m.OptionInstrument:
@@ -98,9 +98,29 @@ class OptionOrders(options.OptionOrders):
     call: Call
 
     def payload(self, req: m.PlaceOrder) -> Row:
-        data = trade.order(req, self.items[0])
+        return {'category': 'option', **self.entry(req, self.items[0])}
+
+    @staticmethod
+    def entry(req: m.PlaceOrder | m.PlaceBatchOrders, leg: Leg) -> Row:
+        data = trade.order(req, leg)
         data.pop('positionIdx')
-        return {'category': 'option', **data}
+        return data
+
+    def preview(self, terms: Row) -> Row:
+        result = super().preview(terms)
+        if isinstance(self.req, m.PlaceBatchOrders):
+            result['nativeOrders'] = [self.entry(self.req, leg) for leg in self.items]
+        return result
+
+    @staticmethod
+    def request(path: str, entries: list[Row]) -> Call:
+        many = len(entries) > 1
+        payload: Row = {'request': entries} if many else entries[0]
+        return Call(
+            '/v5/order/' + path + ('-batch' if many else ''),
+            method='POST',
+            payload={'category': 'option'} | payload,
+        )
 
     async def prepare(self) -> None:
         req = self.req
@@ -108,17 +128,15 @@ class OptionOrders(options.OptionOrders):
         if (await permissions(self.api))['canTrade'] is not True:
             raise ValueError('Bybit OptionsTrade permission unavailable')
         if isinstance(req, m.CancelOrder):
-            oid = req.order_ids[0]
-            item = await read.detail(self.api, self.symbol, algo=False, order_id=oid)
-            if item.get('orderStatus') not in ('New', 'PartiallyFilled'):
-                raise ValueError('Expected an active Bybit option order')
-            self.call = Call(
-                '/v5/order/cancel',
-                method='POST',
-                payload={'symbol': self.symbol, 'category': 'option', 'orderId': oid},
+            for oid in req.order_ids:
+                item = await read.detail(self.api, self.symbol, algo=False, order_id=oid)
+                if item.get('orderStatus') not in ('New', 'PartiallyFilled'):
+                    raise ValueError('Expected an active Bybit option order')
+            self.call = self.request(
+                'cancel', [{'symbol': self.symbol, 'orderId': oid} for oid in req.order_ids]
             )
             return
-        if not isinstance(req, m.PlaceOrder):
+        if not isinstance(req, (m.PlaceOrder, m.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
         positions = await read.positions(self.api, self.symbol)
         pos = one(positions) if positions else {'size': '0'}
@@ -126,17 +144,10 @@ class OptionOrders(options.OptionOrders):
         if pos.get('positionIdx', 0) != 0 or (size and pos.get('side') not in ('Buy', 'Sell')):
             raise ValueError('Invalid Bybit option position')
         options.exposure(req, -size if pos.get('side') == 'Sell' else size)
-        self.call = Call('/v5/order/create', method='POST', payload=self.payload(req))
+        self.call = self.request('create', [self.entry(req, i) for i in self.items])
 
     async def send(self) -> list[Ack]:
-        status, body = await self.call.send(ORIGIN, self.api.sign)
-        if status != 200:
-            return []
-        item = row(body)
-        code = item.get('retCode')
-        if type(code) is not int or code != 0:
-            return [trade.rejected(code)]
-        return [trade.receipt(self.items[0], row(item.get('result')), code, self.symbol)]
+        return await trade.send_orders(self.call, self.api, self.items, self.symbol)
 
 
 class BybitOptions(options.Options):
@@ -146,7 +157,16 @@ class BybitOptions(options.Options):
         market_order=True,
         depth=25,
         recent=100,
-        extra=(m.GetPermissions, m.GetFeeRates, m.GetOrderHistory, m.GetFillHistory, m.GetBills),
+        extra=(
+            m.GetPermissions,
+            m.GetFeeRates,
+            m.GetOrderHistory,
+            m.GetFillHistory,
+            m.GetBills,
+            m.PlaceBatchOrders,
+        ),
+        batch_limit=5,
+        cancel_limit=5,
         position_history_kind='position_history',
     )
     chain = staticmethod(chain)
