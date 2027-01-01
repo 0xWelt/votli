@@ -68,3 +68,5 @@ Delivery writes use signed whole contract counts in `size`. Use one-way mode, ch
 [Option history](https://www.gate.com/docs/developers/apiv4/en/options/) keeps the underlying and contract together. The close endpoint has no cursor. Do not assign account ledger comments to an option series.
 
 [Option edits](https://www.gate.com/docs/developers/apiv4/en/options/) require both price and whole size. Keep the original sign and check the order again. The meaning of size after partial fills is not specified, so do not guess.
+
+[Bulk cancellation](https://www.gate.com/docs/developers/apiv4/en/options/) must include the exact option contract. Check the IDs in the response against the open orders observed before the write.
