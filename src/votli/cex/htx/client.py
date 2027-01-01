@@ -19,6 +19,16 @@ if TYPE_CHECKING:
 
 FUTURES = 'api.hbdm.com'
 SPOT = 'api.huobi.pro'
+SWAP = '/swap-api/v1/swap_'
+DELIVERY = '/api/v1/contract_'
+
+
+def family(symbol: str) -> str:
+    return SWAP if symbol.endswith('-USD') else DELIVERY
+
+
+def collateral(symbol: str) -> str:
+    return symbol[:-4] if family(symbol) == SWAP else symbol[:-6]
 
 
 def envelope(status: int, raw: object, *, v5: bool) -> Row:

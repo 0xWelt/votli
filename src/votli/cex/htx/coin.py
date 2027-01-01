@@ -10,7 +10,7 @@ from votli.cex.fees import rates, schedule
 from votli.cex.funding import entry
 from votli.cex.htx import coin_algo, coin_batch, coin_history, market
 from votli.cex.htx.adapter import HTX
-from votli.cex.htx.client import Client, envelope, public
+from votli.cex.htx.client import DELIVERY, SWAP, Client, envelope, family, public
 from votli.cex.htx.trade import HTXOrders
 from votli.cex.interest import observation
 from votli.cex.orders import Ack, Leg, Orders
@@ -21,8 +21,6 @@ from votli.cex.trailing import Trailing
 from votli.cex.trigger import CheckedTrigger
 
 
-PREFIX = '/swap-api/v1/swap_'
-DELIVERY = '/api/v1/contract_'
 ORDER = 'contract_code order_id order_id_str client_order_id direction offset volume price lever_rate status order_price_type trade_volume trade_avg_price created_at tp_trigger_price sl_trigger_price trigger_price order_price'
 POSITION = 'contract_code direction volume available frozen cost_open cost_hold profit_unreal lever_rate position_margin last_price'
 FILL = 'order_id_str trade_volume trade_price trade_turnover fee_asset trade_fee contract_code direction offset create_date role match_id'
@@ -39,10 +37,6 @@ def delivery_symbol(symbol: str) -> str:
         raise ValueError('Expected an HTX coin delivery contract')
     calendar(symbol[-6:])
     return symbol
-
-
-def family(symbol: str) -> str:
-    return PREFIX if symbol.endswith('-USD') else DELIVERY
 
 
 def account_key(symbol: str) -> dict[str, str]:
@@ -96,7 +90,7 @@ def account(items: object, symbol: str) -> Row:
 
 
 def select(items: object, symbol: str) -> list[Row]:
-    if family(symbol) == PREFIX:
+    if family(symbol) == SWAP:
         return scoped(items, symbol)
     records = rows(items)
     if any(
@@ -114,7 +108,7 @@ async def instrument(symbol: str) -> m.Instrument:
 
 
 async def instruments() -> list[Row]:
-    return rows((await public(PREFIX + 'contract_info')).get('data'))
+    return rows((await public(SWAP + 'contract_info')).get('data'))
 
 
 async def interest(symbol: str) -> Row:
@@ -131,13 +125,13 @@ async def interest(symbol: str) -> Row:
 
 async def funding(symbol: str, limit: int | None) -> list[Row]:
     if limit is None:
-        latest = row((await public(PREFIX + 'funding_rate', contract_code=symbol)).get('data'))
+        latest = row((await public(SWAP + 'funding_rate', contract_code=symbol)).get('data'))
         data = scoped([latest], symbol)
     else:
         page = row(
             (
                 await public(
-                    PREFIX + 'historical_funding_rate', contract_code=symbol, page_size=limit
+                    SWAP + 'historical_funding_rate', contract_code=symbol, page_size=limit
                 )
             ).get('data')
         )
@@ -230,7 +224,9 @@ async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
             if isinstance(req, m.GetOpenOrders)
             else coin_algo.kind(req) + '_openorders'
         )
-        extra = {'contract_code': req.symbol} if dated and path == 'tpsl_openorders' else {}
+        extra = (
+            {'contract_code': req.symbol} if dated and isinstance(req, m.GetOpenAlgoOrders) else {}
+        )
         page = row(await signed(api, path, req.symbol, page_size=limit, **extra))
         records = rows(page.get('orders'))
         items = select(records, req.symbol)
@@ -240,7 +236,7 @@ async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
             'scope': path,
             'data': [
                 coin_algo.project(i, req.symbol, coin_algo.kind(req), closed=False)
-                if isinstance(req, m.GetOpenAlgoOrders) and not dated
+                if isinstance(req, m.GetOpenAlgoOrders)
                 else fields(i, ORDER)
                 for i in items
             ],
@@ -656,7 +652,18 @@ class DeliveryOrders(CoinOrders):
 class HTXCoinFutures(HTXInverse):
     product = 'coin_futures'
     normalize_symbol = staticmethod(delivery_symbol)
-    capabilities = native_contract(HTXInverse.capabilities, inverse=True, funding=False)
+    capabilities = native_contract(
+        HTXInverse.capabilities,
+        inverse=True,
+        funding=False,
+        extra=(
+            m.GetOrderHistory,
+            m.GetAlgoOrderHistory,
+            m.GetAlgoOrder,
+            m.GetFillHistory,
+            m.GetBills,
+        ),
+    )
 
     @staticmethod
     async def _instruments() -> list[Row]:
