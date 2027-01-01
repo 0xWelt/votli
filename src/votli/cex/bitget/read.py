@@ -1,11 +1,13 @@
 """Native classic futures reads, scoped to one native symbol."""
 
 import time
+from asyncio import sleep
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex import order_history
 from votli.cex.bitget.client import Client, currency, get
-from votli.cex.common import history_records
+from votli.cex.common import history_records, number
 from votli.cex.positions import bounds
 from votli.cex.rest import Call, fields, identifier, one, recent_limit, row, rows, text
 
@@ -118,7 +120,55 @@ def fill(item: Row) -> Row:
     return result
 
 
+async def completed_orders(api: Client, req: m.GetOrderHistory) -> Row:
+    window = order_history.recent()
+    params: Row = {
+        'symbol': req.symbol,
+        'startTime': window[0],
+        'endTime': window[1] - 1,
+        'limit': 100,
+    }
+    data: dict[str, Row] = {}
+    for _ in range(256):
+        page = row(await api.get('order/orders-history', **params))
+        items = scoped(page.get('entrustedList'), req.symbol)
+        if len(items) > 100:
+            raise ValueError('Oversized Bitget order history')
+        for item in items:
+            key = identifier(text(item.get('orderId')))
+            status = text(item.get('status'))
+            size = number(item.get('size'))
+            filled = number(item.get('baseVolume'))
+            if (
+                key in data
+                or status not in ('filled', 'canceled')
+                or item.get('side') not in ('sell', 'buy')
+                or str(item.get('productType', api.settle + '-FUTURES')).upper()
+                != api.settle + '-FUTURES'
+                or filled > size
+            ):
+                raise ValueError('Unexpected Bitget order history')
+            data[key] = fields(item, ORDER + ' orderSource') | {'ordId': key, 'state': status}
+        if len(items) < 100:
+            return order_history.report(
+                req.symbol,
+                list(data.values()),
+                window,
+                source='/api/v2/mix/order/orders-history',
+                scope='filled,canceled',
+                warning='Check open orders and plans separately. Canceled orders may have fills.',
+            ) | {'windowField': 'cTime'}
+        cursor = identifier(text(page.get('endId')))
+        if cursor != items[-1]['orderId']:
+            raise ValueError('Inconsistent Bitget history cursor')
+        params['idLessThan'] = cursor
+        await sleep(0.1)
+    raise ValueError('Incomplete Bitget order history')
+
+
 async def history(api: Client, req: m.Archive) -> Row:
+    if isinstance(req, m.GetOrderHistory):
+        return await completed_orders(api, req)
     start, end = bounds(req, time.time_ns() // 1_000_000)
     params: Row = {'limit': 100, 'startTime': start, 'endTime': end}
     if isinstance(req, m.GetBills):

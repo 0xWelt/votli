@@ -67,6 +67,8 @@ SUPPORTED = {
     },
     'kucoin': NATIVE_SWAPS
     | {
+        'get_order_history',
+        'get_algo_order_history',
         'place_batch_algo_orders',
         'adjust_isolated_margin',
         'set_leverage',
@@ -124,7 +126,6 @@ MISSING = {
         'place_ladder',
     },
     'bitget': {
-        'get_order_history',
         'get_algo_order_history',
         'place_batch_algo_orders',
         'amend_batch_orders',

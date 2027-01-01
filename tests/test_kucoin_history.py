@@ -375,3 +375,79 @@ def test_wrong_usdc_settlement(api: Wire) -> None:
     for command in ('trade get-fill-history', 'account get-position-history', 'account get-bills'):
         assert run(USDC + command + ' --symbol ' + sym + ' --export-dir .', '') == 1
     assert not list(Path('.').glob('vt-*.json'))
+
+
+FINAL: dict[str, object] = {
+    'size': 2,
+    'dealSize': 1,
+    'id': '1234',
+    'symbol': SYM,
+    'side': 'buy',
+    'settleCurrency': 'USDT',
+    'isActive': False,
+    'status': 'done',
+    'createdAt': MS - 10,
+    'updatedAt': MS - 1,
+    'stopTriggered': False,
+    'remark': 'ignored',
+}
+TRIGGERED: dict[str, object] = FINAL | {
+    'id': '2345',
+    'stopTriggered': True,
+    'stop': 'up',
+    'stopPrice': '100',
+    'stopPriceType': 'MP',
+}
+
+
+@pytest.mark.parametrize(
+    ('product', 'symbol', 'settle'),
+    [('usdt_perpetual', SYM, 'USDT'), ('usdc_perpetual', 'XBTUSDCM', 'USDC')],
+)
+@pytest.mark.parametrize('algo', [False, True])
+def test_kucoin_order_history(
+    api: Wire,
+    product: str,
+    symbol: str,
+    settle: str,
+    algo: bool,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    patch = {'symbol': symbol, 'settleCurrency': settle}
+    api.reply(
+        page(*(FINAL | patch | {'id': str(i)} for i in range(100, 150)), totalNum=51, totalPage=2),
+        page(TRIGGERED | patch, currentPage=2, totalNum=51, totalPage=2),
+    )
+    cmd = 'get-algo-order-history' if algo else 'get-order-history'
+    assert run(f'--venue kucoin --product {product} trade {cmd} --symbol {symbol}', '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == (1 if algo else 50)
+    assert report['excluded'] == (50 if algo else 1)
+    assert report['settle'] == settle
+    assert report['quantityUnit'] == 'contract'
+    assert report['data'][0]['algoId' if algo else 'ordId'] == ('2345' if algo else '100')
+    assert 'ignored' not in str(report)
+    assert api.params(1)['status'] == ['done']
+    assert api.params(1)['currentPage'] == ['2']
+    assert api.params(1)['symbol'] == [symbol]
+    assert api.params(1)['endAt'] == [str(MS - 1)]
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'isActive': True},
+        {'settleCurrency': 'BTC'},
+        {'status': 'open'},
+        {'symbol': 'XBTUSDCM'},
+        {'stopTriggered': True},
+        {'createdAt': MS},
+        {'stopPrice': '1'},
+        {'dealSize': 3},
+        {'stopTriggered': None},
+    ],
+)
+def test_unexpected_completed_order(api: Wire, change: dict[str, object]) -> None:
+    api.reply(page(FINAL | change))
+    assert run(f'--venue kucoin trade get-order-history --symbol {SYM} --export-dir .', '') == 1
+    assert not list(Path('.').glob('vt-*.json'))

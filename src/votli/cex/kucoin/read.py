@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex import order_history
 from votli.cex.common import number, positive
 from votli.cex.fees import rates, schedule
 from votli.cex.kucoin.client import Client
@@ -331,7 +332,70 @@ async def bills(api: Client, req: m.GetBills, settle: str) -> Row:
     }
 
 
+async def completed_orders(
+    api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory, settle: str
+) -> Row:
+    window = order_history.recent()
+    path = '/api/v1/orders'
+    algo = isinstance(req, m.GetAlgoOrderHistory)
+    data: list[Row] = []
+    seen: set[str] = set()
+    page = 1
+    total = None
+    while total is None or len(seen) < total:
+        if page > 1:
+            await sleep(0.1)
+        raw = await api.get(
+            path,
+            status='done',
+            symbol=req.symbol,
+            currentPage=page,
+            pageSize=50,
+            startAt=window[0],
+            endAt=window[1] - 1,
+        )
+        items, total = numbered(row(raw), page, 50, total)
+        for item in items:
+            key = order_id(text(item.get('id')))
+            created = epoch_ms(item.get('createdAt'))
+            updated = epoch_ms(item.get('updatedAt'))
+            if (
+                key in seen
+                or item.get('symbol') != req.symbol
+                or item.get('settleCurrency') != settle
+                or item.get('side') not in ('buy', 'sell')
+                or item.get('status') != 'done'
+                or number(decimal_string(item.get('dealSize')))
+                > number(decimal_string(item.get('size')))
+                or item.get('isActive') is not False
+                or not window[0] <= created < window[1]
+                or updated < created
+            ):
+                raise ValueError('Unexpected KuCoin completed order')
+            seen.add(key)
+            triggered = item.get('stopTriggered')
+            if type(triggered) is not bool:
+                raise ValueError('Unexpected KuCoin stop state')
+            verify_kind(item, strategy=triggered)
+            if triggered != algo:
+                continue
+            entry = stop_record(item) if algo else fields(item, ORDER) | {'ordId': key}
+            data.append(entry | {'state': 'done', 'cTime': created, 'uTime': updated})
+        page += 1
+    return order_history.report(
+        req.symbol,
+        data,
+        window,
+        kind=req.kind,
+        source=path,
+        scope='done_triggered' if algo else 'done_ordinary',
+        warning='Only completed orders. Untriggered stops are excluded. Check fills and open orders separately.',
+    ) | {'windowField': 'createdAt', 'excluded': len(seen) - len(data)}
+
+
 async def archive(api: Client, req: m.Archive, settle: str) -> Row:
+    if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+        return await completed_orders(api, req, settle)
     if isinstance(req, m.GetPositionHistory):
         return await position_history(api, req, settle)
     if isinstance(req, m.GetBills):

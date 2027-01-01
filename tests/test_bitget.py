@@ -1,6 +1,7 @@
 import base64
 import hmac
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -378,3 +379,80 @@ def test_limit_stops(ready: Wire, *, attached: bool) -> None:
     else:
         assert body['executePrice'] == '89900'
         assert body['triggerType'] == 'mark_price'
+
+
+NOW = 1_800_000_000_000
+HISTORICAL: Row = ORDER | {
+    'status': 'canceled',
+    'size': '2',
+    'baseVolume': '0.25',
+    'cTime': str(NOW - 5),
+    'uTime': str(NOW - 1),
+    'private': 'ignored',
+}
+
+
+@pytest.fixture
+def timeline(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api.login()
+    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (NOW - 604800000, NOW))
+    return api
+
+
+@pytest.mark.parametrize(('symbol', 'settle'), [('BTCUSDT', 'USDT'), ('BTCPERP', 'USDC')])
+def test_bitget_completed_orders(
+    timeline: Wire, symbol: str, settle: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    item = HISTORICAL | {'symbol': symbol.lower(), 'marginCoin': settle.lower()}
+    timeline.reply(
+        reply(
+            {
+                'entrustedList': [item | {'orderId': str(i)} for i in range(200, 100, -1)],
+                'endId': '101',
+            }
+        ),
+        reply(
+            {'entrustedList': [item | {'orderId': '100', 'status': 'filled', 'baseVolume': '2'}]}
+        ),
+    )
+    assert (
+        run(
+            PREFIX
+            + f'--product {settle.lower()}_perpetual trade get-order-history --symbol {symbol}',
+            '',
+        )
+        == 0
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert report['count'] == 101
+    assert report['settle'] == settle
+    assert report['data'][0]['state'] == 'canceled'
+    assert report['data'][0]['baseVolume'] == '0.25'
+    assert 'ignored' not in str(report)
+    assert all(
+        m == 'GET' and urlsplit(u).path == '/api/v2/mix/order/orders-history'
+        for m, u, _, _ in timeline.calls
+    )
+    assert timeline.params(1)['idLessThan'] == ['101']
+    assert timeline.params(1)['endTime'] == [str(NOW - 1)]
+    assert timeline.params(0)['productType'] == [settle + '-FUTURES']
+    assert timeline.params(0)['symbol'] == [symbol]
+
+
+@pytest.mark.parametrize(
+    'items',
+    [
+        [HISTORICAL, HISTORICAL],
+        [HISTORICAL | {'marginCoin': 'USDC'}],
+        [HISTORICAL | {'symbol': 'BTCPERP'}],
+        [HISTORICAL | {'productType': 'USDC-FUTURES'}],
+        [HISTORICAL | {'baseVolume': '3'}],
+        [HISTORICAL | {'status': 'live'}],
+        [HISTORICAL | {'cTime': str(NOW)}],
+        [HISTORICAL | {'orderId': str(i)} for i in range(100)],
+    ],
+)
+def test_abort_bad_archive(timeline: Wire, items: list[Row]) -> None:
+    timeline.reply(reply({'entrustedList': items, 'endId': 'wrong'}))
+    assert run(PREFIX + 'trade get-order-history --symbol BTCUSDT --export-dir .', '') == 1
+    assert not list(Path('.').glob('vt-*.json'))
