@@ -19,6 +19,7 @@ class Network:
     hosts: frozenset[str]
     account: str | None = None
     min_interval: float = 0.05
+    path_intervals: tuple[tuple[str, float], ...] = ()
 
 
 class Pool:
@@ -32,13 +33,27 @@ class Pool:
         )
         self.gate = asyncio.Lock()
         self.next_start = 0.0
+        self.intervals = dict(network.path_intervals)
+        self.path_gates = {path: asyncio.Lock() for path in self.intervals}
+        self.ready: dict[str, float] = {}
 
-    async def pace(self) -> None:
-        # Conservative per-session pacing. Exchange-specific quotas still apply.
+    async def _start(self) -> None:
         async with self.gate:
             loop = asyncio.get_running_loop()
             await asyncio.sleep(max(0.0, self.next_start - loop.time()))
             self.next_start = loop.time() + self.network.min_interval
+
+    async def pace(self, path: str) -> None:
+        # Waiting for a slow portfolio endpoint must not stall another route.
+        if path not in self.intervals:
+            await self._start()
+            return
+        async with self.path_gates[path]:
+            loop = asyncio.get_running_loop()
+            if path in self.ready:
+                await asyncio.sleep(max(0.0, self.ready[path] - loop.time()))
+            await self._start()
+            self.ready[path] = loop.time() + self.intervals[path]
 
 
 _pool: ContextVar[Pool] = ContextVar('pool')
@@ -80,7 +95,7 @@ async def send(method: str, url: str, headers: dict[str, str], body: bytes = b''
         used = True
         return await handler(req)
 
-    await pool.pace()
+    await pool.pace(target.raw_path)
     try:
         async with pool.session.request(
             method,

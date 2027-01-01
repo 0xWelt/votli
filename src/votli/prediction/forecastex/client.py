@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import Call, credential, decimal_string, row
+from votli.cex.rest import Call, credential, decimal_string, row, text
 
 
 if TYPE_CHECKING:
@@ -55,3 +55,36 @@ class Session:
 
     async def forecast(self, resource: str, **query: object) -> Row:
         return row(await self.get('/forecast/' + resource, **query))
+
+    async def brokerage(self, account: str | None = None) -> Row:
+        status = row(
+            await self.read(Call(PREFIX + '/iserver/auth/status', method='POST', payload={}))
+        )
+        if (
+            status.get('authenticated') is not True
+            or status.get('competing') is not False
+            or status.get('connected') is not True
+            or status.get('fail')
+        ):
+            raise ValueError('An active, non-competing IBKR brokerage session is required')
+        data = row(await self.get('/iserver/accounts'))
+        selected = text(data.get('selectedAccount'))
+        accounts = data.get('accounts')
+        if (
+            not isinstance(accounts, list)
+            or accounts.count(selected) != 1
+            or (account is not None and selected != account)
+        ):
+            raise ValueError('Selected IBKR account does not match. Votli cannot switch it.')
+        flags = row(data.get('allowFeatures'))
+        props = row(row(data.get('acctProps')).get(selected))
+        result: Row = {
+            'account': selected,
+            'isPaper': data.get('isPaper'),
+            'allowCustomerTime': props.get('allowCustomerTime'),
+        }
+        for flag in ('allowEventTrading', 'allowEventContract', 'showGFIS'):
+            result[flag] = flags.get(flag)
+        if any(type(v) is not bool and v is not None for k, v in result.items() if k != 'account'):
+            raise ValueError('Invalid brokerage flags')
+        return result
