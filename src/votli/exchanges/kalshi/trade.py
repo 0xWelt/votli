@@ -27,12 +27,8 @@ TIMES = {'gtc': 'good_till_canceled', 'ioc': 'immediate_or_cancel', 'fok': 'fill
 CLIENT_ID = r'^[A-Za-z0-9_:+=/-]{1,64}$'
 
 
-class Terms(m.Write, m.Symbol, read.Account):
-    side: Literal['bid', 'ask'] = Field(description='Bid buys YES, ask sells YES')
-    price: str = Field(description='YES price in dollars on either side')
-    quantity: str = Field(description='Total contracts including prior fills when amending')
+class Common(m.Write, m.Symbol, read.Account):
     unit: Literal['contract']
-    client_id: str | None = Field(default=None, pattern=CLIENT_ID)
     expiration: int | None = Field(
         default=None,
         ge=0,
@@ -41,9 +37,14 @@ class Terms(m.Write, m.Symbol, read.Account):
     )
 
 
-class PlaceOrder(Terms):
-    """Send a single native bid or ask on the YES book."""
+class Terms(Common):
+    side: Literal['bid', 'ask'] = Field(description='Bid buys YES, ask sells YES')
+    price: str = Field(description='YES price in dollars on either side')
+    quantity: str = Field(description='Total contracts including prior fills when amending')
+    client_id: str | None = Field(default=None, pattern=CLIENT_ID)
 
+
+class Policy(Common):
     time_in_force: Literal['gtc', 'ioc', 'fok'] = 'gtc'
     self_trade_prevention: Literal['taker_at_cross', 'maker'] = Field(
         description='taker_at_cross stops the incoming order, maker cancels the resting order'
@@ -51,6 +52,10 @@ class PlaceOrder(Terms):
     post_only: bool = False
     reduce_only: bool = False
     cancel_on_pause: bool = False
+
+
+class PlaceOrder(Terms, Policy):
+    """Send a single native bid or ask on the YES book."""
 
 
 class AmendOrder(Terms):
