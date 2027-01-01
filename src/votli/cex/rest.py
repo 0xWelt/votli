@@ -67,10 +67,10 @@ def credential(venue: str) -> tuple[str, ...]:
 
 
 def json_body(value: object) -> str:
-    """Encode native numeric margin fields exactly, without a float round trip."""
+    """Encode native numeric fields exactly, without a float round trip."""
     if isinstance(value, Decimal):
         return decimal_string(value)
-    if isinstance(value, dict) and any(isinstance(v, Decimal) for v in value.values()):
+    if isinstance(value, dict) and any(isinstance(v, (Decimal, dict)) for v in value.values()):
         pairs = (json.dumps(k) + ':' + json_body(v) for k, v in row(value).items())
         return '{' + ','.join(pairs) + '}'
     return json.dumps(value, ensure_ascii=True, separators=(',', ':'), allow_nan=False)

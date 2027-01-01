@@ -20,3 +20,5 @@ If the venue uses a binary side index, pass the exact market number as `--symbol
 Use `market resolve-series` for discovery and `market get-timeline` to inspect recurring windows. Pin the exact instance and outcome. Verify its start, deadline, trading flag and quote scale. Stop on rollover or expiry. Never carry an approval into the next window.
 
 When capabilities expose `publicRpc`, balance and allowance checks disclose the selected public address to that network endpoint. Confirm the scope covers that disclosure. Match every spender and operator to the current market. Missing or unavailable approvals must never trigger an automatic grant.
+
+Read the native time-in-force terms in the preview. Some immediate orders have no price bound. Confirm that exact risk and any self-trade cancellations. A delayed, unconfirmed or failed settlement requires reconciliation. Never change wallet mode or trading permissions.
