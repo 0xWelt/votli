@@ -23,7 +23,7 @@ class GetFeeRates(Auth, m.GetFeeRates):
 
 
 class GetPositions(Auth, m.Symbol):
-    pass
+    """Read position-side risk, leverage and isolated margin on the selected contract."""
 
 
 class GetPositionMode(Auth):
@@ -130,26 +130,59 @@ async def balance(req: GetBalance, *, cash: bool) -> Row:
     return {'data': result, 'scope': 'spot' if cash else 'futures'}
 
 
-async def positions(req: GetPositions) -> Row:
+def risk(item: Row) -> Row:
+    result: Row = {}
+    for key in ('isolatedMargin', 'isolatedWallet', 'notional'):
+        if key in item:
+            result[key] = amount(item[key])
+    if 'maxNotionalValue' in item:
+        number(item['maxNotionalValue'])
+        result['maxNotionalValue'] = item['maxNotionalValue']
+    if 'isAutoAddMargin' in item:
+        flag = item['isAutoAddMargin']
+        if type(flag) is not bool and flag not in ('true', 'false'):
+            raise ValueError('Unknown automatic margin flag')
+        result['isAutoAddMargin'] = flag is True or flag == 'true'
+    return result
+
+
+async def positions(req: GetPositions, spec: market.Instrument) -> Row:
     data = rows(await private(req, 'positionRisk', cash=False, symbol=req.symbol))
     observed = set()
     result = []
     for item in data:
         market.match(item, req.symbol)
+        req.check_scope(item)
         key = text(item.get('positionSide'))
         if key not in ('BOTH', 'LONG', 'SHORT') or key in observed:
             raise ValueError('Position identity mismatch')
         observed.add(key)
+        size = amount(item.get('positionAmt'))
+        if (
+            key != 'BOTH'
+            and number(size.removeprefix('-'))
+            and size.startswith('-') != (key == 'SHORT')
+        ):
+            raise ValueError('Wrong position direction')
         result.append(
             fields(
                 item,
                 'symbol positionSide entryPrice leverage markPrice liquidationPrice marginType updateTime unRealizedProfit',
             )
-            | {'positionAmt': amount(item.get('positionAmt'))}
+            | {'positionAmt': size}
+            | risk(item)
         )
     if 'BOTH' in observed and len(observed) > 1:
         raise ValueError('Mixed position modes')
-    return {'instId': req.symbol, 'data': result, 'quantityUnit': 'base'}
+    return {
+        'instId': spec.symbol,
+        'data': result,
+        'source': 'positionRisk',
+        'scope': 'position_side',
+        'quantityUnit': 'base',
+        'marginCurrency': spec.settle,
+        'notionalCurrency': spec.quote,
+    }
 
 
 async def read(req: Auth, *, cash: bool) -> Row:
@@ -162,7 +195,7 @@ async def read(req: Auth, *, cash: bool) -> Row:
         return {'positionMode': 'hedge' if dual else 'one-way', 'scope': 'account'}
     if not isinstance(req, (GetOrder, GetPositions, GetOpenOrders, GetFills, GetFeeRates)):
         raise TypeError('Unexpected private query')
-    await market.instrument(req.symbol, cash=cash)
+    spec = await market.instrument(req.symbol, cash=cash)
     if isinstance(req, GetFeeRates):
         fee = market.match(
             await private(req, 'commissionRate', cash=cash, symbol=req.symbol), req.symbol
@@ -171,7 +204,7 @@ async def read(req: Auth, *, cash: bool) -> Row:
         entry = rates(text(fee.get('makerCommissionRate')), text(fee.get('takerCommissionRate')))
         return schedule(req.symbol, [entry], source='commissionRate')
     if isinstance(req, GetPositions):
-        return await positions(req)
+        return await positions(req, spec)
     if isinstance(req, GetOrder):
         item = order(await private(req, 'order', cash=cash, **req.params()), req.symbol, cash=cash)
         if (req.order_id and item['orderId'] != req.order_id) or (
