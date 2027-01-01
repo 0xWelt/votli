@@ -9,3 +9,4 @@ Use the [read and trading hosts](https://docs.kalshi.com/getting_started/api_env
 
 - Preserve distinct event and market tickers. Check [market lifecycle](https://docs.kalshi.com/getting_started/market_lifecycle) and [historical data](https://docs.kalshi.com/getting_started/historical_data). A disputed result can still change.
 - Expose [both bid ladders](https://docs.kalshi.com/getting_started/orderbook_responses) separately. Follow [order direction](https://docs.kalshi.com/getting_started/order_direction) and [fixed-point units](https://docs.kalshi.com/getting_started/fixed_point_migration). Never infer a NO bid from a YES bid.
+- [API keys](https://docs.kalshi.com/getting_started/api_keys) use Ed25519 or RSA-PSS. Sign the millisecond timestamp, uppercase method and full path. Exclude query and body. Scope direct-member queries to one subaccount. Preserve [exchange shard](https://docs.kalshi.com/getting_started/exchange_sharding) identity.

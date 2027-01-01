@@ -78,6 +78,7 @@ FIELDS = {
     'coinbase': ('api_key', 'secret_key'),
     'kraken': ('api_key', 'secret_key'),
     'uniswap': ('api_key',),
+    'kalshi': ('api_key', 'secret_key'),
     'polymarket': ('api_key', 'secret_key', 'passphrase'),
 }
 type Sections = dict[str, dict[str, str]]
@@ -136,7 +137,7 @@ def decode(data: bytes | None) -> Sections:
                 # A single-line PEM may contain spaces and literal backslash-n separators.
                 pattern = (
                     r'[!-~][ -~]*[!-~]'
-                    if venue == 'coinbase' and key == 'secret_key'
+                    if venue in ('coinbase', 'kalshi') and key == 'secret_key'
                     else r'[!-~]+'
                 )
                 if not isinstance(value, str) or not re.fullmatch(pattern, value):
