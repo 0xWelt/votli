@@ -177,7 +177,11 @@ class GetOrder(Symbol):
     client_id: str | None = None
 
 
+type Execution = Literal['native', 'native_batch', 'single_or_batch', 'calculated_batch']
+
+
 class Write(Request):
+    execution: ClassVar[Execution] = 'native'
     submit: bool = False
     check: bool = False
 

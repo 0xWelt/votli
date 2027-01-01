@@ -8,7 +8,7 @@ import pytest
 from votli import PRODUCTS
 from votli.cli.arguments import command
 from votli.core import models as m
-from votli.core.capabilities import OrderFeatures
+from votli.core.capabilities import Features, OrderFeatures
 from votli.products.derivatives import models as dm
 from votli.products.spot import models as s
 
@@ -34,6 +34,27 @@ def test_local_actions_skip_exchange_selection(monkeypatch: pytest.MonkeyPatch) 
         assert run(action, '') == 0
 
 
+def check_execution(
+    info: dict[str, object] | None,
+    name: str,
+    model: type[m.Request],
+    caps: Features,
+    cancel_limit: object,
+) -> None:
+    if not issubclass(model, m.Write) or not caps.supports(model):
+        assert info is None or 'execution' not in info
+        return
+    assert info is not None
+    expected = 'native'
+    if name == 'place_ladder':
+        expected = 'calculated_batch'
+    elif name in ('amend_batch_orders', 'place_batch_orders', 'place_batch_algo_orders'):
+        expected = 'native_batch'
+    elif name == 'cancel_order' and cancel_limit not in (0, 1):
+        expected = 'single_or_batch'
+    assert info['execution'] == caps.execution(model) == expected
+
+
 def choices(*items: object) -> str:
     return '<' + '|'.join(map(str, items)) + '>'
 
@@ -55,6 +76,7 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
             route = app.commands[group].commands[key]
             assert route.hidden == (not caps.supports(model))
             command_meta = metadata['commands'].get(group, {}).get(key)
+            check_execution(command_meta, name, model, caps, metadata.get('cancelLimit', 1))
             params = {param.name: param for param in route.params}
             assert set(params) == set(model.model_fields)
             assert set(signature(getattr(getattr(exchange, group), name)).parameters) == set(params)

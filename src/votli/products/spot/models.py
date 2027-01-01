@@ -48,6 +48,7 @@ type AlgoQuery = GetOpenAlgoOrders | GetAlgoOrder
 
 
 class CancelOrder(m.Symbol, m.Write):
+    execution: ClassVar[m.Execution] = 'single_or_batch'
     order_ids: tuple[str, ...]
 
 
@@ -153,6 +154,7 @@ class PlaceAlgoOrder(m.Symbol, m.Write, m.FixedProtection):
 
 
 class PlaceBatchOrders(m.Symbol, m.Write, m.LimitPolicy):
+    execution: ClassVar[m.Execution] = 'native_batch'
     batch: ClassVar[bool] = True
     side: Literal['buy', 'sell']
     order: tuple[tuple[m.Amount, ...], ...] = Field(min_length=2)
@@ -189,6 +191,7 @@ class PlaceBatchOrders(m.Symbol, m.Write, m.LimitPolicy):
 
 
 class AmendBatchOrders(m.Symbol, m.Write):
+    execution: ClassVar[m.Execution] = 'native_batch'
     order: tuple[tuple[str, m.Amount, m.Amount], ...] = Field(min_length=2)
     unit: Literal['base'] | None = None
 

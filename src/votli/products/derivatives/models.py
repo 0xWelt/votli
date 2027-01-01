@@ -317,6 +317,7 @@ class PlaceTrailingStop(PositionedWrite):
 
 
 class PlaceLadder(Single, m.LimitPolicy):
+    execution: ClassVar[m.Execution] = 'calculated_batch'
     action: ClassVar = 'ladder'
     side: Literal['buy', 'sell']
     start: m.Amount
@@ -331,6 +332,7 @@ SelfTradePrevention = Literal['none', 'cancel-both', 'cancel-maker', 'cancel-tak
 
 
 class PlaceBatchOrders(Directional, m.LimitPolicy):
+    execution: ClassVar[m.Execution] = 'native_batch'
     batch: ClassVar[bool] = True
     leverage: m.Amount | None = None
     self_trade_prevention: SelfTradePrevention | None = None
@@ -353,6 +355,7 @@ class AmendOrder(Sized):
 
 
 class AmendBatchOrders(Sized):
+    execution: ClassVar[m.Execution] = 'native_batch'
     action: ClassVar = 'amend-batch'
     order: tuple[tuple[str, m.Amount, m.Amount], ...]
 
@@ -388,6 +391,7 @@ class AmendBatchOrders(Sized):
 
 
 class CancelOrder(PositionedWrite):
+    execution: ClassVar[m.Execution] = 'single_or_batch'
     action: ClassVar = 'cancel'
     order_ids: tuple[str, ...]
 
@@ -398,6 +402,7 @@ class PlaceAlgoOrder(Single, m.FixedProtection):
 
 
 class PlaceBatchAlgoOrders(Directional):
+    execution: ClassVar[m.Execution] = 'native_batch'
     action: ClassVar = 'batch-algo'
     trigger_type: Literal['last', 'mark'] = 'last'
     order: tuple[tuple[m.Amount, ...], ...]
