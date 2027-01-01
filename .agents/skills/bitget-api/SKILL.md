@@ -5,6 +5,8 @@ description: Use for Bitget Classic cash spot and USDT perpetual orders, market 
 
 # Bitget Classic V2
 
+Use [spot history](https://www.bitget.com/legacy-docs/classic/spot/market/Get-History-Candle-Data) with an aligned exclusive end time. [Contract history](https://www.bitget.com/docs/catalog/classic-contract-market/classic-contract-market) accepts both bounds over at most 90 days. Query the current candle endpoint for unfinished intervals.
+
 ## Cash spot
 
 Use `--venue bitget --product spot` for Classic spot. Market buys require quote amounts. Market sells and limits use base size. Preserve the native coin name even if its exchange symbol is uppercase. [Market](https://www.bitget.com/docs/catalog/classic-spot-market/classic-spot-market) · [Orders](https://www.bitget.com/docs/catalog/classic-spot-trade/classic-spot-trade) · [Assets](https://www.bitget.com/docs/catalog/classic-spot-account/classic-spot-account)

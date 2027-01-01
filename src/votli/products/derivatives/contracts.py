@@ -117,6 +117,8 @@ def native_contract(
         book_depths=source.book_depths,
         candle_intervals=source.candle_intervals,
         candle_limit=source.candle_limit,
+        candle_page_limit=source.candle_page_limit,
+        candle_page_days=source.candle_page_days,
         candle_window=source.candle_window and m.GetCandles in enabled,
         candle_window_days=candle_window_days,
         funding_history_window=source.funding_history_window and m.GetFundingRateHistory in enabled,

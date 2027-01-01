@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 
 class Bitget(Derivative):
+    candle_grid = market.CONTRACT_GRID
     name = 'bitget'
     network_scope = NETWORK
     settlement = 'USDT'
@@ -92,6 +93,9 @@ class Bitget(Derivative):
             }
         ),
         position_history_kind='position_history',
+        candle_window=True,
+        candle_page_limit=candle_grid.page_limit,
+        candle_page_days=candle_grid.page_days,
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
         max_size_scope='position_side',

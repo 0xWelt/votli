@@ -114,6 +114,7 @@ class HTX(Derivative):
         attached_limit_protection=True,
         position_limit_protection=True,
         candle_window=True,
+        candle_page_days=candle_grid.page_days,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
         funding_history_limit=100,

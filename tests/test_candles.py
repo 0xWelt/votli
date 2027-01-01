@@ -6,9 +6,10 @@ import pytest
 from votli import UnsupportedError, create_exchange
 from votli.core import models as m
 
-from tests.fixtures import bitget, bybit
+from tests.fixtures import bitget, bybit, spot
 from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import run
+from tests.rest_helpers import Wire
 
 
 START = 1700000000000
@@ -218,3 +219,59 @@ def test_sparse_time_page(
         api = public(monkeypatch, 'gate')
         api.reply([raw('gate', invalid)])
         assert run(cmd, '') == 1
+
+
+@pytest.mark.parametrize('cash', [True, False])
+@pytest.mark.parametrize('live', [True, False])
+def test_bitget_interval_selection(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, cash: bool, live: bool
+) -> None:
+    start = 1704067200000
+    end = start + 2 * HOUR
+    now = end - 1 if live else end
+    monkeypatch.setattr('time.time_ns', lambda: now * 1000000)
+    if cash:
+        api = Wire(monkeypatch, 'bitget', 'api.bitget.com')
+        api.reply(spot.product('bitget'))
+    else:
+        api = public(monkeypatch, 'bitget')
+    data = [raw('bitget', start)]
+    if cash and not live:
+        data.insert(0, raw('bitget', start - HOUR))
+    api.reply(bitget.reply(data))
+    cmd = spot.prefix('bitget') if cash else '--venue bitget '
+    assert (
+        run(cmd + f'market get-candles --symbol BTCUSDT --start-time {start} --end-time {end}', '')
+        == 0
+    )
+    output = json.loads(capsys.readouterr().out)
+    assert output['count'] == 1
+    assert output['missingIntervals'] == 1
+    assert ('market/history-candles?' in api.calls[-1][1]) != live
+    params = api.params()
+    assert params['limit'] == ['2']
+    assert params['endTime'] == [str(end - int(live))]
+    assert params.get('startTime') == ([str(start)] if live or not cash else None)
+    assert ('productType' in params) != cash
+
+
+@pytest.mark.parametrize(
+    ('interval', 'count', 'duration'), [('1h', 200, 200 * HOUR), ('1w', 12, 12 * 7 * 24 * HOUR)]
+)
+def test_bitget_history_caps(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    interval: str,
+    count: int,
+    duration: int,
+) -> None:
+    start = 1704067200000
+    end = start + 400 * 24 * HOUR
+    api = public(monkeypatch, 'bitget')
+    api.reply(bitget.reply([]))
+    cmd = f'--venue bitget market get-candles --symbol BTCUSDT --interval {interval} --start-time {start} --end-time {end} --limit 1000'
+    assert run(cmd, '') == 0
+    assert api.params()['limit'] == [str(count)]
+    assert json.loads(capsys.readouterr().out)['remainingWindows'] == [
+        {'startMs': start + duration, 'endMs': end}
+    ]
