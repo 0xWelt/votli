@@ -95,4 +95,6 @@ For [closed option positions](https://bybit-exchange.github.io/docs/v5/position/
 
 [Cancel all](https://bybit-exchange.github.io/docs/v5/order/cancel-all) can span all options if filters are omitted. Keep both the exact symbol and the ordinary order filter, then verify the same scope.
 
+Option prechecks use the native account mode and require cross or portfolio margin. Verify the exact series and whole-position exposure.
+
 [Option TP/SL](https://www.bybit.com/en/help-center/article/How-to-Get-Started-with-Options-Trading-on-Bybit) applies to the entire position. Use market entries only and confirm the default mark-price basis. The [order endpoint](https://bybit-exchange.github.io/docs/v5/order/create-order) does not accept futures trigger overrides for options.

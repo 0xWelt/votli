@@ -7,7 +7,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import Call, fields, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
-from votli.exchanges.bybit import market, read, trade
+from votli.exchanges.bybit import market, precheck, read, trade
 from votli.exchanges.bybit.cancel import NativeCancel
 from votli.exchanges.bybit.client import NETWORK, Client
 from votli.exchanges.bybit.fees import fees
@@ -201,6 +201,10 @@ class OptionOrders(options.OptionOrders):
             return
         if not isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders)):
             raise UnsupportedError(req.operation)
+        await self.check_position(req)
+        self.call = self.request('create', [self.entry(req, i) for i in self.items])
+
+    async def check_position(self, req: dm.PlaceOrder | dm.PlaceBatchOrders) -> None:
         positions = await read.positions(self.api, self.symbol)
         pos = one(positions) if positions else {'size': '0'}
         size = number(pos.get('size'))
@@ -213,7 +217,6 @@ class OptionOrders(options.OptionOrders):
             ):
                 raise ValueError('Existing option protection could be replaced')
             await self.mark(req)
-        self.call = self.request('create', [self.entry(req, i) for i in self.items])
 
     async def send(self) -> list[Ack]:
         return await trade.send_orders(self.call, self.api, self.items, self.symbol)
@@ -231,6 +234,7 @@ class BybitOptions(options.Options):
     name = 'bybit'
     network_scope = NETWORK
     capabilities = options.capabilities(
+        order_precheck='margin_rates',
         fill_history_window_days=7,
         order_history_window_days=7,
         order_client_input=True,
@@ -313,6 +317,14 @@ class BybitOptions(options.Options):
             **({'action': args.operation, 'instId': getattr(args, 'symbol', None)} | result),
         )
         return 0
+
+    @staticmethod
+    async def _precheck(request: dm.PlaceOrder) -> Row:
+        orders = OptionOrders(request)
+        await orders.check()
+        orders.api, mode = await precheck.account('option', request.margin_mode)
+        await orders.check_position(request)
+        return await precheck.rates(orders.api, mode, orders.payload(request))
 
     @staticmethod
     async def _write(args: dm.WriteRequest) -> int:
