@@ -95,7 +95,7 @@ def order(data: object, symbol: str, *, cash: bool) -> Row:
         raise ValueError('Inconsistent filled quantity')
     return fields(
         item,
-        'symbol side positionSide price avgPrice origQty executedQty reduceOnly closePosition type stopPrice workingType tif timeInForce time updateTime',
+        'symbol side positionSide price avgPrice origQty executedQty reduceOnly closePosition type origType pegPriceType stopPrice workingType tif timeInForce time updateTime',
     ) | {
         'orderId': identifier(item.get('orderId')),
         'clientOrderId': text(item.get('clientOrderId')),
