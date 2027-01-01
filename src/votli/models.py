@@ -794,7 +794,7 @@ class Capabilities(Model):
             raise UnsupportedError(feature, capability=feature)
 
     def _check_scope(self, request: Request) -> None:
-        if isinstance(request, (Directional, PlaceTrailingStop)):
+        if isinstance(request, (Directional, PlaceTrailingStop, ClosePosition)):
             _need(request.margin_mode in self.order_margin_modes, 'margin_mode')
         if isinstance(request, GetInstruments) and self.catalog_base_required and not request.base:
             raise ValueError('Select a base asset for the option chain')

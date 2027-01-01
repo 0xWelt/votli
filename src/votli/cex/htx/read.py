@@ -126,14 +126,19 @@ async def active_mode(api: Client) -> str:
     return mode(data.get('position_mode'), 'dual_side', 'single_side')
 
 
+def matches(item: Row, symbol: str) -> bool:
+    dated = '-USDT-' in symbol
+    allowed = DELIVERY_TYPES if dated else ('swap',)
+    return (
+        item.get('contract_code') == symbol
+        and ('contract_type' not in item or item['contract_type'] in allowed)
+        and (not dated or item.get('margin_mode', 'cross') == 'cross')
+    )
+
+
 async def scoped(api: Client, path: str, symbol: str, **params: object) -> list[Row]:
     items = rows(await api.get('/v5/' + path, contract_code=symbol, **params))
-    allowed = DELIVERY_TYPES if '-USDT-' in symbol else ('swap',)
-    if any(
-        i.get('contract_code') != symbol
-        or ('contract_type' in i and i['contract_type'] not in allowed)
-        for i in items
-    ):
+    if any(not matches(i, symbol) for i in items):
         raise ValueError('Unexpected HTX contract')
     return items
 
@@ -142,7 +147,7 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
     params = {'order_id': oid} if oid else {'client_order_id': client}
     item = row(await api.get('/v5/trade/order', contract_code=symbol, **params))
     if (
-        item.get('contract_code') != symbol
+        not matches(item, symbol)
         or (oid and str(item.get('order_id')) != oid)
         or (client and str(item.get('client_order_id')) != client)
     ):
@@ -165,8 +170,7 @@ async def strategy(api: Client, req: m.GetAlgoOrder | m.CancelAlgoOrder) -> Row:
     response = await api.get('/v5/algo/order', type=family, **by)
     item = one(rows(response)) if isinstance(response, list) else row(response)
     if (
-        item.get('contract_code') != req.symbol
-        or item.get('contract_type', 'swap') != 'swap'
+        not matches(item, req.symbol)
         or item.get('type') != family
         or item.get('state') not in ('active', 'cancelled', 'effective', 'failed')
         or any(str(item.get(k)) != v for k, v in by.items())

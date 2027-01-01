@@ -199,13 +199,16 @@ class HTXOrders(Orders):
             )
             self.data = {'contract_code': req.symbol, 'algo_id': req.algo_id}
         elif isinstance(req, m.CancelOrder):
-            oid = req.order_ids[0]
-            item = await read.detail(self.api, req.symbol, oid)
-            if item.get('state') not in ('new', 'partially_filled') or item.get(
-                'position_side'
-            ) not in (('both',) if req.one_way else ('long', 'short')):
-                raise ValueError('Expected a matching open order')
-            self.data = {'contract_code': req.symbol, 'order_id': oid}
+            for oid in req.order_ids:
+                item = await read.detail(self.api, req.symbol, oid)
+                if item.get('state') not in ('new', 'partially_filled') or item.get(
+                    'position_side'
+                ) not in (('both',) if req.one_way else ('long', 'short')):
+                    raise ValueError('Expected a matching open order')
+            self.data = {
+                'contract_code': req.symbol,
+                'order_id': req.order_ids[0] if len(req.order_ids) == 1 else list(req.order_ids),
+            }
         else:
             raise UnsupportedError(req.operation)
 
@@ -223,7 +226,30 @@ class HTXOrders(Orders):
             return Ack()
         return Ack('accepted', algo_id, '200')
 
+    async def cancel_many(self, ids: tuple[str, ...]) -> list[Ack]:
+        status, reply = await self.api.request('/v5/trade/cancel_batch_orders', self.data)
+        if status != 200 or type(reply.get('code')) is not int or reply.get('code') != 200:
+            return []
+        results: dict[str, Ack] = {}
+        for item in rows(reply.get('data')):
+            oid = order_id(decimal_string(item.get('order_id')))
+            if (
+                oid not in ids
+                or oid in results
+                or item.get('contract_code', self.symbol) != self.symbol
+            ):
+                return []
+            code = item.get('code')
+            results[oid] = (
+                Ack('accepted', oid, '200')
+                if type(code) is int and code == 200
+                else reject(status, code)
+            )
+        return [results.get(oid, Ack()) for oid in ids]
+
     async def send(self) -> list[Ack]:
+        if isinstance(self.req, m.CancelOrder) and len(self.req.order_ids) > 1:
+            return await self.cancel_many(self.req.order_ids)
         if isinstance(self.req, m.PlaceBatchOrders):
             return await batch(self.api, self.symbol, self.entries)
         if isinstance(self.req, m.CancelAlgoOrder):
