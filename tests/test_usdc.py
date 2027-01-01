@@ -75,12 +75,11 @@ def test_discovery(capsys: pytest.CaptureFixture[str]) -> None:
     caps = json.loads(capsys.readouterr().out)
     assert caps['defaultVenue'] is None
     assert caps['venues'].keys() == PRODUCTS['usdc_perpetual'].keys()
-    venues = {k: v for k, v in caps['venues'].items() if v['kind'] == 'cex'}
-    assert venues.keys() == SYMBOLS.keys()
-    for name, info in venues.items():
+    for name in SYMBOLS:
+        info = caps['venues'][name]
         assert info['nativeUnit'] == ('contract' if name in CONTRACT else 'base')
         assert info['commands']['trade']['place-order']['supported'] is True
-        assert info['commands']['account']['set-position-mode']['supported'] is False
+        assert 'set-position-mode' not in info['commands']['account']
     assert run(P + '--venue okx account get-balance', '') == 3
 
 

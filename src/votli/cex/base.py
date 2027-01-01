@@ -30,7 +30,6 @@ class CEX(Exchange):
     """Centralized exchanges with API-key authenticated account access."""
 
     capabilities: m.Capabilities
-    kind = 'cex'
     product = 'usdt_perpetual'
     operations = OPERATIONS
 

@@ -10,6 +10,7 @@ from typer.main import get_command
 
 from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
 from votli import models as m
+from votli.cex.base import CEX
 from votli.cex.spot import models as spot
 from votli.cli.arguments import register
 from votli.cli.capabilities import describe
@@ -24,7 +25,6 @@ if TYPE_CHECKING:
 
 class Example(Exchange):
     name = 'sample'
-    kind = 'dex'
     product = 'spot'
     operations: ClassVar[Registry] = {}
     capabilities = m.Features()
@@ -34,13 +34,12 @@ class Example(Exchange):
 
 
 class Outcomes(Example):
-    kind = 'prediction'
     product = 'prediction'
 
 
 def test_multimarket_platform() -> None:
     demo = ExchangeRegistry(Example, Outcomes)
-    assert demo.routes('sample') == {'spot': 'dex', 'prediction': 'prediction'}
+    assert demo.routes('sample') == ('spot', 'prediction')
     assert demo.venues == ('sample',)
     assert demo.resolve('sample', 'spot') is Example
     assert demo.resolve('sample', 'prediction') is Outcomes
@@ -58,14 +57,15 @@ def test_discovery_and_factory(capsys: pytest.CaptureFixture[str]) -> None:
         assert run(f'--venue {name} capabilities', '') == 0
         info = json.loads(capsys.readouterr().out)
         metadata = info['venues'][name]
-        assert metadata['products'] == REGISTRY.routes(name)
-        assert metadata['kind'] == metadata['products'][info['product']]
-        for p, kind in REGISTRY.routes(name).items():
+        assert metadata['products'] == list(REGISTRY.routes(name))
+        assert 'kind' not in metadata
+        assert info['product'] in metadata['products']
+        for p in REGISTRY.routes(name):
             cls = PRODUCTS[p][name]
             assert REGISTRY.resolve(name, p) is cls
             session = create_exchange(name, product=p)
             assert type(session) is cls
-            assert session.kind == kind
+            assert session.product == p
             assert session.pool is None
 
 
@@ -127,9 +127,6 @@ def test_read_scope(monkeypatch: pytest.MonkeyPatch) -> None:
         'market': {
             'get-ticker': {'action': 'get_ticker', 'supported': True, 'access': 'private_read'}
         },
-        'trade': {
-            'cancel-order': {'action': 'cancel_order', 'supported': False, 'access': 'write'}
-        },
     }
     app = typer.Typer(add_completion=False)
     register(app, 'get_balance', m.GetBalance, caps=AddressAPI.capabilities)
@@ -164,5 +161,45 @@ def test_product_identity_has_no_default_market_or_settlement() -> None:
 
 def test_factory_cex_names() -> None:
     assert set(get_args(CEXName.__value__)) == {
-        a.name for group in PRODUCTS.values() for a in group.values() if a.kind == 'cex'
+        a.name for group in PRODUCTS.values() for a in group.values() if issubclass(a, CEX)
     }
+
+
+@pytest.mark.parametrize('product', PRODUCTS)
+def test_product_catalog(product: str, capsys: pytest.CaptureFixture[str]) -> None:
+    routes = PRODUCTS[product]
+    expected = {
+        (module, name)
+        for adapter in routes.values()
+        for module, group in adapter.operations.items()
+        for name, model in group.items()
+        if adapter.capabilities.supports(model)
+    }
+    assert run(f'--product {product} capabilities', '') == 0
+    metadata = json.loads(capsys.readouterr().out)['venues']
+    assert metadata.keys() == routes.keys()
+    for venue, adapter in routes.items():
+        data = metadata[venue]
+        catalog = {
+            (module, info['action']): info
+            for module, group in data['commands'].items()
+            for info in group.values()
+        }
+        assert catalog.keys() == expected
+        for (module, name), info in catalog.items():
+            model = adapter.operations.get(module, {}).get(name)
+            assert info['supported'] == (model in adapter.capabilities.operations)
+        if 'defaultPositionMode' in data:
+            assert data['defaultPositionMode'] in data['positionModes']
+
+
+def test_shared_cash_scope(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run('--product spot capabilities', '') == 0
+    venues = json.loads(capsys.readouterr().out)['venues']
+    okx = venues['okx']
+    hyperliquid = venues['hyperliquid']
+    assert okx['commands']['trade']['amend-order']['supported']
+    assert not hyperliquid['commands']['trade']['amend-order']['supported']
+    assert 'create-swap' not in hyperliquid['commands']['trade']
+    assert 'get-quote' not in hyperliquid['commands']['market']
+    assert 'defaultPositionMode' not in describe(PRODUCTS['option']['okx'])

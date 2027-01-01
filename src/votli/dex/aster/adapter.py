@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING
 
+from pydantic import computed_field
+
 from votli import models as m
 from votli.dex.aster import client, market, read, trade
 from votli.dex.aster.auth import Auth
@@ -39,6 +41,11 @@ class Features(m.Features):
     candle_intervals: tuple[str, ...] = market.INTERVALS
     candle_limit: int = 1500
     recent_trades_limit: int = 1000
+
+    @computed_field
+    @property
+    def position_side_required(self) -> bool:
+        return bool(self.position_sides)
 
     def visible(self, model: type[m.Request], field: str) -> bool:
         if not self.position_sides and field in ('position_side', 'reduce_only'):
@@ -108,7 +115,6 @@ PERP = CASH | {
 
 
 class Aster(Native):
-    kind = 'dex'
     name = 'aster'
     product = 'usdt_perpetual'
     operations = OPERATIONS

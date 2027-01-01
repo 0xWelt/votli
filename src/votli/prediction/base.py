@@ -7,7 +7,6 @@ from votli.native import Native
 
 
 class Prediction(Native):
-    kind = 'prediction'
     product = 'prediction'
 
 

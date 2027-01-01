@@ -169,15 +169,16 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
         'defaultVenue': 'okx',
         'scope': 'adapter',
         'product': 'usdt_perpetual',
-        'defaultPositionMode': 'hedge',
         'accountChecked': False,
         'instrumentChecked': False,
     }
     assert venues.keys() == PRODUCTS['usdt_perpetual'].keys()
-    venues = {k: v for k, v in venues.items() if v['kind'] == 'cex'}
-    assert venues.keys() == VENUES.keys()
+    assert 'defaultPositionMode' not in venues['aster']
+    assert venues['aster']['positionSideRequired']
+    assert not any('kind' in entry for entry in venues.values())
     for name, adapter in VENUES.items():
         entry = venues[name]
+        assert entry['defaultPositionMode'] == 'hedge'
         assert run(f'--venue {name} capabilities', '') == 0
         assert json.loads(capsys.readouterr().out) == data | {
             'venue': name,

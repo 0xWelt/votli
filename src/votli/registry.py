@@ -51,8 +51,6 @@ from votli.prediction.polymarket.adapter import Polymarket
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from votli.exchange import ExchangeKind
-
 
 @dataclass(frozen=True)
 class Action:
@@ -83,7 +81,7 @@ class ExchangeRegistry:
     def __init__(self, *adapters: type[Exchange]) -> None:
         products: dict[str, dict[str, type[Exchange]]] = {}
         actions: dict[str, Action] = {}
-        families: dict[ExchangeKind, set[str]] = {}
+        catalogs: dict[str, set[str]] = {}
         for adapter in adapters:
             if not issubclass(adapter, Exchange) or isabstract(adapter):
                 raise TypeError('Only concrete exchanges can be registered')
@@ -92,11 +90,13 @@ class ExchangeRegistry:
                 raise ValueError(f'Duplicate exchange route: {adapter.name}/{adapter.product}')
             by_name[adapter.name] = adapter
             _index(adapter, actions)
-            family = families.setdefault(adapter.kind, set())
+            catalog = catalogs.setdefault(adapter.product, set())
             for group in adapter.operations.values():
-                family.update(group)
+                catalog.update(
+                    name for name, model in group.items() if adapter.capabilities.supports(model)
+                )
         self.actions = MappingProxyType(actions)
-        self.families = MappingProxyType({k: frozenset(v) for k, v in families.items()})
+        self.catalogs = MappingProxyType({k: frozenset(v) for k, v in catalogs.items()})
         self.products: Mapping[str, Mapping[str, type[Exchange]]] = MappingProxyType(
             {k: MappingProxyType(group) for k, group in products.items()}
         )
@@ -112,8 +112,8 @@ class ExchangeRegistry:
         except KeyError:
             raise UnsupportedError('Unknown venue or product', capability='product') from None
 
-    def routes(self, name: str) -> dict[str, ExchangeKind]:
-        return {p: group[name].kind for p, group in self.products.items() if name in group}
+    def routes(self, name: str) -> tuple[str, ...]:
+        return tuple(product for product, group in self.products.items() if name in group)
 
 
 REGISTRY = ExchangeRegistry(

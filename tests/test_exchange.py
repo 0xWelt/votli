@@ -325,7 +325,7 @@ def test_shared_lifecycle_and_independent_operations() -> None:
             for name, cls in venues.items():
                 assert issubclass(cls, Exchange)
                 assert (cls.name, cls.product) == (name, product_key)
-                assert (cls.kind == 'cex') == issubclass(cls, CEX)
+                assert not hasattr(cls, 'kind')
                 session = cls()
                 with pytest.raises(RuntimeError, match='async with'):
                     session.scope()
