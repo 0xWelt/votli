@@ -367,3 +367,82 @@ def test_read_only_leverage(series: Series, api: Wire) -> None:
     cmd = leverage_command(series).replace('get-leverage', 'set-leverage')
     assert run(cmd + ' --leverage 10 --position-side long', '') == 3
     assert not api.calls
+
+
+def capacity(series: Series, margin: str = 'cross') -> str:
+    return (
+        series.prefix
+        + 'account get-max-order-size --symbol '
+        + series.symbol
+        + ' --margin-mode '
+        + margin
+    )
+
+
+@pytest.mark.parametrize('explicit', [False, True])
+def test_native_capacity(
+    api: Wire, series: Series, capsys: pytest.CaptureFixture[str], *, explicit: bool
+) -> None:
+    query = {'tdMode': ['isolated'], 'instId': [series.symbol]}
+    flags = ''
+    if explicit:
+        query.update(px=['30000'], leverage=['3'])
+        flags = ' --price 30000 --leverage 3'
+    api.reply(
+        inv.ok(series.spec),
+        inv.ok(MODE),
+        inv.ok(
+            {
+                'instId': series.symbol,
+                'ccy': 'BTC',
+                'maxBuy': '0',
+                'maxSell': '37',
+                'uid': 'private',
+            }
+        ),
+    )
+    assert run(capacity(series, 'isolated') + flags, '') == 0
+    output = capsys.readouterr().out
+    assert 'private' not in output
+    result = json.loads(output)
+    assert result['quantityUnit'] == 'contract'
+    assert result['estimate']
+    row = result['data'][0]
+    assert row['maxBuy'] == '0'
+    assert row['maxSell'] == '37'
+    assert row['positionMode'] == 'hedge'
+    assert row['settle'] == 'BTC'
+    assert row['priceSource'] == ('provided' if explicit else 'venue_limit')
+    assert api.params() == query
+    method, url, headers, body = api.calls[-1]
+    assert method == 'GET'
+    assert not body
+    assert '/account/max-size?' in url
+    assert headers['OK-ACCESS-SIGN']
+
+
+def test_capacity_preflight(api: Wire, series: Series) -> None:
+    api.reply(inv.ok(series.spec), inv.ok({'acctLv': '4', 'posMode': 'net_mode'}))
+    assert run(capacity(series), '') == 3
+    assert len(api.calls) == 2
+    assert api.calls[-1][1].endswith('/account/config')
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'ccy': 'USDT'},
+        {'tdMode': 'isolated'},
+        {'instType': 'OPTION'},
+        {'instId': 'BTC-USDT-SWAP'},
+        {'maxBuy': ''},
+        {'maxSell': '-5'},
+    ],
+)
+def test_capacity_rejects_mismatch(api: Wire, series: Series, change: dict[str, object]) -> None:
+    api.reply(
+        inv.ok(series.spec),
+        inv.ok(MODE),
+        inv.ok({'instId': series.symbol, 'maxBuy': '1', 'maxSell': '2'} | change),
+    )
+    assert run(capacity(series), '') == 1
