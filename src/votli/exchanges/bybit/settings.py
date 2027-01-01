@@ -3,9 +3,10 @@
 from typing import TYPE_CHECKING
 
 from votli.core.errors import UnsupportedError
-from votli.core.rest import Call, one, row
+from votli.core.rest import Call, one, row, text
+from votli.core.values import number, positive
 from votli.exchanges.bybit import read
-from votli.exchanges.bybit.client import ORIGIN, Client
+from votli.exchanges.bybit.client import ORIGIN, Client, category
 from votli.products.derivatives.settings import Settings, isolated_state, margin, state
 from votli.products.receipts import Ack
 
@@ -13,6 +14,38 @@ from votli.products.receipts import Ack
 if TYPE_CHECKING:
     from votli.core.values import Row
     from votli.products.derivatives import models as dm
+
+
+def observed_leverage(entries: list[Row], *, isolated: bool) -> Row:
+    indexes: set[int] = set()
+    values: dict[str, str | None] = {'long': None, 'short': None}
+    for item in entries:
+        idx = item.get('positionIdx')
+        if type(idx) is not int or idx not in (0, 1, 2) or idx in indexes:
+            raise ValueError('Invalid Bybit leverage index')
+        indexes.add(idx)
+        if isolated:
+            targets = ('long', 'short') if idx == 0 else (('long',) if idx == 1 else ('short',))
+        else:
+            if not number(item.get('size')):
+                continue
+            side = text(item.get('side'))
+            if side not in ('Buy', 'Sell') or idx not in (0, 1 if side == 'Buy' else 2):
+                raise ValueError('Unexpected Bybit position direction')
+            targets = ('long' if side == 'Buy' else 'short',)
+        value = text(item.get('leverage'))
+        positive(value)
+        for direction in targets:
+            values[direction] = value
+    if 0 in indexes and len(indexes) != 1:
+        raise ValueError('Mixed Bybit position modes')
+    return {
+        **values,
+        'positionIdx': sorted(indexes),
+        'positionMode': ('one-way' if 0 in indexes else 'hedge') if indexes else None,
+        'leverageSource': 'isolated_setting' if isolated else 'open_position',
+        'available': any(values.values()),
+    }
 
 
 class ContractSettings(Settings):
@@ -48,6 +81,28 @@ class ContractSettings(Settings):
 
     async def margin_info(self, _symbol: str) -> Row:
         return await self.unified() | {'source': '/v5/account/info'}
+
+    async def leverage(self, symbol: str, margin_mode: str) -> Row:
+        if category(symbol) != self.category:
+            raise ValueError('Unexpected Bybit product category')
+        account = await self.unified()
+        if account['marginMode'] == 'portfolio':
+            raise UnsupportedError('Portfolio leverage is inapplicable', capability='get_leverage')
+        if account['marginMode'] != margin_mode:
+            raise ValueError('Unexpected Bybit margin mode')
+        isolated = margin_mode == 'isolated'
+        path = 'position/symbol-info' if isolated else 'position/list'
+        result = await self.api.get(path, category=self.category, symbol=symbol)
+        if result.get('category') != self.category or result.get('nextPageCursor'):
+            raise ValueError('Incomplete or unexpected Bybit leverage response')
+        return (
+            account
+            | observed_leverage(read.scoped(result, symbol), isolated=isolated)
+            | {
+                'category': self.category,
+                'source': '/v5/' + path,
+            }
+        )
 
 
 class InverseSettings(ContractSettings):

@@ -17,6 +17,8 @@ Read [holder shares](https://bybit-exchange.github.io/docs/v5/market/long-short-
 
 Read [account info](https://bybit-exchange.github.io/docs/v5/account/account-info) for margin mode. Check [UTA generation](https://bybit-exchange.github.io/docs/v5/acct-mode) before applying the result to inverse products. Only UTA 2.0 includes them in the unified account. Portfolio margin is a separate mode.
 
+Read [isolated settings](https://bybit-exchange.github.io/docs/v5/position/batch-lvg) by `positionIdx`, ignoring the uninformative side field. For cross margin, only [open positions](https://bybit-exchange.github.io/docs/v5/position) establish observed leverage. An empty position or inapplicable portfolio leverage cannot establish a default.
+
 Use [V5 risk tiers](https://bybit-exchange.github.io/docs/v5/market/risk-limit) with the exact linear or inverse symbol. Keep native risk IDs. The position value and maintenance deduction use settlement currency, independently of order quantity.
 
 ## USDT perpetuals
