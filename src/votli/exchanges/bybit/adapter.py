@@ -222,6 +222,7 @@ class USDCOrders(BybitOrders):
 
 
 CONTRACT_MANAGEMENT = (
+    dm.GetLeverage,
     dm.GetMarginMode,
     dm.GetPositionTiers,
     m.GetFillHistory,
