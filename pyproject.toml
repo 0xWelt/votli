@@ -208,6 +208,7 @@ suppress-none-returning = true
 runtime-evaluated-base-classes = [
     "pydantic.BaseModel", "votli.models.Pair", "votli.models.Product",
     "votli.models.Request", "votli.models.Write", "votli.models.Features",
+    "votli.prediction.polymarket.data.Page",
     "votli.dex.uniswap.quote.OnChain", "votli.dex.uniswap.quote.GetQuote",
 ]
 runtime-evaluated-decorators = ["pydantic.validate_call"]

@@ -8,3 +8,5 @@ description: Check Polymarket Gamma market identifiers, outcome books and resolu
 - Use [Gamma](https://docs.polymarket.com/api-spec/gamma-openapi.yaml) keyset discovery. Keep each event ID distinct from its markets and conditions.
 - Follow the [protocol migration](https://docs.polymarket.com/migrate/polymarket-v2/api-integrations) for V1 CTF and V2 position IDs. Refuse ambiguous assets. Use the version-specific resolution status.
 - Bind the [CLOB](https://docs.polymarket.com/api-spec/clob-openapi.yaml) book to the selected condition and asset. Native book arrays place the best level last.
+- Scope [Data API v2](https://data-api.polymarket.com/v2/openapi.json) positions to the funding wallet and condition. Keep maker legs separate from the taker. Retain cursor and trade state.
+- [CLOB authentication](https://docs.polymarket.com/trading/wallets-auth) uses L2 key, API secret and passphrase. Sign the timestamp, method, path and exact body. Exclude query parameters. Never request wallet keys.
