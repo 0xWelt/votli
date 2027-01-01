@@ -1,9 +1,10 @@
 """Opinion Open API envelopes and native IDs."""
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from votli.cex.rest import Call, decimal_string, row, text
+from votli.cex.rest import Call, credential, decimal_string, row, text
 
 
 if TYPE_CHECKING:
@@ -64,3 +65,19 @@ def page_info(data: Row, items: list[Row], page: int, limit: int) -> Row:
         'total': total,
         'nextPage': page + 1 if items and page * limit < total else None,
     }
+
+
+@dataclass(frozen=True, repr=False)
+class Session:
+    key: str
+
+    @classmethod
+    def load(cls) -> Session:
+        (key,) = credential('opinion')
+        return cls(key)
+
+    def headers(self, _method: str, _path: str, _query: str, _body: bytes) -> dict[str, str]:
+        return {'apikey': self.key}
+
+    async def get(self, path: str, **query: object) -> Row:
+        return result(*await Call(PREFIX + path, query).send(ORIGIN, self.headers))

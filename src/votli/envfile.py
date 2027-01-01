@@ -78,6 +78,7 @@ FIELDS = {
     'coinbase': ('api_key', 'secret_key'),
     'kraken': ('api_key', 'secret_key'),
     'uniswap': ('api_key',),
+    'opinion': ('api_key',),
     'limitless': ('token_id', 'secret_key'),
     'kalshi': ('api_key', 'secret_key'),
     'polymarket': ('api_key', 'secret_key', 'passphrase'),
