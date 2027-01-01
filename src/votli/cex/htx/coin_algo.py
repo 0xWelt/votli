@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.common import positive
-from votli.cex.htx.client import envelope
+from votli.cex.htx.client import collateral, envelope
+from votli.cex.htx.client import family as prefix
 from votli.cex.order_history import recent
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import decimal_string, fields, one, row, rows, text
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
     from votli.cex.common import Row
     from votli.cex.htx.client import Client
 
-PREFIX = '/swap-api/v1/swap_'
+
 FIELDS = 'symbol contract_code direction offset order_id_str status created_at update_time order_price_type volume order_price trigger_type trigger_price triggered_price triggered_at source_order_id relation_order_id relation_tpsl_order_id tpsl_order_type active_price callback_rate is_active fail_code canceled_at'
 SIZE = 50
 MAX_PAGES = 100
@@ -31,7 +32,7 @@ def project(item: Row, symbol: str, family: str, *, closed: bool) -> Row:
     if (
         item.get('order_id_str') != oid
         or item.get('contract_code') != symbol
-        or item.get('symbol') != symbol.removesuffix('-USD')
+        or item.get('symbol') != collateral(symbol)
     ):
         raise ValueError('Unexpected HTX strategy identity')
     if item.get('direction') not in ('buy', 'sell'):
@@ -62,8 +63,10 @@ def project(item: Row, symbol: str, family: str, *, closed: bool) -> Row:
 
 
 async def scan(api: Client, symbol: str, family: str, *, days: int = 0) -> list[Row]:
-    path = PREFIX + family + ('_hisorders' if days else '_openorders')
+    path = prefix(symbol) + family + ('_hisorders' if days else '_openorders')
     params: Row = {'contract_code': symbol, 'page_size': SIZE}
+    if not symbol.endswith('-USD'):
+        params['symbol'] = symbol[:-6]
     if days:
         params.update(status='0', create_date=days)
         if family != 'tpsl':
@@ -116,7 +119,7 @@ async def archive(api: Client, req: m.GetAlgoOrderHistory) -> Row:
     for family in ('tpsl', 'trigger', 'track'):
         # Query an extra day around the rolling calendar boundary and clip locally.
         data = await scan(api, req.symbol, family, days=8)
-        paths.append(PREFIX + family + '_hisorders')
+        paths.append(prefix(req.symbol) + family + '_hisorders')
         result.extend(i for i in data if start <= epoch_ms(i['cTime']) < end)
     return {
         'source': paths,

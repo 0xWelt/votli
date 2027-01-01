@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.common import number, positive
-from votli.cex.htx.client import envelope
+from votli.cex.htx.client import collateral, envelope
 from votli.cex.order_history import recent
 from votli.cex.prices import epoch_ms
 from votli.cex.rest import decimal_string, fields, rows, text
@@ -76,12 +76,31 @@ def endpoint(req: m.Archive) -> tuple[str, str, Row]:
     else:
         name = 'hisorders'
         params.update(trade_type=0, status='0', type=1)
-    path = f'/swap-api/v3/swap_{name}_exact'
+    if req.symbol.endswith('-USD'):
+        path = f'/swap-api/v3/swap_{name}_exact'
+    else:
+        params['symbol'] = req.symbol[:-6]
+        if isinstance(req, m.GetOrderHistory):
+            params['contract_code'] = params.pop('contract')
+        if isinstance(req, m.GetBills):
+            params.pop('contract')
+            name += '_exact'
+        path = f'/api/v3/contract_{name}'
     return path, stamp, params
 
 
+def include(item: Row, req: m.Archive, base: str) -> bool:
+    if item.get('symbol') != base:
+        raise ValueError('Unexpected HTX settlement')
+    if item.get('contract_code') == req.symbol:
+        return True
+    if isinstance(req, m.GetBills) and not req.symbol.endswith('-USD'):
+        return False
+    raise ValueError('Unexpected HTX contract')
+
+
 async def fetch(api: Client, req: m.GetOrderHistory | m.GetFillHistory | m.GetBills) -> Row:
-    base = req.symbol.removesuffix('-USD')
+    base = collateral(req.symbol)
     path, stamp, params = endpoint(req)
     start, end = recent()
     calls = 0
@@ -106,13 +125,13 @@ async def fetch(api: Client, req: m.GetOrderHistory | m.GetFillHistory | m.GetBi
                     item.get(stamp)
                 ) < hi:
                     raise ValueError('Unexpected HTX history cursor or time')
-                if item.get('contract_code') != req.symbol or item.get('symbol') != base:
-                    raise ValueError('Unexpected HTX settlement or contract')
+                prev = cursor
+                if not include(item, req, base):
+                    continue
                 key, record = project(item, req)
                 if key in found:
                     raise ValueError('Duplicate HTX history record')
                 found[key] = record
-                prev = cursor
             payload['from_id'] = prev
         hi = lo
     data = sorted(found.values(), key=lambda i: epoch_ms(i[stamp]), reverse=True)
@@ -129,5 +148,10 @@ async def fetch(api: Client, req: m.GetOrderHistory | m.GetFillHistory | m.GetBi
     if isinstance(req, m.GetOrderHistory):
         result['warning'] = (
             'HTX retains canceled API limit orders for only two hours. Creation times do not establish execution.'
+        )
+    if isinstance(req, m.GetBills) and not req.symbol.endswith('-USD'):
+        result.update(
+            scope='contract_attributed',
+            warning='Only exact delivery contract codes from the asset ledger are included.',
         )
     return result

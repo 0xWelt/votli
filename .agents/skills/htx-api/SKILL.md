@@ -58,3 +58,5 @@ For inverse swaps, specify native margin and whole contracts. Classic accepts a 
 Query [terminal orders](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19589bc57bc) by margin mode and [strategy history](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-19b979b0aa2) by native family. Both share a frozen 48-hour window with fills and bills. Keep delivery codes intact and require cross margin for dated USDT contracts.
 
 V5 dated USDT contracts use the full delivery symbol and cross margin. [Bulk cancellation](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-195894d0de8) accepts up to ten ordinary IDs. Check each active order and match cancellation results by ID, including on swaps.
+
+[Inverse delivery](https://huobiapi.github.io/docs/dm/v1/en/) uses V3 order and execution lists with distinct native filter names. Attribute only ledger rows explicitly tagged with the requested delivery code. Check strategy families separately on V1 and keep both the asset and maturity.
