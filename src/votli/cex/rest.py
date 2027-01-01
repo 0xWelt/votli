@@ -70,7 +70,11 @@ def json_body(value: object) -> str:
     """Encode native numeric fields exactly, without a float round trip."""
     if isinstance(value, Decimal):
         return decimal_string(value)
-    if isinstance(value, dict) and any(isinstance(v, (Decimal, dict)) for v in value.values()):
+    if isinstance(value, (list, tuple)):
+        return '[' + ','.join(json_body(item) for item in value) + ']'
+    if isinstance(value, dict) and any(
+        isinstance(v, (Decimal, dict, list, tuple)) for v in value.values()
+    ):
         pairs = (json.dumps(k) + ':' + json_body(v) for k, v in row(value).items())
         return '{' + ','.join(pairs) + '}'
     return json.dumps(value, ensure_ascii=True, separators=(',', ':'), allow_nan=False)

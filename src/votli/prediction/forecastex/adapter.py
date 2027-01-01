@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.exchange import Module, Operation, Registry
 from votli.prediction import base
-from votli.prediction.forecastex import account, client, market, orders, quotes
+from votli.prediction.forecastex import account, client, market, orders, quotes, rules, trade
 from votli.transport import Network
 
 
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from votli.cex.common import Row
+    from votli.native import Send
 
 
 OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
@@ -33,6 +34,18 @@ class Features(m.Features):
     execution_days: int = 7
     order_client_lookup: bool = True
     native_unit: str = 'contract'
+    unit_required_for_quantity: bool = True
+    order_sides: tuple[str, ...] = ('buy',)
+    order_assets: tuple[str, ...] = ('OPT',)
+    limit_order: bool = True
+    market_order: bool = False
+    time_in_force: tuple[str, ...] = ('day', 'gtc', 'ioc')
+    automatic_reply: bool = False
+    public_check: bool = False
+    broker_netting: bool = True
+
+    def visible(self, model: type[m.Request], field: str) -> bool:
+        return self.supports(model) and field != 'check'
 
 
 class Market(Module['ForecastEx']):
@@ -54,12 +67,15 @@ class Market(Module['ForecastEx']):
 class Account(Module):
     _registry = OPERATIONS
     get_permissions = Operation(account.GetPermissions)
+    get_trading_rules = Operation(rules.GetTradingRules)
     get_balance = Operation(account.GetBalance)
     get_positions = Operation(account.GetPositions)
 
 
 class Trade(Module):
     _registry = OPERATIONS
+    place_order = Operation(trade.PlaceOrder)
+    cancel_order = Operation(trade.CancelOrder)
     get_order = Operation(orders.GetOrder)
     get_order_history = Operation(orders.GetOrderHistory)
     get_open_orders = Operation(orders.GetOpenOrders)
@@ -93,11 +109,23 @@ class ForecastEx(base.Prediction):
             ),
         )
 
+    async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
+            return trade.prepare(req)
+        return await super()._prepare(req)
+
+    async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
+            return await trade.authorize(req, plan)
+        return await super()._authorize(req, plan)
+
     async def _read(self, req: m.Request) -> Row:
         if isinstance(req, m.GetTicker):
             return await quotes.ticker(req)
         if isinstance(req, (account.GetPermissions, account.GetPositions, account.GetBalance)):
             return await account.read(req)
+        if isinstance(req, rules.GetTradingRules):
+            return await rules.inspect(req)
         if isinstance(req, orders.Target):
             return await orders.read(req)
         return await market.read(req)
