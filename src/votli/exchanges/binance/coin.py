@@ -30,7 +30,7 @@ from votli.exchanges.binance.settings import CoinSettings
 from votli.exchanges.binance.trailing import NativeTrailing
 from votli.exchanges.binance.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
-from votli.products.derivatives.base import Derivative
+from votli.products.derivatives.base import Contract
 from votli.products.derivatives.contracts import native_contract
 from votli.products.derivatives.orders import Leg, Orders, amount
 from votli.products.derivatives.positions import net_size
@@ -642,7 +642,7 @@ INVERSE_MANAGEMENT = (
 )
 
 
-class BinanceInverse(Derivative):
+class BinanceInverse(Contract):
     settings = CoinSettings
     orders = CoinOrders
     trigger = CoinTrigger

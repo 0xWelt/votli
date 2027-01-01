@@ -227,6 +227,7 @@ class OptionCancel(NativeCancel):
 
 
 class BybitOptions(options.Options):
+    _account_type = options.Account
     name = 'bybit'
     network_scope = NETWORK
     capabilities = options.capabilities(

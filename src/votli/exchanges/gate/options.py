@@ -427,7 +427,7 @@ class Trade(options.Trade):
 class GateOptions(options.Options[Account]):
     operations = OPERATIONS
     market_type = Market
-    account_type = Account
+    _account_type = Account
     trade_type = Trade
     candle_grid = Grid()
     name = 'gate'

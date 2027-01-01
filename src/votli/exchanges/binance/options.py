@@ -432,6 +432,7 @@ class OptionOrders(options.OptionOrders):
 
 
 class BinanceOptions(options.Options):
+    _account_type = options.Account
     name = 'binance'
     network_scope = api.OPTION_NETWORK
     capabilities = options.capabilities(

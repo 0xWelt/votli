@@ -13,7 +13,7 @@ from votli.exchanges.mexc.settings import NativeSettings
 from votli.exchanges.mexc.trade import MEXCOrders
 from votli.exchanges.mexc.trigger import CYCLES, NativeTrailing, NativeTrigger
 from votli.products.derivatives import models as dm
-from votli.products.derivatives.base import Derivative
+from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.candles import Grid
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-class MEXC(Derivative):
+class MEXC(Contract):
     candle_grid = Grid()
     name = 'mexc'
     network_scope = NETWORK

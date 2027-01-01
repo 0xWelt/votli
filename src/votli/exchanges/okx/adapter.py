@@ -26,7 +26,7 @@ from votli.exchanges.okx.settings import InverseSettings, NativeSettings
 from votli.exchanges.okx.trailing import NativeTrailing
 from votli.exchanges.okx.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
-from votli.products.derivatives.base import Derivative
+from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
@@ -368,7 +368,7 @@ async def trade(args: dm.WriteRequest) -> int:
     return (await submit(args, items, terms)) if args.submit else 0
 
 
-class OKX(Derivative):
+class OKX(Contract):
     name = 'okx'
     network_scope = okx.NETWORK
     settings = NativeSettings

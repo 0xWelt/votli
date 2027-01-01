@@ -311,7 +311,6 @@ class Options[AccountT: account.Account = Account](Derivative[AccountT]):
     product = 'option'
     operations = OPERATIONS
     market_type = Market
-    account_type = Account
     trade_type = Trade
     chain: ClassVar[Callable[[str], Awaitable[list[Row]]]]
 
