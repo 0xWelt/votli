@@ -48,6 +48,10 @@ vt --venue okx --product spot trade place-order --help
 vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --order-type limit --unit base --quantity 0.001 --price 100000 --post-only
 ```
 
+## Execution strategies
+
+Use `trade get-strategy` with `--symbol SYMBOL --strategy-id ID` for an execution strategy. When `strategy.client` is true, use `--strategy-client-id` alone in place of the exchange ID. Keep these references separate from stop orders. For `strategy.children=order_ids`, use `--child-order-id` to verify a particular execution. For paged results, pass `nextCursor` back as `--cursor`, even after an empty filtered page. If a parent is archived, use `--history-page` where available. Check remaining quantity and fees in their native units. A stopped strategy can have fills. Missing child data leaves reconciliation open.
+
 ## Batch entries
 
 - `trade place-batch-orders` takes repeated `--order` rows. Check help for each native row layout and keep client IDs distinct. Use `PRICE QUANTITY` for ordinary limit rows unless the command specifies more fields. Confirm `batchAccount` eligibility and `batchTimeInForce`. Supply `--leverage` for all rows when `entryLeverageRequired` is true. If `batchStpRequired` is true, obtain an explicit policy for the entire batch. Check `batchLimit` and `batchProtection` before using `--order PRICE QUANTITY TP SL`. A null limit means the maximum is unknown. Use base units for spot limit batches. With spot attachments use `PRICE QUANTITY TP SL [TP_LIMIT SL_LIMIT]` and `-` for an unused leg. Respect `attachedLimitRequired` on each row. Verify each requested exit after the parent fills. Never split a batch to bypass a limit. Match every result by its client or exchange order ID, including after a partial response.

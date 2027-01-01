@@ -9,6 +9,7 @@ from votli.core.values import Row, number, positive
 from votli.exchanges.okx import algos, market, precheck, queries
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
+from votli.exchanges.okx.strategy import OKXStrategy
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef, client_id, order_id
 from votli.products.spot import models as s
@@ -40,11 +41,13 @@ def fill(item: Row, symbol: str) -> Row:
 
 class OKXSpot(Spot):
     name = 'okx'
+    strategy = OKXStrategy
     order_retention_days = 7
     network_scope = api.NETWORK
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
+        strategy=OKXStrategy.support,
         permissions='key_wide',
         order_precheck='margin_change',
         order_client_input=True,

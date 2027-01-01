@@ -9,6 +9,7 @@ from votli.exchanges.bybit import market, read
 from votli.exchanges.bybit.client import NETWORK, ORIGIN, Client, get
 from votli.exchanges.bybit.fees import fees
 from votli.exchanges.bybit.read import ORDER_WARNING, next_cursor, order_rows
+from votli.exchanges.bybit.strategy import BybitStrategy
 from votli.exchanges.bybit.trade import batch_receipts, rejected
 from votli.products.market.candles import arrays
 from votli.products.market.catalog import CatalogExclusionError
@@ -74,10 +75,12 @@ def normalize(item: Row, symbol: str) -> Row:
 
 class BybitSpot(Spot):
     name = 'bybit'
+    strategy = BybitStrategy
     network_scope = NETWORK
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     _fees = staticmethod(fees)
     capabilities = supported(
+        strategy=BybitStrategy.support,
         permissions='spot',
         order_client_input=True,
         batch_protection=True,

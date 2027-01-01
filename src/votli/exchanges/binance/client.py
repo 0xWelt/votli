@@ -229,6 +229,9 @@ WRITES = (
     CANCEL_BATCH,
     CANCEL_ALGO,
 )
+EXEC_OPEN = Endpoint(TRADE, 'strategy_open', '/sapi/v1/algo/futures/openOrders')
+EXEC_HISTORY = Endpoint(TRADE, 'strategy_history', '/sapi/v1/algo/futures/historicalOrders')
+EXEC_ORDERS = Endpoint(TRADE, 'strategy_children', '/sapi/v1/algo/futures/subOrders')
 KEY = Endpoint(PERMISSIONS, 'get_api_key_permission', '/sapi/v1/account/apiRestrictions')
 
 
@@ -272,6 +275,9 @@ def validate_wire(expected: Row, params: dict[str, list[str]]) -> None:
 
 
 READS = (
+    EXEC_OPEN,
+    EXEC_HISTORY,
+    EXEC_ORDERS,
     *RATIOS.values(),
     *CM_RATIOS.values(),
     OPT_INFO,
@@ -485,7 +491,7 @@ async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params:
         else COIN
         if endpoint.path.startswith('/dapi/') or endpoint in CM_RATIOS.values()
         else WALLET
-        if endpoint == KEY or endpoint.path.startswith('/api/v3/')
+        if endpoint.path.startswith(('/api/v3/', '/sapi/'))
         else FUTURES
     )
     headers: dict[str, str] = {}

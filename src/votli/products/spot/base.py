@@ -15,6 +15,7 @@ from votli.core.events import emit, receipt_exit
 from votli.core.exchange import Exchange, Module, Operation
 from votli.core.rest import identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
+from votli.products import strategies
 from votli.products.cancel import cancel_all
 from votli.products.history import export_history
 from votli.products.market import candles
@@ -68,6 +69,7 @@ class Account(Module['Spot']):
 
 class Trade(Module['Spot']):
     _registry = OPERATIONS
+    get_strategy = Operation(strategies.GetStrategy)
     place_order = Operation(s.PlaceOrder)
     place_algo_order = Operation(s.PlaceAlgoOrder)
     get_algo_order = Operation(s.GetAlgoOrder)
@@ -95,6 +97,7 @@ class GroupAck(Ack):
 
 
 class Features(TypedDict, total=False):
+    strategy: strategies.Support
     display: Literal['icebergQty', 'displayvol']
     display_post_only: bool
     display_attached: bool
@@ -161,6 +164,7 @@ def supported(
                 *([m.GetPermissions] if features.get('permissions') else []),
                 *([s.GetBills] if features.get('bills') else []),
                 s.PlaceOrder,
+                *([strategies.GetStrategy] if features.get('strategy') else []),
                 *([s.PlaceAlgoOrder] if features.get('exits') else []),
                 *(
                     features.get(
@@ -181,6 +185,7 @@ def supported(
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
+        strategy=features.get('strategy'),
         display_quantity_field=features.get('display'),
         display_post_only=features.get('display_post_only', False),
         display_attached=features.get('display_attached', False),
@@ -230,6 +235,7 @@ def supported(
 
 class Spot(Exchange, BookReads):
     capabilities: s.Capabilities
+    strategy: ClassVar[type[strategies.Strategy]]
     product = 'spot'
     operations = OPERATIONS
     separator: ClassVar[str] = ''
@@ -799,6 +805,8 @@ class Spot(Exchange, BookReads):
         raise UnsupportedError('amend_precheck')
 
     async def _dispatch(self, request: m.Request) -> int:
+        if isinstance(request, strategies.GetStrategy):
+            return await self.strategy(self.product).run(request)
         if isinstance(request, (s.PlaceOrder, s.AmendOrder)) and request.precheck:
             require_terminal()
             plan: Row = {'scope': 'cash', 'instId': request.symbol}
@@ -816,18 +824,18 @@ class Spot(Exchange, BookReads):
                 **plan,
                 **result,
             )
-            return 0
-        if isinstance(request, m.CancelAllOrders):
+        elif isinstance(request, m.CancelAllOrders):
             return await cancel_all(self, request)
-        if isinstance(request, s.CancelAlgoOrder):
+        elif isinstance(request, s.CancelAlgoOrder):
             return await algos.cancel(self, request)
-        if isinstance(request, (s.PlaceBatchOrders, s.AmendBatchOrders)) or (
+        elif isinstance(request, (s.PlaceBatchOrders, s.AmendBatchOrders)) or (
             isinstance(request, s.CancelOrder) and len(request.order_ids) > 1
         ):
             return await batch.run(self, request)
-        if isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder, s.CancelOrder, s.AmendOrder)):
+        elif isinstance(request, (s.PlaceOrder, s.PlaceAlgoOrder, s.CancelOrder, s.AmendOrder)):
             return await self.write(request)
-        emit(**await self.read(request))
+        else:
+            emit(**await self.read(request))
         return 0
 
 

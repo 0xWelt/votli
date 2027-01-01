@@ -128,12 +128,14 @@ CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 MISSING = {
     'gate': {
+        'get_strategy',
         'place_batch_algo_orders',
         'get_max_order_size',
         'place_ladder',
         'get_leverage_brackets',
     },
     'bitget': {
+        'get_strategy',
         'get_algo_order_history',
         'place_batch_algo_orders',
         'amend_batch_orders',

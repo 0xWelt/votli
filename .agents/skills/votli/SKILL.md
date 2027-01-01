@@ -24,7 +24,7 @@ For supported writes, check `execution`. `native` sends a venue operation, `nati
 | Choose a product, quantity unit, position mode or direction | [Products and sizing](references/products.md) |
 | Find symbols and check prices, depth, trades, candles, funding or open interest | [Market data](references/market.md) |
 | Check setup, permissions, balances, positions, history, fees or limits, or change account settings | [Account](references/account.md) |
-| Place, amend or cancel orders and batches, build a ladder or close a position | [Orders](references/orders.md) |
+| Place, amend or cancel orders and batches, inspect execution strategies, build a ladder or close a position | [Orders](references/orders.md) |
 | Attach or manage stops, take profit in tiers or set a conditional order | [Protection and triggers](references/protection.md) |
 | Interpret JSON, look up orders and verify fills or uncertain results | [Receipts](references/receipts.md) |
 

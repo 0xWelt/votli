@@ -23,6 +23,7 @@ from votli.exchanges.okx.order import (
     protection,
 )
 from votli.exchanges.okx.settings import InverseSettings, NativeSettings
+from votli.exchanges.okx.strategy import OKXStrategy
 from votli.exchanges.okx.trailing import NativeTrailing
 from votli.exchanges.okx.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
@@ -32,6 +33,7 @@ from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active
 from votli.products.receipts import client_id, identify, references, trade_prefix
+from votli.products.strategies import GetStrategy
 
 
 STP = '自成交保护 cancel_taker 可能在部分成交后取消新单余量。'
@@ -370,12 +372,14 @@ async def trade(args: dm.WriteRequest) -> int:
 
 class OKX(Contract):
     name = 'okx'
+    strategy = OKXStrategy
     network_scope = okx.NETWORK
     settings = NativeSettings
     closing = NativeClose
     trigger = NativeTrigger
     _precheck = staticmethod(precheck.estimate)
     capabilities = DerivativeCapabilities(
+        strategy=OKXStrategy.support,
         order_precheck='margin_change',
         fill_history_window_days=7,
         fill_history_retention_months=3,
@@ -434,6 +438,7 @@ class OKX(Contract):
                 dm.CancelOrder,
                 dm.PlaceAlgoOrder,
                 dm.GetAlgoOrder,
+                GetStrategy,
                 dm.GetOpenAlgoOrders,
                 dm.AmendAlgoOrder,
                 dm.CancelAlgoOrder,
@@ -579,6 +584,7 @@ INVERSE_MANAGEMENT = (
     dm.ClosePosition,
     dm.PlaceAlgoOrder,
     dm.GetAlgoOrder,
+    GetStrategy,
     dm.CancelAlgoOrder,
     dm.AmendAlgoOrder,
     dm.PlaceTriggerOrder,
