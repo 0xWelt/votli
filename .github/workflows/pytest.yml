@@ -118,6 +118,7 @@ jobs:
             vt --venue kraken --product spot trade place-order --symbol XBTUSD --side buy --unit quote --quantity 20 --order-type market | \
               jq -e '.ok and .status == "preview" and .product == "spot" and .venue == "kraken" and .quantityUnit == "quote"'
             vt --product usdc_perpetual capabilities | jq -e '.ok and (.venues | keys == ["binance", "bitget", "bybit", "dydx", "hyperliquid", "kucoin", "mexc"])'
+            vt --venue uniswap --product swap capabilities | jq -e '.ok and .venues.uniswap.commands.market["get-quote"].access == "private_read" and (.venues.uniswap.broadcast | not)'
             for product in usdt_perpetual spot; do
               vt --venue aster --product "$product" capabilities | jq -e '.ok and .venues.aster.kind == "dex" and .venues.aster.apiVersion == 3'
             done

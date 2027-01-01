@@ -17,6 +17,7 @@ Run `vt --version` and stop unless it identifies Votli. Resolve the links below 
 
 | Task | Guide |
 | --- | --- |
+| Check a token pair, get a route or prepare an on-chain swap | [On-chain swaps](references/swaps.md) |
 | Choose a product, quantity unit, position mode or direction | [Products and sizing](references/products.md) |
 | Find symbols and check prices, depth, trades, candles, funding or open interest | [Market data](references/market.md) |
 | Check setup, permissions, balances, positions, history, fees or limits, or change account settings | [Account](references/account.md) |

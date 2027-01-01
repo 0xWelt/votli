@@ -38,6 +38,7 @@ from votli.cex.spot.base import Spot
 from votli.dex.aster.adapter import Aster, AsterSpot
 from votli.dex.dydx.adapter import Dydx
 from votli.dex.hyperliquid.adapter import Hyperliquid, HyperliquidSpot
+from votli.dex.uniswap.adapter import Uniswap
 from votli.exchange import Exchange
 
 
@@ -158,6 +159,7 @@ REGISTRY = ExchangeRegistry(
     Aster,
     AsterSpot,
     Dydx,
+    Uniswap,
 )
 PRODUCTS = REGISTRY.products
 ALL_VENUES = REGISTRY.venues
@@ -168,6 +170,10 @@ SPOT_VENUES = {k: v for k, v in PRODUCTS['spot'].items() if issubclass(v, Spot)}
 type CEXName = Literal[
     'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'coinbase', 'kraken'
 ]
+
+
+@overload
+def create_exchange(name: Literal['uniswap'], *, product: Literal['swap']) -> Uniswap: ...
 
 
 @overload
