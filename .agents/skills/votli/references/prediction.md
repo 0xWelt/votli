@@ -24,3 +24,5 @@ Use `market resolve-series` for discovery and `market get-timeline` to inspect r
 When capabilities expose `publicRpc`, balance and allowance checks disclose the selected public address to that network endpoint. Confirm the scope covers that disclosure. Match every spender and operator to the current market. Missing or unavailable approvals must never trigger an automatic grant.
 
 Read the native time-in-force terms in the preview. Some immediate orders have no price bound. Confirm that exact risk and any self-trade cancellations. A delayed, unconfirmed or failed settlement requires reconciliation. Never change wallet mode or trading permissions.
+
+For a trading Safe, verify both the owner and funding address. Confirm external approvals before signing. A zero signed fee field does not establish zero execution fees. If there is no client ID lookup, compare the market order history and fills. Never guess between similar orders.

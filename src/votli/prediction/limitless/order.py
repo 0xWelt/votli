@@ -11,6 +11,7 @@ from votli import models as m
 from votli.cex.common import positive
 from votli.cex.rest import text
 from votli.eip712 import Address
+from votli.prediction.base import ctf_order_types
 from votli.prediction.limitless import approval, market
 from votli.prediction.limitless.client import address, milliseconds, slug, uint
 
@@ -128,23 +129,9 @@ def typed(req: PlaceOrder, spec: market.Instrument, maker: int, taker: int) -> R
     from eth_utils import to_checksum_address
 
     signer = to_checksum_address(req.address)
-    fields = [
-        ('salt', 'uint256'),
-        ('maker', 'address'),
-        ('signer', 'address'),
-        ('taker', 'address'),
-        ('tokenId', 'uint256'),
-        ('makerAmount', 'uint256'),
-        ('takerAmount', 'uint256'),
-        ('expiration', 'uint256'),
-        ('nonce', 'uint256'),
-        ('feeRateBps', 'uint256'),
-        ('side', 'uint8'),
-        ('signatureType', 'uint8'),
-    ]
     return {
         'primaryType': 'Order',
-        'types': {'Order': [{'name': k, 'type': t} for k, t in fields]},
+        'types': ctf_order_types(),
         'domain': {
             'name': 'Limitless CTF Exchange',
             'version': '1',

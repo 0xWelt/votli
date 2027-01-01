@@ -37,3 +37,22 @@ class Instrument(m.Product):
         if len(matches) != 1:
             raise ValueError('Expected one matching native outcome ID')
         return matches[0]
+
+
+def ctf_order_types() -> dict[str, list[dict[str, str]]]:
+    """Ordered EIP-712 fields for the v1 conditional token exchange order."""
+    fields = [
+        ('salt', 'uint256'),
+        ('maker', 'address'),
+        ('signer', 'address'),
+        ('taker', 'address'),
+        ('tokenId', 'uint256'),
+        ('makerAmount', 'uint256'),
+        ('takerAmount', 'uint256'),
+        ('expiration', 'uint256'),
+        ('nonce', 'uint256'),
+        ('feeRateBps', 'uint256'),
+        ('side', 'uint8'),
+        ('signatureType', 'uint8'),
+    ]
+    return {'Order': [{'name': k, 'type': t} for k, t in fields]}
