@@ -11,6 +11,7 @@ _TERMS: dict[type[m.Request], tuple[str, ...]] = {
     m.GetFillHistory: ('fill_history_window_days', 'fill_history_retention_months'),
     dm.GetLongShortRatio: ('long_short_samples', 'long_short_periods', 'long_short_limit'),
     dm.GetLeverage: ('isolated_hedge_leverage',),
+    dm.GetMaxOrderSize: ('max_size_scope', 'max_size_price_types'),
     dm.GetPositionMode: ('position_mode_scope', 'position_mode_reference'),
     dm.GetPositionTiers: ('tier_margin_mode',),
     dm.GetPositionHistory: ('position_history_kind',),

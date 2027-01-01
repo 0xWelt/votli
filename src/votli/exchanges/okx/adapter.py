@@ -561,6 +561,7 @@ class OKX(Derivative):
 
 
 INVERSE_MANAGEMENT = (
+    dm.GetMaxOrderSize,
     dm.GetLeverage,
     dm.GetPositionMode,
     dm.GetLongShortRatio,
