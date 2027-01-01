@@ -71,6 +71,7 @@ class Account(Module):
     get_fee_rates = Operation(read.GetFeeRates)
     get_positions = Operation(read.GetPositions)
     get_funding_payments = Operation(ledger.GetFundingPayments)
+    get_non_funding_ledger_updates = Operation(ledger.GetNonFundingLedgerUpdates)
 
 
 class Trade(Module):
@@ -97,6 +98,7 @@ SHARED = frozenset(
         read.GetOrder,
         history.GetOrderHistory,
         history.GetFillHistory,
+        ledger.GetNonFundingLedgerUpdates,
         read.GetOpenOrders,
         read.GetFills,
     }
@@ -159,6 +161,8 @@ class Hyperliquid(Native):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, ledger.GetNonFundingLedgerUpdates):
+            return await ledger.updates(req)
         if isinstance(req, ledger.GetFundingPayments):
             return await ledger.funding(req)
         if isinstance(req, history.GetOrderHistory):

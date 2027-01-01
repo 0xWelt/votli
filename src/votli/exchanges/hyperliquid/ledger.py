@@ -18,7 +18,13 @@ class GetFundingPayments(m.Archive, AccountWindow):
     kind = 'funding_payments'
 
 
-async def page(req: AccountWindow, source: Literal['userFunding']) -> tuple[list[Row], Row]:
+class GetNonFundingLedgerUpdates(m.Exportable, AccountWindow):
+    """Read one address-wide page of non-funding ledger events across products."""
+
+
+async def page(
+    req: AccountWindow, source: Literal['userFunding', 'userNonFundingLedgerUpdates']
+) -> tuple[list[Row], Row]:
     items = rows(
         await info(source, user=req.address, startTime=req.start_time, endTime=req.end_time - 1)
     )
@@ -83,6 +89,129 @@ async def funding(req: GetFundingPayments) -> Row:
         'quantityUnit': 'base',
         'settle': market.settle,
         'positivePayment': 'credit',
+        'count': len(data),
+        'data': data,
+    }
+
+
+EVENTS = frozenset(
+    [
+        'deposit',
+        'withdraw',
+        'internalTransfer',
+        'subAccountTransfer',
+        'liquidation',
+        'vaultCreate',
+        'vaultDeposit',
+        'vaultDistribution',
+        'vaultWithdraw',
+        'vaultLeaderCommission',
+        'spotTransfer',
+        'accountClassTransfer',
+        'spotGenesis',
+        'rewardsClaim',
+        'send',
+        'cStakingTransfer',
+        'borrowLend',
+        'hip3LiquidatorDeposit',
+        'hip3LiquidatorWithdraw',
+        'accountActivationGas',
+        'deployGasAuction',
+        'gossipPriorityGasAuction',
+        'reserveRequestWeight',
+    ]
+)
+AMOUNTS = frozenset(
+    [
+        'usdc',
+        'amount',
+        'fee',
+        'nativeTokenFee',
+        'usdcValue',
+        'interestAmount',
+        'liquidatedNtlPos',
+        'accountValue',
+        'requestedUsd',
+        'commission',
+        'closingCost',
+        'basis',
+        'netWithdrawnUsd',
+    ]
+)
+LABELS = frozenset(
+    ['token', 'feeToken', 'operation', 'dex', 'sourceDex', 'destinationDex', 'leverageType']
+)
+
+
+def parties(delta: Row, address: str) -> Row:
+    fields: Row = {}
+    for key in ('user', 'destination', 'vault'):
+        if key in delta:
+            party = text(delta[key])
+            if not re.fullmatch('0x[0-9a-fA-F]{40}', party):
+                raise ValueError('Invalid ledger address')
+            fields[key] = party
+    if (
+        'user' in fields
+        and 'destination' in fields
+        and address.lower()
+        not in (
+            text(fields['user']).lower(),
+            text(fields['destination']).lower(),
+        )
+    ):
+        raise ValueError('Transfer does not involve the trading address')
+    return fields
+
+
+def change(delta: Row, address: str) -> Row:
+    """Allowlist event fields. Transfers can identify the receiver instead of the sender."""
+    kind = text(delta.get('type'))
+    if not re.fullmatch('[a-zA-Z][a-zA-Z0-9_]{0,63}', kind) or kind == 'funding':
+        raise ValueError('Unexpected ledger type')
+    fields: Row = {'type': kind}
+    for key in sorted(AMOUNTS.intersection(delta)):
+        fields[key] = amount(delta[key])
+    for key in sorted(LABELS.intersection(delta)):
+        value = delta[key]
+        if not isinstance(value, str) or not value.isprintable() or len(value) > 160:
+            raise ValueError('Invalid ledger label')
+        fields[key] = value
+    for key in ('nonce', 'weight'):
+        if key in delta:
+            fields[key] = None if key == 'nonce' and delta[key] is None else uint(delta[key])
+    for key in ('isDeposit', 'toPerp'):
+        if key in delta:
+            if type(delta[key]) is not bool:
+                raise ValueError('Invalid transfer direction')
+            fields[key] = delta[key]
+    fields.update(parties(delta, address))
+    if 'liquidatedPositions' in delta:
+        fields['liquidatedPositions'] = [
+            {'coin': text(pos.get('coin')), 'szi': amount(pos.get('szi'))}
+            for pos in rows(delta['liquidatedPositions'])
+        ]
+    return fields | {
+        'partialDetails': kind not in EVENTS
+        or fields.keys() != delta.keys()
+        or not AMOUNTS.intersection(fields)
+    }
+
+
+async def updates(req: GetNonFundingLedgerUpdates) -> Row:
+    items, metadata = await page(req, 'userNonFundingLedgerUpdates')
+    data = [
+        {
+            'time': epoch_ms(item['time']),
+            'hash': item['hash'],
+            'delta': change(row(item.get('delta')), req.address),
+        }
+        for item in items
+    ]
+    return metadata | {
+        'scope': 'address',
+        'sharedAcrossProducts': True,
+        'kind': 'non_funding_ledger_updates',
         'count': len(data),
         'data': data,
     }
