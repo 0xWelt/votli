@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli import models as m
-from votli.dex.dydx import indexer, market, read
+from votli.dex.dydx import indexer, market, node, read
 from votli.exchange import Module, Operation, Registry
 from votli.native import Native
 from votli.transport import Network
@@ -19,7 +19,9 @@ OPERATIONS: Registry = {'market': {'get_instrument': m.GetInstrument}}
 
 
 class Features(m.Features):
-    network: str = 'dydx-mainnet-1'
+    network: str = node.CHAIN
+    indexer_host: str = indexer.HOST
+    node_host: str = node.HOST
     native_unit: str = 'base'
     account_scope: str = 'address_and_subaccount'
     order_client_lookup: bool = True
@@ -46,6 +48,7 @@ class Market(Module['Dydx']):
     get_funding_rate = Operation(market.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_open_interest = Operation(m.GetOpenInterest)
+    get_chain_head = Operation(node.GetChainHead)
 
 
 class Account(Module):
@@ -59,6 +62,7 @@ class Trade(Module):
     get_order = Operation(read.GetOrder)
     get_open_orders = Operation(read.GetOpenOrders)
     get_fills = Operation(read.GetFills)
+    get_transaction = Operation(node.GetTransaction)
 
 
 MARKET = frozenset(
@@ -77,6 +81,8 @@ MARKET = frozenset(
 
 
 READS = MARKET | {
+    node.GetChainHead,
+    node.GetTransaction,
     read.GetBalance,
     read.GetPositions,
     read.GetOrder,
@@ -100,9 +106,13 @@ class Dydx(Native):
 
     @classmethod
     def network(cls) -> Network:
-        return Network(frozenset({indexer.HOST}))
+        return Network(frozenset({indexer.HOST, node.HOST}))
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, node.GetChainHead):
+            return await node.latest()
+        if isinstance(req, node.GetTransaction):
+            return await node.transaction(req)
         if isinstance(req, (read.GetBalance, read.GetPositions)):
             return (await read.account(req)) | req.scope
         if isinstance(req, (read.GetOrder, read.GetOpenOrders, read.GetFills)):
