@@ -462,30 +462,42 @@ def specific_choices(model: type[m.Request], name: str, caps: m.Capabilities) ->
     }.get((model, name), ())
 
 
-def register(
-    app: typer.Typer, action: str, model: type[m.Request], *, caps: m.Capabilities
-) -> None:
+def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: m.Features) -> None:
 
     def parse(**values: object) -> m.Request:
-        for key in ('order_ids', 'tp_pct', 'tp_quantities', 'bracket'):
-            raw = values.get(key)
-            if isinstance(raw, str):
-                values[key] = tuple(raw.split(' '))
-        if model in (
-            s.PlaceBatchOrders,
-            s.AmendBatchOrders,
-            m.PlaceBatchOrders,
-            m.PlaceBatchAlgoOrders,
-            m.AmendBatchOrders,
-        ):
-            orders = values.get('order')
-            if not isinstance(orders, list) or not orders:
-                fail()
-            values['order'] = tuple(tuple(v.split(' ')) for v in orders)
+        if isinstance(caps, m.Capabilities):
+            for key in ('order_ids', 'tp_pct', 'tp_quantities', 'bracket'):
+                raw = values.get(key)
+                if isinstance(raw, str):
+                    values[key] = tuple(raw.split(' '))
+            if model in (
+                s.PlaceBatchOrders,
+                s.AmendBatchOrders,
+                m.PlaceBatchOrders,
+                m.PlaceBatchAlgoOrders,
+                m.AmendBatchOrders,
+            ):
+                orders = values.get('order')
+                if not isinstance(orders, list) or not orders:
+                    fail()
+                values['order'] = tuple(tuple(v.split(' ')) for v in orders)
         return model.model_validate(values)
 
     params = []
     for name, field in model.model_fields.items():
+        if not isinstance(caps, m.Capabilities):
+            binding = typer.Option(
+                ... if field.is_required() else field.default,
+                '--' + name.replace('_', '-'),
+                help=field.description or (HELP.get(name) if name in ('check', 'submit') else None),
+                hidden=not caps.supports(model),
+            )
+            params.append(
+                Parameter(
+                    name, Parameter.KEYWORD_ONLY, default=binding, annotation=field.annotation
+                )
+            )
+            continue
         default = (
             ...
             if field.is_required()
@@ -534,7 +546,12 @@ def register(
         )
     # Expose only this operation's fields to Typer, never arbitrary **kwargs.
     vars(parse)['__signature__'] = Signature(params)
-    label = description(action, model, caps)
+    if isinstance(caps, m.Capabilities):
+        label = description(action, model, caps)
+    elif caps.supports(model):
+        label = model.__doc__ or COMMANDS.get(action)
+    else:
+        label = '不支持此操作'
     app.command(action.replace('_', '-'), help=label)(parse)
 
 

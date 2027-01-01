@@ -291,7 +291,11 @@ def test_trailing_unit_rules_follow_capabilities() -> None:
     for venues in PRODUCTS.values():
         for adapter in venues.values():
             caps = adapter.capabilities
-            if not caps.supports(m.PlaceTrailingStop) or caps.trailing_scope != 'quantity':
+            if (
+                not isinstance(caps, m.Capabilities)
+                or not caps.supports(m.PlaceTrailingStop)
+                or caps.trailing_scope != 'quantity'
+            ):
                 continue
             args = {
                 'symbol': 'SYNTH',

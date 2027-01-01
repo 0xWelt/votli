@@ -29,7 +29,7 @@ class Exchange(ABC):
     """A session belongs to one exchange. Opening it performs no account lookup."""
 
     name: ClassVar[str]
-    capabilities: ClassVar[m.Capabilities]
+    capabilities = m.Features()
     kind: ClassVar[ExchangeKind]
     product: ClassVar[str]
     operations: ClassVar[Registry]

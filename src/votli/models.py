@@ -692,12 +692,33 @@ def _need(enabled: bool, feature: str) -> None:
         raise UnsupportedError(feature, capability=feature)
 
 
-class Capabilities(Model):
+class Features(Model):
     """An operation is unavailable unless its exact request type is enabled."""
+
+    operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
+    public_reads: frozenset[type[Request]] | None = Field(default=None, exclude=True)
+
+    def supports(self, model: type[Request]) -> bool:
+        return model in self.operations
+
+    def require(self, model: type[Request]) -> None:
+        if not self.supports(model):
+            feature = to_snake(model.__name__)
+            raise UnsupportedError(feature, capability=feature)
+
+    def public(self, module: str, model: type[Request] | None) -> bool:
+        if model is not None and issubclass(model, Write):
+            return False
+        if self.public_reads is None:
+            return module == 'market'
+        return model is not None and model in self.public_reads
+
+
+class Capabilities(Features):
+    """Native settings for centralized trading products."""
 
     native_unit: QuantityUnit
     explicit_unit: bool = Field(default=False, exclude=True)
-    operations: frozenset[type[Request]] = Field(default_factory=frozenset, exclude=True)
     order_margin_modes: tuple[str, ...] = ('cross', 'isolated')
     balance_asset_required: bool = False
     catalog_base_required: bool = False
@@ -797,14 +818,6 @@ class Capabilities(Model):
     cancel_all_limit: int | None = Field(default=None, gt=0)
     cancel_all_kinds: tuple[CancelKind, ...] = ()
     cancel_limit: int | None = Field(default=0, ge=0)
-
-    def supports(self, model: type[Request]) -> bool:
-        return model in self.operations
-
-    def require(self, model: type[Request]) -> None:
-        if not self.supports(model):
-            feature = to_snake(model.__name__)
-            raise UnsupportedError(feature, capability=feature)
 
     def _check_scope(self, request: Request) -> None:
         if isinstance(request, (Directional, PlaceTrailingStop, ClosePosition)):
