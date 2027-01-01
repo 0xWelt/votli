@@ -1,7 +1,7 @@
 """Limitless public requests and stable native identifier checks."""
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from votli.core.rest import Call, decimal_string, row, text
@@ -40,7 +40,7 @@ def milliseconds(raw: object) -> int:
     dt = datetime.fromisoformat(text(raw))
     if dt.tzinfo is None:
         raise ValueError('Missing UTC offset')
-    return int(dt.timestamp() * 1000)
+    return (dt - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
 
 
 async def get(path: str, **query: object) -> Row:
