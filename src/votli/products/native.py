@@ -15,6 +15,16 @@ from votli.products.history import export_history
 type Send = Callable[[], Awaitable[Row]]
 
 
+def batch_result(results: list[Row]) -> Row:
+    """Keep every outcome, with uncertainty taking precedence over partial success."""
+    states = {item.get('status') for item in results}
+    if not states or not states <= {'accepted', 'rejected', 'partial'}:
+        status = 'unknown'
+    else:
+        status = results[0]['status'] if len(states) == 1 else 'partial'
+    return {'status': status, 'results': results}
+
+
 class Native(Exchange):
     @abstractmethod
     async def _read(self, req: m.Request) -> Row: ...

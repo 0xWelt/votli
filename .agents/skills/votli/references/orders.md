@@ -45,6 +45,8 @@ vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --
 - `trade place-batch-orders` takes repeated `--order PRICE QUANTITY` rows. Confirm `batchAccount` eligibility and `batchTimeInForce`. Supply `--leverage` for all rows when `entryLeverageRequired` is true. If `batchStpModes` lists choices, ask for the self-trade policy and supply `--self-trade-prevention`. Check `batchLimit` and `batchProtection` before using `--order PRICE QUANTITY TP SL`. A null limit means the maximum is unknown. Use base units for spot limit batches. With spot attachments use `PRICE QUANTITY TP SL [TP_LIMIT SL_LIMIT]` and `-` for an unused leg. Respect `attachedLimitRequired` on each row. Verify each requested exit after the parent fills. Never split a batch to bypass a limit. Match every result by its client or exchange order ID, including after a partial response.
 - `trade place-ladder` calculates equally spaced price levels locally and sends one native entry batch. Supply `--lot` for offline sizing. Verify the quantities and total across levels.
 
+For external signing, each private snapshot and mutation can require its own signature. Keep the exact product, address and signer across the sequence. Reserve any explicit write nonce for the mutation.
+
 Check the effect of every leg. Match each receipt independently. Never replay a partially accepted batch.
 
 ## Amend, cancel or exit
