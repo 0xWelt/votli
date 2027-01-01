@@ -21,7 +21,7 @@ from votli.products.derivatives.base import Contract
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
-from votli.products.strategies import CancelStrategy, GetStrategies, GetStrategy
+from votli.products.strategies import CancelStrategy, GetStrategies, GetStrategy, PlaceTwapOrder
 
 
 if TYPE_CHECKING:
@@ -39,6 +39,7 @@ class Bybit(Contract):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        twap=strategy.twap,
         strategy=BybitStrategy.support,
         order_precheck='margin_rates',
         precheck_margin_modes=('cross', 'portfolio'),
@@ -87,6 +88,7 @@ class Bybit(Contract):
                 GetStrategy,
                 GetStrategies,
                 CancelStrategy,
+                PlaceTwapOrder,
                 dm.GetOpenAlgoOrders,
                 m.GetFills,
                 m.GetFillHistory,
@@ -273,7 +275,7 @@ class BybitUSDC(Bybit):
         Bybit.capabilities,
         precheck=True,
         multi_cancel=True,
-        extra=CONTRACT_MANAGEMENT,
+        extra=(*CONTRACT_MANAGEMENT, PlaceTwapOrder),
     )
 
 
@@ -337,5 +339,9 @@ class BybitFutures(Bybit):
     amend_batch = orders
     algo_batch = orders
     capabilities = native_contract(
-        Bybit.capabilities, precheck=True, funding=False, multi_cancel=True, extra=RATIO_CONTRACTS
+        Bybit.capabilities,
+        precheck=True,
+        funding=False,
+        multi_cancel=True,
+        extra=(*RATIO_CONTRACTS, PlaceTwapOrder),
     )

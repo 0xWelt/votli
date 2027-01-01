@@ -1,18 +1,23 @@
 """Bybit UTA execution strategies carry product-specific categories and paged children."""
 
+from decimal import Decimal
 from functools import cached_property
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from votli.core.rest import Call, fields, one, row, rows, text
-from votli.core.values import Row, number
-from votli.exchanges.bybit.client import ORIGIN, Client
-from votli.exchanges.bybit.trade import rejected
-from votli.products.strategies import Managed, Support, next_cursor, progress
+from votli.core.values import Row, number, positive
+from votli.exchanges.bybit import market, read
+from votli.exchanges.bybit.client import ORIGIN, Client, get, records
+from votli.exchanges.bybit.trade import rejected, verify_margin, verify_position
+from votli.products.strategies import Support, Twap, next_cursor, progress
+from votli.products.strategy_orders import Execution
 
 
 if TYPE_CHECKING:
-    from votli.products.strategies import GetStrategies, GetStrategy
+    from votli.products.derivatives.models import Instrument as Contract
+    from votli.products.spot.models import Instrument as Cash
+    from votli.products.strategies import GetStrategies, GetStrategy, PlaceTwapOrder
 
 
 CATEGORIES = {
@@ -97,9 +102,101 @@ def child(item: Row, query: Row, side: object) -> Row:
     )
 
 
-class BybitStrategy(Managed):
+class BybitStrategy(Execution):
     venue = 'bybit'
     support = Support(types=('twap', 'iceberg'), children='cursor')
+
+    twap = Twap(seconds=(300, 86400), types=('market',), intervals=(5, 10, 15, 30, 60, 120))
+
+    def verify_parent(self, req: PlaceTwapOrder, current: Row) -> None:
+        super().verify_parent(req, current)
+        if (
+            current.get('duration') != req.duration
+            or current.get('interval') != (req.interval or 30)
+            or (self.product != 'spot' and current.get('reduceOnly') is not req.closing)
+        ):
+            raise ValueError('Bybit execution terms mismatch')
+
+    def payload(self, req: PlaceTwapOrder) -> Row:
+        interval = req.interval or 30
+        if req.duration % interval:
+            raise ValueError('TWAP interval must divide duration')
+        data: Row = {
+            'category': CATEGORIES[self.product],
+            'symbol': req.symbol,
+            'side': req.side.title(),
+            'size': req.quantity,
+            'strategyType': req.kind,
+            'duration': req.duration,
+            'interval': interval,
+            'isRandom': False,
+        }
+        if self.product == 'spot':
+            data['leverageType'] = 0
+        else:
+            data.update(
+                reduceOnly=req.closing,
+                positionIdx=0
+                if req.position_mode == 'one-way'
+                else 1
+                if req.position_side == 'long'
+                else 2,
+            )
+        return data
+
+    async def check(self, req: PlaceTwapOrder, spec: Contract | Cash) -> Row:
+        if self.product == 'spot':
+            page = await get(Call('/v5/market/tickers', {'symbol': req.symbol, 'category': 'spot'}))
+            ticker = one(records(page, 'spot'))
+            if ticker.get('symbol') != req.symbol or page.get('category') != 'spot':
+                raise ValueError('Unexpected Bybit cash ticker')
+        else:
+            ticker = await market.ticker(req.symbol)
+        last = positive(ticker.get('lastPrice'))
+        count = req.duration // (req.interval or 30)
+        qty = positive(req.quantity)
+        if not spec.minimum or not spec.min_notional or not spec.market_max:
+            raise ValueError('Unverified Bybit size rules')
+        cap = spec.market_max if self.product == 'spot' else spec.market_max / 2
+        if (
+            qty < spec.minimum * count
+            or qty * last < spec.min_notional * count * Decimal('1.1')
+            or qty > cap * count
+        ):
+            raise ValueError('TWAP child quantity outside Bybit limits')
+        return {'lastPrice': str(last), 'childCount': count, 'childMaximum': format(cap, 'f')}
+
+    async def authorize(self, req: PlaceTwapOrder, payload: Row) -> None:
+        spot = self.product == 'spot'
+        if (await read.permissions(self.client, spot=spot))['canTrade'] is not True:
+            raise ValueError('Bybit order permission unavailable')
+        if not spot:
+            await verify_margin(self.client, text(req.margin_mode))
+            await verify_position(
+                self.client,
+                req.symbol,
+                int(str(payload['positionIdx'])),
+                text(req.position_side),
+                positive(req.quantity) if req.closing else None,
+            )
+
+    async def create(self, payload: Row) -> Row:
+        status, raw = await Call('/v5/strategy/create', method='POST', payload=payload).send(
+            ORIGIN, self.client.sign
+        )
+        data = row(raw)
+        code = data.get('retCode')
+        if status != 200 or type(code) is not int or code != 0:
+            ack = rejected(code)
+            return (
+                {'status': 'unknown'}
+                if status >= 500 or data.get('result')
+                else {'status': ack.status, 'code': ack.code}
+            )
+        result = row(data.get('result'))
+        if result.get('result') is not None:
+            raise ValueError('Unexpected Bybit execution result')
+        return {'status': 'accepted', 'strategyId': strategy_id(result.get('strategyId'))}
 
     active_states = ('running',)
     final_states = ('terminated', 'terminated_unfilled')

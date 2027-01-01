@@ -7,6 +7,7 @@ description: Verify Kraken Spot REST payloads, API signing, trading pairs, order
 
 Use the [Votli workflow](../votli/SKILL.md). Develop with synthetic keys and intercepted requests only.
 
+- For [TWAP](https://docs.kraken.com/api-reference/algo-trading/add-strategy), use the standard spot pair and a relative expiry in seconds. The signed validation must return an empty strategy ID. Creation requires a distinct nonempty strategy ID.
 - To recover an ID, check [active strategies](https://docs.kraken.com/api-reference/algo-trading/get-open-strategies) once, then [closed strategies](https://docs.kraken.com/api-reference/algo-trading/get-closed-strategies) by cursor. Repeat the original filters.
 - Match [TWAP parents](https://docs.kraken.com/api-reference/algo-trading/query-strategies) to [closed children](https://docs.kraken.com/api-reference/account-data/get-closed-orders) by `strategy_id`. The parent reports total fees in quote currency. Follow the native closed-order cursor. A [stop](https://docs.kraken.com/api-reference/algo-trading/cancel-strategy) can race the final fill.
 - Follow [Spot REST authentication](https://docs.kraken.com/exchange/guides/rest/authentication). Sign the exact serialized body and path using an increasing nonce. Never log signed requests. Allowlist flags from [key info](https://docs.kraken.com/api-reference/account-data/get-api-key-info). Keep order modification separate from cancellation.

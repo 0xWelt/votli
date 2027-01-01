@@ -50,6 +50,8 @@ vt --venue okx --product spot trade place-order --symbol BTC-USDT --side sell --
 
 ## Execution strategies
 
+For `trade place-twap-order`, confirm the total base quantity, order type, price for limits and duration in seconds. Check `twap.seconds`, `twap.types` and any `twap.intervals`. Specify the existing margin mode, position side and position mode for contracts. Review the open or close effect. Only one parent is submitted. Native child prices, fills and fees can vary. Confirm the state even after an accepted receipt.
+
 If submission returns no ID and client lookup is unavailable, use `trade get-strategies` with `--symbol` and `--strategy-type`. Page through candidates with `--cursor`. Even a single candidate requires verification. Never resubmit on a missing receipt.
 
 Use `trade get-strategy` with `--symbol SYMBOL --strategy-id ID` for an execution strategy. When `strategy.client` is true, use `--strategy-client-id` alone in place of the exchange ID. Keep these references separate from stop orders. For `strategy.children=order_ids`, use `--child-order-id` to verify a particular execution. For paged results, pass `nextCursor` back as `--cursor`, even after an empty filtered page. If a parent is archived, use `--history-page` where available. Check remaining quantity and fees in their native units. A stopped strategy can have fills. Missing child data leaves reconciliation open.

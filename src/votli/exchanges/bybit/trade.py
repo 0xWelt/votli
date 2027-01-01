@@ -16,6 +16,7 @@ from votli.products.receipts import Ack, OrderRef
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from decimal import Decimal
 
     from votli.core import models as m
 
@@ -155,6 +156,32 @@ def amendment(symbol: str, leg: Leg) -> Row:
     return payload
 
 
+async def verify_margin(client: Client, mode: str) -> None:
+    config = await client.get('account/info')
+    expected = 'ISOLATED_MARGIN' if mode == 'isolated' else 'REGULAR_MARGIN'
+    if config.get('marginMode') != expected:
+        raise UnsupportedError('Margin mode mismatch', capability='margin_mode')
+
+
+async def verify_position(
+    client: Client, symbol: str, idx: int, position_side: str, closing: Decimal | None
+) -> None:
+    positions = await read.positions(client, symbol)
+    match = one(
+        [i for i in positions if type(i.get('positionIdx')) is int and i.get('positionIdx') == idx]
+    )
+    if match.get('positionStatus') != 'Normal':
+        raise ValueError('Position status unavailable')
+    expected = 'Buy' if position_side == 'long' else 'Sell'
+    if closing is None:
+        if idx == 0 and number(match.get('size')) and match.get('side') != expected:
+            raise ValueError('Opposite Bybit net position')
+        if match.get('isReduceOnly') is not False:
+            raise ValueError('No new exposure permitted')
+    elif match.get('side') != expected or closing > positive(match.get('size')):
+        raise ValueError('Position side or quantity mismatch')
+
+
 class BybitOrders(Orders[dm.WriteRequest | dm.AmendBatchOrders | dm.PlaceBatchAlgoOrders]):
     venue = 'bybit'
     instrument = staticmethod(market.instrument)
@@ -213,42 +240,20 @@ class BybitOrders(Orders[dm.WriteRequest | dm.AmendBatchOrders | dm.PlaceBatchAl
         if (await read.permissions(self.api))['canTrade'] is not True:
             raise ValueError('Bybit order permission unavailable')
         if isinstance(req, dm.Directional):
-            config = await self.api.get('account/info')
-            expected = 'ISOLATED_MARGIN' if req.margin_mode == 'isolated' else 'REGULAR_MARGIN'
-            if config.get('marginMode') != expected:
-                raise UnsupportedError('Margin mode mismatch', capability='margin_mode')
+            await verify_margin(self.api, req.margin_mode)
             await self.check_position(req)
         await self.check_existing()
         if isinstance(req, dm.PlaceBatchAlgoOrders):
             await self.check()
 
     async def check_position(self, req: dm.Directional) -> None:
-        positions = await read.positions(self.api, self.symbol)
-        match = one(
-            [
-                i
-                for i in positions
-                if type(i.get('positionIdx')) is int and i.get('positionIdx') == index(req)
-            ]
+        opening = isinstance(
+            req, (dm.PlaceOrder, dm.PlaceBatchOrders, dm.PlaceLadder)
+        ) and req.action in ('open', 'batch')
+        amount = (
+            None if opening else sum((positive(item.quantity) for item in self.items), number('0'))
         )
-        if match.get('positionStatus') != 'Normal':
-            raise ValueError('Position status unavailable')
-        if isinstance(req, (dm.PlaceOrder, dm.PlaceBatchOrders, dm.PlaceLadder)) and req.action in (
-            'open',
-            'batch',
-        ):
-            if (
-                req.one_way
-                and number(match.get('size'))
-                and match.get('side') != ('Buy' if req.position_side == 'long' else 'Sell')
-            ):
-                raise ValueError('Opposite Bybit net position')
-            if match.get('isReduceOnly') is not False:
-                raise ValueError('No new exposure permitted')
-        elif match.get('side') != ('Buy' if req.position_side == 'long' else 'Sell') or sum(
-            positive(item.quantity) for item in self.items
-        ) > positive(match.get('size')):
-            raise ValueError('Position side or quantity mismatch')
+        await verify_position(self.api, self.symbol, index(req), req.position_side, amount)
 
     async def estimate(self, req: dm.PlaceOrder) -> Row:
         await self.check()

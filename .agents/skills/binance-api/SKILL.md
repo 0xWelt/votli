@@ -5,7 +5,7 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
-Use [Futures Algo](https://developers.binance.com/en/docs/catalog/advanced-trading-algo-trading/api/rest-api/future-algo) on SAPI for TWAP. Check open orders and the selected history page for the parent, then page sub-orders by `algoId`. Preserve signed fees by asset. Cancel only a verified working parent by its numeric ID.
+Use [Futures Algo](https://developers.binance.com/en/docs/catalog/advanced-trading-algo-trading/api/rest-api/future-algo) on SAPI for TWAP. Check open orders and the selected history page for the parent, then page sub-orders by `algoId`. Preserve signed fees by asset. Cancel only a verified working parent by its numeric ID. For USDT TWAP, verify mark notional, minimum size per minute, delivery buffer and a fresh 32-character client ID. Check the parent even after a success response.
 
 [Self-trade prevention](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/faq/stp-faq) follows the incoming taker's mode across a trade group. Check GTC, IOC or GTD, account for expired quantities and recheck after edits reset the mode.
 

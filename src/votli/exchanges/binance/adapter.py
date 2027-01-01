@@ -28,7 +28,7 @@ from votli.products.derivatives.contracts import native_contract
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active
 from votli.products.receipts import references
-from votli.products.strategies import CancelStrategy, GetStrategy
+from votli.products.strategies import CancelStrategy, GetStrategy, PlaceTwapOrder
 
 
 if TYPE_CHECKING:
@@ -149,6 +149,7 @@ class Binance(Contract):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        twap=strategy.twap,
         strategy=BinanceStrategy.support,
         order_precheck='test_order',
         long_short_samples=tuple(api.RATIOS),
@@ -208,6 +209,7 @@ class Binance(Contract):
                 dm.GetAlgoOrder,
                 GetStrategy,
                 CancelStrategy,
+                PlaceTwapOrder,
                 dm.GetOpenAlgoOrders,
                 dm.CancelAlgoOrder,
                 m.GetFills,
@@ -387,6 +389,6 @@ class BinanceFutures(Binance):
         Binance.capabilities,
         precheck=True,
         funding=False,
-        extra=LINEAR_MANAGEMENT,
+        extra=(*LINEAR_MANAGEMENT, PlaceTwapOrder),
         multi_cancel=True,
     )

@@ -70,6 +70,7 @@ class Account(Module['Spot']):
 class Trade(Module['Spot']):
     _registry = OPERATIONS
     get_strategy = Operation(strategies.GetStrategy)
+    place_twap_order = Operation(strategies.PlaceTwapOrder)
     get_strategies = Operation(strategies.GetStrategies)
     cancel_strategy = Operation(strategies.CancelStrategy)
     place_order = Operation(s.PlaceOrder)
@@ -99,6 +100,7 @@ class GroupAck(Ack):
 
 
 class Features(TypedDict, total=False):
+    twap: strategies.Twap
     strategy: strategies.Support
     strategy_actions: tuple[type[strategies.StrategyRequest], ...]
     display: Literal['icebergQty', 'displayvol']
@@ -189,6 +191,7 @@ def supported(
                 *([m.GetOrderHistory] if features.get('order_history') else []),
             }
         ),
+        twap=features.get('twap'),
         strategy=features.get('strategy'),
         display_quantity_field=features.get('display'),
         display_post_only=features.get('display_post_only', False),

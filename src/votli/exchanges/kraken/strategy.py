@@ -5,14 +5,19 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 from votli.core.rest import fields, one, row, rows, signed_metric, text
+from votli.core.values import positive
 from votli.exchanges.kraken import market, read
 from votli.exchanges.kraken.client import Client, failure
-from votli.products.strategies import Managed, Support, next_cursor, progress
+from votli.products.spot import models as cash
+from votli.products.strategies import Support, Twap, next_cursor, progress
+from votli.products.strategy_orders import Execution
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-    from votli.products.strategies import GetStrategies, GetStrategy
+    from votli.products.derivatives.models import Instrument as Contract
+    from votli.products.spot.models import Instrument as Cash
+    from votli.products.strategies import GetStrategies, GetStrategy, PlaceTwapOrder
 
 
 def strategy_id(value: object) -> str:
@@ -59,9 +64,75 @@ def summary(item: Row, sid: str, asset: str) -> Row:
     }
 
 
-class KrakenStrategy(Managed):
+class KrakenStrategy(Execution):
     venue = 'kraken'
     support = Support(types=('twap',), children='cursor')
+
+    twap = Twap(seconds=(60, 2592000), types=('limit', 'market'))
+
+    def verify_parent(self, req: PlaceTwapOrder, current: Row) -> None:
+        super().verify_parent(req, current)
+        if current.get('ordertype') != req.order_type or (
+            req.price is not None and positive(current.get('price')) != positive(req.price)
+        ):
+            raise ValueError('Kraken execution price mismatch')
+
+    def payload(self, req: PlaceTwapOrder) -> Row:
+        return {
+            'strategy_type': 'twap',
+            'asset_class': 'forex',
+            'symbol': req.symbol,
+            'side': req.side,
+            'volume': req.quantity,
+            'ordertype': req.order_type,
+            'expiretm': '+' + str(req.duration),
+            **({'price': req.price} if req.price is not None else {}),
+        }
+
+    async def check(self, req: PlaceTwapOrder, spec: Contract | Cash) -> Row:
+        if not isinstance(spec, cash.Instrument):
+            raise TypeError('Expected standard Kraken spot')
+        order = cash.PlaceOrder(
+            symbol=req.symbol,
+            side=req.side,
+            order_type=req.order_type,
+            quantity=req.quantity,
+            unit='base',
+            price=req.price,
+        )
+        spec.validate_order(order)
+        self._asset = '/'.join('BTC' if a == 'XBT' else a for a in (spec.base, spec.quote))
+        if req.price is None and spec.min_notional is not None:
+            key, _ = await pair(req.symbol)
+            ticker = await market.ticker(req.symbol, key)
+            if positive(req.quantity) * positive(ticker.get('lastPrice')) < spec.min_notional:
+                raise ValueError('Below Kraken minimum order value')
+        return {'priceTick': str(spec.price_tick), 'quantityStep': format(spec.step, 'f')}
+
+    async def authorize(self, req: PlaceTwapOrder, payload: Row) -> None:
+        if self.payload(req) != payload:
+            raise ValueError('Changed Kraken execution request')
+        status, reply = await self.client.request('AddStrategy', **payload, validate=True)
+        if (
+            status != 200
+            or reply.get('error') != []
+            or row(reply.get('result')).get('strategy_id') != ''
+        ):
+            raise ValueError('Kraken strategy validation failed')
+
+    async def create(self, payload: Row) -> Row:
+        status, reply = await self.client.request('AddStrategy', **payload)
+        if status != 200 or reply.get('error') != []:
+            ack = failure(status, reply.get('error'))
+            return (
+                {'status': 'unknown'}
+                if reply.get('result')
+                else {'status': ack.status, 'code': ack.code}
+            )
+        return {
+            'status': 'accepted',
+            'strategyId': strategy_id(row(reply.get('result')).get('strategy_id')),
+        }
 
     active_states = ('pending', 'open')
     final_states = ('cancelled', 'expired', 'closed')
