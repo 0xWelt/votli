@@ -1,115 +1,134 @@
-"""Registered trading venues. Product selection never opens a connection."""
+"""Native entry points. Only registered paths can be imported by the factory."""
 
+from functools import cache
+from importlib import import_module
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, overload
 
-from votli.core.registry import ExchangeRegistry
-from votli.exchanges.aster.adapter import Aster, AsterSpot
-from votli.exchanges.binance.adapter import Binance, BinanceFutures, BinanceUSDC
-from votli.exchanges.binance.coin import BinanceCoinFutures, BinanceInverse
-from votli.exchanges.binance.options import BinanceOptions
-from votli.exchanges.binance.spot import BinanceSpot
-from votli.exchanges.bitget.adapter import Bitget, BitgetUSDC
-from votli.exchanges.bitget.spot import BitgetSpot
-from votli.exchanges.bybit.adapter import (
-    Bybit,
-    BybitCoinFutures,
-    BybitFutures,
-    BybitInverse,
-    BybitUSDC,
-)
-from votli.exchanges.bybit.options import BybitOptions
-from votli.exchanges.bybit.spot import BybitSpot
-from votli.exchanges.coinbase.spot import CoinbaseSpot
-from votli.exchanges.dydx.adapter import Dydx
-from votli.exchanges.forecastex.adapter import ForecastEx
-from votli.exchanges.gate.adapter import Gate, GateFutures, GateInverse
-from votli.exchanges.gate.options import GateOptions
-from votli.exchanges.gate.spot import GateSpot
-from votli.exchanges.htx.adapter import HTX, HTXFutures
-from votli.exchanges.htx.coin import HTXCoinFutures, HTXInverse
-from votli.exchanges.htx.spot import HTXSpot
-from votli.exchanges.hyperliquid.adapter import Hyperliquid, HyperliquidSpot
-from votli.exchanges.hyperliquid.prediction import HyperliquidOutcomes
-from votli.exchanges.kalshi.adapter import Kalshi
-from votli.exchanges.kraken.spot import KrakenSpot
-from votli.exchanges.kucoin.adapter import KuCoin, KuCoinFutures, KuCoinInverse, KuCoinUSDC
-from votli.exchanges.kucoin.spot import KuCoinSpot
-from votli.exchanges.limitless.adapter import Limitless
-from votli.exchanges.mexc.adapter import MEXC, MEXCUSDC, MEXCInverse
-from votli.exchanges.mexc.spot import MEXCSpot
-from votli.exchanges.okx.adapter import OKX, OKXFutures, OKXInverse
-from votli.exchanges.okx.options import OKXOptions
-from votli.exchanges.okx.spot import OKXSpot
-from votli.exchanges.opinion.adapter import Opinion
-from votli.exchanges.polymarket.adapter import Polymarket
-from votli.exchanges.uniswap.adapter import Uniswap
+from votli.core.errors import UnsupportedError
 
 
 if TYPE_CHECKING:
     from votli.core.exchange import Exchange
+    from votli.core.registry import ExchangeRegistry
+    from votli.exchanges.aster.adapter import Aster
+    from votli.exchanges.dydx.adapter import Dydx
+    from votli.exchanges.forecastex.adapter import ForecastEx
+    from votli.exchanges.hyperliquid.adapter import Hyperliquid
+    from votli.exchanges.hyperliquid.prediction import HyperliquidOutcomes
+    from votli.exchanges.kalshi.adapter import Kalshi
+    from votli.exchanges.limitless.adapter import Limitless
+    from votli.exchanges.opinion.adapter import Opinion
+    from votli.exchanges.polymarket.adapter import Polymarket
+    from votli.exchanges.uniswap.adapter import Uniswap
     from votli.products.derivatives.base import Derivative
     from votli.products.spot.base import Spot
 
 
-REGISTRY = ExchangeRegistry(
-    OKX,
-    Binance,
-    Bybit,
-    Bitget,
-    Gate,
-    MEXC,
-    KuCoin,
-    HTX,
-    OKXSpot,
-    BinanceSpot,
-    BybitSpot,
-    BitgetSpot,
-    GateSpot,
-    MEXCSpot,
-    KuCoinSpot,
-    HTXSpot,
-    CoinbaseSpot,
-    KrakenSpot,
-    BinanceUSDC,
-    BybitUSDC,
-    BitgetUSDC,
-    MEXCUSDC,
-    KuCoinUSDC,
-    OKXInverse,
-    BybitInverse,
-    MEXCInverse,
-    KuCoinInverse,
-    GateInverse,
-    BinanceInverse,
-    HTXInverse,
-    OKXFutures,
-    BybitCoinFutures,
-    KuCoinFutures,
-    BinanceCoinFutures,
-    HTXCoinFutures,
-    BybitFutures,
-    BinanceFutures,
-    HTXFutures,
-    GateFutures,
-    OKXOptions,
-    BybitOptions,
-    BinanceOptions,
-    GateOptions,
-    Hyperliquid,
-    HyperliquidSpot,
-    Aster,
-    AsterSpot,
-    Dydx,
-    Uniswap,
-    Polymarket,
-    Kalshi,
-    HyperliquidOutcomes,
-    Limitless,
-    Opinion,
-    ForecastEx,
+# Registration order sets the display order. Operation support comes from the adapter.
+_ENTRIES = (
+    ('usdt_perpetual', 'okx.adapter.OKX'),
+    ('usdt_perpetual', 'binance.adapter.Binance'),
+    ('usdt_perpetual', 'bybit.adapter.Bybit'),
+    ('usdt_perpetual', 'bitget.adapter.Bitget'),
+    ('usdt_perpetual', 'gate.adapter.Gate'),
+    ('usdt_perpetual', 'mexc.adapter.MEXC'),
+    ('usdt_perpetual', 'kucoin.adapter.KuCoin'),
+    ('usdt_perpetual', 'htx.adapter.HTX'),
+    ('spot', 'okx.spot.OKXSpot'),
+    ('spot', 'binance.spot.BinanceSpot'),
+    ('spot', 'bybit.spot.BybitSpot'),
+    ('spot', 'bitget.spot.BitgetSpot'),
+    ('spot', 'gate.spot.GateSpot'),
+    ('spot', 'mexc.spot.MEXCSpot'),
+    ('spot', 'kucoin.spot.KuCoinSpot'),
+    ('spot', 'htx.spot.HTXSpot'),
+    ('spot', 'coinbase.spot.CoinbaseSpot'),
+    ('spot', 'kraken.spot.KrakenSpot'),
+    ('usdc_perpetual', 'binance.adapter.BinanceUSDC'),
+    ('usdc_perpetual', 'bybit.adapter.BybitUSDC'),
+    ('usdc_perpetual', 'bitget.adapter.BitgetUSDC'),
+    ('usdc_perpetual', 'mexc.adapter.MEXCUSDC'),
+    ('usdc_perpetual', 'kucoin.adapter.KuCoinUSDC'),
+    ('coin_perpetual', 'okx.adapter.OKXInverse'),
+    ('coin_perpetual', 'bybit.adapter.BybitInverse'),
+    ('coin_perpetual', 'mexc.adapter.MEXCInverse'),
+    ('coin_perpetual', 'kucoin.adapter.KuCoinInverse'),
+    ('coin_perpetual', 'gate.adapter.GateInverse'),
+    ('coin_perpetual', 'binance.coin.BinanceInverse'),
+    ('coin_perpetual', 'htx.coin.HTXInverse'),
+    ('coin_futures', 'okx.adapter.OKXFutures'),
+    ('coin_futures', 'bybit.adapter.BybitCoinFutures'),
+    ('coin_futures', 'kucoin.adapter.KuCoinFutures'),
+    ('coin_futures', 'binance.coin.BinanceCoinFutures'),
+    ('coin_futures', 'htx.coin.HTXCoinFutures'),
+    ('usdt_futures', 'bybit.adapter.BybitFutures'),
+    ('usdt_futures', 'binance.adapter.BinanceFutures'),
+    ('usdt_futures', 'htx.adapter.HTXFutures'),
+    ('usdt_futures', 'gate.adapter.GateFutures'),
+    ('option', 'okx.options.OKXOptions'),
+    ('option', 'bybit.options.BybitOptions'),
+    ('option', 'binance.options.BinanceOptions'),
+    ('option', 'gate.options.GateOptions'),
+    ('usdc_perpetual', 'hyperliquid.adapter.Hyperliquid'),
+    ('spot', 'hyperliquid.adapter.HyperliquidSpot'),
+    ('usdt_perpetual', 'aster.adapter.Aster'),
+    ('spot', 'aster.adapter.AsterSpot'),
+    ('usdc_perpetual', 'dydx.adapter.Dydx'),
+    ('swap', 'uniswap.adapter.Uniswap'),
+    ('prediction', 'polymarket.adapter.Polymarket'),
+    ('prediction', 'kalshi.adapter.Kalshi'),
+    ('prediction', 'hyperliquid.prediction.HyperliquidOutcomes'),
+    ('prediction', 'limitless.adapter.Limitless'),
+    ('prediction', 'opinion.adapter.Opinion'),
+    ('prediction', 'forecastex.adapter.ForecastEx'),
 )
-PRODUCTS = REGISTRY.products
-ALL_VENUES = REGISTRY.venues
+
+
+def _index() -> MappingProxyType[tuple[str, str], str]:
+    targets: dict[tuple[str, str], str] = {}
+    for product, path in _ENTRIES:
+        name = path.partition('.')[0]
+        if (name, product) in targets:
+            raise ValueError(f'Duplicate exchange route: {name}/{product}')
+        targets[name, product] = path
+    return MappingProxyType(targets)
+
+
+_TARGETS = _index()
+ALL_VENUES = tuple(dict.fromkeys(name for name, _ in _TARGETS))
+PRODUCT_NAMES = tuple(dict.fromkeys(product for _, product in _TARGETS))
+
+
+def routes(name: str) -> tuple[str, ...]:
+    return tuple(product for product in PRODUCT_NAMES if (name, product) in _TARGETS)
+
+
+@cache
+def adapter_for(name: str, product: str) -> type[Exchange]:
+    try:
+        target = _TARGETS[name, product]
+    except KeyError:
+        raise UnsupportedError('Unknown venue or product', capability='product') from None
+
+    from votli.core.registry import validate_adapter
+
+    module, _, attr = target.rpartition('.')
+    adapter = getattr(import_module('votli.exchanges.' + module), attr)
+    validate_adapter(adapter)
+    if (adapter.name, adapter.product) != (name, product):
+        raise ValueError(f'Mismatched exchange route: {name}/{product}')
+    return adapter
+
+
+@cache
+def catalog() -> ExchangeRegistry:
+    """Check cross-venue consistency when the complete operation catalog is needed."""
+    from votli.core.registry import ExchangeRegistry
+
+    return ExchangeRegistry(*(adapter_for(*key) for key in _TARGETS))
+
+
 type DerivativeVenue = Literal['okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx']
 type CashVenue = Literal[
     'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'coinbase', 'kraken'
@@ -190,4 +209,4 @@ def create_exchange(name: str, *, product: str = 'usdt_perpetual') -> Exchange: 
 
 
 def create_exchange(name: str, *, product: str = 'usdt_perpetual') -> Exchange:
-    return REGISTRY.resolve(name, product)()
+    return adapter_for(name, product)()

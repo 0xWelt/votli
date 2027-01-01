@@ -84,7 +84,25 @@ jobs:
               test "$(vt --version)" = "Votli $RELEASE_VERSION"
             fi
             vt --version
-            "$UV_TOOL_DIR/votli/bin/python" -c 'import votli; assert all(issubclass(cls, votli.Exchange) and votli.PRODUCTS["usdt_perpetual"][cls.name] is cls for cls in (votli.OKX, votli.Binance, votli.Bybit, votli.Bitget, votli.Gate, votli.MEXC, votli.KuCoin, votli.HTX))'
+            "$UV_TOOL_DIR/votli/bin/python" -c '
+          import sys
+          import votli
+
+          def loaded():
+              return {m.split(".")[2] for m in sys.modules if m.startswith("votli.exchanges.")}
+
+          assert not loaded()
+          assert set(votli.__all__) <= set(dir(votli))
+          assert not loaded()
+          assert type(votli.create_exchange("okx")) is votli.OKX
+          assert loaded() == {"okx"}
+          assert votli.create_exchange("hyperliquid", product="prediction").product == "prediction"
+          assert loaded() == {"okx", "hyperliquid"}
+          for cls in (votli.OKX, votli.Binance, votli.Bybit, votli.Bitget, votli.Gate, votli.MEXC, votli.KuCoin, votli.HTX):
+              assert issubclass(cls, votli.Exchange)
+              assert votli.PRODUCTS["usdt_perpetual"][cls.name] is cls
+          assert loaded() == set(votli.ALL_VENUES)
+          '
             vt capabilities | jq -e '.ok and (.venues | keys == ["aster", "binance", "bitget", "bybit", "gate", "htx", "kucoin", "mexc", "okx"])'
             for venue in okx binance bybit bitget gate mexc kucoin htx; do
               case "$venue" in

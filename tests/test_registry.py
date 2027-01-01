@@ -11,6 +11,7 @@ import typer
 from typer.main import get_command
 
 from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
+from votli import registry as installed
 from votli.cli.arguments import register
 from votli.cli.capabilities import describe
 from votli.core import models as m
@@ -138,8 +139,27 @@ def test_multimarket_platform() -> None:
     assert 'sample' not in ALL_VENUES
 
 
+def test_factory_never_imports_an_unknown_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected(module: str) -> None:
+        pytest.fail(f'Unexpected import of {module}')
+
+    monkeypatch.setattr(installed, 'import_module', unexpected)
+    for venue, product in [('okx.adapter', 'spot'), ('okx', 'prediction'), ('../other', 'swap')]:
+        with pytest.raises(UnsupportedError):
+            create_exchange(venue, product=product)
+
+
+def test_registration_must_match_native_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(installed, '_TARGETS', {('sample', 'spot'): 'okx.adapter.OKX'})
+    with pytest.raises(ValueError, match='Mismatched exchange route'):
+        create_exchange('sample', product='spot')
+
+
 def test_discovery_and_factory(capsys: pytest.CaptureFixture[str]) -> None:
+    assert REGISTRY.venues == ALL_VENUES
+    assert tuple(PRODUCTS) == installed.PRODUCT_NAMES
     for name in ALL_VENUES:
+        assert installed.routes(name) == REGISTRY.routes(name)
         assert run(f'--venue {name} capabilities', '') == 0
         info = json.loads(capsys.readouterr().out)
         metadata = info['venues'][name]
