@@ -13,9 +13,22 @@ from eth_account.messages import encode_typed_data
 from votli.core import transport
 from votli.exchanges.polymarket import order
 
+from tests.fixtures.polymarket import (
+    ASSET,
+    BOOK,
+    KEY,
+    LEGACY,
+    LIVE,
+    OID,
+    OTHER,
+    OUTCOME,
+    PREFIX,
+    RECORD,
+    SCOPE,
+    connect,
+    login,
+)
 from tests.helpers import run
-from tests.test_polymarket import ASSET, BOOK, KEY, LEGACY, OUTCOME, PREFIX, RECORD, connect
-from tests.test_polymarket_read import LIVE, OID, OTHER, SCOPE, login
 
 
 if TYPE_CHECKING:

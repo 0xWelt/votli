@@ -8,7 +8,7 @@ import pytest
 
 from votli.exchanges.binance import history as archive
 
-from tests.binance_fixtures import ALGO, BILL, FILL, MARGIN, ORDER, POSITION, STAMP, SYMBOL
+from tests.fixtures.binance import ALGO, BILL, FILL, MARGIN, ORDER, POSITION, STAMP, SYMBOL
 from tests.helpers import FAKES, run
 
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from unittest.mock import Mock
 
-    from tests.binance_fixtures import Exchange
+    from tests.fixtures.binance import Exchange
 
 BIN = '--venue binance '
 

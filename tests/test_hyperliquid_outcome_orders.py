@@ -5,11 +5,22 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.fixtures.hyperliquid import (
+    ARG,
+    BAL,
+    CLIENT,
+    EXPIRES,
+    FILL,
+    NOW,
+    ORDER,
+    ROLE,
+    STATE,
+    response,
+    signed,
+)
+from tests.fixtures.hyperliquid_outcomes import ASSET, COIN, KEY, META, PREFIX, SIDE
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_hyperliquid_outcomes import ASSET, COIN, KEY, META, PREFIX, SIDE
-from tests.test_hyperliquid_read import ARG, BAL, CLIENT, FILL, ORDER, STATE
-from tests.test_hyperliquid_trade import EXPIRES, NOW, ROLE, response, signed
 
 
 if TYPE_CHECKING:

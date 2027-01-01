@@ -46,11 +46,11 @@ path = "src/votli/__init__.py"
 
 [tool.hatch.build]
 dev-mode-dirs = ["src"]
-exclude = ["**/.env*", "/src/votli/**/*.py/**", "/tests/*/**", "/docs/*/**", "**/SKILL.md/**"]
+exclude = ["**/.env*", "/src/votli/**/*.py/**", "/tests/**/*.py/**", "/docs/*/**", "**/SKILL.md/**"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "/src/votli/**/*.py", "/tests/*.py", "/.agents/skills/*/SKILL.md",
+    "/src/votli/**/*.py", "/tests/**/*.py", "/.agents/skills/*/SKILL.md",
     "/.agents/skills/votli/references/", "/.agents/skills/votli/scripts/", "/.agents/skills/votli/assets/",
     "/.github/release.py", "/.github/**/*.yml", "/.github/**/*.md", "/docs/*.md", "/docs/*.svg", "/docs/*.jpg", "/*.md",
     "/.gitignore", "/.pre-commit-config.yaml", "/.python-version", "/renovate.json", "/uv.lock",

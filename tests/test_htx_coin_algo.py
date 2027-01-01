@@ -7,42 +7,14 @@ import pytest
 
 from votli.exchanges.htx import coin_algo as algo
 
-from tests import test_inverse as inv
+from tests.fixtures import inverse as inv
+from tests.fixtures.htx_coin import SYM, TP, TRACK, TRIGGER, P, page
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import ok
 
 
-P = inv.prefix('htx') + 'trade '
-SYM = ' --symbol BTC-USD'
 HISTORY = P + 'get-algo-order-history' + SYM
 LOOKUP = P + 'get-algo-order' + SYM + ' --algo-id 22'
-BASE: dict[str, object] = {
-    'symbol': 'BTC',
-    'contract_code': 'BTC-USD',
-    'direction': 'buy',
-    'volume': 5,
-    'created_at': inv.MS - 1,
-    'update_time': inv.MS,
-    'status': 6,
-    'order_id': 22,
-    'order_id_str': '22',
-}
-TRIGGER = BASE | {'trigger_price': 49000, 'offset': 'open'}
-TP = TRIGGER | {'tpsl_order_type': 'tp', 'offset': 'close'}
-TRACK = BASE | {'offset': 'close', 'callback_rate': 0.013, 'active_price': 41000}
-
-
-def page(*items: dict[str, object], n: int = 1, total: int | None = None) -> dict[str, object]:
-    count = total if total is not None else len(items)
-    return ok(
-        {
-            'orders': items,
-            'total_size': count,
-            'total_page': (count + algo.SIZE - 1) // algo.SIZE,
-            'current_page': n,
-        }
-    )
 
 
 @pytest.fixture

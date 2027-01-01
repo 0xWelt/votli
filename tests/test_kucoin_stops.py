@@ -4,22 +4,13 @@ import json
 
 import pytest
 
+from tests.fixtures.kucoin import MARGIN, MODE, ORDER, POS, SPEC, F, good
+from tests.fixtures.kucoin_stops import ALGO, CANCEL, HEDGE, LOOKUP, PROTECT, SELL, TRIGGER
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_kucoin import MARGIN, MODE, ORDER, POS, SPEC, F, good
 
 
-ALGO = ORDER | {
-    'stop': 'up',
-    'stopPriceType': 'MP',
-    'stopPrice': '108',
-    'stopTriggered': False,
-    'cancelExist': False,
-    'private': 'test-only',
-}
-LOOKUP = F + 'trade get-algo-order --symbol XBTUSDTM --algo-id 1234'
 ACTIVE = F + 'trade get-open-algo-orders --symbol XBTUSDTM'
-CANCEL = F + 'trade cancel-algo-order --symbol XBTUSDTM --algo-id 1234'
 
 
 @pytest.fixture
@@ -112,16 +103,6 @@ def test_no_ordinary_cancel_on_stop(api: Wire, target: object) -> None:
     assert all(c[0] == 'GET' for c in api.calls)
 
 
-SIZE = ' --symbol XBTUSDTM --quantity 2 --unit contract --margin-mode cross --position-side short'
-PROTECT = F + 'trade place-algo-order' + SIZE
-TRIGGER = (
-    F
-    + 'trade place-trigger-order'
-    + SIZE
-    + ' --trigger-direction up --trigger-type mark --trigger-price 115 --order-type market'
-)
-SELL = TRIGGER + ' --side sell --leverage 3'
-HEDGE = POS | {'positionSide': 'SHORT'}
 ACK = good({'orderId': '91'})
 
 

@@ -1,7 +1,5 @@
 """KuCoin Classic synthetic wire tests. No exchange credentials."""
 
-import base64
-import hmac
 import json
 from urllib.parse import urlsplit
 
@@ -9,46 +7,25 @@ import pytest
 
 from votli.auth import profiles
 
+from tests.fixtures.kucoin import (
+    MARGIN,
+    MODE,
+    MS,
+    ORDER,
+    POS,
+    SO,
+    SPEC,
+    SPOT,
+    SYM,
+    F,
+    S,
+    good,
+    signed,
+)
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
 
-F = '--venue kucoin '
-S = F + '--product spot '
-SYM = 'XBTUSDTM'
-MS = 1700000000000
-SPEC = {
-    'symbol': SYM,
-    'baseCurrency': 'XBT',
-    'quoteCurrency': 'USDT',
-    'settleCurrency': 'USDT',
-    'isInverse': False,
-    'expireDate': None,
-    'status': 'Open',
-    'multiplier': 0.001,
-    'lotSize': 1,
-    'tickSize': 0.1,
-    'maxOrderQty': 500,
-    'marketMaxOrderQty': 200,
-    'indexPrice': 99,
-    'markPrice': 101,
-    'lastTradePrice': 100,
-    'openInterest': '520',
-}
-SPOT = {
-    'symbol': 'BTC-USDT',
-    'baseCurrency': 'BTC',
-    'quoteCurrency': 'USDT',
-    'baseMinSize': '0.00001',
-    'baseMaxSize': '500',
-    'baseIncrement': '0.00001',
-    'quoteIncrement': '0.01',
-    'priceIncrement': '0.1',
-    'enableTrading': True,
-    'minFunds': '0.1',
-    'quoteMinSize': '0.1',
-    'quoteMaxSize': '500000',
-}
 ENTRY = (
     F
     + 'trade place-order --symbol XBTUSDTM --order-type limit --price 100 --position-side short --side sell --quantity 2 --unit contract --margin-mode cross'
@@ -61,33 +38,9 @@ CASH = (
     S
     + 'trade place-order --symbol BTC-USDT --side buy --order-type market --unit quote --quantity 10'
 )
-POS = {'symbol': SYM, 'currentQty': -3, 'crossMode': True, 'isOpen': True, 'positionSide': 'BOTH'}
-MODE = {'positionMode': 1}
-MARGIN = {'symbol': SYM, 'marginMode': 'CROSS'}
-ORDER = {
-    'symbol': SYM,
-    'id': '1234',
-    'positionSide': 'SHORT',
-    'isActive': True,
-    'clientOid': 'ABC123',
-}
-SO = {
-    'symbol': 'BTC-USDT',
-    'id': 'A1',
-    'side': 'buy',
-    'active': True,
-    'size': '1',
-    'dealSize': '0',
-    'type': 'limit',
-    'clientOid': 'ABC123',
-}
 FEE = {'symbol': SYM, 'makerFeeRate': '0.0001', 'takerFeeRate': '0.0006'}
 DEPTH = {'sequence': '80', 'bids': [['100', '5'], ['99', '4']], 'asks': [['101', '3']]}
 TRADE = {'tradeId': '1', 'size': '1', 'price': '10', 'side': 'sell'}
-
-
-def good(value: object) -> dict[str, object]:
-    return {'code': '200000', 'data': value}
 
 
 @pytest.fixture
@@ -176,10 +129,6 @@ def test_no_silent_change(api: Wire, cmd: str) -> None:
     else:
         assert run(cmd, '') == 3
     assert not api.calls
-
-
-def signed(value: bytes) -> str:
-    return base64.b64encode(hmac.digest(b'fake-secret', value, 'sha256')).decode()
 
 
 @pytest.mark.parametrize(

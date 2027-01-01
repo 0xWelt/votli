@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests import test_options as o
+from tests.fixtures import options as o
 from tests.helpers import run
 from tests.rest_helpers import Wire
 

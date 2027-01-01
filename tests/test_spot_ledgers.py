@@ -14,9 +14,9 @@ import pytest
 from votli import create_exchange
 from votli.products.spot import records
 
-from tests import spot_fixtures as fx
-from tests import test_htx as ht
-from tests import test_kucoin as ku
+from tests.fixtures import htx as ht
+from tests.fixtures import kucoin as ku
+from tests.fixtures import spot as fx
 from tests.helpers import run
 from tests.rest_helpers import Wire
 

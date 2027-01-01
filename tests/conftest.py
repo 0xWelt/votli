@@ -9,7 +9,7 @@ import pytest
 from votli.core import transport
 from votli.exchanges.okx import adapter as okx_venue
 
-from tests.binance_fixtures import Exchange
+from tests.fixtures.binance import Exchange
 from tests.helpers import CLIENT_ID, FAKES, reply
 
 

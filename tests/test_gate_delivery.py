@@ -9,7 +9,7 @@ import pytest
 
 from votli.exchanges.gate import dated_history as history
 
-from tests import test_delivery as d
+from tests.fixtures import delivery as d
 from tests.helpers import run
 
 

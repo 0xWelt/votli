@@ -9,57 +9,35 @@ import pytest
 from votli import create_exchange
 from votli.core import transport
 
+from tests.fixtures.limitless import (
+    AMM,
+    DATA,
+    EXPIRY,
+    FEE,
+    KEY,
+    NO,
+    PREFIX,
+    SERIES,
+    SLOT,
+    SYMBOL,
+    TIMELINE,
+    YES,
+    connect,
+)
 from tests.helpers import run
-from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
+    from tests.rest_helpers import Wire
 
-PREFIX = '--venue limitless --product prediction '
+
 MARKET = PREFIX + 'market '
-SYMBOL = 'example-up-or-down-5-min-1956528000'
-KEY = ' --symbol ' + SYMBOL
-SERIES = 'example-5min-price'
-YES = str(2**254)
-NO = str(2**255)
-EXCHANGE = '0x' + '15' * 20
-FEE = '0x' + '25' * 20
-USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
-START = '2032-01-01T00:00:00.000Z'
-END = '2032-01-01T00:05:00.000Z'
-EXPIRY = 1956528300000
-VENUE = {'exchange': EXCHANGE, 'adapter': None, 'feeModule': FEE, 'feeModuleType': 'COLLATERAL'}
-DATA: Row = {
-    'id': 292,
-    'conditionId': '0x' + '3a' * 32,
-    'slug': SYMBOL,
-    'stableSlug': SERIES,
-    'marketType': 'single',
-    'tradeType': 'clob',
-    'title': 'Example Up or Down',
-    'startAt': START,
-    'expirationTimestamp': EXPIRY,
-    'status': 'FUNDED',
-    'expired': False,
-    'tokens': {'yes': YES, 'no': NO},
-    'prices': [0.437, 0.563],
-    'collateralToken': {'symbol': 'USDC', 'decimals': 6, 'address': USDC},
-    'venue': VENUE,
-    'metadata': {'fee': True},
-}
 GROUP = {'slug': 'group', 'marketType': 'group', 'title': 'Example group', 'markets': [DATA]}
-AMM = DATA | {'tradeType': 'amm', 'prices': [43, 57], 'tokens': None, 'venue': None}
-SLOT = {'slug': SYMBOL, 'startAt': START, 'endAt': END, 'tradable': True, 'state': 'OPEN'}
-TIMELINE = {'anchor': {'slug': SYMBOL}, 'current': SLOT, 'next': None, 'batch': [SLOT]}
 BID = {'side': 'BUY', 'price': 0.437, 'size': 2500000}
 ASK = {'side': 'SELL', 'price': 0.44, 'size': 12345}
 BOOK = {'tokenId': YES, 'bids': [BID], 'asks': [ASK], 'lastTradePrice': None, 'minSize': '50000000'}
-
-
-def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    return Wire(monkeypatch, 'limitless', 'api.limitless.exchange')
 
 
 @pytest.fixture

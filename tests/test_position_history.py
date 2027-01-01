@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from tests import test_bitget, test_bybit
+from tests.fixtures import bitget, bybit
+from tests.fixtures.public import HOSTS, SYMBOLS
 from tests.helpers import ID, run
-from tests.public import HOSTS, SYMBOLS
 from tests.rest_helpers import Wire
 
 
@@ -29,7 +29,7 @@ COMMAND = 'account get-position-history --symbol '
         (
             'bybit',
             'closed_pnl',
-            test_bybit.page(
+            bybit.page(
                 {'symbol': 'BTCUSDT', 'updatedTime': str(START)},
                 {'symbol': 'BTCUSDT', 'updatedTime': str(START + 1)},
             ),
@@ -37,7 +37,7 @@ COMMAND = 'account get-position-history --symbol '
         (
             'bitget',
             'position_history',
-            test_bitget.reply(
+            bitget.reply(
                 {'list': [{'symbol': 'BTCUSDT', 'utime': str(t)} for t in [START, START + 1]]}
             ),
         ),

@@ -5,9 +5,9 @@ import pytest
 from votli.core.models import GetRecentTrades
 from votli.products.market.prints import report, trade
 
-from tests import spot_fixtures as fx
+from tests.fixtures import spot as fx
+from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import run
-from tests.public import SYMBOLS, public
 from tests.rest_helpers import Wire
 
 

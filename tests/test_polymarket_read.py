@@ -8,21 +8,28 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli.auth import profiles
 from votli.core import transport
 
-from tests.helpers import run
-from tests.test_polymarket import (
+from tests.fixtures.polymarket import (
     ASSET,
     CONDITION,
     KEY,
     LEGACY,
+    LIVE,
     MARKET,
+    OID,
+    OTHER,
     OUTCOME,
     PREFIX,
     RECORD,
+    SCOPE,
+    SECRET,
+    SIGNER,
+    USER,
     connect,
+    login,
 )
+from tests.helpers import run
 
 
 if TYPE_CHECKING:
@@ -31,31 +38,13 @@ if TYPE_CHECKING:
     from tests.rest_helpers import Wire
 
 
-SIGNER = '0x' + '10' * 20
-OTHER = '0x' + 'ab' * 20
-OID = '0x' + 'cd' * 32
-USER = ' --signer ' + SIGNER
-SCOPE = USER + ' --maker ' + SIGNER + KEY
 BALANCE = PREFIX + 'account get-balance' + USER + ' --signature-type 0'
 PERM = PREFIX + 'account get-permissions' + USER
 ORDER = PREFIX + 'trade get-order' + SCOPE + ' --order-id ' + OID
 OPEN = PREFIX + 'trade get-open-orders' + SCOPE
 FILLS = PREFIX + 'trade get-fills' + SCOPE
 POSITION = PREFIX + 'account get-positions' + KEY + ' --address ' + SIGNER
-SECRET = 'ZmFrZS1zZWNyZXQ='
 FUNDS = {'balance': '12000000', 'allowances': {OTHER: '10000000'}}
-LIVE: Row = {
-    'id': OID,
-    'maker_address': SIGNER,
-    'asset_id': ASSET,
-    'market': CONDITION,
-    'original_size': '10',
-    'size_matched': '3.5',
-    'side': 'BUY',
-    'price': '0.41',
-    'status': 'LIVE',
-    'owner': 'private',
-}
 TAKER = LIVE | {
     'id': 'fill-1',
     'trader_side': 'TAKER',
@@ -83,10 +72,6 @@ ENTRY = {
 
 def page(*items: Row) -> Row:
     return {'data': list(items), 'count': len(items), 'next_cursor': 'LTE='}
-
-
-def login(api: Wire) -> None:
-    profiles.save(api.venue, lambda: ('fake-key', SECRET, 'fake-pass'))
 
 
 @pytest.fixture

@@ -3,22 +3,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import test_bitget, test_bybit, test_gate
-from tests.binance_fixtures import product
+from tests.fixtures import bitget, bybit, gate
+from tests.fixtures.binance import product
+from tests.fixtures.public import HOSTS
 from tests.helpers import PRODUCT, run
 from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
-
-HOSTS = {
-    'okx': 'openapi.okx.com',
-    'binance': 'fapi.binance.com',
-    'bybit': 'api.bybit.com',
-    'gate': 'api.gateio.ws',
-    'bitget': 'api.bitget.com',
-}
 
 
 @pytest.mark.parametrize(
@@ -36,18 +29,16 @@ HOSTS = {
             'BTCUSDT',
             'btc',
         ),
-        ('gate', [test_gate.PRODUCT, test_gate.PRODUCT | {'type': 'inverse'}], 'ETH_USDT', 'eth'),
+        ('gate', [gate.PRODUCT, gate.PRODUCT | {'type': 'inverse'}], 'ETH_USDT', 'eth'),
         (
             'bitget',
-            test_bitget.reply(
-                [test_bitget.PRODUCT, test_bitget.PRODUCT | {'symbolStatus': 'suspend'}]
-            ),
+            bitget.reply([bitget.PRODUCT, bitget.PRODUCT | {'symbolStatus': 'suspend'}]),
             'BTCUSDT',
             'btc',
         ),
         (
             'bybit',
-            test_bybit.page(test_bybit.PRODUCT, test_bybit.PRODUCT | {'settleCoin': 'USDC'}),
+            bybit.page(bybit.PRODUCT, bybit.PRODUCT | {'settleCoin': 'USDC'}),
             'BTCUSDT',
             'btc',
         ),
@@ -81,8 +72,8 @@ def test_lookup(
 
 def test_cursor(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     api = Wire(monkeypatch, 'bybit', HOSTS['bybit'])
-    page = test_bybit.page(test_bybit.PRODUCT, cursor='x%3D')
-    api.reply(page, test_bybit.page(test_bybit.PRODUCT | {'symbol': 'AAAUSDT', 'baseCoin': 'AAA'}))
+    page = bybit.page(bybit.PRODUCT, cursor='x%3D')
+    api.reply(page, bybit.page(bybit.PRODUCT | {'symbol': 'AAAUSDT', 'baseCoin': 'AAA'}))
     cmd = '--venue bybit market get-instruments'
     assert run(cmd, '') == 0
     assert [i['symbol'] for i in json.loads(capsys.readouterr().out)['data']] == [
@@ -93,7 +84,7 @@ def test_cursor(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[s
     api.reply(page, page)
     assert run(cmd, '') == 1
     assert 'data' not in json.loads(capsys.readouterr().out)
-    api.reply(page, test_bybit.page(test_bybit.PRODUCT))
+    api.reply(page, bybit.page(bybit.PRODUCT))
     assert run(cmd, '') == 1
 
 

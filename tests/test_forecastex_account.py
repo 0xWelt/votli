@@ -9,8 +9,8 @@ import pytest
 
 from votli import create_exchange
 
+from tests.fixtures.forecastex import ACC, DETAIL, INFO, KEY, PREFIX, STATUS, login
 from tests.helpers import run
-from tests.test_forecastex import DETAIL, KEY, PREFIX, login
 
 
 if TYPE_CHECKING:
@@ -20,20 +20,10 @@ if TYPE_CHECKING:
 
 
 ACCOUNT = PREFIX + 'account '
-ACC = ' --account U101'
 PERMS = ACCOUNT + 'get-permissions' + ACC
 CASH = ACCOUNT + 'get-balance' + ACC
 POS = ACCOUNT + 'get-positions' + ACC + KEY
 QUOTE = PREFIX + 'market get-ticker' + KEY
-STATUS: Row = {'authenticated': True, 'connected': True, 'competing': False, 'MAC': 'SENSITIVE'}
-INFO: Row = {
-    'accounts': ['U101', 'U102'],
-    'selectedAccount': 'U101',
-    'isPaper': False,
-    'acctProps': {'U101': {'allowCustomerTime': False}},
-    'sessionId': 'SENSITIVE',
-    'allowFeatures': {'allowEventContract': True, 'allowEventTrading': True, 'showGFIS': True},
-}
 MEMBERS = [{'id': 'U101', 'accountId': 'U101'}, {'accountId': 'U102'}]
 USD: Row = {
     'acctcode': 'U101',

@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 import pytest
 from eth_abi import encode
 
+from tests.fixtures.uniswap import DATA, NEXT, OUTPUT, PREFIX, TERMS, TOKEN, URL, WALLET, connect
 from tests.helpers import run
-from tests.test_uniswap import DATA, NEXT, OUTPUT, PREFIX, TERMS, TOKEN, URL, WALLET, connect
 
 
 if TYPE_CHECKING:

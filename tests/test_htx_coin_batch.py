@@ -6,21 +6,14 @@ import pytest
 
 from votli.exchanges.htx.coin import CoinOrders
 
-from tests import test_inverse as inv
+from tests.fixtures import inverse as inv
+from tests.fixtures.htx import ok
+from tests.fixtures.htx_coin import CMD, PRE, SYM, P
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import BAR, TICK, ok
-from tests.test_htx_coin_algo import SYM, P
 
 
-PRE = (inv.SPEC['htx'], TICK, ok([BAR]))
 ACCOUNT = ok([inv.HT | {'lever_rate': 5}])
-CMD = (
-    P
-    + 'place-batch-orders'
-    + SYM
-    + ' --unit contract --margin-mode native --side buy --position-side long --order 100 1 --order 99 2'
-)
 A = {'index': 1, 'order_id': 11, 'client_order_id': 45}
 B = {'index': 2, 'order_id': 12, 'client_order_id': 46}
 ACTIVE = inv.HT | {'status': 3, 'order_id': 11}

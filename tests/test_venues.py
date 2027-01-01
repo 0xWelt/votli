@@ -10,7 +10,7 @@ import pytest
 
 from votli.auth import profiles
 
-from tests.binance_fixtures import product, quote
+from tests.fixtures.binance import product, quote
 from tests.helpers import FAKES, LONG, PERPETUAL_ADAPTERS, run, success
 
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from unittest.mock import Mock
 
-from tests.binance_fixtures import Exchange
+from tests.fixtures.binance import Exchange
 
 
 BIN = '--venue binance '

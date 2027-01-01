@@ -7,16 +7,16 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from tests import test_algos as algo
-from tests import test_amend_batch as amend
-from tests import test_close_position as close
-from tests import test_delivery as d
-from tests import test_inverse as inv
-from tests import test_okx_algo_history as history
-from tests import test_order_history as ordinary
-from tests import test_ratio as ratio
-from tests import test_trailing as trailing
-from tests import test_triggers as trigger
+from tests.fixtures import amend_batch as amend
+from tests.fixtures import close_position as close
+from tests.fixtures import delivery as d
+from tests.fixtures import inverse as inv
+from tests.fixtures import okx as history
+from tests.fixtures import okx_algos as algo
+from tests.fixtures import okx_ratios as ratio
+from tests.fixtures import order_history as ordinary
+from tests.fixtures import trailing
+from tests.fixtures import triggers as trigger
 from tests.helpers import ID, run
 from tests.rest_helpers import Wire
 

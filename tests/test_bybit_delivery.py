@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from tests import test_bybit as by
-from tests import test_delivery as d
+from tests.fixtures import bybit as by
+from tests.fixtures import delivery as d
+from tests.fixtures.usdc import bybit_cases
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_usdc_management import bybit_cases
 
 
 SYMBOLS = {d.LINEAR: d.BYBIT_USDT, d.COIN: d.BYBIT_COIN}

@@ -11,8 +11,8 @@ from votli import create_exchange
 from votli.exchanges.bitget.spot import BitgetSpot
 from votli.products.spot.base import Spot
 
-from tests import spot_fixtures as fx
-from tests import test_kucoin as ku
+from tests.fixtures import kucoin as ku
+from tests.fixtures import spot as fx
 from tests.helpers import run
 from tests.rest_helpers import Wire
 

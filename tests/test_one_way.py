@@ -6,11 +6,11 @@ import pytest
 from votli.exchanges.gate.trade import GateOrders
 from votli.products.derivatives.orders import Orders
 
-from tests import test_bitget as bg
-from tests import test_bybit as by
-from tests import test_gate as gt
+from tests.fixtures import bitget as bg
+from tests.fixtures import bybit as by
+from tests.fixtures import gate as gt
+from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import CLIENT_ID, ID, LONG, PERPETUAL_ADAPTERS, PRODUCT, reply, run
-from tests.public import SYMBOLS, public
 
 
 if TYPE_CHECKING:

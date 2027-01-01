@@ -1,19 +1,31 @@
 """Signed reads on one synthetic Limitless profile."""
 
-import base64
-import hmac
 import json
 import sys
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
 import pytest
 
-from votli.auth import profiles
 from votli.core import transport
 
+from tests.fixtures.limitless import (
+    AMM,
+    DATA,
+    KEY,
+    NO,
+    OID,
+    ORDER,
+    PREFIX,
+    PROFILE,
+    SYMBOL,
+    TOKENS,
+    YES,
+    connect,
+    found,
+    login,
+    verify,
+)
 from tests.helpers import run
-from tests.test_limitless import AMM, DATA, KEY, NO, PREFIX, SYMBOL, YES, connect
 
 
 if TYPE_CHECKING:
@@ -21,38 +33,6 @@ if TYPE_CHECKING:
 
     from tests.rest_helpers import Wire
 
-ADDR = '0x' + '91' * 20
-PROFILE = {
-    'id': 77,
-    'account': ADDR,
-    'tradeWalletOption': 'eoa',
-    'smartWallet': None,
-    'effectiveFeeRateBps': 175,
-    'bio': 'private',
-}
-TOKENS = [{'tokenId': 'sample', 'scopes': ['trading']}, {'tokenId': 'other', 'scopes': ['private']}]
-OID = 'd22fa200-c481-45de-9750-5c97634c1211'
-ORDER: Row = {
-    'marketId': '292',
-    'ownerId': 77,
-    'id': OID,
-    'tokenId': YES,
-    'side': 0,
-    'market': {'slug': SYMBOL},
-    'makerAmount': '5000000',
-    'takerAmount': '10000000',
-    'signature': 'private',
-    'orderType': 'GTC',
-}
-TOTALS = {
-    'contractsGross': '5000000',
-    'contractsNet': '5000000',
-    'contractsFee': '0',
-    'usdGross': '2500000',
-    'usdNet': '2500000',
-    'usdFee': '0',
-}
-EXEC = {'matched': True, 'settlementStatus': 'RETRYING', 'clientOrderId': 'c1', 'totalsRaw': TOTALS}
 OPEN_ORDER = ORDER | {
     'type': 'GTC',
     'token': YES,
@@ -83,34 +63,11 @@ OPEN = PREFIX + 'trade get-open-orders' + KEY
 FILLS = PREFIX + 'trade get-fills' + KEY
 
 
-def found(item: Row) -> Row:
-    return {
-        'results': [{'status': 'found', 'index': 0, 'data': {'order': item, 'execution': EXEC}}]
-    }
-
-
-def login(api: Wire) -> None:
-    profiles.save(api.venue, lambda: ('sample', base64.b64encode(b'synthetic').decode()))
-
-
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     api = connect(monkeypatch)
     login(api)
     return api
-
-
-def verify(api: Wire) -> None:
-    method, url, headers, body = api.calls[-1]
-    parts = urlsplit(url)
-    target = parts.path + ('?' + parts.query if parts.query else '')
-    payload = (headers['lmts-timestamp'] + '\n' + method + '\n' + target + '\n').encode() + body
-    assert headers['lmts-api-key'] == 'sample'
-    assert (
-        headers['lmts-signature']
-        == base64.b64encode(hmac.digest(b'synthetic', payload, 'sha256')).decode()
-    )
-    assert 'x-on-behalf-of' not in headers
 
 
 def test_profile(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:

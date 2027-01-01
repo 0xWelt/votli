@@ -1,7 +1,6 @@
 """Offline signatures only. No key or account leaves the test process."""
 
 import json
-import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,10 +9,23 @@ from hyperliquid.utils.signing import sign_l1_action
 
 from votli.core import transport
 
+from tests.fixtures.hyperliquid import (
+    CASH,
+    CLIENT,
+    EXPIRES,
+    META,
+    NOW,
+    ORDER,
+    PERP,
+    ROLE,
+    SPOT,
+    STATE,
+    USER,
+    response,
+    signed,
+)
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_hyperliquid import CASH, META, PERP, SPOT
-from tests.test_hyperliquid_read import CLIENT, ORDER, STATE, USER
 
 
 if TYPE_CHECKING:
@@ -22,8 +34,6 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-NOW = time.time_ns() // 1_000_000
-EXPIRES = NOW + 600000
 COIN = f' --asset-id 10107 --symbol @107 --address {USER} --nonce {NOW} --expires-after {EXPIRES}'
 BUY = (
     CASH
@@ -52,24 +62,12 @@ INTENT: Row = {
     ],
     'grouping': 'na',
 }
-ROLE = {'role': 'agent', 'data': {'user': USER}}
 OPEN = STATE | {'order': {'order': ORDER | {'sz': '2.0'}, 'status': 'open', 'statusTimestamp': NOW}}
 
 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     return Wire(monkeypatch, 'hyperliquid', 'api.hyperliquid.xyz')
-
-
-def signed(wire: Mock, action: Row, *, mainnet: bool = True) -> tuple[str, Row]:
-    identity = Account.create()
-    signature = sign_l1_action(identity, action, None, NOW, EXPIRES, mainnet)
-    wire.credentials.side_effect = [json.dumps(signature)]
-    return identity.address.lower(), signature
-
-
-def response(state: object, action: str = 'order') -> Row:
-    return {'status': 'ok', 'response': {'type': action, 'data': {'statuses': [state]}}}
 
 
 def test_preview_and_check(api: Wire, capsys: pytest.CaptureFixture[str], wire: Mock) -> None:

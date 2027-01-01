@@ -7,14 +7,14 @@ import pytest
 
 from votli.exchanges.binance import client as api
 
-from tests.binance_fixtures import product, quote
+from tests.fixtures.binance import product, quote
 from tests.helpers import run
 
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from tests.binance_fixtures import Exchange
+    from tests.fixtures.binance import Exchange
 
 BIN = '--venue binance '
 SHORT = 'BTCUSDT --position-side short --margin-mode cross '

@@ -1,36 +1,33 @@
 """Synthetic V3 typed signatures. All private responses stop at the request interceptor."""
 
 import json
-import time
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import pytest
-from eth_account import Account
-from eth_account.messages import encode_typed_data
 
+from tests.fixtures.aster import (
+    ASSET,
+    CASH,
+    OID,
+    ORDER,
+    PERP,
+    SYMBOL,
+    TIME,
+    USER,
+    catalog,
+    connect,
+    endpoint,
+    prefix,
+    sign,
+)
 from tests.helpers import run
-from tests.test_aster import ASSET, CASH, PERP, SYMBOL, TIME, catalog, connect, endpoint, prefix
 
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
-    from votli.core.values import Row
 
-
-USER = '0x' + '4' * 40
-OID = '100008'
-ORDER: Row = {
-    'symbol': SYMBOL,
-    'orderId': int(OID),
-    'clientOrderId': 'test:1',
-    'side': 'BUY',
-    'executedQty': '0.01',
-    'origQty': '1',
-    'status': 'PARTIALLY_FILLED',
-    'type': 'LIMIT',
-}
 POS = {
     'symbol': SYMBOL,
     'positionSide': 'SHORT',
@@ -50,29 +47,6 @@ FILL = {
     'commissionAsset': 'USDT',
     'positionSide': 'LONG',
 }
-
-
-def sign(wire: Mock, *, age: int = 0, wrong: bool = False) -> str:
-    wallet = Account.create()
-
-    def respond(prompt: str) -> str:
-        assert 'asterdex.com/' in prompt
-        payload = json.loads(
-            prompt.rsplit('\n', maxsplit=1)[-1].split(' External EIP-712 signature', maxsplit=1)[0]
-        )
-        assert payload['domain'] == {
-            'name': 'AsterSignTransaction',
-            'version': '1',
-            'chainId': 1666,
-            'verifyingContract': '0x' + '0' * 40,
-        }
-        if wrong:
-            payload['message']['msg'] += '&extra=1'
-        signature = wallet.sign_message(encode_typed_data(full_message=payload))
-        return '0x' + signature.signature.hex().removeprefix('0x')
-
-    wire.credentials.side_effect = respond
-    return f' --address {USER} --signer {wallet.address} --nonce {time.time_ns() // 1000 - age}'
 
 
 @pytest.mark.parametrize('cash', [True, False])

@@ -2,8 +2,8 @@ import json
 
 import pytest
 
+from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import run
-from tests.public import SYMBOLS, public
 
 
 def test_okx_cap(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

@@ -9,8 +9,8 @@ import pytest
 from votli import create_exchange
 from votli.core import transport
 
+from tests.fixtures.dydx import ADDRESS, ASSET, DATE, META, PREFIX, SYMBOL, connect
 from tests.helpers import run
-from tests.test_dydx import ASSET, DATE, META, PREFIX, SYMBOL, connect
 
 
 if TYPE_CHECKING:
@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from tests.rest_helpers import Wire
 
 
-ADDRESS = 'dydx1zgfpyysjzgfpyysjzgfpyysjzgfpyysjeqlrew'
 SCOPE = ' --address ' + ADDRESS + ' --subaccount 3'
 UID = '11ff1288-d254-5391-a908-4264583d5db1'
 OID = '4addce5b-98ff-5078-9793-8148fb621dd4'

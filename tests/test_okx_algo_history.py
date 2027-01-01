@@ -12,33 +12,13 @@ from votli import OKX
 from votli.exchanges.okx import order_history as history
 from votli.products import order_history
 
+from tests.fixtures.okx import END, OCO, START, page
+from tests.fixtures.public import HOSTS
 from tests.helpers import ID, run
-from tests.public import HOSTS
 from tests.rest_helpers import Wire
 
 
-END = 1_802_000_000_000
-START = END - 7 * 86_400_000
 COMMAND = 'trade get-algo-order-history --symbol ANTUSDT'
-OCO = {
-    'instType': 'SWAP',
-    'instId': ID,
-    'algoId': '123',
-    'state': 'effective',
-    'ordType': 'oco',
-    'cTime': str(START),
-    'uTime': str(END - 1),
-    'triggerTime': str(START + 1),
-    'actualSide': 'sl',
-    'actualSz': '2',
-    'ordId': '35',
-    'ordIdList': ['34', '35'],
-    'tag': 'private-label',
-}
-
-
-def page(*items: object) -> dict[str, object]:
-    return {'code': '0', 'data': list(items)}
 
 
 @pytest.fixture

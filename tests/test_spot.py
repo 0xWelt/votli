@@ -16,9 +16,9 @@ from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.spot import models as spot
 from votli.products.spot.base import OPERATIONS, Spot
 
-from tests import spot_fixtures as fx
+from tests.fixtures import spot as fx
+from tests.fixtures.public import SYMBOLS as SWAPS
 from tests.helpers import PERPETUAL_ADAPTERS, SPOT_ADAPTERS, run
-from tests.public import SYMBOLS as SWAPS
 from tests.rest_helpers import Wire
 
 

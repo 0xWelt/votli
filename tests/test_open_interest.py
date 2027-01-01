@@ -4,8 +4,8 @@ import pytest
 
 from votli.products.market.interest import observation
 
+from tests.fixtures.public import SYMBOLS, public
 from tests.helpers import run
-from tests.public import SYMBOLS, public
 
 
 MS = 1700000000000

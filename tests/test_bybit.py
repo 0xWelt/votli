@@ -8,52 +8,33 @@ import pytest
 
 from votli.core import transport
 
+from tests.fixtures.bybit import (
+    BATCH,
+    BATCH_STOPS,
+    BYBIT_END,
+    DIRECTION,
+    EXISTING,
+    KEY,
+    OPEN,
+    ORDER,
+    PAST,
+    POSITION,
+    PREFIX,
+    PRODUCT,
+    STOP,
+    SYMBOL,
+    TICKER,
+    TRIGGER,
+    accepted,
+    page,
+    reply,
+)
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
-
-
-PREFIX = '--venue bybit '
-SYMBOL = 'BTCUSDT'
-PRODUCT: Row = {
-    'symbol': SYMBOL,
-    'contractType': 'LinearPerpetual',
-    'status': 'Trading',
-    'baseCoin': 'BTC',
-    'quoteCoin': 'USDT',
-    'settleCoin': 'USDT',
-    'deliveryTime': '0',
-    'isPreListing': False,
-    'unifiedMarginTrade': True,
-    'priceFilter': {'tickSize': '0.1'},
-    'lotSizeFilter': {
-        'minOrderQty': '0.001',
-        'maxOrderQty': '100',
-        'qtyStep': '0.001',
-        'maxMktOrderQty': '50',
-        'minNotionalValue': '5',
-    },
-}
-TICKER: Row = {'symbol': SYMBOL, 'lastPrice': '100000', 'markPrice': '100001'}
-ORDER: Row = {
-    'orderId': 'abc-123',
-    'symbol': SYMBOL,
-    'orderStatus': 'New',
-    'orderLinkId': 'customer',
-    'stopOrderType': 'UNKNOWN',
-}
-KEY: Row = {'readOnly': 0, 'permissions': {'ContractTrade': ['Order']}, 'apiKey': 'sensitive'}
-
-
-def reply(result: Row) -> Row:
-    return {'retCode': 0, 'result': result}
-
-
-def page(*items: Row, cursor: str = '') -> Row:
-    return reply({'category': 'linear', 'list': items, 'nextPageCursor': cursor})
 
 
 @pytest.fixture
@@ -177,35 +158,7 @@ def test_missing_key_and_bad_responses(api: Wire) -> None:
         assert run(PREFIX + 'trade get-order --symbol BTCUSDT --order-id abc-123', '') != 0
 
 
-DIRECTION = ' --symbol BTCUSDT --position-side short --margin-mode cross --unit base'
-OPEN = (
-    PREFIX + 'trade place-order' + DIRECTION + ' --side sell --quantity 0.002 --order-type market'
-)
 CLOSE = OPEN.replace('sell', 'buy')
-STOP = PREFIX + 'trade place-algo-order' + DIRECTION + ' --quantity 0.002 --tp 90000'
-BATCH = (
-    PREFIX
-    + 'trade place-batch-orders'
-    + DIRECTION
-    + ' --side sell --order 101000 0.002 --order 102000 0.002'
-)
-POSITION: Row = {
-    'symbol': SYMBOL,
-    'positionIdx': 2,
-    'side': 'Sell',
-    'size': '0.005',
-    'positionStatus': 'Normal',
-    'isReduceOnly': False,
-}
-EXISTING = ORDER | {'orderType': 'Limit', 'positionIdx': 2, 'reduceOnly': False, 'cumExecQty': '0'}
-TRIGGER = EXISTING | {
-    'orderStatus': 'Untriggered',
-    'stopOrderType': 'Stop',
-    'orderType': 'Market',
-    'side': 'Buy',
-    'triggerDirection': 2,
-    'reduceOnly': True,
-}
 
 
 @pytest.fixture
@@ -221,10 +174,6 @@ def ready(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
 
 def account(api: Wire) -> None:
     api.reply(reply({'marginMode': 'REGULAR_MARGIN'}), page(POSITION))
-
-
-def accepted() -> Row:
-    return reply({'orderId': 'exchange-1', 'orderLinkId': 'order1'})
 
 
 @pytest.mark.parametrize(
@@ -417,14 +366,6 @@ def test_limit_stops(ready: Wire, kind: str, capsys: pytest.CaptureFixture[str])
     assert sum(c[0] == 'POST' for c in ready.calls) == 1
 
 
-BATCH_STOPS = (
-    PREFIX
-    + 'trade place-batch-algo-orders'
-    + DIRECTION
-    + ' --trigger-type mark --order tp 90000 0.002 --order sl 110000 0.003 110050'
-)
-
-
 @pytest.mark.parametrize('case', ['accepted', 'partial', 'timeout', 'duplicate'])
 def test_native_batch_stops(ready: Wire, case: str, capsys: pytest.CaptureFixture[str]) -> None:
     account(ready)
@@ -488,18 +429,6 @@ def test_wrong_batch_intent(api: Wire) -> None:
             run(invalid)
         assert error.value.code == 2
     assert not api.calls
-
-
-BYBIT_END = 1_800_000_000_000
-PAST: Row = ORDER | {
-    'qty': '2',
-    'cumExecQty': '1',
-    'side': 'Sell',
-    'orderStatus': 'PartiallyFilled',
-    'createdTime': str(BYBIT_END - 2),
-    'updatedTime': str(BYBIT_END - 1),
-    'extra': 'hidden',
-}
 
 
 @pytest.fixture

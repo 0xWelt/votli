@@ -10,9 +10,8 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from votli.core import transport
 
+from tests.fixtures.kalshi import DATA, KEY, LIVE, OID, ONE, PREFIX, SCOPE, SYMBOL, connect, login
 from tests.helpers import run
-from tests.test_kalshi import DATA, KEY, ONE, PREFIX, SYMBOL, connect
-from tests.test_kalshi_read import LIVE, OID, SCOPE, login
 
 
 if TYPE_CHECKING:

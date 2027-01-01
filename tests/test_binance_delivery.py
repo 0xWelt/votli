@@ -4,16 +4,16 @@ import json
 
 import pytest
 
-from tests import test_binance_coin_algo as ca
-from tests import test_binance_coin_management as cm
-from tests import test_binance_submit as bn
-from tests import test_cancel_all as cancel
-from tests import test_delivery as d
-from tests import test_inverse as inv
-from tests.binance_fixtures import ALGO
+from tests.fixtures import binance_coin as cm
+from tests.fixtures import binance_coin_algo as ca
+from tests.fixtures import binance_orders as bn
+from tests.fixtures import cancel_all as cancel
+from tests.fixtures import delivery as d
+from tests.fixtures import inverse as inv
+from tests.fixtures.binance import ALGO
+from tests.fixtures.usdc import binance_requests
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_usdc_management import binance_requests
 
 
 P = '--product usdt_futures '

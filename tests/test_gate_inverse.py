@@ -5,13 +5,13 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from tests import test_amend_batch as amend
-from tests import test_cancel_all as cancel
-from tests import test_close_position as close
-from tests import test_gate as ga
-from tests import test_inverse as inv
-from tests import test_trailing as trail
-from tests import test_triggers as trigger
+from tests.fixtures import amend_batch as amend
+from tests.fixtures import cancel_all as cancel
+from tests.fixtures import close_position as close
+from tests.fixtures import gate as ga
+from tests.fixtures import inverse as inv
+from tests.fixtures import trailing as trail
+from tests.fixtures import triggers as trigger
 from tests.helpers import run
 from tests.rest_helpers import Wire
 

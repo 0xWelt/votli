@@ -12,9 +12,9 @@ import pytest
 from votli import KuCoin
 from votli.exchanges.kucoin import read
 
+from tests.fixtures.kucoin import MS, SYM, good, page
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_kucoin import MS, SYM, good
 
 
 COMMAND = f'--venue kucoin trade get-fill-history --symbol {SYM}'
@@ -44,20 +44,6 @@ def fill(index: int, stamp: int = MS) -> dict[str, object]:
         'feeCurrency': 'USDT',
         'debug': 'PRIVATE',
     }
-
-
-def page(*items: dict[str, object], **changes: object) -> dict[str, object]:
-    n = len(items)
-    return good(
-        {
-            'currentPage': 1,
-            'pageSize': 50,
-            'totalNum': n,
-            'totalPage': (n + 49) // 50,
-            'items': items,
-            **changes,
-        }
-    )
 
 
 def first_page() -> dict[str, object]:

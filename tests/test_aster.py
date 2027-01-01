@@ -9,74 +9,24 @@ import pytest
 
 from votli import create_exchange
 
+from tests.fixtures.aster import (
+    ASSET,
+    CASH,
+    PERP,
+    SYMBOL,
+    TIME,
+    catalog,
+    connect,
+    endpoint,
+    prefix,
+    product,
+)
 from tests.helpers import run
-from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
     from votli.exchanges.aster import market
-
-
-PERP = '--venue aster '
-CASH = '--venue aster --product spot '
-SYMBOL = 'BTCUSDT'
-ASSET = ' --symbol ' + SYMBOL
-TIME = 1777777777777
-
-
-def prefix(cash: bool) -> str:
-    return CASH if cash else PERP
-
-
-def endpoint(cash: bool) -> str:
-    return 'https://sapi.asterdex.com/api/v3/' if cash else 'https://fapi.asterdex.com/fapi/v3/'
-
-
-def product(*, cash: bool = False) -> Row:
-    filters: list[Row] = [
-        {
-            'filterType': 'PRICE_FILTER',
-            'minPrice': '0.01',
-            'maxPrice': '1000000',
-            'tickSize': '0.01' if cash else '0.1',
-        },
-        {
-            'filterType': 'LOT_SIZE',
-            'minQty': '0.00001' if cash else '0.001',
-            'maxQty': '100',
-            'stepSize': '0.00001' if cash else '0.001',
-        },
-        {'filterType': 'MARKET_LOT_SIZE', 'minQty': '0.001', 'maxQty': '10', 'stepSize': '0.001'},
-    ]
-    result: Row = {
-        'symbol': SYMBOL,
-        'baseAsset': 'BTC',
-        'quoteAsset': 'USDT',
-        'status': 'TRADING',
-        'filters': filters,
-        'orderTypes': ['LIMIT', 'MARKET'],
-        'timeInForce': ['GTC', 'IOC', 'GTX', 'HIDDEN'],
-    }
-    if cash:
-        filters.extend(
-            [
-                {'filterType': 'MIN_NOTIONAL', 'minNotional': '10'},
-                {'filterType': 'NOTIONAL', 'minNotional': '10'},
-            ]
-        )
-    else:
-        filters.append({'filterType': 'MIN_NOTIONAL', 'notional': '5'})
-        result.update(contractType='PERPETUAL', marginAsset='USDT')
-    return result
-
-
-def catalog(*, cash: bool = False) -> Row:
-    return {'symbols': [product(cash=cash)]}
-
-
-def connect(monkeypatch: pytest.MonkeyPatch, *, cash: bool) -> Wire:
-    return Wire(monkeypatch, 'aster', 'sapi.asterdex.com' if cash else 'fapi.asterdex.com')
 
 
 @pytest.mark.parametrize('cash', [True, False])

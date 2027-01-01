@@ -10,6 +10,20 @@ import pytest
 from votli import create_exchange
 from votli.core import transport
 
+from tests.fixtures.uniswap import (
+    DATA,
+    INPUT,
+    NEXT,
+    OUT,
+    OUTPUT,
+    POOL,
+    PREFIX,
+    TERMS,
+    TOKEN,
+    URL,
+    WALLET,
+    connect,
+)
 from tests.helpers import run
 from tests.rest_helpers import Wire
 
@@ -18,45 +32,9 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-PREFIX = '--venue uniswap --product swap '
-WALLET = '0x' + '1' * 40
-TOKEN = '0x' + '2' * 40
-OUTPUT = '0x' + '3' * 40
-NEXT = '0x' + '4' * 40
 NATIVE = '0x' + '0' * 40
-URL = 'https://trade-api.gateway.uniswap.org/v1/'
-TERMS = f' --swapper {WALLET} --token-in {TOKEN} --token-out {OUTPUT} --chain-id 1 --amount 1201000000000000000 --slippage 0.25 --trade-type exact-input'
 QUOTE = PREFIX + 'market get-quote' + TERMS
-INPUT = {'amount': '1201000000000000000', 'token': TOKEN}
-OUT = {
-    'amount': '2000000000000000000',
-    'token': OUTPUT,
-    'recipient': WALLET,
-    'minimumAmount': '1995000000000000000',
-}
-POOL = {
-    'type': 'v3-pool',
-    'tokenIn': {'address': TOKEN, 'chainId': 1},
-    'tokenOut': {'address': OUTPUT, 'chainId': 1},
-    'fee': '500',
-}
-DATA: Row = {
-    'chainId': 1,
-    'swapper': WALLET,
-    'input': INPUT,
-    'output': OUT,
-    'route': [[POOL]],
-    'quoteId': 'native-q',
-    'tradeType': 'EXACT_INPUT',
-    'slippage': 0.25,
-}
 NATIVE_QUOTE = {'requestId': 'req1', 'routing': 'CLASSIC', 'quote': DATA, 'permitData': None}
-
-
-def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    api = Wire(monkeypatch, 'uniswap', 'trade-api.gateway.uniswap.org')
-    api.login()
-    return api
 
 
 @pytest.fixture

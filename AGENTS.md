@@ -1,6 +1,6 @@
 # Developing Votli
 
-Development never authorizes account access or live trading. Use a temporary HOME, synthetic credentials and intercepted requests. Never read personal configuration, use real keys or call private endpoints.
+Development never authorizes account access or live trading. Use a temporary HOME, synthetic credentials and intercepted requests. Keep shared offline inputs under [tests/fixtures](tests/fixtures/). Never import test cases into another suite. Never read personal configuration, use real keys or call private endpoints.
 
 ## Architecture
 

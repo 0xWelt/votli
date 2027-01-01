@@ -9,41 +9,27 @@ import pytest
 from votli import create_exchange
 from votli.core import transport
 
+from tests.fixtures.opinion import (
+    CONDITION,
+    KEY,
+    MARKET,
+    OUTCOME,
+    QUESTION,
+    RECORD,
+    TOKEN,
+    connect,
+    detail,
+    ok,
+)
 from tests.helpers import run
-from tests.rest_helpers import Wire
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
+    from tests.rest_helpers import Wire
 
-PREFIX = '--venue opinion --product prediction '
-MARKET = PREFIX + 'market '
-KEY = ' --symbol 23'
-TOKEN = str(2**253 + 1)
-OUTCOME = ' --outcome ' + TOKEN
-CONDITION = 'cd' * 32
-QUESTION = 'ef' * 32
-QUOTE = '0x' + '12' * 20
-RECORD: Row = {
-    'marketId': 23,
-    'marketType': 0,
-    'marketTitle': 'Winter?',
-    'status': 2,
-    'statusEnum': 'Activated',
-    'yesLabel': 'Cold',
-    'noLabel': 'Warm',
-    'yesTokenId': TOKEN,
-    'noTokenId': '42',
-    'conditionId': CONDITION,
-    'questionId': QUESTION,
-    'quoteToken': QUOTE,
-    'chainId': '56',
-    'rules': 'Winter in Celsius.',
-    'cutoffAt': 0,
-    'resolvedAt': 0,
-    'resultTokenId': '',
-}
+
 EVENT: Row = {
     'marketId': 4,
     'status': 2,
@@ -63,21 +49,9 @@ BOOK: Row = {
 }
 
 
-def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    return Wire(monkeypatch, 'opinion', 'openapi.opinion.trade')
-
-
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     return connect(monkeypatch)
-
-
-def ok(data: Row) -> Row:
-    return {'errno': 0, 'errmsg': '', 'result': data}
-
-
-def detail(data: Row = RECORD) -> Row:
-    return ok({'data': data})
 
 
 def test_discovery(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:

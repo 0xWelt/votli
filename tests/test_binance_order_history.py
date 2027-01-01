@@ -13,14 +13,13 @@ from votli import Binance
 from votli.exchanges.binance import history
 from votli.products import order_history
 
-from tests.binance_fixtures import ALGO, BILL, FILL, ORDER, STAMP
+from tests.fixtures.binance import ALGO, BILL, FILL, ORDER, STAMP
+from tests.fixtures.binance_orders import CM_SCOPE, CONDITION, END, INVERSE, START
+from tests.fixtures.public import HOSTS
 from tests.helpers import run
-from tests.public import HOSTS
 from tests.rest_helpers import Wire
 
 
-END = STAMP + 1
-START = END - 7 * 86_400_000
 COMMAND = '--venue binance trade get-order-history --symbol BTCUSDT'
 ACTIVE = ORDER | {'time': STAMP, 'debug': 'DO_NOT_EXPORT'}
 CANCELED = ACTIVE | {'orderId': 122, 'time': START, 'status': 'CANCELED', 'executedQty': '0.002'}
@@ -141,7 +140,6 @@ def test_duplicate_order(binance: Wire) -> None:
 
 
 STRATEGIES = '--venue binance trade get-algo-order-history --symbol BTCUSDT'
-CONDITION = ALGO | {'createTime': START, 'triggerTime': 0, 'private': 'omit'}
 
 
 def test_strategy_pages(binance: Wire, capsys: pytest.CaptureFixture[str]) -> None:
@@ -312,8 +310,6 @@ def test_usdc_scope_failure(binance: Wire, change: dict[str, str]) -> None:
 
 
 COIN = '--venue binance --product coin_perpetual '
-INVERSE = 'BTCUSD_PERP'
-CM_SCOPE = {'symbol': INVERSE, 'pair': 'BTCUSD', 'quoteAsset': 'USD', 'marginAsset': 'BTC'}
 
 
 @pytest.fixture

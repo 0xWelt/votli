@@ -11,14 +11,14 @@ from votli.exchanges.binance import receipt
 from votli.exchanges.binance.client import BinanceAuth
 from votli.exchanges.binance.request import build
 
-from tests.binance_fixtures import ALGO, ORDER, SYMBOL
+from tests.fixtures.binance import ALGO, ORDER, SYMBOL
 from tests.helpers import FAKES
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
-    from tests.binance_fixtures import Exchange
+    from tests.fixtures.binance import Exchange
 
 AUTH = BinanceAuth(*FAKES[:2])
 ENTRY: Row = {

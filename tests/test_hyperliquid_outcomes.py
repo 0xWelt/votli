@@ -9,37 +9,26 @@ import pytest
 from votli import create_exchange
 from votli.exchanges.hyperliquid import outcomes
 
+from tests.fixtures.hyperliquid import BOOK
+from tests.fixtures.hyperliquid_outcomes import (
+    ASSET,
+    COIN,
+    EVENT,
+    KEY,
+    META,
+    OTHER,
+    PREFIX,
+    SIDE,
+    SPEC,
+)
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_hyperliquid import BOOK
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
-PREFIX = '--venue hyperliquid --product prediction '
 MARKET = PREFIX + 'market '
-KEY = ' --symbol 95'
-SIDE = KEY + ' --outcome 1'
-ASSET = 100000951
-COIN = '#951'
-SPEC: Row = {
-    'outcome': 95,
-    'name': 'Recurring',
-    'description': 'class:priceBinary|expiry:20270101-0600|underlying:BTC',
-    'sideSpecs': [{'name': 'Yes'}, {'name': 'No'}],
-    'quoteToken': 'USDC',
-}
-OTHER = SPEC | {'outcome': 98, 'name': 'Recurring Fallback'}
-EVENT: Row = {
-    'question': 5,
-    'name': 'Example',
-    'description': 'Test',
-    'namedOutcomes': [95],
-    'fallbackOutcome': 98,
-    'settledNamedOutcomes': [],
-}
-META: Row = {'outcomes': [SPEC, OTHER], 'questions': [EVENT]}
 TEMPLATE = {'id': 'contest', 'name': '{first} vs {second}', 'description': 'Who wins at {time}?'}
 SOCCER = SPEC | {
     'name': 'template:contest',

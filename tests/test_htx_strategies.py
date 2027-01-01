@@ -4,24 +4,14 @@ import json
 
 import pytest
 
+from votli.exchanges.htx.trade import HTXOrders
+
+from tests.fixtures.htx import BAR, MODE, NET, POS, SPEC, SYM, TICK, P, ok, v5
+from tests.fixtures.htx_strategies import ALGO, BUY, CANCEL, LONG, LOOKUP, PROTECT, TRAIL, TRIGGER
 from tests.helpers import run
 from tests.rest_helpers import Wire
-from tests.test_htx import BAR, MODE, NET, POS, SPEC, SYM, TICK, HTXOrders, P, ok, v5
 
 
-LOOKUP = P + 'trade get-algo-order --symbol BTC-USDT --algo-id 45'
-CANCEL = P + 'trade cancel-algo-order --symbol BTC-USDT --algo-id 45'
-ALGO = {
-    'contract_code': SYM,
-    'type': 'sl',
-    'algo_id': '45',
-    'algo_client_order_id': '98',
-    'position_side': 'long',
-    'state': 'active',
-    'margin_mode': 'cross',
-    'sl_trigger_price': '88',
-    'private': 'omit',
-}
 ACK = {'code': 200, 'algo_id': '45'}
 
 
@@ -123,10 +113,7 @@ def test_unknown_cancel(api: Wire, capsys: pytest.CaptureFixture[str], reply: ob
     assert sum(c[0] == 'POST' for c in api.calls) == 1
 
 
-SIZE = ' --symbol BTC-USDT --margin-mode cross --position-side long --quantity 2 --unit contract'
-PROTECT = P + 'trade place-algo-order' + SIZE
 ACCEPTED = {'algo_id': '45', 'algo_client_order_id': '98'}
-LONG = POS | {'position_side': 'long'}
 
 
 @pytest.mark.parametrize(
@@ -189,13 +176,6 @@ def test_unverified_position_stop(
     assert len(api.calls) == 6
 
 
-TRIGGER = (
-    P
-    + 'trade place-trigger-order'
-    + SIZE
-    + ' --order-type limit --price 115 --trigger-price 110 --trigger-type last --trigger-direction up'
-)
-BUY = TRIGGER + ' --side buy'
 SELL = TRIGGER + ' --side sell --reduce-only'
 
 
@@ -257,14 +237,6 @@ def test_trigger_moved(api: Wire) -> None:
     )
     assert run(BUY) == 1
     assert all(c[0] == 'GET' for c in api.calls)
-
-
-TRAIL = (
-    P
-    + 'trade place-trailing-stop'
-    + SIZE
-    + ' --callback-pct 5 --price-match optimal_10 --trigger-type native'
-)
 
 
 def test_native_tracking(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:

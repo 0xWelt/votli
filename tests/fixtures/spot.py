@@ -2,9 +2,9 @@
 
 from typing import TYPE_CHECKING
 
-from tests.test_bitget import reply as bitget
-from tests.test_bybit import reply as bybit
-from tests.test_catalog import HOSTS
+from tests.fixtures.bitget import reply as bitget
+from tests.fixtures.bybit import reply as bybit
+from tests.fixtures.public import HOSTS
 
 
 if TYPE_CHECKING:

@@ -11,31 +11,13 @@ from votli import OKX
 from votli.exchanges.okx import order_history as history
 from votli.products import order_history
 
+from tests.fixtures.order_history import END, ORDER, START
+from tests.fixtures.public import HOSTS
 from tests.helpers import ID, run
-from tests.public import HOSTS
 from tests.rest_helpers import Wire
 
 
-END = 1_750_000_000_000
-START = END - 7 * 86_400_000
 COMMAND = 'trade get-order-history --symbol ANTUSDT'
-ORDER = {
-    'instType': 'SWAP',
-    'instId': ID,
-    'ordId': '11',
-    'clOrdId': 'client11',
-    'side': 'buy',
-    'posSide': 'long',
-    'tdMode': 'cross',
-    'ordType': 'limit',
-    'px': '10',
-    'sz': '2',
-    'accFillSz': '1',
-    'state': 'canceled',
-    'cTime': str(START),
-    'uTime': str(END - 1),
-    'debug': 'DO_NOT_EXPORT',
-}
 
 
 @pytest.fixture

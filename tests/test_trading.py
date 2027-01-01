@@ -10,6 +10,7 @@ import pytest
 
 from votli.exchanges.okx import client as okx
 
+from tests.fixtures.okx import ALGO, EXISTING
 from tests.helpers import CLIENT_ID, FAKES, ID, LONG, PRODUCT, reply, run
 
 
@@ -22,27 +23,6 @@ BATCH = 'trade place-batch-orders --side sell --symbol ANTUSDT --position-side s
 CLOSE = 'trade place-order --side buy --symbol ANTUSDT --position-side short --quantity 2 --margin-mode isolated --order-type market'
 AMEND = 'trade amend-order --symbol ANTUSDT --order-id 123 --price 99 --quantity 3'
 IDS = [CLIENT_ID[:30] + f'{i:02d}' for i in range(1, 4)]
-ALGO = {
-    'tpTriggerPx': '110',
-    'slTriggerPx': '90',
-    'tpTriggerPxType': 'last',
-    'slTriggerPxType': 'last',
-    'tpOrdPx': '-1',
-    'slOrdPx': '-1',
-}
-EXISTING = {
-    'instId': ID,
-    'ordId': '123',
-    'posSide': 'long',
-    'tdMode': 'isolated',
-    'side': 'buy',
-    'ordType': 'limit',
-    'px': '100',
-    'sz': '5',
-    'accFillSz': '2',
-    'state': 'partially_filled',
-    'attachAlgoOrds': [ALGO],
-}
 POS = {'instId': ID, 'posSide': 'short', 'mgnMode': 'isolated', 'pos': '5', 'availPos': ''}
 CLOSING = EXISTING | {'posSide': 'short'}
 ACCEPT = {'ordId': '123', 'sCode': '0', 'clOrdId': CLIENT_ID}
