@@ -28,6 +28,7 @@ from votli.cex.okx.adapter import OKX, OKXFutures, OKXInverse
 from votli.cex.okx.options import OKXOptions
 from votli.cex.okx.spot import OKXSpot
 from votli.cex.runtime import UnsupportedError
+from votli.exchange import Exchange
 
 
 if TYPE_CHECKING:
@@ -45,6 +46,7 @@ __all__ = [
     'Binance',
     'Bitget',
     'Bybit',
+    'Exchange',
     'Gate',
     'KuCoin',
     'UnsupportedError',

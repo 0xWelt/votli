@@ -189,7 +189,7 @@ async def operate(venue: Derivative, req: m.GetLeverage | m.SetLeverage) -> int:
 
 
 def scoped_symbol(venue: Derivative, scope: str | None, symbol: str | None) -> str:
-    from votli.cex.base import InvalidRequestError
+    from votli.exchange import InvalidRequestError
 
     if scope in ('symbol', 'order'):
         if not symbol:

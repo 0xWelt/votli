@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from votli import models as m
 from votli.cex import candles
-from votli.cex.base import CEX, InvalidRequestError, Module, Operation
+from votli.cex.base import CEX
 from votli.cex.cancel import cancel_all
 from votli.cex.catalog import discover
 from votli.cex.common import Row, export_history, number, positive
@@ -29,12 +29,13 @@ from votli.cex.runtime import (
 from votli.cex.spot import algos, batch
 from votli.cex.spot import models as s
 from votli.cex.spot.cancel import CashCancel
+from votli.exchange import InvalidRequestError, Module, Operation
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from votli.cex.base import Registry
+    from votli.exchange import Registry
 
 
 type SingleWrite = s.PlaceOrder | s.PlaceAlgoOrder | s.CancelOrder | s.AmendOrder
