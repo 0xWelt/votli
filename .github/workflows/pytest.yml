@@ -121,6 +121,8 @@ jobs:
             for product in usdc_perpetual spot; do
               vt --venue hyperliquid --product "$product" capabilities | jq -e '.ok and .venues.hyperliquid.kind == "dex" and .venues.hyperliquid.commands.market["get-order-book"].supported'
             done
+            vt --venue hyperliquid --product spot trade place-order --symbol '@107' --asset-id 10107 --address 0x1111111111111111111111111111111111111111 --quantity 1 --side buy --unit base --price 10 | \
+              jq -e '.ok and .status == "preview" and .payload.action.orders[0].a == 10107'
             vt --venue binance --product usdc_perpetual trade place-order --symbol BTCUSDC --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \
               jq -e '.ok and .status == "preview" and .product == "usdc_perpetual" and .venue == "binance"'
             vt --venue bybit --product usdc_perpetual trade place-order --symbol BTCPERP --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit base | \
