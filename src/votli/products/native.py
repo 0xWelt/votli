@@ -63,7 +63,7 @@ class Native(Exchange):
         emit(**(plan | {'status': 'preview'}))
         if not req.submit:
             return Exit.OK
-        lookup = {'lookup': plan['lookup']} if 'lookup' in plan else {}
+        lookup = {k: plan[k] for k in ('lookup', 'lookups') if k in plan}
         try:
             send = await self._authorize(req, plan)
         except UnsupportedError:

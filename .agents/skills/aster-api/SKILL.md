@@ -17,6 +17,8 @@ Read one signed `transactionHistory` page for spot or `incomePage` for futures. 
 
 For `userTrades`, `orderId` filters fills of a single order. Futures gives that filter priority. Use `fromId` for a trade cursor without time bounds. Each result is a single signed page. Preserve trade IDs even when order and timestamp match.
 
+Use one `POST batchOrders` with up to five ordinary futures legs. Encode the entire JSON list as one form value. Verify position mode and open client IDs first, then match each reply in order against the supplied IDs and quantities. Matching itself can be concurrent.
+
 Futures `DELETE batchOrders` accepts up to ten distinct order IDs. Spot lacks a documented batch format. Only `cancel-all-orders --order-kind all` calls `allOpenOrders`, on one symbol. Check open orders on both sides of either operation with distinct signatures and nonces. Absence alone cannot distinguish a fill from a cancellation.
 
 Send a signed order as a form POST, a cancellation as a form DELETE. Check `positionSide` before any perpetual order. Hedge mode forbids `reduceOnly`. Check cash `quoteOrderQty` independently of base lots. Treat backend timeouts as unknown and reconcile using the original order reference.

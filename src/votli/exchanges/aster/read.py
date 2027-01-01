@@ -95,7 +95,7 @@ def order(data: object, symbol: str, *, cash: bool) -> Row:
         raise ValueError('Inconsistent filled quantity')
     return fields(
         item,
-        'symbol side positionSide price avgPrice origQty executedQty reduceOnly type stopPrice workingType tif timeInForce time updateTime',
+        'symbol side positionSide price avgPrice origQty executedQty reduceOnly closePosition type stopPrice workingType tif timeInForce time updateTime',
     ) | {
         'orderId': identifier(item.get('orderId')),
         'clientOrderId': text(item.get('clientOrderId')),
@@ -156,12 +156,12 @@ def risk(item: Row) -> Row:
     return result
 
 
-async def positions(req: GetPositions, spec: market.Instrument) -> Row:
-    data = rows(await private(req, 'positionRisk', cash=False, symbol=req.symbol))
+async def exposures(req: Auth, symbol: str) -> list[Row]:
+    data = rows(await private(req, 'positionRisk', cash=False, symbol=symbol))
     observed = set()
     result = []
     for item in data:
-        market.match(item, req.symbol)
+        market.match(item, symbol)
         req.check_scope(item)
         key = text(item.get('positionSide'))
         if key not in ('BOTH', 'LONG', 'SHORT') or key in observed:
@@ -184,6 +184,11 @@ async def positions(req: GetPositions, spec: market.Instrument) -> Row:
         )
     if 'BOTH' in observed and len(observed) > 1:
         raise ValueError('Mixed position modes')
+    return result
+
+
+async def positions(req: GetPositions, spec: market.Instrument) -> Row:
+    result = await exposures(req, req.symbol)
     return {
         'instId': spec.symbol,
         'data': result,
