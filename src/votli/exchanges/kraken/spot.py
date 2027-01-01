@@ -46,9 +46,12 @@ class KrakenSpot(Spot):
     name = 'kraken'
     network_scope = NETWORK
     validate_id = staticmethod(read.txid)
+    validate_algo_id = staticmethod(read.txid)
     capabilities = supported(
         exits=('market', 'limit'),
         oco=True,
+        algo_types=('oco', 'oto', 'bracket'),
+        algo_operations=(s.CancelAlgoOrder,),
         attached='market-or-limit',
         attached_buy=('base',),
         attached_sell=('base',),
@@ -203,6 +206,26 @@ class KrakenSpot(Spot):
                 return Ack('accepted', read.txid(text(ids[0])))
             return Ack()
         return failure(status, reply.get('error'))
+
+    async def active_algo(self, req: s.CancelAlgoOrder) -> Row:
+        data = row((await self.api.get('OpenOrders')).get('open'))
+        group = read.active_group(req, self.keys[req.symbol], data)
+        members = tuple(text(item['ordId']) for item in rows(group['orders']))
+        return group | {'groupLookups': self.group_lookups(req.symbol, members)}
+
+    async def cancel_algo(self, req: s.CancelAlgoOrder, current: Row) -> Ack:
+        expected = {text(item['ordId']) for item in rows(current['orders'])}
+        status, reply = await self.api.request('CancelGroup', group_id=req.algo_id)
+        if status != 200 or reply.get('error') != []:
+            return Ack() if reply.get('result') else failure(status, reply.get('error'))
+        result = row(reply.get('result'))
+        ids = result.get('order_ids')
+        if not isinstance(ids, list) or result.get('group_id', req.algo_id) != req.algo_id:
+            return Ack()
+        members = tuple(read.txid(text(oid)) for oid in ids)
+        if len(members) != len(expected) or set(members) != expected:
+            return Ack()
+        return GroupAck('accepted', req.algo_id, group_id=req.algo_id, member_ids=members)
 
     async def active(self, symbol: str, oid: str) -> Row:
         current = await super().active(symbol, oid)

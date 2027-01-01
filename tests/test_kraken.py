@@ -1,5 +1,6 @@
 """Kraken spot alias, nonce and cash-only transaction tests."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -690,3 +691,119 @@ def test_cash_exits(api: Wire, pair: bool, case: str, capsys: pytest.CaptureFixt
     assert profit['cl_ord_id'] == CID
     assert profit['volume'] == '0.1'
     assert profit['ordertype'] == 'take-profit-limit'
+
+
+GROUP_CANCEL = P + 'trade cancel-algo-order --symbol XBTUSD --algo-id ' + GROUP + ' --algo-type '
+SECONDARY = 'OABCDE-12345-123459'
+
+
+def member(kind: str, role: str) -> dict[str, object]:
+    return ORDER | {
+        'group_id': GROUP,
+        'group_type': kind,
+        'group_role': role,
+        'descr': {
+            'type': 'buy' if role == 'primary' else 'sell',
+            'pair': KEY,
+            'leverage': 'none',
+            'ordertype': 'limit',
+            'price': '100',
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ('kind', 'roles'),
+    [
+        ('oco', ['child', 'child']),
+        ('oto', ['primary', 'template']),
+        ('bracket', ['primary', 'template', 'template']),
+        ('oto', ['secondary', 'secondary']),
+        ('oto', ['primary', 'template', 'secondary', 'secondary']),
+    ],
+)
+def test_group_cancel(
+    api: Wire, capsys: pytest.CaptureFixture[str], kind: str, roles: list[str]
+) -> None:
+    login()
+    book = {
+        oid: member(kind, role)
+        for oid, role in zip((OID, OTHER_TX, CHILD, SECONDARY), roles, strict=False)
+    }
+    if 'primary' in roles and 'secondary' in roles:
+        book[OID]['vol_exec'] = '0.05'
+    api.reply(
+        SPEC, good({'open': book | {'other': ORDER}}), good({'order_ids': list(reversed(book))})
+    )
+    assert run(GROUP_CANCEL + kind) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['groupId'] == GROUP
+    assert set(result['groupOrderIds']) == set(book)
+    assert len(result['groupLookups']) == len(book)
+    assert 'get-open-orders' in result['lookup']
+    assert set(api.body()) == {'nonce', 'group_id'}
+    assert api.body()['group_id'] == GROUP
+    assert [urlsplit(c[1]).path.split('/')[-1] for c in api.calls] == [
+        'AssetPairs',
+        'OpenOrders',
+        'CancelGroup',
+    ]
+    verify(api)
+
+
+def test_kraken_group_preview(api: Wire) -> None:
+    async def preview() -> None:
+        async with KrakenSpot() as session:
+            result = await session.trade.cancel_algo_order(
+                symbol=SYM, algo_type='oto', algo_id=GROUP
+            )
+            assert result.final['status'] == 'preview'
+
+    asyncio.run(preview())
+    assert not api.calls
+    api.reply(SPEC)
+    assert run(GROUP_CANCEL + 'oco', '--check') == 0
+    assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize(
+    'entry',
+    [
+        {},
+        {OID: member('oco', 'child')},
+        {OID: member('oco', 'child'), OTHER_TX: member('oto', 'template')},
+        {OID: member('oco', 'child'), OTHER_TX: member('oco', 'primary')},
+        {OID: member('oco', 'child'), OTHER_TX: member('oco', 'child') | {'status': 'closed'}},
+        {
+            OID: member('oco', 'child'),
+            OTHER_TX: member('oco', 'child') | {'descr': {'pair': 'ETHUSD', 'leverage': 'none'}},
+        },
+    ],
+)
+def test_unclear_group_membership(api: Wire, entry: dict[str, object]) -> None:
+    login()
+    api.reply(SPEC, good({'open': entry}))
+    assert run(GROUP_CANCEL + 'oco') == 1
+    assert len(api.calls) == 2
+
+
+@pytest.mark.parametrize(
+    'reply',
+    [
+        good({'order_ids': [OID]}),
+        good({'order_ids': [OID, OID]}),
+        good({'order_ids': [OID, CHILD]}),
+        good({'order_ids': [OTHER_TX, OID], 'group_id': CHILD}),
+        TimeoutError(),
+    ],
+)
+def test_changed_group_stops(api: Wire, capsys: pytest.CaptureFixture[str], reply: object) -> None:
+    login()
+    book = {OID: member('oto', 'primary'), OTHER_TX: member('oto', 'template')}
+    api.reply(SPEC, good({'open': book}), reply)
+    assert run(GROUP_CANCEL + 'oto') == 6
+    outcome = json.loads(capsys.readouterr().out)
+    assert outcome['status'] == 'unknown'
+    assert 'get-open-orders' in outcome['lookup']
+    assert len(outcome['events'][0]['current']['groupLookups']) == 2
+    assert len(api.calls) == 3

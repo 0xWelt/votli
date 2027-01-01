@@ -8,7 +8,7 @@ Use `trade place-algo-order` for an independent cash exit. Specify its actual bu
 
 If the intended side is in `bracketSides`, `--bracket LIMIT STOP` places a resting limit linked to a stop. If `bracketStopLimit` is true, supply a third price for the stop execution limit. Review the repricing rules and what happens on a partial fill. Do not combine it with explicit trigger legs.
 
-Some cash exits use a separate ID. If `cashAlgoTypes` lists the requested kind, pass it as `--algo-type` for `get-open-algo-orders`, `get-algo-order` and `cancel-algo-order`. A list cancellation affects the whole group. Inspect every member, including pending exits, and obtain explicit approval for that scope. Use the strategy ID for cancellation and verify each affected order in `groupLookups`. Reconcile fills separately.
+Some cash exits use a separate ID. Check each operation separately. Supply `--algo-type` from `cashAlgoTypes` where required. Some groups are visible only through the member orders. Templates can become new orders as fills arrive. A list cancellation affects the whole group. Inspect every member, including pending exits, and obtain explicit approval for that scope. Use the strategy ID for cancellation and verify each affected order in `groupLookups`. Reconcile fills separately.
 
 ## Protect an entry
 
