@@ -29,7 +29,8 @@
   <a href="https://www.asterdex.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=www.asterdex.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Aster</kbd></a> &nbsp;
   <a href="https://dydx.trade/"><kbd><img src="https://www.google.com/s2/favicons?domain=dydx.trade&amp;sz=64" alt="" width="16" height="16" valign="middle" /> dYdX</kbd></a> &nbsp;
   <a href="https://app.uniswap.org/"><kbd><img src="https://www.google.com/s2/favicons?domain=app.uniswap.org&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Uniswap</kbd></a> &nbsp;
-  <a href="https://polymarket.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=polymarket.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Polymarket</kbd></a>
+  <a href="https://polymarket.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=polymarket.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Polymarket</kbd></a> &nbsp;
+  <a href="https://kalshi.com/"><kbd><img src="https://www.google.com/s2/favicons?domain=kalshi.com&amp;sz=64" alt="" width="16" height="16" valign="middle" /> Kalshi</kbd></a>
 </p>
 
 ## 安装
