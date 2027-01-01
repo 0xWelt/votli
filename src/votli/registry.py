@@ -38,6 +38,7 @@ from votli.cex.spot.base import Spot
 from votli.dex.aster.adapter import Aster, AsterSpot
 from votli.dex.dydx.adapter import Dydx
 from votli.dex.hyperliquid.adapter import Hyperliquid, HyperliquidSpot
+from votli.dex.hyperliquid.prediction import HyperliquidOutcomes
 from votli.dex.uniswap.adapter import Uniswap
 from votli.exchange import Exchange
 from votli.prediction.kalshi.adapter import Kalshi
@@ -164,6 +165,7 @@ REGISTRY = ExchangeRegistry(
     Uniswap,
     Polymarket,
     Kalshi,
+    HyperliquidOutcomes,
 )
 PRODUCTS = REGISTRY.products
 ALL_VENUES = REGISTRY.venues
@@ -198,6 +200,12 @@ def create_exchange(name: Literal['dydx'], *, product: Literal['usdc_perpetual']
 def create_exchange(
     name: Literal['aster'], *, product: Literal['spot', 'usdt_perpetual'] = 'usdt_perpetual'
 ) -> Aster: ...
+
+
+@overload
+def create_exchange(
+    name: Literal['hyperliquid'], *, product: Literal['prediction']
+) -> HyperliquidOutcomes: ...
 
 
 @overload
