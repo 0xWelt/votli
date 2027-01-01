@@ -12,6 +12,7 @@ from votli.core.values import number, positive
 from votli.exchanges.hyperliquid import market
 from votli.exchanges.hyperliquid.client import info
 from votli.products import prediction
+from votli.products.market.catalog import catalog_snapshot
 
 
 if TYPE_CHECKING:
@@ -244,8 +245,8 @@ async def read(req: m.Request) -> Row:
     if isinstance(req, GetInstruments):
         if req.event_id and req.event_id not in data.events:
             raise ValueError('Unknown question')
-        return {
-            'data': [
+        return catalog_snapshot(
+            [
                 v.model_dump(mode='json', exclude={'rules'})
                 for v in data.contracts.values()
                 if (
@@ -254,8 +255,9 @@ async def read(req: m.Request) -> Row:
                     in f'{v.symbol} {v.question} {v.description}'.casefold()
                 )
                 and (req.event_id is None or req.event_id == v.event_id)
-            ]
-        }
+            ],
+            len(data.contracts),
+        )
     if isinstance(req, m.GetInstrument):
         spec = data.resolve(req.symbol)
         return spec.model_dump(mode='json') | {

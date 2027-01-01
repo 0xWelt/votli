@@ -52,13 +52,19 @@ def discover[T: dm.Instrument | SpotInstrument](
         if (not request.base or specs[key].base.upper() == request.base.upper())
         and (not request.search or request.search.upper() in key)
     ]
+    return {'action': request.operation} | catalog_snapshot(matches, len(specs), **reasons)
+
+
+def catalog_snapshot(matches: list[Row], eligible: int, **reasons: int) -> Row:
+    """Report how the selected snapshot became the returned matches."""
+    excluded = sum(reasons.values())
     return {
-        'action': request.operation,
+        'catalogScope': 'snapshot',
         'data': matches,
         'count': len(matches),
-        'excluded': reasons.total(),
-        'exclusionReasons': dict(sorted(reasons.items())),
-        'filtered': len(specs) - len(matches),
-        'sourceCount': len(items),
+        'sourceCount': eligible + excluded,
+        'excluded': excluded,
+        'exclusionReasons': {k: n for k, n in sorted(reasons.items()) if n},
+        'filtered': eligible - len(matches),
         'unverifiedOrderRules': sum(bool(item.get('order_rule_gap')) for item in matches),
     }

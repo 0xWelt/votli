@@ -12,6 +12,7 @@ from votli.core.values import Row, positive
 from votli.exchanges.dydx.indexer import amount, epoch, get, uint
 from votli.products.market import candles, prints
 from votli.products.market.book import snapshot
+from votli.products.market.catalog import catalog_snapshot
 
 
 INTERVALS = {
@@ -102,7 +103,8 @@ async def instrument(ticker: str) -> tuple[Instrument, Row]:
 async def catalog(req: m.GetInstruments) -> Row:
     result = []
     ids = set()
-    for key, val in (await markets()).items():
+    source = await markets()
+    for key, val in source.items():
         item = row(val)
         if item.get('status') not in ('ACTIVE', 'POST_ONLY'):
             continue
@@ -115,7 +117,7 @@ async def catalog(req: m.GetInstruments) -> Row:
         if req.search and req.search.casefold() not in key.casefold():
             continue
         result.append(spec.model_dump(mode='json'))
-    return {'data': result}
+    return catalog_snapshot(result, len(ids), unavailable=len(source) - len(ids))
 
 
 async def depth(req: m.GetOrderBook) -> Row:

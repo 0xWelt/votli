@@ -55,7 +55,12 @@ def test_product(
     assert spec.step == Decimal('0.00001' if cash else '0.001')
     assert spec.max_notional is None
     assert run(prefix(cash) + 'market get-instruments --base BTC', '') == 0
-    assert json.loads(capsys.readouterr().out)['data'] == [spec.model_dump(mode='json')]
+    result = json.loads(capsys.readouterr().out)
+    assert result['data'] == [spec.model_dump(mode='json')]
+    assert result['catalogScope'] == 'snapshot'
+    assert result['sourceCount'] == 4
+    assert result['count'] == 1
+    assert result['exclusionReasons'] == {'product': 2, 'unavailable': 1}
     assert {call[1] for call in api.calls} == {endpoint(cash) + 'exchangeInfo'}
 
 

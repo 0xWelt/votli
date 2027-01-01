@@ -54,6 +54,22 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     return connect(monkeypatch)
 
 
+def test_catalog_page_scope(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(ok({'list': [RECORD], 'total': 2}), ok({'list': [], 'total': 2}))
+    cmd = MARKET + 'get-instruments --limit 1'
+    assert run(cmd, '') == 0
+    first = json.loads(capsys.readouterr().out)
+    assert first['firstPage']
+    assert first['hasNextPage']
+    assert first['nextPage'] == 2
+    assert first['possiblyTruncated']
+    assert run(cmd + ' --page 2', '') == 0
+    last = json.loads(capsys.readouterr().out)
+    assert not last['firstPage']
+    assert not last['hasNextPage']
+    assert last['possiblyTruncated']
+
+
 def test_discovery(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     api.reply(
         ok({'list': [EVENT], 'total': 3}),

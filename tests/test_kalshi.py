@@ -70,6 +70,10 @@ def test_catalog(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     result = json.loads(capsys.readouterr().out)
     assert result['data'][0]['exchange_index'] == 2
     assert result['nextCursor'] is None
+    assert result['catalogScope'] == 'page'
+    assert not result['firstPage']
+    assert not result['hasNextPage']
+    assert result['possiblyTruncated']
 
     async def inspect() -> None:
         async with create_exchange('kalshi', product='prediction') as venue:

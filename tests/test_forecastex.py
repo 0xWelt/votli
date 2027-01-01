@@ -90,7 +90,10 @@ def test_discovery(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
     assert [d['symbol'] for d in json.loads(capsys.readouterr().out)['data']] == ['409', '410']
     assert api.params() == {'underlyingConid': ['206'], 'exchange': ['FORECASTX']}
     assert run(MARKET + 'get-instruments' + EVENT + ' --side N --expiration 20301218', '') == 0
-    data = json.loads(capsys.readouterr().out)['data']
+    catalog = json.loads(capsys.readouterr().out)
+    assert catalog['catalogScope'] == 'snapshot'
+    assert catalog['sourceCount'] == catalog['count'] + catalog['filtered']
+    data = catalog['data']
     assert len(data) == 1
     assert data[0]['symbol'] == '410'
     assert all(
