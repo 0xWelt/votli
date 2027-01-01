@@ -78,6 +78,7 @@ FIELDS = {
     'coinbase': ('api_key', 'secret_key'),
     'kraken': ('api_key', 'secret_key'),
     'uniswap': ('api_key',),
+    'polymarket': ('api_key', 'secret_key', 'passphrase'),
 }
 type Sections = dict[str, dict[str, str]]
 

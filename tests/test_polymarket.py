@@ -58,7 +58,13 @@ BOOK: Row = {
 
 
 def connect(monkeypatch: pytest.MonkeyPatch) -> Wire:
-    return Wire(monkeypatch, 'polymarket', 'gamma-api.polymarket.com', 'clob.polymarket.com')
+    return Wire(
+        monkeypatch,
+        'polymarket',
+        'gamma-api.polymarket.com',
+        'clob.polymarket.com',
+        'data-api.polymarket.com',
+    )
 
 
 @pytest.fixture
