@@ -31,6 +31,10 @@ class Features(m.Model):
             feature = to_snake(model.__name__)
             raise UnsupportedError(feature, capability=feature)
 
+    def execution(self, model: type[m.Write]) -> m.Execution:
+        self.require(model)
+        return model.execution
+
     def visible(self, model: type[m.Request], _field: str, /) -> bool:
         return self.supports(model)
 
@@ -73,6 +77,12 @@ class OrderFeatures(Features):
     cancel_all_limit: int | None = Field(default=None, gt=0)
     cancel_all_kinds: tuple[m.CancelKind, ...] = ()
     cancel_limit: int | None = Field(default=0, ge=0)
+
+    def execution(self, model: type[m.Write]) -> m.Execution:
+        kind = super().execution(model)
+        if kind == 'single_or_batch' and self.cancel_limit in (0, 1):
+            return 'native'
+        return kind
 
     def required(self, _model: type[m.Request], _name: str, /) -> bool:
         return False

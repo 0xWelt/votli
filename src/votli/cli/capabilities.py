@@ -6,6 +6,7 @@ from pydantic.alias_generators import to_camel
 
 from votli import PRODUCTS, REGISTRY
 from votli.cli.protocol import DEFAULT_VENUE
+from votli.core import models as m
 from votli.core.events import emit
 
 
@@ -23,11 +24,15 @@ def describe(adapter: type[Exchange]) -> Row:
         module = action.module
         model = adapter.operations.get(module, {}).get(name)
         access = 'public_read' if caps.public(module, model) else 'private_read'
-        commands.setdefault(module, {})[name.replace('_', '-')] = {
+        supported = model is not None and caps.supports(model)
+        metadata: Row = {
             'action': name,
             'access': 'write' if action.write else access,
-            'supported': model is not None and caps.supports(model),
+            'supported': supported,
         }
+        if supported and model is not None and issubclass(model, m.Write):
+            metadata['execution'] = caps.execution(model)
+        commands.setdefault(module, {})[name.replace('_', '-')] = metadata
 
     fields = {to_camel(k): v for k, v in caps.describe().items()}
     return fields | {'commands': commands}
