@@ -9,6 +9,8 @@ For [candleSnapshot](https://hyperliquid.gitbook.io/hyperliquid-docs/for-develop
 
 Keep public [fundingHistory](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from wallet funding. Settlements are [hourly](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/funding), with inclusive query bounds and timestamps that may fall just after the hour. A full page can omit the latest settlement.
 
+Read [userFunding](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) for the trading address. Filter by exact coin after checking the 500-element or block boundary. Multiple coins may share a hash. Preserve signed size, USDC payment and rate independently.
+
 Read [asset IDs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids) before using the numeric order asset. Check [tick and lot rules](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/tick-and-lot-size) independently. Never derive a constant tick from the current quote.
 
 Use the trading address as `user`. Read the user’s add and cross rates from `userFees` for the selected product. [Fee tiers and pair discounts](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees) are separate from actual fills. Keep [margin summaries](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from spot balances, especially in unified or portfolio accounts. An order lookup can return `unknownOid`. Never retry a submission on this basis. The user fill window spans products.
