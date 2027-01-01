@@ -167,13 +167,26 @@ class InverseOrders(GateOrders):
 
 
 class GateInverse(Gate):
+    amend_batch = InverseOrders
     product = 'coin_perpetual'
     inverse = True
     normalize_symbol = staticmethod(market.inverse_symbol)
     capabilities = native_contract(
         Gate.capabilities,
         inverse=True,
+        multi_cancel=True,
         extra=(
+            m.AmendOrder,
+            m.PlaceBatchOrders,
+            m.AmendBatchOrders,
+            m.CancelAllOrders,
+            m.ClosePosition,
+            m.GetAlgoOrder,
+            m.PlaceAlgoOrder,
+            m.AmendAlgoOrder,
+            m.CancelAlgoOrder,
+            m.PlaceTriggerOrder,
+            m.PlaceTrailingStop,
             m.GetFillHistory,
             m.GetPositionHistory,
             m.GetBills,

@@ -1,6 +1,6 @@
 ---
 name: gate-api
-description: Use for Gate v4 cash spot and USDT perpetual orders, market rules, authorized account queries and receipt checks.
+description: Use for Gate v4 cash spot and perpetual orders, market rules, authorized account queries and receipt checks.
 ---
 
 # Gate
@@ -9,9 +9,9 @@ description: Use for Gate v4 cash spot and USDT perpetual orders, market rules, 
 
 Use `--venue gate --product spot` for regular pairs like `BTC_USDT` in the spot account. Market buys take quote, market sells take base. Verify order IDs and account type separately for fills. [Spot v4](https://www.gate.com/docs/developers/apiv4/en/spot/)
 
-## USDT perpetuals
+## Perpetuals
 
-Follow the [Votli skill](../votli/SKILL.md). Inspect `vt --venue gate capabilities`. Use direct USDT perpetual contracts such as BTC_USDT. Gate returns decimal contracts when the decimal size header is set. Check each contract's size increment and multiplier separately. Never assume a quantity is in base currency. Verify futures access and position mode separately from API key write authority.
+Follow the [Votli skill](../votli/SKILL.md). Inspect `vt --venue gate capabilities`. Keep BTC_USDT on the USDT route and the inverse BTC_USD contract on the BTC route for every preflight, write and lookup. Gate returns decimal contracts when the decimal size header is set. Check each contract's size increment and multiplier separately. Never assume a quantity is in base currency. Verify futures access and position mode separately from API key write authority.
 
 [Gate futures](https://www.gate.com/docs/developers/apiv4/en/futures/) · [Authentication](https://www.gate.com/docs/developers/apiv4/en/#authentication)
 

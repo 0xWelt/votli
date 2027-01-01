@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.common import positive
-from votli.cex.gate.client import ORIGIN, PREFIX
+from votli.cex.gate.client import ORIGIN
 from votli.cex.gate.read import order_id, trail_data
 from votli.cex.gate.trade import GateOrders, reject
 from votli.cex.orders import Ack, amount
@@ -54,7 +54,9 @@ class NativeTrailing(Trailing):
 
     async def send(self) -> Ack:
         status, raw = await Call(
-            PREFIX + 'autoorder/v1/trail/create', method='POST', payload=self.payload
+            self.orders.api.prefix + 'autoorder/v1/trail/create',
+            method='POST',
+            payload=self.payload,
         ).send(ORIGIN, self.orders.api.sign)
         if 400 <= status < 500:
             return reject(row(raw).get('label'))

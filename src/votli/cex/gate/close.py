@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 from votli.cex.close import Close
 from votli.cex.common import net_size
 from votli.cex.gate import read
-from votli.cex.gate.client import ORIGIN, PREFIX, Client
+from votli.cex.gate.client import ORIGIN, Client
 from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack
 from votli.cex.rest import Call, one, row
@@ -32,7 +32,7 @@ class NativeClose(Close):
             self.payload.update(auto_size='close_' + self.side, reduce_only=True)
 
     async def authorize(self) -> None:
-        self.api = Client()
+        self.api = Client(inverse=self.symbol == 'BTC_USD')
         account = await read.account(self.api)
         if account.get('position_mode') != (
             'single' if self.req.one_way else 'dual'
@@ -48,9 +48,9 @@ class NativeClose(Close):
         return net_size(pos.get('size'), self.side)
 
     async def send(self) -> Ack:
-        status, raw = await Call(PREFIX + 'orders', method='POST', payload=self.payload).send(
-            ORIGIN, self.api.sign
-        )
+        status, raw = await Call(
+            self.api.prefix + 'orders', method='POST', payload=self.payload
+        ).send(ORIGIN, self.api.sign)
         data = row(raw)
         if status not in (200, 201):
             return reject(data.get('label')) if status < 500 else Ack()
