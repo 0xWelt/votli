@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.base import Derivative
-from votli.cex.gate import market, read
+from votli.cex.gate import delivery_history, market, read
 from votli.cex.gate.cancel import NativeCancel
 from votli.cex.gate.client import Client, client_id
 from votli.cex.gate.close import NativeClose
@@ -147,6 +147,8 @@ class Gate(Derivative):
         if isinstance(args, m.GetTicker):
             await market.instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
+        elif isinstance(args, m.Archive) and cls.product == 'usdt_futures':
+            result = await delivery_history.fetch(Client(delivery=True), args)
         else:
             result = await read.query(
                 Client(inverse=cls.inverse, delivery=cls.product == 'usdt_futures'), args
@@ -214,6 +216,7 @@ class GateFutures(Gate):
     normalize_symbol = staticmethod(market.delivery_symbol)
     _fees = staticmethod(delivery_fees)
     capabilities = m.Capabilities(
+        position_history_kind='position_close',
         native_unit=m.QuantityUnit.CONTRACT,
         operations=frozenset(
             {
@@ -234,6 +237,12 @@ class GateFutures(Gate):
                 m.GetBalance,
                 m.GetPermissions,
                 m.GetFeeRates,
+                m.GetBills,
+                m.GetFillHistory,
+                m.GetOrderHistory,
+                m.GetPositionHistory,
+                m.GetAlgoOrderHistory,
+                m.GetAlgoOrder,
                 m.PlaceOrder,
                 m.CancelOrder,
             }
