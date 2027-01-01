@@ -57,6 +57,14 @@ class Endpoint:
     method: str = 'GET'
 
 
+RATIO_NAMES = {
+    'accounts': 'globalLongShortAccountRatio',
+    'top-accounts': 'topLongShortAccountRatio',
+    'top-positions': 'topLongShortPositionRatio',
+}
+RATIOS = {k: Endpoint(MARKET, v, '/futures/data/' + v) for k, v in RATIO_NAMES.items()}
+CM_RATIOS = {k: Endpoint(MARKET, 'cm_' + v.operation, v.path) for k, v in RATIOS.items()}
+
 OPEN_INTEREST = Endpoint(MARKET, 'open_interest', '/fapi/v1/openInterest')
 PUBLIC_TRADES = Endpoint(MARKET, 'trades', '/fapi/v1/trades')
 SPOT_TRADES = Endpoint(MARKET, 'spot_trades', '/api/v3/trades')
@@ -258,6 +266,8 @@ def validate_wire(expected: Row, params: dict[str, list[str]]) -> None:
 
 
 READS = (
+    *RATIOS.values(),
+    *CM_RATIOS.values(),
     OPT_INFO,
     OPT_BOOK,
     OPT_TRADES,
@@ -446,7 +456,7 @@ async def request(endpoint: Endpoint, auth: BinanceAuth | None = None, **params:
         OPTIONS
         if endpoint.path.startswith('/eapi/')
         else COIN
-        if endpoint.path.startswith('/dapi/')
+        if endpoint.path.startswith('/dapi/') or endpoint in CM_RATIOS.values()
         else WALLET
         if endpoint == KEY or endpoint.path.startswith('/api/v3/')
         else FUTURES
