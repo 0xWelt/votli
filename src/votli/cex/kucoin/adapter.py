@@ -178,7 +178,9 @@ class USDCOrders(KuCoinOrders):
 class KuCoinUSDC(KuCoin):
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
-    capabilities = native_contract(KuCoin.capabilities)
+    capabilities = native_contract(
+        KuCoin.capabilities, extra=(m.GetFillHistory, m.GetPositionHistory, m.GetBills)
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:

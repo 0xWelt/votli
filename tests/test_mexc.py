@@ -586,3 +586,20 @@ def test_invalid_position_archive(archive: Wire, bad: dict[str, object]) -> None
     assert run(POSITIONS + ' --export-dir .', '') == 1
     assert archive.params(0)['page_size'] == ['100']
     assert not list(Path.cwd().glob('vt-*.json'))
+
+
+@pytest.mark.parametrize('closes', [True, False])
+def test_mexc_usdc_history(archive: Wire, closes: bool, capsys: pytest.CaptureFixture[str]) -> None:
+    source = PAST if closes else FILL
+    entry = source | {'symbol': 'BTC_USDC', 'settleCoin': 'USDC'}
+    archive.reply(good([entry]), good([entry | {'settleCoin': 'USDT'}]))
+    cmd = '--product usdc_perpetual ' + (POSITIONS if closes else HISTORY).replace(
+        'BTC_USDT', 'BTC_USDC'
+    )
+    assert run(cmd, '') == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['settle'] == 'USDC'
+    assert report['quantityUnit'] == 'contract'
+    assert archive.params()['symbol'] == ['BTC_USDC']
+    assert report['count'] == 1
+    assert run(cmd, '') == 1
