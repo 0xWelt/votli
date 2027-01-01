@@ -165,13 +165,12 @@ class Bybit(Derivative):
             await cls._instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
         else:
-            result = await read.query(
-                Client(),
-                args,
-                settle=args.asset
-                if isinstance(args, m.GetBalance) and args.asset
-                else cls.quote_currency,
-            )
+            settle = cls.quote_currency
+            if isinstance(args, m.GetBalance) and args.asset:
+                settle = args.asset
+            elif isinstance(args, m.Archive) and settle == 'USD':
+                settle = args.symbol[:-6] if cls.dated else args.symbol[:-3]
+            result = await read.query(Client(), args, settle=settle)
         emit(
             venue='bybit',
             **({'action': args.action, 'instId': getattr(args, 'symbol', None)} | result),
@@ -198,6 +197,11 @@ class USDCOrders(BybitOrders):
 
 
 CONTRACT_MANAGEMENT = (
+    m.GetFillHistory,
+    m.GetBills,
+    m.GetPositionHistory,
+    m.GetOrderHistory,
+    m.GetAlgoOrderHistory,
     m.AmendOrder,
     m.PlaceBatchOrders,
     m.AmendBatchOrders,
@@ -221,14 +225,7 @@ class BybitUSDC(Bybit):
     capabilities = native_contract(
         Bybit.capabilities,
         multi_cancel=True,
-        extra=(
-            *CONTRACT_MANAGEMENT,
-            m.GetFillHistory,
-            m.GetBills,
-            m.GetPositionHistory,
-            m.GetOrderHistory,
-            m.GetAlgoOrderHistory,
-        ),
+        extra=CONTRACT_MANAGEMENT,
     )
 
     @staticmethod
@@ -242,9 +239,13 @@ class CoinOrders(BybitOrders):
 
 
 class BybitInverse(Bybit):
+    amend_batch = CoinOrders
+    algo_batch = CoinOrders
     product = 'coin_perpetual'
     quote_currency = 'USD'
-    capabilities = native_contract(Bybit.capabilities, inverse=True)
+    capabilities = native_contract(
+        Bybit.capabilities, inverse=True, extra=CONTRACT_MANAGEMENT, multi_cancel=True
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:

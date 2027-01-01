@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bybit import read
-from votli.cex.bybit.client import ORIGIN
+from votli.cex.bybit.client import ORIGIN, category
 from votli.cex.bybit.settings import NativeSettings
 from votli.cex.bybit.trade import receipt, rejected
 from votli.cex.close import Close
@@ -23,7 +23,7 @@ class NativeClose(Close):
         super().__init__(req)
         self.index = 0 if req.one_way else 1 if self.side == 'long' else 2
         self.payload = {
-            'category': 'linear',
+            'category': category(req.symbol),
             'symbol': self.symbol,
             'side': 'Sell' if self.side == 'long' else 'Buy',
             'positionIdx': self.index,

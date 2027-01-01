@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bybit import market, read
-from votli.cex.bybit.client import ORIGIN, Client
+from votli.cex.bybit.client import ORIGIN, Client, category
 from votli.cex.bybit.trade import rejected
 from votli.cex.common import Row, number, positive
 from votli.cex.orders import Ack, amount
@@ -25,7 +25,7 @@ class NativeTrailing(Trailing):
         self.client_id = None
         self.index = 0 if req.one_way else 1 if req.position_side == 'long' else 2
         self.payload = {
-            'category': 'linear',
+            'category': category(req.symbol),
             'symbol': req.symbol,
             'positionIdx': self.index,
             'tpslMode': 'Full',
