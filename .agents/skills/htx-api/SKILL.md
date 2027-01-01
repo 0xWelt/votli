@@ -5,6 +5,8 @@ description: Check HTX spot, USDT-M V5 futures, market data and Signature V2 fie
 
 # HTX REST
 
+Preserve Han characters in the native USDT swap code. Match both the base symbol and the complete contract_code, including the hyphen.
+
 Use the [Votli workflow](../votli/SKILL.md). Intercept private traffic and test with synthetic values. For the HMAC variant of [Signature V2](https://www.htx.com/en-us/opend/newApiPages/?id=5582), sort the query keys, use the actual hostname and UTC timestamp, and keep POST business fields in the body. Never expose a signed URL.
 
 - Read [spot order and account parameters](https://huobiapi.github.io/docs/spot/v1/en/#trading). Resolve a single working spot account. Use lower-case native symbols on the wire.

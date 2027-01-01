@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal
+from urllib.parse import quote as quote_path
 
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
@@ -24,7 +25,7 @@ def inverse_symbol(symbol: str) -> str:
 
 
 def normalize(symbol: str) -> str:
-    if not re.fullmatch('[A-Z0-9]{1,32}_USDT', symbol):
+    if not re.fullmatch(r'[A-Z0-9\u3400-\u4dbf\u4e00-\u9fff]{1,32}_USDT', symbol):
         raise ValueError('Expected a native Gate USDT perpetual contract')
     return symbol
 
@@ -70,7 +71,7 @@ def delivery_spec(data: Row) -> dm.Instrument:
 
 
 async def instrument(symbol: str) -> dm.Instrument:
-    data = row(await get(Call(prefix(symbol) + 'contracts/' + symbol)))
+    data = row(await get(Call(prefix(symbol) + 'contracts/' + quote_path(symbol, safe=''))))
     if data.get('name') != symbol:
         raise ValueError('Gate instrument mismatch')
     if prefix(symbol) == DELIVERY:
@@ -192,7 +193,7 @@ async def candles(symbol: str, interval: str, limit: int) -> list[Row]:
 
 async def funding(symbol: str, limit: int | None) -> list[Row]:
     if limit is None:
-        i = row(await get(Call(prefix(symbol) + 'contracts/' + symbol)))
+        i = row(await get(Call(prefix(symbol) + 'contracts/' + quote_path(symbol, safe=''))))
         if i.get('name') != symbol:
             raise ValueError('Gate funding contract mismatch')
         return [
@@ -252,7 +253,7 @@ async def trades(req: m.GetRecentTrades) -> Row:
 
 async def interest(symbol: str) -> Row:
     if prefix(symbol) == DELIVERY:
-        product = row(await get(Call(DELIVERY + 'contracts/' + symbol)))
+        product = row(await get(Call(DELIVERY + 'contracts/' + quote_path(symbol, safe=''))))
         delivery_spec(product)
         return observation(
             symbol, product.get('name'), product.get('position_size'), None, scope='long_positions'

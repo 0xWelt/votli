@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import re
 import time
+from urllib.parse import unquote_plus
 
 from votli.auth.profiles import credential
 from votli.core.errors import RejectedError
@@ -41,7 +42,9 @@ class Client:
 
     def sign(self, method: str, path: str, query: str, body: bytes) -> dict[str, str]:
         stamp = str(time.time_ns() // 1_000_000_000)
-        message = '\n'.join((method, path, query, hashlib.sha512(body).hexdigest(), stamp))
+        message = '\n'.join(
+            (method, path, unquote_plus(query), hashlib.sha512(body).hexdigest(), stamp)
+        )
         return {
             **(DECIMAL if path.startswith((PREFIX, BTC_PREFIX)) else {}),
             'KEY': self.key,
