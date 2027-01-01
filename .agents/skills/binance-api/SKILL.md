@@ -7,6 +7,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 Query [USDⓈ-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account) and [COIN-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/account) brackets by symbol. COIN-M v2 uses base quantities. Keep the reported multiplier separate from the boundaries.
 
+Use [USDⓈ-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account#get-current-position-mode) or [COIN-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/account#get-current-position-mode) for signed `positionSide/dual` reads. The result applies across symbols. Separate route names do not imply independent settings.
+
 Read [USDⓈ-M ratios](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data) by symbol. [COIN-M](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/rest-api/market-data) groups by pair and current contract type, which can roll across expiries. Top traders are the highest 20% by margin balance. Use the endpoint to distinguish account and position shares.
 
 ## Cash spot

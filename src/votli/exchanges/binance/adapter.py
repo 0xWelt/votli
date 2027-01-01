@@ -17,7 +17,7 @@ from votli.exchanges.binance.cancel import NativeCancel
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import client_id
 from votli.exchanges.binance.ratios import PERIODS, long_short
-from votli.exchanges.binance.settings import NativeSettings
+from votli.exchanges.binance.settings import ContractSettings, NativeSettings
 from votli.exchanges.binance.trailing import NativeTrailing
 from votli.exchanges.binance.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
@@ -309,6 +309,7 @@ class Binance(Derivative):
 
 
 LINEAR_MANAGEMENT = (
+    dm.GetPositionMode,
     dm.GetLongShortRatio,
     dm.GetLeverageBrackets,
     m.GetBills,
@@ -332,6 +333,7 @@ class USDCAmend(NativeAmend):
 
 
 class BinanceUSDC(Binance):
+    settings = ContractSettings
     amend_batch = USDCAmend
     product = 'usdc_perpetual'
     capabilities = native_contract(
@@ -347,6 +349,7 @@ class FuturesAmend(NativeAmend):
 
 
 class BinanceFutures(Binance):
+    settings = ContractSettings
     amend_batch = FuturesAmend
     product = 'usdt_futures'
     normalize_symbol = staticmethod(market.delivery_symbol)

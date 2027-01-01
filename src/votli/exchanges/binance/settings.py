@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from votli.core.rest import one
 from votli.core.values import positive
 from votli.exchanges.binance import client as api
+from votli.exchanges.binance.fields import flag
 from votli.products.derivatives.positions import net_size
 from votli.products.derivatives.settings import Settings, isolated_state, leverage, margin, state
 from votli.products.receipts import Ack
@@ -13,6 +14,28 @@ from votli.products.receipts import Ack
 if TYPE_CHECKING:
     from votli.core.values import Row
     from votli.products.derivatives import models as dm
+
+
+class ContractSettings(Settings):
+    endpoint = api.UM_MODE
+
+    def __init__(self) -> None:
+        self.auth = api.credentials()
+
+    async def position_mode(self) -> str:
+        config = api.row(await api.get(self.endpoint, self.auth))
+        return 'hedge' if flag(config.get('dualSidePosition')) else 'one-way'
+
+    async def position_info(self, _symbol: str) -> Row:
+        return {
+            'positionMode': await self.position_mode(),
+            'source': self.endpoint.path,
+            'sharedAcrossSymbols': True,
+        }
+
+
+class CoinSettings(ContractSettings):
+    endpoint = api.CM_MODE
 
 
 class NativeSettings(Settings):

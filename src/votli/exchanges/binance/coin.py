@@ -26,6 +26,7 @@ from votli.exchanges.binance.brackets import brackets
 from votli.exchanges.binance.cancel import CoinCancel
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.ratios import CoinInstrument, long_short
+from votli.exchanges.binance.settings import CoinSettings
 from votli.exchanges.binance.trailing import NativeTrailing
 from votli.exchanges.binance.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
@@ -622,6 +623,7 @@ class CoinTrail(NativeTrailing):
 
 
 INVERSE_MANAGEMENT = (
+    dm.GetPositionMode,
     dm.GetLongShortRatio,
     dm.GetLeverageBrackets,
     dm.AmendBatchOrders,
@@ -641,6 +643,7 @@ INVERSE_MANAGEMENT = (
 
 
 class BinanceInverse(Derivative):
+    settings = CoinSettings
     orders = CoinOrders
     trigger = CoinTrigger
     trailing = CoinTrail
