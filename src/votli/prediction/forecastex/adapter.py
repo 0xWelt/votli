@@ -85,6 +85,16 @@ class Trade(Module):
 
 class ForecastEx(base.Prediction):
     name = 'forecastex'
+    network_scope = Network(
+        frozenset({client.HOST}),
+        account=name,
+        min_interval=0.105,
+        path_intervals=(
+            (client.PREFIX + '/portfolio/accounts', 5.01),
+            (client.PREFIX + '/iserver/account/orders', 5.01),
+            (client.PREFIX + '/iserver/account/trades', 5.01),
+        ),
+    )
     operations = OPERATIONS
     capabilities = Features(
         public_reads=frozenset(),
@@ -96,19 +106,6 @@ class ForecastEx(base.Prediction):
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
-
-    @classmethod
-    def network(cls) -> Network:
-        return Network(
-            frozenset({client.HOST}),
-            account=cls.name,
-            min_interval=0.105,
-            path_intervals=(
-                (client.PREFIX + '/portfolio/accounts', 5.01),
-                (client.PREFIX + '/iserver/account/orders', 5.01),
-                (client.PREFIX + '/iserver/account/trades', 5.01),
-            ),
-        )
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):

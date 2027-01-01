@@ -8,9 +8,12 @@ import time
 from votli.auth.profiles import credential
 from votli.core.errors import RejectedError
 from votli.core.rest import Call
+from votli.core.transport import Network
 
 
-ORIGIN = 'https://api.gateio.ws'
+HOST = 'api.gateio.ws'
+ORIGIN = 'https://' + HOST
+NETWORK = Network(frozenset({HOST}), account='gate')
 PREFIX = '/api/v4/futures/usdt/'
 BTC_PREFIX = '/api/v4/futures/btc/'
 DELIVERY = '/api/v4/delivery/usdt/'

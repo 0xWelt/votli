@@ -9,13 +9,16 @@ from typing import TYPE_CHECKING
 from votli.auth.profiles import credential
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, row
+from votli.core.transport import Network
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-ORIGIN = 'https://api.kraken.com'
+HOST = 'api.kraken.com'
+ORIGIN = 'https://' + HOST
+NETWORK = Network(frozenset({HOST}), account='kraken')
 
 
 def result(status: int, raw: object) -> Row:

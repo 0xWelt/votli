@@ -1,4 +1,4 @@
-"""The offline command catalog follows the actual CEX bindings and venue flags."""
+"""The offline command catalog follows the actual operation bindings and venue flags."""
 
 import asyncio
 import json
@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 from pydantic.alias_generators import to_camel
 
-from votli import OKX, PRODUCTS, VENUES, UnsupportedError
+from votli import OKX, PRODUCTS, UnsupportedError
 from votli.auth import profiles
 from votli.cex.base import OPERATIONS
 from votli.core import models as m
@@ -16,7 +16,7 @@ from votli.core import transport
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 
-from tests.helpers import run, success
+from tests.helpers import PERPETUAL_ADAPTERS, run, success
 
 
 if TYPE_CHECKING:
@@ -200,7 +200,7 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
     assert 'defaultPositionMode' not in venues['aster']
     assert venues['aster']['positionSideRequired']
     assert not any('kind' in entry for entry in venues.values())
-    for name, adapter in VENUES.items():
+    for name, adapter in PERPETUAL_ADAPTERS.items():
         entry = venues[name]
         assert entry['defaultPositionMode'] == 'hedge'
         assert run(f'--venue {name} capabilities', '') == 0
@@ -285,7 +285,7 @@ def test_feature_is_independent_of_operation() -> None:
     )
     with pytest.raises(UnsupportedError, match='market_order'):
         caps.check(order)
-    for adapter in VENUES.values():
+    for adapter in PERPETUAL_ADAPTERS.values():
         assert adapter.capabilities.operations <= {
             model for group in OPERATIONS.values() for model in group.values()
         }
@@ -305,7 +305,7 @@ def test_feature_is_independent_of_operation() -> None:
 def test_specific_amendment_flags(venue: str, operation: str, capability: str) -> None:
     from votli.cli.arguments import arguments
 
-    adapter = VENUES[venue]()
+    adapter = PERPETUAL_ADAPTERS[venue]()
     request = arguments(adapter, ('trade ' + operation + ' --symbol BTCUSDT').split())
     assert isinstance(request, m.Request)
     with pytest.raises(UnsupportedError) as exc:

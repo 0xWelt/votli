@@ -11,8 +11,9 @@ import typer
 from typer.main import get_command
 
 from votli import ALL_VENUES, OKX, PRODUCTS, REGISTRY, Exchange, UnsupportedError, create_exchange
-from votli.cex.base import CEX
+from votli.cex.base import Derivative
 from votli.cex.spot import models as spot
+from votli.cex.spot.base import Spot
 from votli.cli.arguments import register
 from votli.cli.capabilities import describe
 from votli.core import models as m
@@ -20,7 +21,7 @@ from votli.core.capabilities import Features
 from votli.core.events import capture, emit
 from votli.core.registry import Action, ExchangeRegistry
 from votli.products.derivatives import models as dm
-from votli.registry import CEXName
+from votli.registry import CashVenue, DerivativeVenue
 
 from tests.helpers import run
 
@@ -245,9 +246,12 @@ def test_product_identity_has_no_default_market_or_settlement() -> None:
     assert instrument != instrument.model_copy(update={'product': 'usdc_perpetual'})
 
 
-def test_factory_cex_names() -> None:
-    assert set(get_args(CEXName.__value__)) == {
-        a.name for group in PRODUCTS.values() for a in group.values() if issubclass(a, CEX)
+def test_factory_product_names() -> None:
+    assert set(get_args(CashVenue.__value__)) == {
+        a.name for a in PRODUCTS['spot'].values() if issubclass(a, Spot)
+    }
+    assert set(get_args(DerivativeVenue.__value__)) == {
+        a.name for group in PRODUCTS.values() for a in group.values() if issubclass(a, Derivative)
     }
 
 

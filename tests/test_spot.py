@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import SPOT_VENUES, VENUES, UnsupportedError, create_exchange
+from votli import UnsupportedError, create_exchange
 from votli.cex.spot import models as spot
 from votli.cex.spot.base import OPERATIONS, Spot
 from votli.core import models as m
@@ -17,7 +17,7 @@ from votli.core.capabilities import OrderFeatures
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 
 from tests import spot_fixtures as fx
-from tests.helpers import run
+from tests.helpers import PERPETUAL_ADAPTERS, SPOT_ADAPTERS, run
 from tests.public import SYMBOLS as SWAPS
 from tests.rest_helpers import Wire
 
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 @pytest.fixture(params=list(fx.SYMBOLS))
 def api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wire:
     v = request.param
-    monkeypatch.setattr(SPOT_VENUES[v], 'new_id', staticmethod(lambda: fx.NATIVE[v]))
+    monkeypatch.setattr(SPOT_ADAPTERS[v], 'new_id', staticmethod(lambda: fx.NATIVE[v]))
     return Wire(monkeypatch, v, fx.ORIGINS[v])
 
 
@@ -37,8 +37,8 @@ def test_api_surface(api: Wire, wire: Mock) -> None:
     v = api.venue
     spot_ex = create_exchange(v, product='spot')
     assert isinstance(spot_ex, Spot)
-    assert isinstance(create_exchange(v), VENUES[v])
-    assert not isinstance(spot_ex, VENUES[v])
+    assert isinstance(create_exchange(v), PERPETUAL_ADAPTERS[v])
+    assert not isinstance(spot_ex, PERPETUAL_ADAPTERS[v])
     for group, ops in OPERATIONS.items():
         module = getattr(spot_ex, group)
         assert {key for key in dir(module) if not key.startswith('_')} == set(ops)
@@ -81,7 +81,7 @@ def test_spot_capabilities(api: Wire, capsys: pytest.CaptureFixture[str]) -> Non
     assert data['marketSellUnits'] == (['base'] if v in ('gate', 'bitget') else ['base', 'quote'])
     assert data['limitUnits'] == ['base']
     assert 'positionModes' not in data
-    capabilities = SPOT_VENUES[v].capabilities
+    capabilities = SPOT_ADAPTERS[v].capabilities
     assert isinstance(capabilities, OrderFeatures)
     assert not isinstance(capabilities, DerivativeCapabilities)
     assert {'position_modes', 'funding_history_limit', 'leverage_write_modes'}.isdisjoint(
@@ -94,7 +94,7 @@ def test_spot_capabilities(api: Wire, capsys: pytest.CaptureFixture[str]) -> Non
     for group, ops in data['commands'].items():
         for verb, op in ops.items():
             model = OPERATIONS[group].get(verb.replace('-', '_'))
-            assert op['supported'] == (model in SPOT_VENUES[v].capabilities.operations)
+            assert op['supported'] == (model in SPOT_ADAPTERS[v].capabilities.operations)
     if not data['commands']['trade']['get-fill-history']['supported']:
         assert run(fx.prefix(v) + 'trade get-fill-history --symbol ' + fx.SYMBOLS[v], '') == 3
     assert not api.calls
@@ -383,7 +383,7 @@ def test_invalid_scope(api: Wire) -> None:
         with pytest.raises(SystemExit, match='2'):
             run(cmd, '')
     assert run(fx.place(v).replace('base', 'quote')) == 3
-    limit = SPOT_VENUES[v].capabilities.cancel_limit
+    limit = SPOT_ADAPTERS[v].capabilities.cancel_limit
     assert limit is not None
     over_limit = ' '.join(str(k + 1) for k in range(limit + 1))
     assert (
@@ -550,7 +550,7 @@ def test_no_credentials_during_previews(api: Wire, monkeypatch: pytest.MonkeyPat
         pytest.fail('Credential access in a public check')
 
     v = api.venue
-    monkeypatch.setattr(SPOT_VENUES[v], 'authorize', forbidden)
+    monkeypatch.setattr(SPOT_ADAPTERS[v], 'authorize', forbidden)
     api.reply(fx.product(v))
     assert run(fx.place(v), '--check') == 0
     assert run(fx.place(v), '') == 0

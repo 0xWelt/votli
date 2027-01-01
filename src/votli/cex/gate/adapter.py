@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from votli.cex.base import Derivative
 from votli.cex.gate import dated_history, market, read
 from votli.cex.gate.cancel import NativeCancel
-from votli.cex.gate.client import Client, client_id
+from votli.cex.gate.client import NETWORK, Client, client_id
 from votli.cex.gate.close import NativeClose
 from votli.cex.gate.fees import delivery_fees, fees
 from votli.cex.gate.settings import NativeSettings
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 class Gate(Derivative):
     name = 'gate'
+    network_scope = NETWORK
     inverse = False
     settings = NativeSettings
     closing = NativeClose

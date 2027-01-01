@@ -8,7 +8,7 @@ from votli.cex.common import client_id
 from votli.cex.mexc import market, read
 from votli.cex.mexc.batch import STP, NativeBatch
 from votli.cex.mexc.cancel import NativeCancel
-from votli.cex.mexc.client import Client
+from votli.cex.mexc.client import NETWORK, Client
 from votli.cex.mexc.settings import NativeSettings
 from votli.cex.mexc.trade import MEXCOrders
 from votli.cex.mexc.trigger import CYCLES, NativeTrailing, NativeTrigger
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 class MEXC(Derivative):
     name = 'mexc'
+    network_scope = NETWORK
     quote_currency = 'USDT'
     settings = NativeSettings
     trigger = NativeTrigger

@@ -210,6 +210,7 @@ class OptionOrders(options.OptionOrders):
 
 class OKXOptions(options.Options):
     name = 'okx'
+    network_scope = api.NETWORK
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
         extra=(

@@ -8,8 +8,8 @@ from votli.cex.common import net_size
 from votli.cex.fees import rate
 from votli.cex.gate import dated_history, read, trade
 from votli.cex.gate.cancel import NativeCancel
+from votli.cex.gate.client import NETWORK, ORIGIN, OptionClient, client_id, get
 from votli.cex.gate.client import OPTIONS as PREFIX
-from votli.cex.gate.client import ORIGIN, OptionClient, client_id, get
 from votli.cex.gate.close import NativeClose
 from votli.cex.interest import observation
 from votli.cex.orders import Ack
@@ -403,6 +403,7 @@ class OptionCancel(NativeCancel):
 
 class GateOptions(options.Options):
     name = 'gate'
+    network_scope = NETWORK
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
         client_lookup=False,

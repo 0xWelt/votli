@@ -4,7 +4,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from votli.cex.common import order_id
-from votli.cex.gate.client import ORIGIN, Client, client_id
+from votli.cex.gate.client import NETWORK, ORIGIN, Client, client_id
 from votli.cex.gate.fees import fees
 from votli.cex.gate.trade import reject
 from votli.cex.orders import Ack, Leg
@@ -56,6 +56,7 @@ def fill(item: Row, symbol: str) -> Row:
 
 class GateSpot(Spot):
     name = 'gate'
+    network_scope = NETWORK
     fill_warning = 'Gate spot trade history can include other funding accounts. Match the order ID before attributing a cash fill.'
     separator = '_'
     _fees = staticmethod(fees)

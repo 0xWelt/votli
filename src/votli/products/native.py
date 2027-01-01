@@ -1,4 +1,4 @@
-"""Shared request boundaries for native APIs without the CEX position model."""
+"""Shared request boundaries for native APIs with venue-specific request models."""
 
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable

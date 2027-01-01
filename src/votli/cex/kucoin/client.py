@@ -10,10 +10,15 @@ from votli.cex.common import order_id
 from votli.cex.orders import Ack
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, identifier, row, rows, text
+from votli.core.transport import Network
 
 
-FUTURES = 'https://api-futures.kucoin.com'
-SPOT = 'https://api.kucoin.com'
+FUTURES_HOST = 'api-futures.kucoin.com'
+SPOT_HOST = 'api.kucoin.com'
+FUTURES = 'https://' + FUTURES_HOST
+SPOT = 'https://' + SPOT_HOST
+SPOT_NETWORK = Network(frozenset({SPOT_HOST}), account='kucoin')
+CONTRACT_NETWORK = Network(frozenset({SPOT_HOST, FUTURES_HOST}), account='kucoin')
 
 
 def rejection(status: int, code: object) -> Ack:

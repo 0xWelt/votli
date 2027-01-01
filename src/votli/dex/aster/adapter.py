@@ -117,6 +117,7 @@ PERP = CASH | {
 
 class Aster(Native):
     name = 'aster'
+    network_scope = Network(frozenset({client.host(cash=False)}))
     product = 'usdt_perpetual'
     operations = OPERATIONS
     capabilities = Features(operations=PERP)
@@ -130,10 +131,6 @@ class Aster(Native):
     @property
     def cash(self) -> bool:
         return self.product == 'spot'
-
-    @classmethod
-    def network(cls) -> Network:
-        return Network(frozenset({client.host(cash=cls.product == 'spot')}))
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
@@ -172,6 +169,7 @@ class Aster(Native):
 
 class AsterSpot(Aster):
     product = 'spot'
+    network_scope = Network(frozenset({client.host(cash=True)}))
     capabilities = Features(
         operations=CASH,
         position_sides=(),

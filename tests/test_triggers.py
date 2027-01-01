@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from votli import VENUES
 from votli.cex.orders import Orders
 from votli.core import transport
 
@@ -12,7 +11,7 @@ from tests import test_bitget as bg
 from tests import test_bybit as by
 from tests import test_gate as gt
 from tests.binance_fixtures import ALGO, MARGIN, POSITION, product, quote
-from tests.helpers import CLIENT_ID, ID, PRODUCT, run
+from tests.helpers import CLIENT_ID, ID, PERPETUAL_ADAPTERS, PRODUCT, run
 from tests.public import HOSTS, SYMBOLS
 from tests.rest_helpers import Wire
 from tests.test_algos import ACK, CURRENT, POS
@@ -22,7 +21,7 @@ from tests.test_binance_submit import CONFIG
 def command(venue: str, *, close: bool = False, limit: bool = False) -> str:
     qty = '1' if venue in ('okx', 'gate') else '0.002'
     trigger = {'okx': '110', 'gate': '2100'}.get(venue, '105000')
-    unit = VENUES[venue].capabilities.native_unit.value
+    unit = PERPETUAL_ADAPTERS[venue].capabilities.native_unit.value
     kind = f'limit --price {trigger}' if limit else 'market'
     side = 'buy' if close else 'sell'
     reducing = ' --reduce-only' if close else ''

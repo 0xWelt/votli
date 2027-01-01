@@ -8,13 +8,16 @@ from typing import TYPE_CHECKING
 from votli.auth.profiles import credential
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, row, rows
+from votli.core.transport import Network
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-ORIGIN = 'https://api.bybit.com'
+HOST = 'api.bybit.com'
+ORIGIN = 'https://' + HOST
+NETWORK = Network(frozenset({HOST}), account='bybit')
 
 
 class Client:

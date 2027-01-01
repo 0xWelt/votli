@@ -75,6 +75,9 @@ class Trade(Module):
 
 class Polymarket(base.Prediction):
     name = 'polymarket'
+    network_scope = Network(
+        frozenset({client.GAMMA, client.CLOB, data.HOST, trade.SITE}), account=name
+    )
     operations = OPERATIONS
     capabilities = Features(
         operations=frozenset(v for group in OPERATIONS.values() for v in group.values()),
@@ -86,12 +89,6 @@ class Polymarket(base.Prediction):
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
-
-    @classmethod
-    def network(cls) -> Network:
-        return Network(
-            frozenset({client.GAMMA, client.CLOB, data.HOST, trade.SITE}), account=cls.name
-        )
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (order.PlaceOrder, order.CancelOrder)):

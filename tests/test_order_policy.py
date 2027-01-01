@@ -3,14 +3,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import VENUES
 from votli.cex.bitget import trade as bg
 from votli.cex.bybit import trade as by
 from votli.cex.gate import trade as gt
 from votli.cex.orders import legs
 from votli.products.derivatives import models as dm
 
-from tests.helpers import run
+from tests.helpers import PERPETUAL_ADAPTERS, run
 from tests.public import SYMBOLS
 
 
@@ -21,7 +20,7 @@ if TYPE_CHECKING:
 
 
 def command(venue: str, op: str = 'place-order') -> str:
-    unit = VENUES[venue].capabilities.native_unit.value
+    unit = PERPETUAL_ADAPTERS[venue].capabilities.native_unit.value
     return f'--venue {venue} trade {op} --symbol {SYMBOLS[venue]} --side buy --position-side long --margin-mode cross --unit {unit} '
 
 
@@ -33,7 +32,7 @@ def test_maker(venue: str, capsys: pytest.CaptureFixture[str], wire: Mock, *, ba
         if batch
         else command(venue) + '--quantity 1 --order-type limit --price 100'
     )
-    assert VENUES[venue].capabilities.post_only
+    assert PERPETUAL_ADAPTERS[venue].capabilities.post_only
     assert run(cmd + ' --post-only', '') == 0
     result = json.loads(capsys.readouterr().out)
     assert result['postOnly'] is True
@@ -87,7 +86,7 @@ def test_native_policy() -> None:
 @pytest.mark.parametrize('venue', list(SYMBOLS))
 @pytest.mark.parametrize('policy', ['gtc', 'fok', 'ioc'])
 def test_tif_preview(venue: str, policy: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert policy in VENUES[venue].capabilities.time_in_force
+    assert policy in PERPETUAL_ADAPTERS[venue].capabilities.time_in_force
     cmd = (
         command(venue, 'place-batch-orders')
         + '--order 99 1 --order 100 2 --time-in-force '
@@ -151,7 +150,7 @@ def test_bad_policy(wire: Mock, flags: str) -> None:
 def test_reduction(
     venue: str, hedge_via: str, mode: str, capsys: pytest.CaptureFixture[str], wire: Mock
 ) -> None:
-    assert VENUES[venue].capabilities.reduce_only
+    assert PERPETUAL_ADAPTERS[venue].capabilities.reduce_only
     cmd = command(venue) + '--order-type market --quantity 1 --reduce-only --position-mode ' + mode
     with pytest.raises(SystemExit, match='2'):
         run(cmd)

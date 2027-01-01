@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from votli.cex.coinbase import market, read
-from votli.cex.coinbase.client import Client, public
+from votli.cex.coinbase.client import NETWORK, Client, public
 from votli.cex.orders import Ack, Leg
 from votli.cex.spot import batch
 from votli.cex.spot import models as s
@@ -30,6 +30,7 @@ def configuration(req: s.PlaceOrder) -> Row:
 
 class CoinbaseSpot(Spot):
     name = 'coinbase'
+    network_scope = NETWORK
     batch_read_delay = 0.06
     separator = '-'
     validate_id = staticmethod(identifier)

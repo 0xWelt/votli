@@ -13,12 +13,16 @@ from votli.auth.profiles import credential
 from votli.cex.okx.order import INSTRUMENT
 from votli.core import transport as http
 from votli.core.errors import RejectedError
+from votli.core.transport import Network
 
 
 if TYPE_CHECKING:
     from votli.core.values import Row
 
 
+HOST = 'openapi.okx.com'
+ORIGIN = 'https://' + HOST
+NETWORK = Network(frozenset({HOST}), account='okx')
 OPTION_BANDS = '/api/v5/public/instrument-tick-bands'
 INSTRUMENTS = '/api/v5/public/instruments'
 PRODUCT = f'{INSTRUMENTS}?instType=SWAP&instId={INSTRUMENT}'
@@ -146,7 +150,7 @@ async def transport(
     if auth:
         headers.update(auth.headers(method, path, body))
     try:
-        response = await http.send(method, 'https://openapi.okx.com' + path, headers, body)
+        response = await http.send(method, ORIGIN + path, headers, body)
         if response.status != 200 and not body:
             raise RejectedError(f'HTTP {response.status}')
         data = json.loads(response.content)

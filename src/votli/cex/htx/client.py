@@ -12,6 +12,7 @@ from votli.auth.profiles import credential
 from votli.core import transport
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, invalid, row, unique
+from votli.core.transport import Network
 
 
 if TYPE_CHECKING:
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 
 FUTURES = 'api.hbdm.com'
 SPOT = 'api.huobi.pro'
+SPOT_NETWORK = Network(frozenset({SPOT}), account='htx')
+CONTRACT_NETWORK = Network(frozenset({SPOT, FUTURES}), account='htx')
 SWAP = '/swap-api/v1/swap_'
 DELIVERY = '/api/v1/contract_'
 

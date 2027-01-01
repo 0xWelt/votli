@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from votli.auth.profiles import credential
 from votli.core.errors import RejectedError
 from votli.core.rest import Call, row
+from votli.core.transport import Network
 
 
 if TYPE_CHECKING:
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
 
 HOST = 'api.coinbase.com'
 ORIGIN = 'https://' + HOST
+NETWORK = Network(frozenset({HOST}), account='coinbase')
 PATH = '/api/v3/brokerage/'
 
 

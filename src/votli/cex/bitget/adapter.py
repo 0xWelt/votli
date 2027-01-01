@@ -7,7 +7,7 @@ from votli.cex.base import Derivative
 from votli.cex.bitget import market, read
 from votli.cex.bitget.cancel import NativeCancel
 from votli.cex.bitget.capacity import max_size
-from votli.cex.bitget.client import Client
+from votli.cex.bitget.client import NETWORK, Client
 from votli.cex.bitget.close import NativeClose
 from votli.cex.bitget.fees import fees
 from votli.cex.bitget.settings import NativeSettings
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 class Bitget(Derivative):
     name = 'bitget'
+    network_scope = NETWORK
     settlement = 'USDT'
     settings = NativeSettings
     closing = NativeClose

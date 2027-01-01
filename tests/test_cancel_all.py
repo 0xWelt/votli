@@ -4,13 +4,11 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from votli import VENUES
-
 from tests import test_bitget as bg
 from tests import test_bybit as by
 from tests import test_gate as gt
 from tests.binance_fixtures import ALGO, ORDER
-from tests.helpers import run
+from tests.helpers import PERPETUAL_ADAPTERS, run
 from tests.public import SYMBOLS, public
 
 
@@ -103,7 +101,7 @@ def test_cancel(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert VENUES[venue].capabilities.cancel_all_kinds == KINDS[venue]
+    assert PERPETUAL_ADAPTERS[venue].capabilities.cancel_all_kinds == KINDS[venue]
     api = public(monkeypatch, venue)
     cmd = command(venue, kind)
     if case == 'preview':

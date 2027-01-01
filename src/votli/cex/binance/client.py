@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlencode
 
 from votli.auth.profiles import credential
 from votli.core import transport
+from votli.core.transport import Network
 
 
 if TYPE_CHECKING:
@@ -30,10 +31,18 @@ def credentials(label: str | None = None) -> BinanceAuth:
     return BinanceAuth(*credential('binance', label=label))
 
 
-FUTURES = 'https://fapi.binance.com'
-COIN = 'https://dapi.binance.com'
-OPTIONS = 'https://eapi.binance.com'
-WALLET = 'https://api.binance.com'
+FUTURES_HOST = 'fapi.binance.com'
+COIN_HOST = 'dapi.binance.com'
+OPTIONS_HOST = 'eapi.binance.com'
+WALLET_HOST = 'api.binance.com'
+FUTURES = 'https://' + FUTURES_HOST
+COIN = 'https://' + COIN_HOST
+OPTIONS = 'https://' + OPTIONS_HOST
+WALLET = 'https://' + WALLET_HOST
+SPOT_NETWORK = Network(frozenset({WALLET_HOST}), account='binance')
+CONTRACT_NETWORK = Network(frozenset({WALLET_HOST, FUTURES_HOST}), account='binance')
+COIN_NETWORK = Network(frozenset({WALLET_HOST, COIN_HOST}), account='binance')
+OPTION_NETWORK = Network(frozenset({WALLET_HOST, OPTIONS_HOST}), account='binance')
 MARKET = 'market'
 ACCOUNT = 'account'
 TRADE = 'trade'

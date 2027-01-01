@@ -6,11 +6,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from votli import SPOT_VENUES
 from votli.cex.binance import spot_lists
 
 from tests import spot_fixtures as fx
-from tests.helpers import run
+from tests.helpers import SPOT_ADAPTERS, run
 from tests.rest_helpers import Wire
 
 
@@ -32,7 +31,7 @@ CLIENT = fx.NATIVE[V]
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Wire:
     seq = iter(('list1', 'tp1', 'sl1'))
-    monkeypatch.setattr(SPOT_VENUES[V], 'new_id', staticmethod(lambda: CLIENT))
+    monkeypatch.setattr(SPOT_ADAPTERS[V], 'new_id', staticmethod(lambda: CLIENT))
     monkeypatch.setattr(spot_lists, 'uuid4', lambda: SimpleNamespace(hex=next(seq)))
     return Wire(monkeypatch, V, fx.ORIGINS[V])
 

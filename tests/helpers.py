@@ -5,13 +5,19 @@ from unittest.mock import Mock
 
 import pytest
 
-from votli import cli
+from votli import PRODUCTS, cli
+from votli.cex.base import Derivative
+from votli.cex.spot.base import Spot
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
+PERPETUAL_ADAPTERS = {
+    k: v for k, v in PRODUCTS['usdt_perpetual'].items() if issubclass(v, Derivative)
+}
+SPOT_ADAPTERS = {k: v for k, v in PRODUCTS['spot'].items() if issubclass(v, Spot)}
 ID = 'ANTHROPIC-USDT-SWAP'
 LONG = 'trade place-order --symbol ANTUSDT --side buy --position-side long --margin-mode isolated --quantity 0.001 --order-type limit --price 100 --tp 110 --sl 90'
 PRODUCT = {

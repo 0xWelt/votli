@@ -1,6 +1,5 @@
 """Votli public exchange API."""
 
-from votli.cex.base import CEX
 from votli.core.errors import UnsupportedError
 from votli.core.exchange import Exchange
 from votli.registry import (
@@ -10,8 +9,6 @@ from votli.registry import (
     OKX,
     PRODUCTS,
     REGISTRY,
-    SPOT_VENUES,
-    VENUES,
     Binance,
     Bitget,
     Bybit,
@@ -24,14 +21,11 @@ from votli.registry import (
 __version__ = '0.3.0'
 __all__ = [
     'ALL_VENUES',
-    'CEX',
     'HTX',
     'MEXC',
     'OKX',
     'PRODUCTS',
     'REGISTRY',
-    'SPOT_VENUES',
-    'VENUES',
     'Binance',
     'Bitget',
     'Bybit',

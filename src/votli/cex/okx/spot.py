@@ -39,6 +39,7 @@ def fill(item: Row, symbol: str) -> Row:
 
 class OKXSpot(Spot):
     name = 'okx'
+    network_scope = api.NETWORK
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(

@@ -3,7 +3,7 @@
 from asyncio import sleep
 
 from votli.cex.bybit import market
-from votli.cex.bybit.client import ORIGIN, Client, get
+from votli.cex.bybit.client import NETWORK, ORIGIN, Client, get
 from votli.cex.bybit.fees import fees
 from votli.cex.bybit.read import ORDER_WARNING, next_cursor, order_rows
 from votli.cex.bybit.trade import batch_receipts, rejected
@@ -72,6 +72,7 @@ def normalize(item: Row, symbol: str) -> Row:
 
 class BybitSpot(Spot):
     name = 'bybit'
+    network_scope = NETWORK
     fill_warning = 'Spot executions can include margin trades. Match the order ID and verify isLeverage separately.'
     _fees = staticmethod(fees)
     capabilities = supported(
