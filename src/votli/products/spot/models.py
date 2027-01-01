@@ -33,6 +33,14 @@ class GetOpenAlgoOrders(m.Recent):
     algo_type: str
 
 
+class GetAlgoOrderHistory(m.Archive):
+    kind = 'algo_orders'
+    from_id: str | None = None
+    start_time: int | None = None
+    end_time: int | None = None
+    limit: int = Field(default=500, ge=1, le=1000)
+
+
 class GetAlgoOrder(m.Symbol):
     algo_type: str
     algo_id: str | None = None

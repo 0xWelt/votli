@@ -13,6 +13,8 @@ Query [account trades](https://developers.binance.com/docs/binance-spot-api-docs
 
 Read a [spot order list](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#get-order-list) with `--algo-type order_list`. The list ID can be zero. Query by `orderListId` or `origClientOrderId` using the list client ID. Check each member’s order and fills separately. For `openOrderList`, select the symbol locally before limiting results.
 
+[Order list history](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#all-order-list) takes `fromId` or a time range of up to 24 hours. The range selects status updates by `transactionTime`. The page limit applies to all symbols.
+
 ## USDT perpetuals
 
 Use the [Votli workflow](../votli/SKILL.md). Confirm the venue and position mode. Specify `--unit base` for every quantity. Never inherit OKX permissions, sizes or identifiers.

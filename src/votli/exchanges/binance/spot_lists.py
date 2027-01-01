@@ -273,3 +273,55 @@ def for_symbol(items: list[Row], symbol: str) -> list[Row]:
     if len({entry['algoId'] for entry in data}) != len(data):
         raise ValueError('Duplicate Binance order list')
     return data
+
+
+def filters(req: s.GetAlgoOrderHistory) -> Row:
+    params: Row = {'limit': req.limit}
+    if req.start_time is not None or req.end_time is not None:
+        start = epoch_ms(req.start_time)
+        end = epoch_ms(req.end_time)
+        if req.from_id is not None or not 0 < end - start <= 86_400_000:
+            raise ValueError('Use a time range up to 24 hours without a list ID')
+        params.update(start_time=start, end_time=end - 1)
+    elif req.from_id is not None:
+        params['from_id'] = list_id(req.from_id)
+    return params
+
+
+def history(req: s.GetAlgoOrderHistory, page: list[Row]) -> Row:
+    if len(page) > req.limit:
+        raise ValueError('Oversized order list page')
+    seen = set()
+    for item in page:
+        when = epoch_ms(item.get('transactionTime'))
+        gid = list_id(str(item.get('orderListId')))
+        if (
+            type(item['orderListId']) is not int
+            or gid in seen
+            or (req.from_id is not None and int(gid) < int(req.from_id))
+        ):
+            raise ValueError('Mismatched order list cursor')
+        seen.add(gid)
+        if (
+            req.start_time is not None
+            and req.end_time is not None
+            and not req.start_time <= when < req.end_time
+        ):
+            raise ValueError('Order list update outside requested window')
+    data = for_symbol(page, req.symbol)
+    return {
+        'kind': req.kind,
+        'scope': 'account_order_lists',
+        'source': api.SPOT_LIST_HISTORY.path,
+        'instId': req.symbol,
+        'algoType': 'order_list',
+        'windowField': 'transactionTime',
+        'startMs': req.start_time,
+        'endMs': req.end_time,
+        'fromId': req.from_id,
+        'accountWindow': req.limit,
+        'accountCount': len(page),
+        'possiblyTruncated': len(page) == req.limit,
+        'count': len(data),
+        'data': data,
+    }
