@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     PRODUCTS: Mapping[str, Mapping[str, type[Exchange]]]
 
 
-__version__ = '0.3.0'
+__version__ = '0.4.0'
 __all__ = [
     'ALL_VENUES',
     'HTX',
