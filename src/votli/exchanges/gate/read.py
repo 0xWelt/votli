@@ -171,7 +171,7 @@ ORDER_PATHS = {
 
 
 async def order_history_rows(api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory) -> Row:
-    start, end = order_history.recent()
+    start, end = order_history.selected(req)
     families = ('orders',) if isinstance(req, m.GetOrderHistory) else ('trigger', 'trailing')
     product = 'coin_perpetual' if api.currency == 'BTC' else 'usdt_perpetual'
     data: list[Row] = []

@@ -20,9 +20,10 @@ RANGE_LIMIT = 500
 type FillKey = tuple[int, str, int, int]
 
 
-class GetOrderHistory(m.GetOrderHistory):
+class GetOrderHistory(m.Archive):
     """Native coin orders within the trading address's 2,000 most recent orders across products."""
 
+    kind = 'orders'
     address: Address
 
 

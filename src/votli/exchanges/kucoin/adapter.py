@@ -33,6 +33,7 @@ class KuCoin(Derivative):
     cancellation = NativeCancel
     closing = NativeClose
     capabilities = DerivativeCapabilities(
+        order_history_window_days=7,
         order_client_input=True,
         operations=frozenset(
             {

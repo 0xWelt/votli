@@ -170,12 +170,20 @@ class WindowedArchive(Archive):
             raise ValueError('Provide increasing start-time and end-time in milliseconds')
         return self.start_time, self.end_time
 
+    def check_window(self, now: int, days: int, retention: int | None = None) -> None:
+        if bounds := self.window():
+            start, end = bounds
+            if end > now or end - start > days * 86_400_000:
+                raise ValueError(f'Select a past window of at most {days} days')
+            if retention and start < now - retention * 86_400_000:
+                raise ValueError(f'Select a window within the last {retention} days')
+
 
 class GetFillHistory(Archive):
     kind = 'fills'
 
 
-class GetOrderHistory(Archive):
+class GetOrderHistory(WindowedArchive):
     kind = 'orders'
 
 

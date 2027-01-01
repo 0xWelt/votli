@@ -406,6 +406,7 @@ class GateOptions(options.Options):
     network_scope = NETWORK
     capabilities = options.capabilities(
         unit=m.QuantityUnit.CONTRACT,
+        order_history_window_days=7,
         client_lookup=False,
         extra=(
             m.GetPermissions,

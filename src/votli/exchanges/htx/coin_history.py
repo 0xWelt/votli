@@ -101,7 +101,7 @@ def include(item: Row, req: m.Archive, base: str) -> bool:
 async def fetch(api: Client, req: m.GetOrderHistory | m.GetFillHistory | m.GetBills) -> Row:
     base = collateral(req.symbol)
     path, stamp, params = endpoint(req)
-    start, end = recent()
+    start, end = (req.window() if isinstance(req, m.WindowedArchive) else None) or recent()
     calls = 0
     found: dict[str, Row] = {}
     hi = end

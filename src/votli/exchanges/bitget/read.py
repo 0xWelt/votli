@@ -135,7 +135,7 @@ def fill(item: Row) -> Row:
 
 
 async def completed_orders(api: Client, req: m.GetOrderHistory) -> Row:
-    window = order_history.recent()
+    window = order_history.selected(req)
     params: Row = {
         'symbol': req.symbol,
         'startTime': window[0],

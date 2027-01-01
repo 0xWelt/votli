@@ -1,5 +1,6 @@
 """Margin, leverage, position and protection capabilities for contract markets."""
 
+import time
 from typing import Literal
 
 from pydantic import Field
@@ -14,6 +15,8 @@ class DerivativeCapabilities(OrderFeatures):
     """Contract, margin, position and settlement policies."""
 
     native_unit: m.QuantityUnit
+    order_history_window_days: int = Field(default=0, ge=0)
+    order_history_retention_days: int | None = Field(default=None, gt=0)
     explicit_unit: bool = Field(default=False, exclude=True)
     order_margin_modes: tuple[str, ...] = ('cross', 'isolated')
     balance_asset_required: bool = False
@@ -101,6 +104,8 @@ class DerivativeCapabilities(OrderFeatures):
         if not super().visible(model, name):
             return False
         flags: dict[tuple[type[m.Request], str], bool] = {
+            (m.GetOrderHistory, 'start_time'): bool(self.order_history_window_days),
+            (m.GetOrderHistory, 'end_time'): bool(self.order_history_window_days),
             (dm.PlaceTriggerOrder, 'leverage'): self.entry_leverage_required,
             (dm.PlaceBatchOrders, 'leverage'): self.entry_leverage_required,
             (dm.PlaceTriggerOrder, 'validity_hours'): bool(self.trigger_validity_hours),
@@ -202,6 +207,13 @@ class DerivativeCapabilities(OrderFeatures):
         )
 
     def _check_scope(self, request: m.Request) -> None:
+        if isinstance(request, m.GetOrderHistory) and request.window():
+            require_feature(self.order_history_window_days > 0, 'order_history_window')
+            request.check_window(
+                time.time_ns() // 1_000_000,
+                self.order_history_window_days,
+                self.order_history_retention_days,
+            )
         if isinstance(request, (dm.Directional, dm.PlaceTrailingStop, dm.ClosePosition)):
             require_feature(request.margin_mode in self.order_margin_modes, 'margin_mode')
         if (

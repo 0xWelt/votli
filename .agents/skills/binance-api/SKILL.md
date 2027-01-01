@@ -33,7 +33,7 @@ Use the [Votli workflow](../votli/SKILL.md). Confirm the venue and position mode
 
 [All algo orders](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade) use `createTime`, `algoId` and `algoStatus`. Only a nonzero `actualOrderId` identifies the generated order. Check fills separately.
 
-[Order history](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/All-Orders) includes active and closed orders created in the last seven days. Unfilled cancellations and expirations can disappear after three days.
+[Order history](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/All-Orders) includes active and closed orders created in a selected seven-day window. Unfilled cancellations and expirations can disappear after three days. [Option history](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-options/api/rest-api/trade) covers five days of finished orders.
 
 Use BOTH for one-way orders and LONG or SHORT for hedge mode. Never send a reduceOnly flag in hedge mode.
 

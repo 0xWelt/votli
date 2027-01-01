@@ -262,6 +262,8 @@ def test_eapi(
     assert report['count'] == 1
     assert 'NOT_FOR_EXPORT' not in str(report)
     assert eapi.params()['endTime'] == [str(MS - 1)]
+    days = 5 if cmd == 'trade get-order-history' else 7
+    assert eapi.params()['startTime'] == [str(MS - days * 86_400_000)]
     if cmd == 'account get-bills':
         assert report['scope'] == 'contract_attributed'
         assert eapi.params()['currency'] == ['USDT']

@@ -12,6 +12,7 @@ from votli.products import order_history
 
 
 if TYPE_CHECKING:
+    from votli.core import models as m
     from votli.core.values import Row
     from votli.exchanges.binance.client import BinanceAuth
 
@@ -85,7 +86,8 @@ def combine(left: Records, right: Records) -> Records:
     return left | right
 
 
-async def fetch(auth: BinanceAuth, symbol: str, kind: str, *, product: str, settle: str) -> Row:
+async def fetch(auth: BinanceAuth, req: m.Archive, *, product: str, settle: str) -> Row:
+    symbol, kind = req.symbol, req.kind
     inverse = product in ('coin_perpetual', 'coin_futures')
     endpoints = {
         'orders': api.CM_ORDERS if inverse else api.ORDERS,
@@ -131,7 +133,7 @@ async def fetch(auth: BinanceAuth, symbol: str, kind: str, *, product: str, sett
         return full
 
     if kind in ('orders', 'algo_orders'):
-        start, end = order_history.recent()
+        start, end = order_history.selected(req)
         orders = await window(start, end - 1)
         return order_history.report(
             symbol,
@@ -140,7 +142,7 @@ async def fetch(auth: BinanceAuth, symbol: str, kind: str, *, product: str, sett
             source=endpoint.path,
             scope='active_and_closed',
             kind=kind,
-            warning='仅近七天创建的活动或已结束委托。创建超过三天且无成交的撤销或过期委托可能缺失。'
+            warning='仅所选区间创建的活动或已结束委托。创建超过三天且无成交的撤销或过期委托可能缺失。'
             + ('触发不代表成交，须另查子单和成交记录。' if kind == 'algo_orders' else ''),
         )
 

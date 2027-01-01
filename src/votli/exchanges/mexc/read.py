@@ -219,7 +219,7 @@ def historical_order(item: Row, family: str, product: str, expected: int | None)
 async def order_archive(
     api: Client, req: m.GetOrderHistory | dm.GetAlgoOrderHistory, settle: str, product: str
 ) -> Row:
-    window = order_history.recent()
+    window = order_history.selected(req)
     families = (
         ('orders',) if isinstance(req, m.GetOrderHistory) else ('trigger', 'tp_sl', 'trailing')
     )

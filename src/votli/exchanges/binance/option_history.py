@@ -94,7 +94,9 @@ async def fetch(auth: BinanceAuth, req: m.GetFillHistory | m.GetBills | m.GetOrd
             raise ValueError('Inconsistent EAPI option history')
         return result
 
-    start, end = order_history.recent()
+    start, end = order_history.selected(req)
+    if isinstance(req, m.GetOrderHistory) and not req.window():
+        start = end - 5 * 86_400_000
     result = await window(start, end - 1)
     data = sorted(result.values(), key=lambda i: epoch_ms(i[stamp]), reverse=True)
     output: Row = {

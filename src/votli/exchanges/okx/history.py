@@ -38,7 +38,7 @@ async def fetch(
     if kind == 'algo_orders':
         return await order_history.strategies(symbol, auth)
     if kind == 'orders':
-        return await order_history.orders(symbol, auth)
+        return await order_history.orders(symbol, auth, window)
     path, key, fields = STREAMS[kind]
     data: list[Row] = []
     params = {'instType': instrument_type(symbol), 'limit': '100'}

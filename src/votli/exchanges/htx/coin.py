@@ -522,6 +522,8 @@ class HTXInverse(HTX):
     cancellation = coin_batch.SwapCancel
     product = 'coin_perpetual'
     capabilities = DerivativeCapabilities(
+        order_history_window_days=7,
+        order_history_retention_days=90,
         order_client_input=True,
         native_unit=m.QuantityUnit.CONTRACT,
         order_margin_modes=('native',),

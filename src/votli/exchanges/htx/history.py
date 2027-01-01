@@ -160,6 +160,8 @@ async def fetch(api: Client, req: m.Archive) -> Row:
 
     end = time.time_ns() // 1_000_000
     start = end - 48 * 3_600_000 + 1
+    if isinstance(req, m.WindowedArchive) and (interval := req.window()):
+        start, end = interval[0], interval[1] - 1
     records: dict[str, Row] = {}
     for params in filters:
         page = await window(start, end, params)
