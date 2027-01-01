@@ -433,7 +433,8 @@ class Instrument(m.Pair):
     price_min: Decimal | None = None
     price_max: Decimal | None = None
     step: Decimal = Field(gt=0)
-    minimum: Decimal = Field(gt=0)
+    minimum: Decimal | None = Field(gt=0)
+    order_rule_gap: str | None = Field(default=None, exclude_if=lambda v: v is None)
     limit_max: Decimal | None = None
     maker_max: Decimal | None = None
     market_max: Decimal | None = None
@@ -449,7 +450,13 @@ class Instrument(m.Pair):
     order_types: tuple[str, ...] = ('LIMIT', 'MARKET', 'LIMIT_MAKER')
     sides: tuple[str, ...] = ('buy', 'sell')
 
+    def require_order_rules(self) -> None:
+        if self.order_rule_gap or self.minimum is None:
+            field = self.order_rule_gap or 'minimum'
+            raise UnsupportedError(f'Unverified spot order rule: {field}', capability='instrument')
+
     def validate_order(self, order: PlaceOrder) -> None:
+        self.require_order_rules()
         market = order.order_type == 'market'
         kind = 'LIMIT_MAKER' if order.post_only else order.order_type.upper()
         if order.side not in self.sides or kind not in self.order_types:
@@ -494,6 +501,7 @@ class Instrument(m.Pair):
             )
 
     def validate_amend(self, req: AmendOrder) -> None:
+        self.require_order_rules()
         if self.amend_allowed is False:
             raise UnsupportedError(
                 'Amendments unavailable for this pair', capability='amend_allowed'

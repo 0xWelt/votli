@@ -439,6 +439,8 @@ class Spot(Exchange, BookReads):
             spec.validate_algo(req)
         elif isinstance(req, s.AmendOrder):
             spec.validate_amend(req)
+        else:
+            spec.require_order_rules()
         if isinstance(req, s.PlaceAlgoOrder) or (
             isinstance(req, s.PlaceOrder) and req.attached and req.order_type == 'market'
         ):
