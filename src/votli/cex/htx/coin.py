@@ -8,7 +8,7 @@ from votli.cex.common import Row, number, positive
 from votli.cex.expiry import calendar
 from votli.cex.fees import rates, schedule
 from votli.cex.funding import entry
-from votli.cex.htx import coin_history, market
+from votli.cex.htx import coin_algo, coin_history, market
 from votli.cex.htx.adapter import HTX
 from votli.cex.htx.client import Client, envelope, public
 from votli.cex.htx.trade import HTXOrders
@@ -180,8 +180,6 @@ async def detail(api: Client, symbol: str, oid: str | None, client: str | None =
 
 
 async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
-    if not dated and isinstance(req, (m.GetOrderHistory, m.GetFillHistory, m.GetBills)):
-        return await coin_history.fetch(api, req)
     if isinstance(req, m.GetBalance):
         if dated:
             raw = await api.request(DELIVERY + 'account_info', {'symbol': req.asset})
@@ -225,7 +223,11 @@ async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
         }
     if isinstance(req, (m.GetOpenOrders, m.GetOpenAlgoOrders)):
         limit = recent_limit(req.limit, 50)
-        path = 'openorders' if isinstance(req, m.GetOpenOrders) else 'tpsl_openorders'
+        path = (
+            'openorders'
+            if isinstance(req, m.GetOpenOrders)
+            else coin_algo.kind(req) + '_openorders'
+        )
         extra = {'contract_code': req.symbol} if dated and path == 'tpsl_openorders' else {}
         page = row(await signed(api, path, req.symbol, page_size=limit, **extra))
         records = rows(page.get('orders'))
@@ -234,7 +236,12 @@ async def query(api: Client, req: m.ReadRequest, *, dated: bool = False) -> Row:
             raise ValueError('Unexpected page')
         return {
             'scope': path,
-            'data': [fields(i, ORDER) for i in items],
+            'data': [
+                coin_algo.project(i, req.symbol, coin_algo.kind(req), closed=False)
+                if isinstance(req, m.GetOpenAlgoOrders) and not dated
+                else fields(i, ORDER)
+                for i in items
+            ],
             'possiblyTruncated': len(records) == limit
             or number(decimal_string(page.get('total_page', 1))) > 1,
         }
@@ -363,6 +370,8 @@ class HTXInverse(HTX):
                 m.GetOrder,
                 m.GetOpenOrders,
                 m.GetOpenAlgoOrders,
+                m.GetAlgoOrder,
+                m.GetAlgoOrderHistory,
                 m.GetFills,
                 m.GetFillHistory,
                 m.GetBills,
@@ -384,6 +393,8 @@ class HTXInverse(HTX):
         attached_protection=True,
         attached_limit_protection=True,
         cancel_limit=1,
+        trigger_filter=True,
+        trailing_filter=True,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
         book_limit=100,
@@ -422,6 +433,15 @@ class HTXInverse(HTX):
         if isinstance(args, m.GetTicker):
             await instrument(args.symbol)
             result = {'data': [await market.ticker(args.symbol)]}
+        elif isinstance(args, m.GetAlgoOrderHistory):
+            result = await coin_algo.archive(Client(), args)
+        elif isinstance(args, m.GetAlgoOrder):
+            result = {
+                'scope': coin_algo.kind(args),
+                'data': [await coin_algo.detail(Client(), args)],
+            }
+        elif isinstance(args, (m.GetOrderHistory, m.GetFillHistory, m.GetBills)):
+            result = await coin_history.fetch(Client(), args)
         else:
             result = await query(Client(), args, dated=cls.product == 'coin_futures')
         emit(venue='htx', action=args.operation, instId=getattr(args, 'symbol', None), **result)
