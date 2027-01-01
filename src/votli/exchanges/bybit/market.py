@@ -177,8 +177,9 @@ async def candles(req: m.GetCandles) -> list[Row]:
     return data
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
-    if limit is None:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    if isinstance(req, m.GetFundingRate):
         i = await product('tickers', symbol)
         return [
             entry(i.get('fundingRate'), i.get('nextFundingTime'), 'fundingRate', kind='current')
@@ -186,7 +187,12 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
     result = await get(
         Call(
             '/v5/market/funding/history',
-            {'category': contract_category(symbol), 'symbol': symbol, 'limit': limit},
+            {
+                'category': contract_category(symbol),
+                'symbol': symbol,
+                'limit': req.limit,
+                **inclusive(req, 'startTime', 'endTime'),
+            },
         )
     )
     data = records(result, contract_category(symbol))

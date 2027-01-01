@@ -77,6 +77,8 @@ class Exchange(ABC):
         if isinstance(request, m.Write) and request.submit and request.check:
             raise InvalidRequestError('Choose --check or --submit')
         try:
+            if isinstance(request, m.GetFundingRateHistory) and request.window():
+                require_feature(self.capabilities.funding_history_window, 'funding_history_window')
             if isinstance(request, m.GetCandles) and (span := request.window()):
                 require_feature(self.capabilities.candle_window, 'candle_window')
                 days = self.capabilities.candle_window_days

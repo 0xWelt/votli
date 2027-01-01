@@ -119,6 +119,7 @@ def native_contract(
         candle_limit=source.candle_limit,
         candle_window=source.candle_window and m.GetCandles in enabled,
         candle_window_days=candle_window_days,
+        funding_history_window=source.funding_history_window and m.GetFundingRateHistory in enabled,
         funding_history_limit=source.funding_history_limit if funding else 0,
         cancel_limit=source.cancel_limit if multi_cancel else 1,
         **source.model_dump(include=terms),

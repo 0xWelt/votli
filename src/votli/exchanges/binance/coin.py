@@ -158,8 +158,9 @@ async def interest(symbol: str) -> Row:
     return observation(symbol, data.get('symbol'), data.get('openInterest'), data.get('time'))
 
 
-async def funding(symbol: str, limit: int | None) -> list[Row]:
-    if limit is None:
+async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
+    symbol = req.symbol
+    if isinstance(req, m.GetFundingRate):
         item = await quote(api.CM_MARK, symbol)
         return [
             entry(
@@ -169,7 +170,16 @@ async def funding(symbol: str, limit: int | None) -> list[Row]:
                 kind='latest',
             )
         ]
-    items = api.rows(await api.get(api.CM_FUNDING, symbol=symbol, limit=limit), symbol)
+    items = api.rows(
+        await api.get(
+            api.CM_FUNDING,
+            None,
+            symbol=symbol,
+            limit=req.limit,
+            **inclusive(req, 'start_time', 'end_time'),
+        ),
+        symbol,
+    )
     return [entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate') for i in items]
 
 
