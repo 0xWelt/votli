@@ -1,6 +1,6 @@
 # Products and sizing
 
-Read `products` on the selected venue in `vt capabilities`. Each product maps to an API kind. Repeat discovery with the exact venue and product before preparing a request. A shared venue name does not imply shared account access. Check each command’s `access` even for market data. Use `vt login` only for an adapter with a local credential profile. Keep an address, account or subaccount tied to its original platform and network.
+Read `products` in `vt --venue VENUE capabilities`. Each product maps to an API kind. Repeat discovery with the exact venue and product before preparing a request. A shared venue name does not imply shared account access. Check each command’s `access` even for market data. Use `vt login` only for an adapter with a local credential profile. Keep an address, account or subaccount tied to its original platform and network.
 
 Before sizing, check the native `--symbol`, base, quote, settlement and trading status against the current instrument rules. Respect tick size, quantity step and bounds. Never carry approval, quantities or IDs across products, even if the symbol matches.
 
@@ -8,7 +8,8 @@ Before sizing, check the native `--symbol`, base, quote, settlement and trading 
 
 | `--product` | What to verify |
 | --- | --- |
-| `spot` | An unleveraged cash pair. Check spendable balances and pending orders. Omit position, margin and protection flags. |
+| `spot` | An unleveraged cash pair. Check spendable balances and pending orders. Omit derivative flags. Check `attachedProtection` and native exit support separately. |
+| `prediction` | Match the [event, contract and outcome](prediction.md) before interpreting quantities or prices. |
 | `swap` | Use [on-chain swaps](swaps.md). Verify the chain, addresses, raw token amounts and routing before acting. |
 | `usdt_perpetual`, `usdc_perpetual` | Confirm the settlement currency and contract multiplier for the requested exposure. |
 | `coin_perpetual` | Verify the settlement coin and the contract face value. |
@@ -25,7 +26,7 @@ For inverse contracts, multiply the contract count by `contract_size` to get fac
 
 ## Choose the derivative direction
 
-Match `--position-mode` and `--margin-mode` to the account and check `positionModes` and `orderMarginModes`. Specify `--position-mode one-way` for net positions, including on changes and cancellations that take this flag. The order default is hedge. Never switch account mode to fit an order.
+Match `--position-mode` and `--margin-mode` to the account and check `positionModes` and `orderMarginModes`. Specify `--position-mode one-way` for net positions, including on changes and cancellations that take this flag. Check the command default and supported modes for this route. Never switch account mode to fit an order.
 
 | `--position-side` | Open with `--side` | Close with `--side` |
 | --- | --- | --- |

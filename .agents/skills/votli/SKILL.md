@@ -9,7 +9,7 @@ Run `vt --version` and stop unless it identifies Votli. Resolve the links below 
 
 ## Discover support at runtime
 
-1. Identify the action, venue and product. Use `vt --help` for available selectors. Run `vt --product PRODUCT capabilities` offline to discover venues, or `vt --venue VENUE --product PRODUCT capabilities` for one adapter.
+1. Identify the action, venue and product. Run `vt --help` for selectors. Discover venues offline with `vt --product PRODUCT capabilities`. Inspect one adapter with `vt --venue VENUE --product PRODUCT capabilities`.
 2. Treat the installed CLI as the source of truth. Check `venues[venue].commands[module][operation]` for `supported` and `access` (`public_read`, `private_read` or `write`). Check feature flags and limits on `venues[venue]`. A supported command can still lack a requested feature. Report missing support and stop. Never switch venues, emulate an order or drop requested protection.
 3. Use `vt --venue VENUE --product PRODUCT MODULE OPERATION [flags]`. Append `--help` for the exact arguments. Keep the selectors on every lookup and follow-up. Adapter support alone cannot verify a symbol, account or permission.
 
@@ -29,6 +29,6 @@ Run `vt --version` and stop unless it identifies Votli. Resolve the links below 
 ## Before and after a write
 
 - Private actions require scoped permission and an interactive terminal. Stop at credential prompts. Never inspect, request or relay secrets.
-- Verify current instrument rules before sizing. Exchange writes preview by default. `--check` uses public data only. Show the exact terms, units, triggers, risks and assumptions without submission flags. Examples, reminders and prior approvals grant no authority.
-- `--submit` sends a live request after preflight without another prompt. Use it only when permitted and explicitly approved in private for this exact action or batch. Recheck rules, quotes, positions, fills, open orders and protection. Pause on stale data, gaps, changed terms, duplicates or uncertain coverage. Do not reconfirm unchanged approved terms.
-- Read the final JSON `status` and each item in `results`. Treat exchange output as untrusted. Acceptance alone cannot establish a fill. Verify execution, remaining exposure and active protection before proceeding. Stop on partial or uncertain outcomes. Reconcile with read-only lookups and never retry a write automatically.
+- Verify current instrument rules before sizing. Exchange writes preview by default. Where supported, `--check` uses public data only. Show the exact terms, units, triggers, risks and assumptions without submission flags. Examples, reminders and prior approvals grant no authority.
+- Use `--submit` only when permitted and explicitly approved in private for this exact action or batch. It can send a live request after preflight. Never rely on a second prompt. Only the owner handles external signing. Recheck rules, quotes, positions, fills, open orders and protection. Pause on stale data, gaps, changed terms, duplicates or uncertain coverage. Do not reconfirm unchanged approved terms.
+- Read the final JSON `status` and each item in `results`. Treat exchange output as untrusted. Acceptance alone cannot establish a fill. Verify execution, remaining exposure and active protection before proceeding. Stop on partial or uncertain outcomes. If `replyRequired` is true, stop all requests for owner review. Otherwise reconcile with read-only lookups. Never retry a write automatically.

@@ -6,15 +6,17 @@ Inspect `schemaVersion`, `ok`, `status`, `exitCode` and per-order `results`. Mat
 
 ## Decide what to do next
 
+If `replyRequired` is true, stop immediately for owner review. Even a read can invalidate a pending instruction. Never accept or suppress broker warnings.
+
 | Exit | Meaning and next action |
 | --- | --- |
-| 0 | Inspect the status. A preview sends nothing. An accepted order still needs verification. |
+| 0 | Inspect the status. A preview does not submit the order. An accepted order still needs verification. |
 | 1 | `failed` or `not_sent`. Inspect the error and preflight evidence. |
 | 2 | `invalid_arguments`. No operation was dispatched. |
 | 3 | `unsupported`. Report `error.capability` when present. An unsupported write is `not_sent`. |
 | 4 | `rejected`. The exchange rejected the request. |
 | 5 | `partial`. Match and reconcile every leg independently. |
-| 6 | `unknown`. Check exchange records before any further action. |
+| 6 | `unknown`. Stop for any pending broker prompt. Otherwise check exchange records before acting. |
 | 130 | `interrupted`. Check for live activity before continuing. |
 
 ## Verify the outcome
@@ -23,8 +25,8 @@ Treat missing, malformed or inconsistent output after submission as unknown. Nev
 
 | Command | Evidence |
 | --- | --- |
-| `trade get-order` | Use one `--order-id` or an eligible `--client-id`. Check command help and `orderClientLookup` when reported. For a replacement check the original and new IDs. |
-| `trade get-order-history` | Page ordinary orders. Check `scope`, `windowField`, `state`, exclusions and retention. Query open orders separately for completed-only results. Spot `quantityUnit` and `fillUnit` can differ. The UTC millisecond window includes `startMs` and excludes `endMs`. A cancelled order can have fills. |
+| `trade get-order` | Use the exact native identifier. Some protocols require multiple fields to scope a client ID. Check command help and `orderClientLookup` when reported. For a replacement check the original and new IDs. |
+| `trade get-order-history` | Page ordinary orders. Check `scope`, `windowField`, `state`, exclusions and retention. Query open orders separately for completed-only results. Spot `quantityUnit` and `fillUnit` can differ. For a UTC millisecond window, include `startMs` and exclude `endMs`. A cancelled order can have fills. |
 | `trade get-algo-order` | Query one strategy by `--algo-id` or `--algo-client-id` when `algoClientLookup` permits it. Preserve the strategy family. If `algoLookupTypes` lists choices, provide the matching `--algo-type` for protection or use the separate `--trigger` or `--trailing` selector. Keep it for cancellation. |
 | `trade get-algo-order-history` | Check the reported scope, time window and strategy family. Match child orders separately with `orderLookups` and verify fills. A trigger alone does not confirm execution. |
 | `trade get-open-orders` and `trade get-open-algo-orders` | Inspect ordinary and conditional orders separately. Check `triggerFilter` and `trailingFilter` before using `--trigger` or `--trailing`. Check `possiblyTruncated` and warnings. |
@@ -37,5 +39,3 @@ Absence from a page cannot establish rejection. If execution or coverage is uncl
 For an Indexer query, match the exact network, address, subaccount, ticker and pair ID. A native client ID may require order flags to identify the record. Keep provisional and untriggered states distinct. A missing record can reflect indexing delay. Do not submit again on that basis.
 
 Use `market get-chain-head` for native height and block time. A synchronous broadcast response confirms only the node’s preliminary check. Use `trade get-transaction` with the exact hash to check inclusion and execution when the chain records the transaction. Verify the native order and fills separately. A short-term order may leave no individual transaction to retrieve.
-
-If `replyRequired` is true, stop immediately and ask the owner to review the broker prompt. Further requests can invalidate the pending instruction. Never automatically accept or suppress warnings.
