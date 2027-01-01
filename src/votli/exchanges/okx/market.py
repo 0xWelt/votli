@@ -8,6 +8,7 @@ from votli.core.rest import fields, text
 from votli.core.values import number, positive
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.order import instrument_type
+from votli.products.derivatives import ratios
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
 from votli.products.market.funding import entry
@@ -159,3 +160,43 @@ async def tiers(req: dm.GetPositionTiers, spec: dm.Instrument) -> Row:
         'tierUnit': 'contract',
         'data': result,
     }
+
+
+RATIO_PATHS = {
+    'accounts': 'long-short-account-ratio-contract',
+    'top-accounts': 'long-short-account-ratio-contract-top-trader',
+    'top-positions': 'long-short-position-ratio-contract-top-trader',
+}
+LONG_PERIODS = ('6H', '12H', '1D', '2D', '3D', '5D', '1W', '1M', '3M')
+RATIO_PERIODS = (
+    '5m',
+    '15m',
+    '30m',
+    '1H',
+    '2H',
+    '4H',
+    *LONG_PERIODS,
+    *(v + 'utc' for v in LONG_PERIODS),
+)
+
+
+async def long_short(spec: dm.Instrument, sample: str, period: str, limit: int) -> Row:
+    path = '/api/v5/rubik/stat/contracts/' + RATIO_PATHS[sample]
+    query = urlencode({'instId': spec.symbol, 'period': period, 'limit': limit})
+    response = await api.transport(path + '?' + query, None)
+    items = response.get('data')
+    if api.code(response.get('code')) != '0' or not isinstance(items, list) or len(items) > limit:
+        raise ValueError('Invalid OKX long/short response')
+    data = []
+    for item in items:
+        if not isinstance(item, list) or len(item) != 2:
+            raise ValueError('Expected a timestamp and a long/short ratio')
+        data.append(ratios.point(item[0], item[1]))
+    return ratios.report(
+        spec,
+        sample,
+        period,
+        data,
+        source=path,
+        cohort='all_traders' if sample == 'accounts' else 'top_5_percent_by_open_position_value',
+    )

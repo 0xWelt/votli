@@ -50,6 +50,12 @@ class OptionInstrument(Instrument):
     public_fee_rates: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class GetLongShortRatio(m.Symbol):
+    sample: str | None = None
+    period: str | None = None
+    limit: int = Field(default=20, ge=1)
+
+
 class GetPositionTiers(m.Symbol):
     margin_mode: Literal['cross', 'isolated'] | None = None
 
@@ -460,6 +466,7 @@ MarketRead = (
     | m.GetCandles
     | m.GetOpenInterest
     | GetPositionTiers
+    | GetLongShortRatio
     | m.GetMarkPrice
     | m.GetIndexPrice
 )
