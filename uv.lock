@@ -1280,6 +1280,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
+    { name = "eth-account" },
     { name = "hyperliquid-python-sdk" },
     { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
@@ -1300,6 +1301,7 @@ dev = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.5,<4" },
     { name = "cryptography", specifier = ">=45" },
+    { name = "eth-account", specifier = ">=0.13.7,<0.14" },
     { name = "hyperliquid-python-sdk", specifier = ">=0.24.1,<0.25" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.2.0" },
     { name = "pydantic", specifier = ">=2.12,<3" },

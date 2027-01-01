@@ -34,3 +34,5 @@ Confirm the target and any `--scope` (symbol, product or account). Inspect curre
 - `account adjust-isolated-margin` adds or reduces collateral on an existing isolated position. Give `--direction` and a positive `--amount` in the settlement asset. Verify the expected margin change and unchanged position size.
 
 Inspect `verified` and read back the affected state after acceptance. Never repeat a relative adjustment on an uncertain result.
+
+For `external_eip712`, the owner verifies the production endpoint, domain, API signer, user address and exact message on a trusted terminal. A private query can also require a signature. Check the nonce unit separately from the optional deadline. Keep the signed value out of arguments and chat. Do not assume a read signature is harmless or reusable.
