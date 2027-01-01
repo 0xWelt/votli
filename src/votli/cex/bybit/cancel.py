@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from votli.cex.bybit import read
-from votli.cex.bybit.client import ORIGIN, Client
+from votli.cex.bybit.client import ORIGIN, Client, category
 from votli.cex.bybit.trade import rejected
 from votli.cex.cancel import CancelAll
 from votli.cex.rest import Call, identifier, row, rows, text
@@ -17,7 +17,7 @@ class NativeCancel(CancelAll):
     def __init__(self, req: m.CancelAllOrders):
         super().__init__(req)
         self.api = Client()
-        self.payload: Row = {'category': 'linear', 'symbol': self.symbol}
+        self.payload: Row = {'category': category(req.symbol), 'symbol': self.symbol}
         if self.kind != 'all':
             self.payload['orderFilter'] = 'StopOrder' if self.kind == 'algo' else 'Order'
 
