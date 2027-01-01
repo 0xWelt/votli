@@ -233,8 +233,6 @@ async def long_short(spec: dm.Instrument, sample: str, period: str, limit: int) 
             ratios.point(item.get('ts'), item.get('longShort' + key + 'Ratio'))
             | ratios.shares(item.get('long' + key + 'Ratio'), item.get('short' + key + 'Ratio'))
         )
-    result = ratios.report(spec, sample, period, data, source=path, cohort='active_traders')
-    return result | {
-        'data': sorted(data, key=lambda v: epoch_ms(v['timestamp']))[-limit:],
-        'sourceCount': len(data),
-    }
+    return ratios.report(
+        spec, sample, period, data, source=path, cohort='active_traders', latest=limit
+    )

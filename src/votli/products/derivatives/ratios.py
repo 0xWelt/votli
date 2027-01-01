@@ -33,6 +33,7 @@ def report(
     cohort: str,
     scope: str = 'symbol',
     shares_only: bool = False,
+    latest: int | None = None,
 ) -> Row:
     if len({p['timestamp'] for p in data}) != len(data):
         raise ValueError('Repeated long/short observation')
@@ -48,6 +49,9 @@ def report(
         'cohort': cohort,
         'data': data,
     }
+    if latest is not None:
+        result['sourceCount'] = len(data)
+        result['data'] = sorted(data, key=lambda v: epoch_ms(v['timestamp']))[-latest:]
     if shares_only or (data and 'longShare' in data[0]):
         result['shareDenominator'] = 'cohort_' + unit
     if not shares_only:
