@@ -6,7 +6,17 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.capabilities import require_feature
 from votli.core.exchange import Module, Operation, Registry
-from votli.exchanges.hyperliquid import amend, bars, batch, history, ledger, market, read, trade
+from votli.exchanges.hyperliquid import (
+    amend,
+    bars,
+    batch,
+    history,
+    ledger,
+    market,
+    read,
+    trade,
+    trigger,
+)
 from votli.exchanges.hyperliquid.client import NETWORK
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -47,6 +57,12 @@ class Features(BaseFeatures):
     amend_quantity: str = 'remaining'
     amend_time_in_force: tuple[str, ...] = ('alo',)
     amend_requires_new_client_id: bool = True
+    trigger_order_types: tuple[str, ...] = ()
+    trigger_price_types: tuple[str, ...] = ()
+    trigger_direction: str | None = None
+    trigger_close_modes: tuple[str, ...] = ()
+    trigger_reduce_only: bool = False
+    trigger_market_price_required: bool = False
 
     def visible(self, model: type[m.Request], field: str) -> bool:
         if field == 'reduce_only':
@@ -89,6 +105,7 @@ class Trade(Module):
     get_fills = Operation(read.GetFills)
     get_fill_history = Operation(history.GetFillHistory)
     place_order = Operation(trade.PlaceOrder)
+    place_trigger_order = Operation(trigger.PlaceTriggerOrder)
     place_batch_orders = Operation(batch.PlaceBatchOrders)
     cancel_order = Operation(batch.CancelOrder)
     amend_order = Operation(amend.AmendOrder)
@@ -139,7 +156,13 @@ class Hyperliquid(Native):
     product = 'usdc_perpetual'
     operations = OPERATIONS
     capabilities = Features(
-        operations=PERP | WRITES,
+        operations=PERP | WRITES | {trigger.PlaceTriggerOrder},
+        trigger_order_types=('market', 'limit'),
+        trigger_price_types=('mark',),
+        trigger_direction='explicit',
+        trigger_close_modes=('one-way',),
+        trigger_reduce_only=True,
+        trigger_market_price_required=True,
         public_reads=PERP,
         reduce_only=True,
         funding_history_limit=bars.FUNDING_PAGE,
@@ -171,6 +194,8 @@ class Hyperliquid(Native):
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, amend.Request):
             return await amend.prepare(req, cash=self.cash)
+        if isinstance(req, trigger.PlaceTriggerOrder):
+            return await trigger.prepare(req)
         if isinstance(req, batch.PlaceBatchOrders):
             return await batch.placement(req, cash=self.cash)
         if isinstance(req, batch.CancelOrder) and req.many:
@@ -182,6 +207,8 @@ class Hyperliquid(Native):
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
         if isinstance(req, amend.Request):
             return await amend.authorize(req, plan)
+        if isinstance(req, trigger.PlaceTriggerOrder):
+            return await trigger.authorize(req, plan)
         if isinstance(req, batch.PlaceBatchOrders):
             return await batch.place(req, plan)
         if isinstance(req, batch.CancelOrder) and req.many:

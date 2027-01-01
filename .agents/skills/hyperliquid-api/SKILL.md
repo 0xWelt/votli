@@ -19,6 +19,8 @@ Use the trading address as `user`. Read the user’s add and cross rates from `u
 
 Use `historicalOrders` with the trading address. Its 2,000-order cap applies across products before filtering by native coin. Preserve open and trigger states. Use `userFillsByTime` for an explicit window. The native bounds are inclusive. Each response can stop at 500 blocks or 2,000 fills, with only 10,000 recent account fills retained. Keep the last timestamp in the next query. Never advance past a saturated millisecond.
 
+For a standalone [TP or SL](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/take-profit-and-stop-loss-orders-tp-sl), check the mark and remaining position. Use explicit fixed size, reduce-only and a fresh client ID. Keep the [native price field](https://github.com/hyperliquid-dex/hyperliquid-python-sdk/blob/master/examples/basic_tpsl.py) distinct from the trigger. Recheck `orderStatus` by client ID. A triggered order may still need execution.
+
 Use [modify or batchModify](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/exchange-endpoint#modify-an-order) with a fresh client ID and ALO. Omit the outer `a` field entirely. Setting it to true permits placement even if cancellation fails. Inspect both order IDs, residual size and concurrent fills after the action.
 
 Use `grouping=na` for ordinary limit batches on one asset. Respect the native field order, price precision and nonce. A resting result can still require fill reconciliation. [Batch weights](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits) depend on length.

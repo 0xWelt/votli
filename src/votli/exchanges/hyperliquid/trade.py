@@ -70,20 +70,23 @@ def action(req: PlaceOrder | CancelOrder, spec: market.Instrument | None) -> Row
     return {'type': 'order', 'orders': [limit(req, spec)], 'grouping': 'na'}
 
 
-def limit(req: PlaceOrder, spec: market.Instrument | None) -> Row:
-    px = positive(req.price).normalize()
-    size = positive(req.quantity).normalize()
+def order_price(value: object, spec: market.Instrument | None) -> str:
+    px = positive(value).normalize()
     if px != px.to_integral_value() and len(px.as_tuple().digits) > 5:
         raise ValueError('Price exceeds five significant figures')
-    if spec:
-        if px != px.quantize(Decimal(1).scaleb(-spec.max_price_decimals)):
-            raise ValueError('Too many price decimals')
-        if size != size.quantize(Decimal(1).scaleb(-spec.size_decimals)):
-            raise ValueError('Too many size decimals')
+    if spec and px != px.quantize(Decimal(1).scaleb(-spec.max_price_decimals)):
+        raise ValueError('Too many price decimals')
+    return decimal(px)
+
+
+def limit(req: PlaceOrder, spec: market.Instrument | None) -> Row:
+    size = positive(req.quantity).normalize()
+    if spec and size != size.quantize(Decimal(1).scaleb(-spec.size_decimals)):
+        raise ValueError('Too many size decimals')
     order: Row = {
         'a': req.asset_id,
         'b': req.side == 'buy',
-        'p': decimal(px),
+        'p': order_price(req.price, spec),
         's': decimal(size),
         'r': req.reduce_only,
         't': {'limit': {'tif': req.time_in_force.title()}},
