@@ -105,6 +105,9 @@ class NativeBatch(Protocol):
 class Derivative(Exchange, BookReads):
     product = 'usdt_perpetual'
     operations = OPERATIONS
+    market_type: ClassVar[type[Market]] = Market
+    account_type: ClassVar[type[Account]] = Account
+    trade_type: ClassVar[type[Trade]] = Trade
     capabilities: DerivativeCapabilities
     algo_batch: ClassVar[Callable[[dm.PlaceBatchAlgoOrders], NativeBatch]]
     amend_batch: ClassVar[Callable[[dm.AmendBatchOrders], NativeBatch]]
@@ -117,9 +120,9 @@ class Derivative(Exchange, BookReads):
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         super().__init__(sink=sink)
-        self.market = Market(self)
-        self.account = Account(self)
-        self.trade = Trade(self)
+        self.market = self.market_type(self)
+        self.account = self.account_type(self)
+        self.trade = self.trade_type(self)
 
     @staticmethod
     @abstractmethod

@@ -7,7 +7,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import one, recent_limit, rows, text
 from votli.core.values import Row, positive
-from votli.exchanges.okx import adapter, market, queries
+from votli.exchanges.okx import adapter, greeks, market, queries
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
 from votli.products.derivatives import models as dm
@@ -227,6 +227,7 @@ class OKXOptions(options.Options):
         unit=m.QuantityUnit.CONTRACT,
         tier_margin_mode=True,
         extra=(
+            options.GetOptionSummary,
             dm.GetPositionTiers,
             m.GetPermissions,
             m.GetFeeRates,
@@ -260,6 +261,7 @@ class OKXOptions(options.Options):
     _trades = staticmethod(market.trades)
     _interest = staticmethod(market.interest)
     _tiers = staticmethod(market.tiers)
+    _summary = staticmethod(greeks.summary)
     _candles = staticmethod(market.candles)
     _reference = staticmethod(market.reference)
     _fees = staticmethod(fees)
