@@ -290,3 +290,30 @@ async def interest(symbol: str) -> Row:
         interval='5m',
         quoteValue=item.get('open_interest_usd'),
     )
+
+
+async def tiers(req: dm.GetPositionTiers, spec: dm.Instrument) -> Row:
+    path = prefix(spec.symbol) + 'risk_limit_tiers'
+    items = rows(await get(Call(path, {'contract': req.symbol})))
+    if not items:
+        raise ValueError('Missing Gate risk tiers')
+    previous = Decimal(0)
+    result: list[Row] = []
+    for index, item in enumerate(items, 1):
+        ceiling = positive(item.get('risk_limit'))
+        if (
+            item.get('contract', spec.symbol) != spec.symbol
+            or type(item.get('tier')) is not int
+            or item['tier'] != index
+            or ceiling <= previous
+        ):
+            raise ValueError('Unexpected Gate tier')
+        previous = ceiling
+        for name in ('initial_rate', 'maintenance_rate', 'leverage_max'):
+            positive(item.get(name))
+        if item.get('deduction') is not None:
+            number(item['deduction'])
+        result.append(
+            fields(item, 'tier risk_limit initial_rate maintenance_rate leverage_max deduction')
+        )
+    return {'source': path, 'scope': 'symbol', 'tierUnit': spec.settle, 'data': result}

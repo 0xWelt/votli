@@ -126,7 +126,7 @@ SUPPORTED = {
 CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 MISSING = {
-    'gate': {'place_batch_algo_orders', 'get_max_order_size', 'place_ladder', 'get_position_tiers'},
+    'gate': {'place_batch_algo_orders', 'get_max_order_size', 'place_ladder'},
     'bitget': {
         'get_algo_order_history',
         'place_batch_algo_orders',
