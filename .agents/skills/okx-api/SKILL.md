@@ -51,7 +51,9 @@ Page [spot fills](https://www.okx.com/docs-v5/en/#order-book-trading-trade-get-t
 
 For [inverse swaps](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) require `ctType=inverse`, a USD face value and settlement in the base coin. Keep the native family on fees and mark prices.
 
-For dated USD [futures](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) require `instType=FUTURES`, exact family, inverse settlement, active trading and matching `expTime`. A swap with a delisting date retains its swap rules.
+For inverse `coin_futures` [contracts](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments) require `instType=FUTURES`, exact family, inverse settlement, active trading and matching `expTime`. A swap with a delisting date retains its swap rules.
+
+For `usd_futures`, verify the full `-USD_UM-` or `-USD_UM_XPERP-` series, its USD underlying index, value in base units and expiry. Keep `normal`, `xperp` and `pre_market` distinct. Recheck the rule type after conversion. [X-Perps](https://www.okx.com/en-eu/help/okx-x-perps-eea-what-are-expiry-perps) expire and have regional eligibility rules. The public USD label does not specify an account’s [settlement selection](https://www.okx.com/en-gb/help/faq-on-usd-margined-futures-contracts).
 
 For [options](https://www.okx.com/en-gb/help/i-okx-options-introduction), look up the underlying, family and [instrument tick bands](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instrument-tick-bands). Use only `px` for the native premium. Check the multiplier and settlement before selecting a book. [Order rules](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order) exclude option market orders and the `reduceOnly` flag. Ordinary opposite orders cannot guarantee reduction.
 

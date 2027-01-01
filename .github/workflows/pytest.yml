@@ -199,6 +199,9 @@ jobs:
               jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "binance"'
             vt --venue htx --product coin_perpetual trade place-order --symbol BTC-USD --margin-mode native --position-side short --side buy --order-type limit --price 100 --quantity 1 --unit contract | \
               jq -e '.ok and .status == "preview" and .product == "coin_perpetual" and .venue == "htx"'
+            vt --venue okx --product usd_futures capabilities | jq -e '
+              .ok and .venues.okx.commands.market["get-index-price"].supported and
+              (.venues.okx.commands.trade["place-order"].supported | not)'
             vt --product coin_futures capabilities | jq -e '.ok and (.venues | keys == ["binance", "bybit", "htx", "kucoin", "okx"])'
             vt --venue okx --product coin_futures trade place-order --symbol BTC-USD-991225 --margin-mode cross --position-side short --side buy --order-type market --quantity 1 --unit contract | \
               jq -e '.ok and .status == "preview" and .product == "coin_futures" and .venue == "okx"'
