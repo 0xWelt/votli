@@ -17,6 +17,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.candles import Grid
 
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 
 class Gate(Derivative):
+    candle_grid = Grid()
     name = 'gate'
     network_scope = NETWORK
     inverse = False
@@ -91,6 +93,7 @@ class Gate(Derivative):
             }
         ),
         position_history_kind='position_close',
+        candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
         funding_history_limit=100,
         amend_batch_limit=10,
@@ -275,6 +278,7 @@ class GateFutures(Gate):
         time_in_force=('gtc', 'ioc', 'fok'),
         post_only=True,
         cancel_limit=1,
+        candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=1000,
         book_limit=100,

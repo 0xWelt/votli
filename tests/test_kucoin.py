@@ -535,3 +535,31 @@ def test_derivative_client_reference(api: Wire, capsys: pytest.CaptureFixture[st
     assert run(ENTRY + ' --leverage 3' + ' --client-id ' + reference('kucoin')) == 6
     check_reference(api, json.loads(capsys.readouterr().out))
     assert not api.queue
+
+
+@pytest.mark.parametrize('cash', [True, False])
+def test_weekly_grid(api: Wire, capsys: pytest.CaptureFixture[str], *, cash: bool) -> None:
+    start = 1704067200000
+    if cash:
+        api.host = 'api.kucoin.com'
+    first = start + (3 if cash else 0) * 86400000
+    following = first + 7 * 86400000
+    api.reply(
+        good(SPOT if cash else SPEC),
+        good([[first // 1000, 1, 1, 3, 1, 50, 100] if cash else [first, 1, 3, 1, 1, 50, 100]]),
+    )
+    cmd = (S if cash else F) + 'market get-candles --symbol ' + ('BTC-USDT' if cash else SYM)
+    assert (
+        run(
+            cmd
+            + f' --interval 1w --limit 1 --start-time {start} --end-time {start + 14 * 86400000}',
+            '',
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result['remainingWindows'][0]['startMs'] == following
+    assert api.params()['startAt' if cash else 'from'] == [str(first // 1000 if cash else first)]
+    assert api.params()['endAt' if cash else 'to'] == [
+        str(following // 1000 if cash else following - 1)
+    ]

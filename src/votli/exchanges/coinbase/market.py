@@ -91,9 +91,12 @@ async def prints(req: m.GetRecentTrades) -> Row:
 
 
 async def candles(req: m.GetCandles) -> list[Row]:
-    seconds = int(req.interval[:-1]) * {'m': 60, 'h': 3600, 'd': 86400}[req.interval[-1]]
-    end = int(time.time())
-    start = end // seconds * seconds - (req.limit - 1) * seconds
+    if window := req.window():
+        start, end = window[0] // 1000, (window[1] - 1) // 1000
+    else:
+        seconds = int(req.interval[:-1]) * {'m': 60, 'h': 3600, 'd': 86400}[req.interval[-1]]
+        end = int(time.time())
+        start = end // seconds * seconds - (req.limit - 1) * seconds
     data = await public(
         f'products/{req.symbol}/candles',
         start=start,

@@ -678,3 +678,33 @@ def test_explicit_history_dates(
     assert run(cmd + ' --start-time 1767225601012 --end-time 1767225601013', '') == 0
     assert api.params()[key_name] == [f'2026-01-01T00:00:01.{fraction}Z']
     assert api.params()[key_name.replace('start', 'end')] == ['2026-01-01T00:00:01.013Z']
+
+
+def test_single_opening(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    start = 1704067200000
+    cmd = S + 'market get-candles --symbol BTC-USD --limit 1'
+    api.reply(
+        SPEC,
+        {
+            'candles': [
+                {
+                    'start': str(start // 1000),
+                    'open': '1',
+                    'close': '2',
+                    'high': '2',
+                    'low': '1',
+                    'volume': '1',
+                }
+            ]
+        },
+    )
+    assert run(cmd + f' --start-time {start} --end-time {start + 1}', '') == 0
+    assert api.params()['start'] == ['1704067200']
+    assert api.params()['end'] == ['1704070799']
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 1
+    assert not result['remainingWindows']
+    api.reply(SPEC)
+    assert run(cmd + f' --start-time {start + 1} --end-time {start + 3600000}', '') == 0
+    assert json.loads(capsys.readouterr().out)['data'] == []
+    assert len(api.calls) == 3

@@ -15,6 +15,7 @@ from votli.products.derivatives import models as dm
 from votli.products.derivatives.base import Derivative
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.derivatives.contracts import native_contract
+from votli.products.market.candles import Grid
 from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import client_id
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 
 class KuCoin(Derivative):
+    candle_grid = Grid()
     name = 'kucoin'
     network_scope = CONTRACT_NETWORK
     quote_currency = 'USDT'
@@ -110,6 +112,7 @@ class KuCoin(Derivative):
         batch_limit=20,
         algo_batch_limit=20,
         batch_time_in_force=('gtc', 'ioc'),
+        candle_window=True,
         candle_intervals=tuple(market.INTERVALS),
         candle_limit=200,
         funding_history_limit=90,
