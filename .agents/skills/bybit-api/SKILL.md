@@ -70,3 +70,5 @@ Keep the full native symbol on [linear and inverse batches](https://bybit-exchan
 For [inverse execution history](https://bybit-exchange.github.io/docs/v5/order/execution) and [account changes](https://bybit-exchange.github.io/docs/v5/account/transaction-log), use the base coin for settlement and the inverse category. Keep contract counts separate from the USD quote.
 
 Keep the expiry suffix on USDT delivery requests and lookups. Verify the series is still tradable after slow preflight reads. Use the exact symbol for [V5 cancellation](https://bybit-exchange.github.io/docs/v5/order/cancel-all).
+
+For inverse delivery, keep the quarter code and use the inverse category. Carry the base settlement coin and native contract count separately. A USDT fee does not change settlement.

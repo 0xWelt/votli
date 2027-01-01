@@ -260,7 +260,15 @@ class CoinFuturesOrders(BybitOrders):
 class BybitCoinFutures(BybitInverse):
     product = 'coin_futures'
     dated = True
-    capabilities = native_contract(Bybit.capabilities, inverse=True, funding=False)
+    amend_batch = CoinFuturesOrders
+    algo_batch = CoinFuturesOrders
+    capabilities = native_contract(
+        Bybit.capabilities,
+        inverse=True,
+        funding=False,
+        extra=CONTRACT_MANAGEMENT,
+        multi_cancel=True,
+    )
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:

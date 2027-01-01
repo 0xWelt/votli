@@ -11,7 +11,7 @@ from tests.rest_helpers import Wire
 from tests.test_usdc_management import bybit_cases
 
 
-SYMBOLS = {d.LINEAR: d.BYBIT_USDT}
+SYMBOLS = {d.LINEAR: d.BYBIT_USDT, d.COIN: d.BYBIT_COIN}
 
 
 @pytest.fixture
@@ -30,6 +30,11 @@ def case(product: str, key: str) -> tuple[str, list[object]]:
         .replace(json.dumps(by.PRODUCT), json.dumps(d.DATA[symbol]))
         .replace('"BTCUSDT"', json.dumps(symbol))
     )
+    if product == d.COIN:
+        data = data.replace('"linear"', '"inverse"').replace('"0.005"', '"50"')
+        cmd = cmd.replace('--unit base', '--unit contract')
+        for size in (1, 2, 3):
+            cmd = cmd.replace(f'0.00{size}', str(size * 10))
     return cmd, json.loads(data)
 
 
@@ -85,6 +90,9 @@ def test_read(
     report = json.loads(capsys.readouterr().out)
     assert report['product'] == product
     assert report['data'][0]['symbol'] == symbol
+    assert report['quantityUnit'] == ('contract' if product == d.COIN else 'base')
+    if 'algo-id' not in cmd:
+        assert report['settle'] == asset
     assert api.params()['category'] == [category]
     if 'bills' in cmd:
         assert api.params()['currency'] == [asset]
@@ -94,10 +102,15 @@ def test_read(
 
 
 @pytest.mark.parametrize('key', ['close', 'cancel-all', 'trigger', 'trailing', 'batch'])
+@pytest.mark.parametrize('product', list(SYMBOLS))
 def test_expired_while_checking(
-    api: Wire, key: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    product: str,
+    api: Wire,
+    key: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    cmd, steps = case(d.LINEAR, key)
+    cmd, steps = case(product, key)
     monkeypatch.setattr(
         'votli.cex.expiry.time.time_ns', lambda: (d.DATE - int(bool(api.queue))) * 1000000
     )
@@ -106,3 +119,17 @@ def test_expired_while_checking(
     assert json.loads(capsys.readouterr().out)['status'] == 'not_sent'
     assert not api.queue
     assert all(m == 'GET' for m, *_ in api.calls)
+
+
+def test_reject_wrong_inverse_margin(api: Wire) -> None:
+    api.reply(
+        by.reply(
+            {
+                'category': 'inverse',
+                'list': [{'symbol': d.BYBIT_COIN, 'execId': '23', 'settleCoin': 'USDT'}],
+                'nextPageCursor': '',
+            }
+        )
+    )
+    assert run(d.prefix(d.BYBIT_COIN) + 'trade get-fill-history --symbol ' + d.BYBIT_COIN, '') == 1
+    assert len(api.calls) == 1
