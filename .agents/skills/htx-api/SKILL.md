@@ -60,3 +60,5 @@ Query [terminal orders](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359
 V5 dated USDT contracts use the full delivery symbol and cross margin. [Bulk cancellation](https://www.htx.com/en-us/opend/newApiPages/?id=8cb89359-77b5-11ed-9966-195894d0de8) accepts up to ten ordinary IDs. Check each active order and match cancellation results by ID, including on swaps.
 
 [Inverse delivery](https://huobiapi.github.io/docs/dm/v1/en/) uses V3 order and execution lists with distinct native filter names. Attribute only ledger rows explicitly tagged with the requested delivery code. Check strategy families separately on V1 and keep both the asset and maturity.
+
+Never cancel delivery orders by asset alone. The ordinary pending list covers all expiries. Verify every page and submit only the requested date code. For a cancellation by ID confirm the same order and contract before using the family route.

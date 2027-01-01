@@ -1,6 +1,7 @@
 """HTX classic swaps use contract accounts. Coin delivery contracts share a base account."""
 
 import re
+from asyncio import sleep
 from decimal import Decimal
 
 from votli import models as m
@@ -649,19 +650,87 @@ class DeliveryOrders(CoinOrders):
     product = 'coin_futures'
 
 
+class DeliveryStops(CoinStops):
+    product = 'coin_futures'
+
+
+class DeliveryCancel(coin_batch.SwapCancel):
+    def __init__(self, req: m.CancelAllOrders):
+        super().__init__(req)
+        self.prefix = (
+            DELIVERY + {'ordinary': '', 'tp-sl': 'tpsl_', 'trigger': 'trigger_'}[self.kind]
+        )
+        self.target = {'contract_code': self.symbol}
+        if self.kind != 'tp-sl':
+            self.target['symbol'] = delivery_symbol(self.symbol)[:-6]
+
+    async def pending(self) -> tuple[list[str], bool]:
+        if self.kind != 'ordinary':
+            records = await coin_algo.scan(
+                self.api, self.symbol, 'trigger' if self.kind == 'trigger' else 'tpsl'
+            )
+            if any(item.get('status') != 2 for item in records):
+                raise ValueError('Expected pending HTX strategies')
+            ids = [text(item['algoId']) for item in records]
+        else:
+            ids = await self.ordinary()
+        self.observed = set(ids)
+        return ids, False
+
+    async def ordinary(self) -> list[str]:
+        # This read is family-wide. Inspect all pages before deciding the requested series is empty.
+        ids = []
+        seen: set[str] = set()
+        total = None
+        for index in range(1, 101):
+            if index > 1:
+                await sleep(0.11)
+            page = row(
+                await signed(self.api, 'openorders', self.symbol, page_index=index, page_size=50)
+            )
+            count = page.get('total_size')
+            records = rows(page.get('orders'))
+            if (
+                type(count) is not int
+                or count < 0
+                or (total is not None and count != total)
+                or page.get('current_page') != index
+                or len(records) != min(count - len(seen), 50)
+            ):
+                raise ValueError('HTX delivery list changed during pagination')
+            total = count
+            for item in records:
+                oid = coin_batch.strict_id(item)
+                if oid in seen or item.get('status') not in (3, 4):
+                    raise ValueError('Unexpected HTX pending delivery order')
+                seen.add(oid)
+            ids.extend(coin_batch.strict_id(i) for i in select(records, self.symbol))
+            if len(seen) == total:
+                return ids
+        raise ValueError('Excessive delivery order pages')
+
+
 class HTXCoinFutures(HTXInverse):
+    cancellation = DeliveryCancel
     product = 'coin_futures'
     normalize_symbol = staticmethod(delivery_symbol)
     capabilities = native_contract(
         HTXInverse.capabilities,
         inverse=True,
         funding=False,
+        multi_cancel=True,
         extra=(
             m.GetOrderHistory,
             m.GetAlgoOrderHistory,
             m.GetAlgoOrder,
             m.GetFillHistory,
             m.GetBills,
+            m.PlaceBatchOrders,
+            m.PlaceAlgoOrder,
+            m.CancelAlgoOrder,
+            m.CancelAllOrders,
+            m.PlaceTriggerOrder,
+            m.PlaceTrailingStop,
         ),
     )
 
@@ -671,4 +740,6 @@ class HTXCoinFutures(HTXInverse):
 
     @staticmethod
     async def _write(args: m.WriteRequest) -> int:
+        if isinstance(args, (m.PlaceAlgoOrder, m.CancelAlgoOrder)):
+            return await DeliveryStops(args).run()
         return await DeliveryOrders(args).run()
