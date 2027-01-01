@@ -46,6 +46,7 @@ class Features(BaseFeatures):
     amount_decimals: int = 6
     expiration: bool = False
     page_limit: int = 25
+    recent_trades_limit: int = history.TRADE_LIMIT
     market_models: tuple[str, ...] = ('clob', 'amm')
 
 
@@ -65,6 +66,7 @@ class Market(Module['Limitless']):
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
     get_price_history = Operation(history.GetPriceHistory)
+    get_recent_trades = Operation(history.GetRecentTrades)
     get_resolution = Operation(prediction.GetResolution)
 
 
@@ -112,6 +114,8 @@ class Limitless(prediction.Prediction):
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:
+        if isinstance(req, history.GetRecentTrades):
+            return await history.trades(req)
         if isinstance(req, history.GetPriceHistory):
             return await history.prices(req)
         if isinstance(req, (approval.GetBalance, approval.CheckApproval)):

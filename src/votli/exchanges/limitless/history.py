@@ -1,15 +1,19 @@
 """Public observations for exactly one Limitless market instance."""
 
+import re
 from decimal import Decimal
+from itertools import pairwise
 from typing import Literal
 
 from pydantic import Field
 
 from votli.core import models as m
+from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, rows, text
 from votli.core.values import Row, epoch_ms, number
 from votli.exchanges.limitless import market
-from votli.exchanges.limitless.client import get
+from votli.exchanges.limitless.client import get, milliseconds, uint
+from votli.products.market import prints
 
 
 LOOKBACK = {
@@ -73,3 +77,89 @@ async def prices(req: GetPriceHistory) -> Row:
             'The newest observation may be a final payout. Verify resolution separately.'
         )
     return result
+
+
+TRADE_LIMIT = 100
+
+
+class GetRecentTrades(m.GetRecentTrades):
+    """One newest-first page of finalized trades for the selected CLOB market."""
+
+    page: int = Field(default=1, ge=1)
+    limit: int = Field(default=TRADE_LIMIT, ge=1, le=TRADE_LIMIT)
+
+
+def event(req: GetRecentTrades, info: market.Instrument, item: Row) -> Row:
+    outcome = info.select(uint(text(item.get('tokenId'))))
+    tx = text(item.get('txHash'))
+    side = item.get('side')
+    price = item.get('price')
+    if (
+        item.get('status', 'MINED') != 'MINED'
+        or type(side) is not int
+        or side not in (0, 1)
+        or not re.fullmatch('0x[0-9a-fA-F]{64}', tx)
+        or type(price) not in (int, Decimal)
+        or number(decimal_string(price)) > 1
+    ):
+        raise ValueError('Invalid Limitless CLOB trade')
+    quantity = uint(text(item.get('matchedSize')))
+    cost = uint(text(item.get('takerAmount')))
+    if cost != uint(text(item.get('makerAmount'))):
+        raise ValueError('Inconsistent collateral cost')
+    # Keep the transaction hash separate. The feed has no individual trade ID.
+    return prints.trade(
+        req,
+        info.symbol,
+        None,
+        price,
+        quantity,
+        ('buy', 'sell')[side],
+        milliseconds(item.get('createdAt')),
+        allow_missing_id=True,
+    ) | {'outcome': outcome.id, 'label': outcome.label, 'txHash': tx, 'collateralCostRaw': cost}
+
+
+def pages(req: GetRecentTrades, data: Row, count: int) -> int:
+    total = data.get('totalRows')
+    last = data.get('totalPages')
+    if type(last) is not int:
+        raise ValueError('Invalid Limitless trade page count')
+    if not count and last == 0 and total is None:
+        return 0
+    if (
+        type(total) is not int
+        or total < 0
+        or type(data.get('limit')) is not int
+        or data['limit'] != req.limit
+        or type(data.get('page')) is not int
+        or data['page'] != req.page
+        or (total + req.limit - 1) // req.limit != last
+        or count != max(0, min(req.limit, total - (req.page - 1) * req.limit))
+    ):
+        raise ValueError('Unexpected Limitless pagination')
+    return last
+
+
+async def trades(req: GetRecentTrades) -> Row:
+    info = market.instrument(await market.resolve(req.symbol))
+    if info.model != 'clob':
+        raise UnsupportedError('CLOB trades require an exact order-book market', capability='clob')
+    if info.decimals != 6:
+        raise ValueError('Unexpected collateral scale')
+    raw = await get(info.symbol + '/events', page=req.page, limit=req.limit)
+    items = rows(raw.get('events'))
+    last = pages(req, raw, len(items))
+    data = [event(req, info, i) for i in items]
+    if any(epoch_ms(a['timestamp']) < epoch_ms(b['timestamp']) for a, b in pairwise(data)):
+        raise ValueError('Unexpected Limitless trade ordering')
+    return prints.report(req, data) | {
+        'conditionId': info.condition_id,
+        'tradeStatus': 'MINED',
+        'quantityUnit': 'raw',
+        'amountDecimals': 6,
+        'collateralCurrency': info.currency,
+        'page': req.page,
+        'totalRows': raw.get('totalRows'),
+        'nextPage': req.page + 1 if req.page < last else None,
+    }

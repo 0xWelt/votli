@@ -12,6 +12,7 @@ from votli.core import transport
 from tests.fixtures.limitless import (
     AMM,
     DATA,
+    END,
     EXPIRY,
     FEE,
     KEY,
@@ -19,6 +20,7 @@ from tests.fixtures.limitless import (
     PREFIX,
     SERIES,
     SLOT,
+    START,
     SYMBOL,
     TIMELINE,
     YES,
@@ -262,3 +264,97 @@ def test_series_alias_does_not_select_another_history(api: Wire) -> None:
     api.reply(DATA | {'slug': SERIES})
     assert run(HISTORY, '') == 1
     assert len(api.calls) == 1
+
+
+TRADES = MARKET + 'get-recent-trades' + KEY
+EVENT = {
+    'createdAt': START,
+    'price': 0.42,
+    'tokenId': YES,
+    'side': 0,
+    'makerAmount': '1050000',
+    'takerAmount': '1050000',
+    'matchedSize': '2500000',
+    'txHash': '0x' + '99' * 32,
+    'profile': {'username': 'omit'},
+}
+PAGE = {'limit': 100, 'page': 1, 'totalRows': 1, 'totalPages': 1, 'events': [EVENT]}
+
+
+def test_public_events(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(
+        DATA,
+        PAGE
+        | {
+            'events': [
+                EVENT | {'side': 1, 'tokenId': NO, 'createdAt': '2032-01-01T00:00:00.123Z'},
+                EVENT,
+            ],
+            'limit': 2,
+            'totalRows': 3,
+            'totalPages': 2,
+        },
+    )
+    assert run(TRADES + ' --limit 2', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['nextPage'] == 2
+    assert result['tradeStatus'] == 'MINED'
+    assert result['amountDecimals'] == 6
+    assert result['quantityUnit'] == 'raw'
+    assert 'omit' not in str(result)
+    sell, buy = result['data']
+    assert sell['tradeId'] is None
+    assert sell['txHash'] == buy['txHash']
+    assert sell['timestamp'] - buy['timestamp'] == 123
+    assert (sell['takerSide'], sell['label']) == ('sell', 'NO')
+    assert (buy['takerSide'], buy['outcome']) == ('buy', YES)
+    assert buy['quantity'] == '2500000'
+    assert buy['collateralCostRaw'] == '1050000'
+    assert '/markets/' + SYMBOL + '/events?' in api.calls[1][1]
+    assert api.params() == {'limit': ['2'], 'page': ['1']}
+
+
+def test_events_out_of_range(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(DATA, {'events': [], 'totalPages': 0})
+    assert run(TRADES + ' --page 3', '') == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['totalRows'] is None
+    assert data['nextPage'] is None
+    assert data['data'] == []
+
+
+def test_no_amm_events(api: Wire) -> None:
+    with pytest.raises(SystemExit):
+        run(TRADES + ' --limit 101', '')
+    assert not api.calls
+    api.reply(AMM)
+    assert run(TRADES, '') == 3
+    assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [
+        {'page': 2},
+        {'limit': 99},
+        {'totalRows': 101},
+        {'totalPages': False},
+        {'events': [EVENT, EVENT | {'createdAt': END}], 'totalRows': 2},
+        *[
+            {'events': [EVENT | item]}
+            for item in (
+                {'matchedSize': '0'},
+                {'tokenId': '123'},
+                {'makerAmount': '3'},
+                {'status': 'PENDING'},
+                {'side': False},
+                {'price': 2},
+                {'txHash': 'bad'},
+                {'createdAt': START[:-1]},
+            )
+        ],
+    ],
+)
+def test_invalid_match(api: Wire, changes: Row) -> None:
+    api.reply(DATA, PAGE | changes)
+    assert run(TRADES, '') == 1
