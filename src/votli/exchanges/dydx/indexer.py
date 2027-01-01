@@ -21,6 +21,11 @@ async def get(path: str, params: Row | None = None) -> object:
     return raw
 
 
+def iso(stamp: int) -> str:
+    moment = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=stamp)
+    return moment.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+
 def epoch(value: object) -> int:
     stamp = datetime.fromisoformat(text(value))
     if stamp.tzinfo is None or stamp.utcoffset() != timedelta():

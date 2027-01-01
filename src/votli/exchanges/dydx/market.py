@@ -9,7 +9,7 @@ from pydantic import Field
 from votli.core import models as m
 from votli.core.rest import fields, recent_limit, row, rows, text
 from votli.core.values import Row, positive
-from votli.exchanges.dydx.indexer import amount, epoch, get, uint
+from votli.exchanges.dydx.indexer import amount, epoch, get, iso, uint
 from votli.products.market import candles, prints
 from votli.products.market.book import snapshot
 from votli.products.market.catalog import catalog_snapshot
@@ -161,10 +161,12 @@ async def history(req: m.GetCandles) -> Row:
     if req.interval not in INTERVALS:
         raise ValueError('Unknown candle resolution')
     resolution = INTERVALS[req.interval]
+    window = req.window()
+    bounds = {'fromISO': iso(window[0]), 'toISO': iso(window[1] - 1)} if window else {}
     raw = row(
         await get(
             'candles/perpetualMarkets/' + quote(req.symbol, safe=''),
-            {'resolution': resolution, 'limit': recent_limit(req.limit, 1000)},
+            {'resolution': resolution, 'limit': recent_limit(req.limit, 1000), **bounds},
         )
     )
     result = []

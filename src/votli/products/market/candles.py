@@ -2,6 +2,7 @@
 
 import re
 import time
+from datetime import UTC, datetime
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -47,28 +48,63 @@ def arrays(data: object, *, quote_at: int = 6, confirm: bool = False) -> list[Ro
     return [candle(v, quote_at=quote_at, confirm=confirm) for v in data]
 
 
-def series(req: m.GetCandles, data: list[Row]) -> Row:
+def width_ms(interval: str) -> int:
+    return (
+        int(interval[:-1])
+        * {'m': 60_000, 'h': 3_600_000, 'd': 86_400_000, 'w': 604_800_000}[interval[-1]]
+    )
+
+
+def month_number(stamp: int) -> int:
+    date = datetime.fromtimestamp(stamp // 1000, UTC)
+    return 12 * date.year + date.month - 1
+
+
+def month_start(month: int) -> int:
+    year, index = divmod(month, 12)
+    return int(datetime(year, index + 1, 1, tzinfo=UTC).timestamp()) * 1000
+
+
+def schedule(times: list[int], interval: str, fixed_ms: int | None) -> tuple[int, list[int], int]:
+    if interval == '1M' and fixed_ms is None:
+        months = [month_number(t) for t in times]
+        if any(month_start(month) != stamp for month, stamp in zip(months, times, strict=True)):
+            raise ValueError('Expected a UTC calendar month opening')
+        return (
+            month_start(months[0] - 1),
+            [month_start(month + 1) for month in months],
+            months[-1] - months[0] + 1 - len(months),
+        )
+    width = fixed_ms or width_ms(interval)
+    if any((b - a) % width for a, b in pairwise(times)):
+        raise ValueError('Inconsistent native candle spacing')
+    return (
+        times[0] - width,
+        [t + width for t in times],
+        (times[-1] - times[0]) // width + 1 - len(times),
+    )
+
+
+def series(req: m.GetCandles, data: list[Row], *, fixed_ms: int | None = None) -> Row:
     if len(data) > req.limit or len({v['openTime'] for v in data}) != len(data):
         raise ValueError('Too many or duplicate candles')
     data.sort(key=lambda r: epoch_ms(r['openTime']))
     details: Row = {}
     if req.window():
-        width = (
-            int(req.interval[:-1])
-            * {'m': 60_000, 'h': 3_600_000, 'd': 86_400_000, 'w': 604_800_000}[req.interval[-1]]
-        )
         times = [epoch_ms(i['openTime']) for i in data]
-        details = windows.page(req, times, limit=req.limit, width=width)
-        gaps = [b - a for a, b in pairwise(times)]
-        if any(gap % width for gap in gaps):
-            raise ValueError('Inconsistent native candle spacing')
-        now = time.time_ns() // 1_000_000
-        for item, stamp in zip(data, times, strict=True):
-            item['intervalElapsed'] = stamp + width <= now
+        adjacent = None
+        missing = 0
+        if times:
+            previous, following, missing = schedule(times, req.interval, fixed_ms)
+            adjacent = previous, following[-1]
+            now = time.time_ns() // 1_000_000
+            for item, end in zip(data, following, strict=True):
+                item['intervalElapsed'] = end <= now
+        details = windows.page(req, times, limit=req.limit, adjacent=adjacent)
         details['includesOpenCandle'] = any(
             not i['intervalElapsed'] or i['closed'] is False for i in data
         )
-        details['missingIntervals'] = sum(gap // width - 1 for gap in gaps)
+        details['missingIntervals'] = missing
     return {
         **details,
         'action': req.operation,

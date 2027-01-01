@@ -214,3 +214,32 @@ def test_missing_intermediate_rate(api: Wire, capsys: pytest.CaptureFixture[str]
     report = json.loads(capsys.readouterr().out)
     assert report['count'] == 2
     assert report['missingIntervals'] == 1
+
+
+def test_incomplete_window(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    start = OPEN - 3 * HOUR + 1
+    api.reply(META, [bar(OPEN - 2 * HOUR)])
+    cmd = PERP + CMD + f'BTC --start-time {start} --end-time {NOW} --limit 2'
+    assert run(cmd, '') == 0
+    assert api.body()['req'] == {
+        'coin': 'BTC',
+        'interval': '1h',
+        'startTime': OPEN - 2 * HOUR,
+        'endTime': OPEN - 1,
+    }
+    result = json.loads(capsys.readouterr().out)
+    assert result['missingIntervals'] == 1
+    assert result['remainingWindows'] == [{'startMs': OPEN, 'endMs': NOW}]
+    assert result['possiblyTruncated']
+    api.reply(META, [bar(OPEN)])
+    assert run(cmd, '') == 1
+
+
+def test_no_openings(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(META)
+    cmd = PERP + CMD + f'BTC --start-time {OPEN + 1} --end-time {NOW}'
+    assert run(cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['data'] == []
+    assert not result['remainingWindows']
+    assert len(api.calls) == 1

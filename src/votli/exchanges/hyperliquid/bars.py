@@ -63,21 +63,38 @@ async def snapshot(req: m.GetCandles, *, cash: bool) -> Row:
     spec = await instrument(req.symbol, cash=cash)
     now = time.time_ns() // 1_000_000
     width = INTERVALS[req.interval]
-    start = max(0, (now // width - req.limit + 1) * width)
-    query = {'coin': spec.symbol, 'interval': req.interval, 'startTime': start, 'endTime': now}
-    raw = rows(await info('candleSnapshot', req=query))
-    data = [bar(item, req, start, now) for item in raw]
-    return candles.series(req, data) | {
+    window = req.window()
+    lower, upper = window or (max(0, (now // width - req.limit + 1) * width), now + 1)
+    # HyperCore rounds down both bounds. Query only openings in this page.
+    start = -(-lower // width) * width
+    end = min(upper, start + width * req.limit, now + 1)
+    data = []
+    if start < end:
+        query = {
+            'coin': spec.symbol,
+            'interval': req.interval,
+            'startTime': start,
+            'endTime': end - 1,
+        }
+        raw = rows(await info('candleSnapshot', req=query))
+        data = [bar(item, req, start, now) for item in raw]
+        if any(epoch_ms(item['openTime']) >= end for item in data):
+            raise ValueError('Unexpected candle after last requested opening')
+    result = candles.series(req, data, fixed_ms=width)
+    if window:
+        remaining = [{'startMs': end, 'endMs': upper}] if end < min(upper, now + 1) else []
+        result.update(remainingWindows=remaining, possiblyTruncated=bool(remaining))
+    return result | {
         'source': 'candleSnapshot',
         'baseUnit': spec.base,
         'quoteUnit': spec.quote,
         'volumeUnit': 'base',
         'assetId': spec.asset_id,
-        'startMs': start,
-        'endMs': now + 1,
+        'startMs': lower,
+        'endMs': upper,
         'count': len(data),
         'includesOpenCandle': any(not i['intervalElapsed'] for i in data),
-        'missingIntervals': (now // width - start // width + 1) - len(data),
+        'missingIntervals': max(0, (end - 1) // width - start // width + 1) - len(data),
         'retentionLimit': CANDLE_LIMIT,
     }
 

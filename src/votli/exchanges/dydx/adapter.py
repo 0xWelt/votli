@@ -35,6 +35,7 @@ class Features(BaseFeatures):
     stateful_window_days: int = trade.LONG_WINDOW_DAYS
     unit_required_for_quantity: bool = True
     book_limit: int = 100
+    candle_window: bool = True
     candle_intervals: tuple[str, ...] = tuple(market.INTERVALS)
     candle_limit: int = 1000
     recent_trades_limit: int = 1000

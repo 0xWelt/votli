@@ -8,7 +8,7 @@ from votli.core import models as m
 from votli.core.rest import fields, one, recent_limit, row, rows, text
 from votli.core.values import Row, epoch_ms, positive
 from votli.exchanges.aster.client import public
-from votli.products.market import candles, funding, prints
+from votli.products.market import candles, funding, prints, windows
 from votli.products.market.book import snapshot
 from votli.products.market.prices import reference_price
 
@@ -207,6 +207,7 @@ async def read(req: m.Symbol, spec: Instrument, *, cash: bool) -> Row:
             symbol=req.symbol,
             limit=recent_limit(req.limit, 1500),
             interval=req.interval,
+            **windows.inclusive(req, 'startTime', 'endTime'),
         )
         return candles.series(req, candles.arrays(data, quote_at=7)) | {'quoteUnit': spec.quote}
     if isinstance(req, m.GetTicker):
