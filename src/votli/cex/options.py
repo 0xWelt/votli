@@ -19,6 +19,8 @@ from votli.cex.runtime import UnsupportedError
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from votli.cex.orders import Leg
+
 
 @dataclass(frozen=True)
 class Series:
@@ -149,6 +151,8 @@ def net(value: object) -> Decimal:
 
 class NativeLimits(TypedDict, total=False):
     position_history_kind: Literal['updates', 'position_history', 'position_close']
+    partial_amend: bool
+    amend_batch_limit: int
     batch_limit: int
     cancel_limit: int
 
@@ -267,7 +271,23 @@ def check_quantity(spec: m.OptionInstrument, quantity: object, *, market: bool =
         raise ValueError('Quantity outside native option bounds')
 
 
-class OptionOrders(Orders):
+def amended(
+    spec: m.OptionInstrument, leg: Leg, *, quantity: object, filled: object, price: object
+) -> None:
+    total = positive(quantity)
+    done = number(filled)
+    premium = positive(price)
+    new_qty = positive(leg.quantity) if leg.quantity else total
+    new_px = positive(leg.price) if leg.price else premium
+    if done >= min(total, new_qty):
+        raise ValueError('New option total must exceed cumulative fills')
+    if (new_qty, new_px) == (total, premium):
+        raise ValueError('Option amendment does not change the order')
+    check_quantity(spec, format(new_qty, 'f'))
+    check_price(spec, new_px)
+
+
+class OptionOrders(Orders[m.WriteRequest | m.AmendBatchOrders]):
     spec: m.OptionInstrument
     product = 'option'
 
@@ -293,6 +313,12 @@ class OptionOrders(Orders):
                 raise UnsupportedError('Short entries unavailable', capability='short_entry')
             for leg in self.items:
                 check_quantity(spec, leg.quantity, market=not leg.price)
+                if leg.price:
+                    check_price(spec, positive(leg.price))
+        if isinstance(req, (m.AmendOrder, m.AmendBatchOrders)):
+            for leg in self.items:
+                if leg.quantity:
+                    check_quantity(spec, leg.quantity)
                 if leg.price:
                     check_price(spec, positive(leg.price))
         return {'instrument': spec.model_dump(mode='json')}
