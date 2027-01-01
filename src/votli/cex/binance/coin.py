@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex.base import Derivative
 from votli.cex.binance import client as api
-from votli.cex.binance import fields, history, market, read, receipt
+from votli.cex.binance import fields, history, intent, market, preflight, read, receipt, request
 from votli.cex.binance.adapter import Binance
+from votli.cex.binance.cancel import CoinCancel
 from votli.cex.binance.fees import fees
 from votli.cex.candles import arrays, base_turnover
-from votli.cex.common import Row, number, positive
+from votli.cex.common import Row, net_size, number, positive
 from votli.cex.expiry import expiry
 from votli.cex.funding import entry
 from votli.cex.interest import observation
@@ -231,6 +232,54 @@ async def query(auth: BinanceAuth, req: m.ReadRequest) -> Row:
     raise UnsupportedError(req.operation)
 
 
+async def permission(auth: BinanceAuth, one_way: bool) -> None:
+    config = api.row(await api.get(api.CM_ACCOUNT, auth))
+    mode = api.row(await api.get(api.CM_MODE, auth))
+    if config.get('canTrade') is not True or mode.get('dualSidePosition') is not (not one_way):
+        raise ValueError('Check COIN-M trading access and position mode')
+
+
+async def position_for(auth: BinanceAuth, req: m.Directional) -> Row:
+    selected = 'BOTH' if req.one_way else req.position_side.upper()
+    active = one(
+        [i for i in await positions(auth, req.symbol) if i.get('positionSide') == selected]
+    )
+    if active.get('marginType') != req.margin_mode:
+        raise ValueError('COIN-M margin type mismatch')
+    amount = text(active.get('positionAmt'))
+    if number(amount.removeprefix('-')) and amount.startswith('-') != (
+        req.position_side == 'short'
+    ):
+        raise ValueError('Opposite position')
+    return active
+
+
+def validate_limit(data: Row, price: str, side: str, tif: str, mark: Decimal) -> None:
+    types = data.get('orderTypes')
+    policies = data.get('timeInForce')
+    if (
+        not isinstance(types, list)
+        or 'LIMIT' not in types
+        or not isinstance(policies, list)
+        or tif not in policies
+    ):
+        raise ValueError('Unsupported COIN-M limit or execution policy')
+    filters = api.rows(data.get('filters'))
+    rule = one([i for i in filters if i.get('filterType') == 'PRICE_FILTER'])
+    bands = [i for i in filters if i.get('filterType') == 'PERCENT_PRICE']
+    if bands:
+        band = one(bands)
+        upper, lower = positive(band.get('multiplierUp')), positive(band.get('multiplierDown'))
+        px = positive(price)
+        if (
+            not lower <= 1 <= upper
+            or (side == 'buy' and px > mark * upper)
+            or (side == 'sell' and px < mark * lower)
+        ):
+            raise ValueError('Price outside COIN-M mark price limits')
+    market.grid(price, rule.get('minPrice'), rule.get('maxPrice'), rule.get('tickSize'))
+
+
 class CoinOrders(Orders):
     venue = 'binance'
     product = 'coin_perpetual'
@@ -270,12 +319,7 @@ class CoinOrders(Orders):
     async def prepare(self) -> None:
         self.auth = credentials()
         req = self.req
-        config = api.row(await api.get(api.CM_ACCOUNT, self.auth))
-        mode = api.row(await api.get(api.CM_MODE, self.auth))
-        if config.get('canTrade') is not True or mode.get('dualSidePosition') is not (
-            not req.one_way
-        ):
-            raise ValueError('Check COIN-M trading access and position mode')
+        await permission(self.auth, req.one_way)
         if isinstance(req, m.CancelOrder):
             oid = req.order_ids[0]
             item = await detail(self.auth, self.symbol, oid)
@@ -289,14 +333,8 @@ class CoinOrders(Orders):
         if not isinstance(req, m.PlaceOrder):
             raise UnsupportedError(req.operation)
         self.endpoint = api.CM_PLACE
-        items = await positions(self.auth, self.symbol)
-        active = one([i for i in items if i.get('positionSide') == self.params['position_side']])
-        if active.get('marginType') != req.margin_mode:
-            raise ValueError('COIN-M margin type mismatch')
-        amount = text(active.get('positionAmt'))
-        qty = number(amount.removeprefix('-'))
-        if qty and amount.startswith('-') != (req.position_side == 'short'):
-            raise ValueError('Opposite position')
+        active = await position_for(self.auth, req)
+        qty = number(text(active.get('positionAmt')).removeprefix('-'))
         if req.action == 'close' and positive(req.quantity) > qty:
             raise ValueError('Insufficient position')
         data = await info(self.symbol)
@@ -308,30 +346,12 @@ class CoinOrders(Orders):
     mark: Decimal
 
     def check_rules(self, req: m.PlaceOrder, data: Row) -> None:
-        order_types, tif = data.get('orderTypes'), data.get('timeInForce')
+        order_types = data.get('orderTypes')
         if not isinstance(order_types, list) or self.params['type'] not in order_types:
             raise ValueError('Unsupported COIN-M order type')
         if req.price:
-            if not isinstance(tif, list) or self.params['time_in_force'] not in tif:
-                raise ValueError('Unsupported COIN-M execution policy')
-            filters = api.rows(data.get('filters'))
-            price = one([i for i in filters if i.get('filterType') == 'PRICE_FILTER'])
-            bands = [i for i in filters if i.get('filterType') == 'PERCENT_PRICE']
-            if bands:
-                band = one(bands)
-                upper, lower = (
-                    positive(band.get('multiplierUp')),
-                    positive(band.get('multiplierDown')),
-                )
-                px = positive(req.price)
-                if (
-                    not lower <= 1 <= upper
-                    or (req.side == 'buy' and px > self.mark * upper)
-                    or (req.side == 'sell' and px < self.mark * lower)
-                ):
-                    raise ValueError('Price outside COIN-M mark price limits')
-            market.grid(
-                req.price, price.get('minPrice'), price.get('maxPrice'), price.get('tickSize')
+            validate_limit(
+                data, str(req.price), req.side, text(self.params['time_in_force']), self.mark
             )
 
     @classmethod
@@ -357,7 +377,111 @@ class CoinOrders(Orders):
         return [Ack('accepted', oid)]
 
 
+class Management(Orders[m.PlaceBatchOrders | m.AmendOrder | m.AmendBatchOrders | m.CancelOrder]):
+    venue = 'binance'
+    product = 'coin_perpetual'
+    changes: list[Row]
+    endpoint: api.Endpoint
+    params: Row
+    auth: BinanceAuth
+    checked: m.Instrument
+
+    async def check(self) -> Row:
+        data = await info(self.symbol)
+        self.checked = parse(data, dated=self.product == 'coin_futures')
+        tick = await ticker(self.symbol)
+        if isinstance(self.req, m.PlaceBatchOrders):
+            self.changes = [
+                entry | {'clOrdId': leg.client_id}
+                for entry, leg in zip(intent.entry(self.req), self.items, strict=True)
+            ]
+            for item in self.changes:
+                item.pop('selfTradePreventionMode', None)
+                check_price(item, data, positive(tick['markPrice']))
+        elif isinstance(self.req, m.AmendBatchOrders):
+            self.changes = [intent.amendment(change) for change in self.req.changes()]
+        else:
+            self.changes = intent.targets(self.req)
+        return self.check_terms(self.checked, tick)
+
+    async def prepare(self) -> None:
+        start = time.monotonic()
+        req = self.req
+        self.auth = credentials()
+        await permission(self.auth, req.one_way)
+        if isinstance(req, m.PlaceBatchOrders):
+            await position_for(self.auth, req)
+            self.endpoint = api.CM_BATCH
+            _, self.params = request.build('batch', self.changes)
+        else:
+            action = 'cancel' if isinstance(req, m.CancelOrder) else 'amend'
+            self.changes = await preflight.changing(
+                self.auth, self.symbol, action, self.changes, net=req.one_way, inverse=True
+            )
+            if isinstance(req, m.CancelOrder):
+                self.endpoint = api.CM_CANCEL_BATCH
+                _, self.params = request.build('cancel', self.changes)
+                return
+            if req.one_way:
+                current = one(await positions(self.auth, self.symbol))
+                if current.get('positionSide') != 'BOTH':
+                    raise ValueError('Inconsistent COIN-M mode')
+                for change in self.changes:
+                    net_size(
+                        current.get('positionAmt'), 'long' if change['side'] == 'buy' else 'short'
+                    )
+            if isinstance(req, m.AmendOrder):
+                self.endpoint = api.CM_AMEND
+                _, self.params = request.single('amend', self.changes[0])
+            else:
+                self.endpoint = api.CM_AMEND_BATCH
+                self.params = {
+                    'batch_orders': [
+                        {
+                            'orderId': int(str(i['ordId'])),
+                            'symbol': self.symbol,
+                            'price': i['newPx'],
+                            'quantity': i['newSz'],
+                            'side': str(i['side']).upper(),
+                        }
+                        for i in self.changes
+                    ]
+                }
+        data = await info(self.symbol)
+        if parse(data, dated=self.product == 'coin_futures') != self.checked:
+            raise ValueError('COIN-M rules changed')
+        mark = positive((await quote(api.CM_MARK, self.symbol))['markPrice'])
+        for item in self.changes:
+            check_price(item, data, mark)
+        if time.monotonic() - start > 10:
+            raise ValueError('Stale COIN-M preflight')
+
+    async def send(self) -> list[Ack]:
+        reply = await api.request(self.endpoint, self.auth, **self.params)
+        action = 'amend' if isinstance(self.req, m.AmendBatchOrders) else self.req.action
+        results, _ = receipt.classify(action, self.changes, reply)
+        return [
+            Ack(
+                str(r['status']),
+                str(r['ordId']) if 'ordId' in r else None,
+                str(r['code']) if 'code' in r else None,
+            )
+            for r in results
+        ]
+
+
+def check_price(change: Row, data: Row, mark: Decimal) -> None:
+    px = text(change.get('newPx', change.get('px')))
+    qty = text(change.get('newSz', change.get('sz')))
+    filters = api.rows(data.get('filters'))
+    lot = one([row for row in filters if row.get('filterType') == 'LOT_SIZE'])
+    market.grid(qty, lot.get('minQty'), lot.get('maxQty'), lot.get('stepSize'))
+    validate_limit(data, px, text(change['side']), text(change.get('timeInForce', 'GTC')), mark)
+
+
 class BinanceInverse(Derivative):
+    amend_batch = Management
+    cancellation = CoinCancel
     name = 'binance'
     validate_client_id = staticmethod(fields.client_id)
     _fees = staticmethod(fees)
@@ -365,7 +489,12 @@ class BinanceInverse(Derivative):
     capabilities = native_contract(
         Binance.capabilities,
         inverse=True,
+        multi_cancel=True,
         extra=(
+            m.AmendBatchOrders,
+            m.PlaceBatchOrders,
+            m.AmendOrder,
+            m.CancelAllOrders,
             m.GetBills,
             m.GetFillHistory,
             m.GetOrderHistory,
@@ -429,6 +558,10 @@ class BinanceInverse(Derivative):
 
     @classmethod
     async def _write(cls, args: m.WriteRequest) -> int:
+        if isinstance(args, (m.AmendOrder, m.PlaceBatchOrders)) or (
+            isinstance(args, m.CancelOrder) and len(args.order_ids) > 1
+        ):
+            return await Management(args).run()
         return await CoinOrders(args).run()
 
 

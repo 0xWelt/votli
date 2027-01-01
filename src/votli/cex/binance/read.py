@@ -72,10 +72,15 @@ async def detail(
     return row
 
 
-async def pending(auth: BinanceAuth, symbol: str, *, strategy: bool = False) -> list[Row]:
-    raw = api.rows(
-        (await api.get(api.ALGOS if strategy else api.PENDING, auth, symbol=symbol)), symbol
+async def pending(
+    auth: BinanceAuth, symbol: str, *, strategy: bool = False, inverse: bool = False
+) -> list[Row]:
+    endpoint = (
+        (api.CM_ALGOS if strategy else api.CM_PENDING)
+        if inverse
+        else (api.ALGOS if strategy else api.PENDING)
     )
+    raw = api.rows(await api.get(endpoint, auth, symbol=symbol), symbol)
     rows = unique(
         [fields.order(r, strategy=strategy) for r in raw], 'algoId' if strategy else 'ordId'
     )

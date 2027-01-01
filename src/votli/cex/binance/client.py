@@ -112,6 +112,12 @@ CM_ALGO = Endpoint(TRADE, 'cm_algo', '/dapi/v1/algoOrder')
 CM_ORDERS = Endpoint(TRADE, 'cm_orders', '/dapi/v1/allOrders')
 CM_ALGO_HISTORY = Endpoint(TRADE, 'cm_algo_history', '/dapi/v1/allAlgoOrders')
 CM_INCOME = Endpoint(ACCOUNT, 'cm_income', '/dapi/v1/income')
+CM_BATCH = Endpoint(TRADE, 'cm_batch', '/dapi/v1/batchOrders', 'POST')
+CM_AMEND = Endpoint(TRADE, 'cm_amend', '/dapi/v1/order', 'PUT')
+CM_AMEND_BATCH = Endpoint(TRADE, 'cm_amend_batch', '/dapi/v1/batchOrders', 'PUT')
+CM_CANCEL_BATCH = Endpoint(TRADE, 'cm_cancel_batch', '/dapi/v1/batchOrders', 'DELETE')
+CM_CANCEL_ALL = Endpoint(TRADE, 'cm_cancel_all', '/dapi/v1/allOpenOrders', 'DELETE')
+CM_CANCEL_ALL_ALGOS = Endpoint(TRADE, 'cm_cancel_all_algos', '/dapi/v1/algoOpenOrders', 'DELETE')
 CM_PLACE = Endpoint(TRADE, 'cm_place', '/dapi/v1/order', 'POST')
 CM_CANCEL = Endpoint(TRADE, 'cm_cancel', '/dapi/v1/order', 'DELETE')
 OPT_INFO = Endpoint(MARKET, 'opt_info', '/eapi/v1/exchangeInfo')
@@ -133,6 +139,12 @@ OPT_CANCEL = Endpoint(TRADE, 'opt_cancel', '/eapi/v1/order', 'DELETE')
 WRITES = (
     OPT_PLACE,
     OPT_CANCEL,
+    CM_BATCH,
+    CM_AMEND,
+    CM_AMEND_BATCH,
+    CM_CANCEL_BATCH,
+    CM_CANCEL_ALL,
+    CM_CANCEL_ALL_ALGOS,
     CM_PLACE,
     CM_CANCEL,
     SPOT_PLACE,
@@ -302,6 +314,12 @@ REQUIRED = {
     SPOT_OTOCO: DUAL_EXIT | {'pending_quantity'},
     OPT_PLACE: {'symbol', 'type', 'price', 'quantity', 'side', 'client_order_id'},
     OPT_CANCEL: {'symbol', 'order_id'},
+    CM_BATCH: {'batch_orders'},
+    CM_AMEND: {'symbol', 'order_id', 'price', 'quantity', 'side'},
+    CM_AMEND_BATCH: {'batch_orders'},
+    CM_CANCEL_BATCH: {'symbol', 'order_id_list'},
+    CM_CANCEL_ALL: {'symbol'},
+    CM_CANCEL_ALL_ALGOS: {'symbol'},
     CM_PLACE: {'symbol', 'side', 'type', 'position_side', 'quantity', 'new_client_order_id'},
     CM_CANCEL: {'symbol', 'order_id'},
     SPOT_PLACE: {'symbol', 'side', 'type', 'new_client_order_id', 'new_order_resp_type'},

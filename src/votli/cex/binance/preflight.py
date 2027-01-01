@@ -97,8 +97,12 @@ def amendment(current: Row, change: Row) -> Row:
     return change | {'newPx': px, 'newSz': size}
 
 
-async def strategy_snapshot(auth: BinanceAuth, symbol: str, item: Row, *, net: bool = False) -> Row:
-    row = await read.detail(auth, symbol, order_id=str(item['algoId']), strategy=True)
+async def strategy_snapshot(
+    auth: BinanceAuth, symbol: str, item: Row, *, net: bool = False, inverse: bool = False
+) -> Row:
+    row = await read.detail(
+        auth, symbol, order_id=str(item['algoId']), strategy=True, inverse=inverse
+    )
     check_mode([row], net=net)
     if (
         row['state'] != 'live'
@@ -114,7 +118,7 @@ async def strategy_snapshot(auth: BinanceAuth, symbol: str, item: Row, *, net: b
         )
     ):
         raise UnsupportedError('仅撤销待触发策略，独立触发单需要 --trigger')
-    orders = await read.pending(auth, symbol, strategy=True)
+    orders = await read.pending(auth, symbol, strategy=True, inverse=inverse)
     listed = read.one([r for r in orders if r['algoId'] == item['algoId']])
     # Query and list responses have distinct optional metadata.
     keys = (
@@ -141,14 +145,23 @@ async def strategy_snapshot(auth: BinanceAuth, symbol: str, item: Row, *, net: b
 
 
 async def snapshots(
-    auth: BinanceAuth, symbol: str, action: str, items: list[Row], *, net: bool = False
+    auth: BinanceAuth,
+    symbol: str,
+    action: str,
+    items: list[Row],
+    *,
+    net: bool = False,
+    inverse: bool = False,
 ) -> list[Row]:
     if action == 'cancel-algo':
-        return [(await strategy_snapshot(auth, symbol, items[0], net=net))]
+        return [(await strategy_snapshot(auth, symbol, items[0], net=net, inverse=inverse))]
     if action == 'amend':
-        rows = [await read.detail(auth, symbol, order_id=str(i['ordId'])) for i in items]
+        rows = [
+            await read.detail(auth, symbol, order_id=str(i['ordId']), inverse=inverse)
+            for i in items
+        ]
     else:
-        pending = await read.pending(auth, symbol)
+        pending = await read.pending(auth, symbol, inverse=inverse)
         rows = [
             read.one([row for row in pending if row['ordId'] == item['ordId']]) for item in items
         ]
@@ -157,9 +170,15 @@ async def snapshots(
 
 
 async def changing(
-    auth: BinanceAuth, symbol: str, action: str, items: list[Row], *, net: bool = False
+    auth: BinanceAuth,
+    symbol: str,
+    action: str,
+    items: list[Row],
+    *,
+    net: bool = False,
+    inverse: bool = False,
 ) -> list[Row]:
-    current = await snapshots(auth, symbol, action, items, net=net)
+    current = await snapshots(auth, symbol, action, items, net=net, inverse=inverse)
     prepared = []
     for old, change in zip(current, items, strict=True):
         if action == 'cancel-algo':
@@ -169,7 +188,7 @@ async def changing(
         expected = {k: old[k] for k in ('side', 'posSide', 'ordType', 'sz', 'px', 'accFillSz')}
         prepared.append(updated | expected | {'sourceClientId': old['clOrdId']})
     emit(venue='binance', action=action, current=current, change=prepared, warning=CAUTION[action])
-    if (await snapshots(auth, symbol, action, items, net=net)) != current:
+    if (await snapshots(auth, symbol, action, items, net=net, inverse=inverse)) != current:
         raise ValueError('Binance 订单在复核期间变化，未发送')
     return prepared
 
