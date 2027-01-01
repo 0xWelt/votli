@@ -9,7 +9,7 @@ Read [asset IDs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/
 
 Use the trading address as `user`. Keep [margin summaries](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from spot balances, especially in unified or portfolio accounts. An order lookup can return `unknownOid`. Never retry a submission on this basis. The user fill window spans products.
 
-Use `historicalOrders` with the trading address. Its 2,000-order cap applies across products before filtering by native coin. Preserve open and trigger states. Check fills separately.
+Use `historicalOrders` with the trading address. Its 2,000-order cap applies across products before filtering by native coin. Preserve open and trigger states. Use `userFillsByTime` for an explicit window. The native bounds are inclusive. Each response can stop at 500 blocks or 2,000 fills, with only 10,000 recent account fills retained. Keep the last timestamp in the next query. Never advance past a saturated millisecond.
 
 For [orders and cancellations](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/exchange-endpoint), verify the exact MessagePack field order, mainnet [L1 signature](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/signing), [nonce](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/nonces-and-api-wallets), optional expiry and user role. The trading user can sign directly or use an existing delegated agent. Keep vault and subaccount mutations out of this flow. A native IOC limit is price-bounded. Never invent a market order by choosing a slippage limit.
 

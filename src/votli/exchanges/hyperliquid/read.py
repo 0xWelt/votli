@@ -182,14 +182,11 @@ async def orders(req: GetOpenOrders) -> Row:
     return {'instId': req.symbol, 'data': data, 'quantityUnit': 'base'}
 
 
-async def fills(req: GetFills) -> Row:
-    raw = rows(await info('userFills', user=req.address, aggregateByTime=False))
-    if len(raw) > 2000:
-        raise ValueError('Unexpected fill count')
+def fill_records(raw: list[Row], symbol: str) -> list[Row]:
     data = []
     seen = set()
     for item in raw:
-        if text(item.get('coin')) != req.symbol:
+        if text(item.get('coin')) != symbol:
             continue
         key = uint(item.get('tid')), uint(item.get('oid')), epoch_ms(item.get('time'))
         if key in seen or item.get('side') not in ('A', 'B'):
@@ -206,6 +203,14 @@ async def fills(req: GetFills) -> Row:
                 'fee': amount(item.get('fee')),
             }
         )
+    return data
+
+
+async def fills(req: GetFills) -> Row:
+    raw = rows(await info('userFills', user=req.address, aggregateByTime=False))
+    if len(raw) > 2000:
+        raise ValueError('Unexpected fill count')
+    data = fill_records(raw, req.symbol)
     data.sort(key=lambda v: uint(v['time']), reverse=True)
     return {
         'data': data[: req.limit],

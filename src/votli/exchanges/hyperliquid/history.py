@@ -1,20 +1,43 @@
 """Address-wide HyperCore history, filtered only after resolving the product and native coin."""
 
+from typing import Self
+
+from pydantic import Field, model_validator
+
 from votli.core import models as m
 from votli.core.rest import row, rows, text
 from votli.core.values import Row, epoch_ms
 from votli.exchanges.hyperliquid.client import info
 from votli.exchanges.hyperliquid.market import instruments, resolve, uint
-from votli.exchanges.hyperliquid.read import Address, order_record
+from votli.exchanges.hyperliquid.read import Address, fill_records, order_record
 
 
 ORDER_WINDOW = 2000
+FILL_RETENTION = 10_000
+FILL_PAGE = 2000
+# Ranged info responses can also stop at 500 elements or distinct blocks.
+RANGE_LIMIT = 500
+type FillKey = tuple[int, str, int, int]
 
 
 class GetOrderHistory(m.GetOrderHistory):
     """Native coin orders within the trading address's 2,000 most recent orders across products."""
 
     address: Address
+
+
+class GetFillHistory(m.GetFillHistory):
+    """Unaggregated fills within an explicit UTC window and the last 10,000 account fills."""
+
+    address: Address
+    start_time: int = Field(description='Inclusive UTC milliseconds')
+    end_time: int = Field(description='Exclusive UTC milliseconds')
+
+    @model_validator(mode='after')
+    def window(self) -> Self:
+        if epoch_ms(self.start_time) >= epoch_ms(self.end_time):
+            raise ValueError('Specify a non-empty fill window')
+        return self
 
 
 async def orders(req: GetOrderHistory, *, cash: bool) -> Row:
@@ -50,6 +73,84 @@ async def orders(req: GetOrderHistory, *, cash: bool) -> Row:
         'accountWindow': ORDER_WINDOW,
         'accountCount': len(raw),
         'possiblyTruncated': len(raw) == ORDER_WINDOW,
+        'count': len(data),
+        'data': data,
+    }
+
+
+async def fill_page(req: GetFillHistory, cursor: int) -> dict[FillKey, Row]:
+    raw = rows(
+        await info(
+            'userFillsByTime',
+            user=req.address,
+            startTime=cursor,
+            endTime=req.end_time - 1,
+            aggregateByTime=False,
+        )
+    )
+    if len(raw) > FILL_PAGE:
+        raise ValueError('Unexpected fill page size')
+    page = {}
+    for item in raw:
+        stamp = epoch_ms(item.get('time'))
+        if not cursor <= stamp < req.end_time:
+            raise ValueError('Fill outside the requested range')
+        key = stamp, text(item.get('coin')), uint(item.get('tid')), uint(item.get('oid'))
+        if key in page or text(item.get('user', req.address)).lower() != req.address.lower():
+            raise ValueError('Duplicate or mismatched account fill')
+        page[key] = item
+    return page
+
+
+async def fills(req: GetFillHistory, *, cash: bool) -> Row:
+    market = resolve(await instruments(cash=cash), req.symbol)
+    cursor = req.start_time
+    retained: dict[FillKey, Row] = {}
+    expected: set[FillKey] = set()
+    pages = 0
+    stalled = False
+    while True:
+        page = await fill_page(req, cursor)
+        pages += 1
+        if not expected.issubset(page):
+            raise ValueError('Missing fills at inclusive page boundary')
+        for key in retained.keys() & page.keys():
+            if retained[key] != page[key] or key[0] != cursor:
+                raise ValueError('Inconsistent overlapping fill')
+        retained.update(page)
+        if len(retained) > FILL_RETENTION:
+            raise ValueError('Account fills exceed native retention')
+        if len(page) < RANGE_LIMIT or len(retained) == FILL_RETENTION:
+            break
+        # The next request must include the last millisecond. Other fills can share it.
+        boundary = max(key[0] for key in page)
+        if boundary == cursor:
+            stalled = True
+            break
+        cursor = boundary
+        expected = {key for key in page if key[0] == cursor}
+
+    for key, item in retained.items():
+        if key[1] == req.symbol and uint(item.get('asset', market.asset_id)) != market.asset_id:
+            raise ValueError('Mismatched fill asset')
+    data = fill_records([retained[key] for key in sorted(retained)], market.symbol)
+    return {
+        'kind': req.kind,
+        'address': req.address,
+        'instId': market.symbol,
+        'assetId': market.asset_id,
+        'quantityUnit': 'base',
+        'scope': 'retained_account_fills',
+        'source': 'userFillsByTime',
+        'startMs': req.start_time,
+        'endMs': req.end_time,
+        'windowField': 'time',
+        'accountWindow': FILL_RETENTION,
+        'accountCount': len(retained),
+        'pages': pages,
+        'possiblyTruncated': stalled or len(retained) == FILL_RETENTION,
+        'stalledAtMs': cursor if stalled else None,
+        'warning': 'Only the latest 10,000 fills across products are available. Older coverage cannot be verified.',
         'count': len(data),
         'data': data,
     }
