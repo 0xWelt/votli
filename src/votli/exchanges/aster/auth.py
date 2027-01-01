@@ -36,6 +36,28 @@ class Auth(m.Request):
             raise ValueError('Aster account scope mismatch')
 
 
+class Signatures:
+    """Reserve the caller's nonce for the mutation. Each scoped read is signed separately."""
+
+    def __init__(self, req: Auth):
+        self.request = req
+        self.reserved = False
+        self.used = {req.nonce} if req.nonce is not None else set()
+
+    def fresh(self) -> Auth:
+        nonce = time.time_ns() // 1000
+        if nonce in self.used:
+            raise ValueError('Repeated Aster nonce')
+        self.used.add(nonce)
+        return self.request.model_copy(update={'nonce': nonce})
+
+    def write(self) -> Auth:
+        if self.reserved:
+            raise ValueError('Write signature already requested')
+        self.reserved = True
+        return self.request if self.request.nonce is not None else self.fresh()
+
+
 def typed(params: str) -> Row:
     return {
         'types': {

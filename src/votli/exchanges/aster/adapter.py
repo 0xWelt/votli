@@ -8,7 +8,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.aster import bills, client, history, market, read, trade
+from votli.exchanges.aster import bills, cancel, client, history, market, read, trade
 from votli.exchanges.aster.auth import Auth
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -28,6 +28,8 @@ class Features(BaseFeatures):
     signature: str = 'external_eip712'
     nonce_unit: str = 'microsecond'
     account_scope: str = 'user_and_signer'
+    cancel_limit: int = 10
+    cancel_all_kinds: tuple[str, ...] = ('all',)
     order_client_lookup: bool = True
     unit_required_for_quantity: bool = True
     market_order: bool = True
@@ -54,7 +56,13 @@ class Features(BaseFeatures):
     def position_side_required(self) -> bool:
         return bool(self.position_sides)
 
+    def execution(self, model: type[m.Write]) -> m.Execution:
+        kind = super().execution(model)
+        return 'single_or_batch' if model is trade.CancelOrder and self.cancel_limit > 1 else kind
+
     def visible(self, model: type[m.Request], field: str) -> bool:
+        if model is trade.CancelOrder and field == 'order_ids':
+            return self.cancel_limit > 1 and self.supports(model)
         if model is bills.GetBills and field in ('asset', 'symbol', 'bill_type', 'page'):
             return field in self.bill_filters and self.supports(model)
         if not self.position_sides and field in ('position_side', 'reduce_only'):
@@ -99,6 +107,7 @@ class Trade(Module):
     get_fill_history = Operation(history.GetFillHistory)
     place_order = Operation(trade.PlaceOrder)
     cancel_order = Operation(trade.CancelOrder)
+    cancel_all_orders = Operation(cancel.CancelAllOrders)
 
 
 CASH = frozenset(
@@ -119,6 +128,7 @@ CASH = frozenset(
         history.GetFillHistory,
         trade.PlaceOrder,
         trade.CancelOrder,
+        cancel.CancelAllOrders,
     }
 )
 PERP = CASH | {
@@ -151,11 +161,19 @@ class Aster(Native):
         return self.product == 'spot'
 
     async def _prepare(self, req: m.Write) -> Row:
+        if isinstance(req, cancel.CancelAllOrders) or (
+            isinstance(req, trade.CancelOrder) and req.order_ids
+        ):
+            return await cancel.prepare(req, cash=self.cash)
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
             return await trade.prepare(req, cash=self.cash)
         return await super()._prepare(req)
 
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
+        if isinstance(req, cancel.CancelAllOrders) or (
+            isinstance(req, trade.CancelOrder) and req.order_ids
+        ):
+            return await cancel.authorize(req, cash=self.cash)
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
             return trade.authorize(req, plan, cash=self.cash)
         return await super()._authorize(req, plan)
@@ -212,6 +230,7 @@ class AsterSpot(Aster):
     network_scope = Network(frozenset({client.host(cash=True)}))
     capabilities = Features(
         operations=CASH,
+        cancel_limit=1,
         bill_filters=('asset', 'bill_type'),
         bill_page_ceiling=None,
         position_sides=(),

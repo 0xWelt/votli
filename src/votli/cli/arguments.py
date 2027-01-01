@@ -375,8 +375,11 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
 def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Features) -> None:
 
     def parse(**values: object) -> m.Request:
+        ids = values.get('order_ids')
+        if isinstance(ids, str):
+            values['order_ids'] = tuple(ids.split(' '))
         if isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
-            for key in ('order_ids', 'tp_pct', 'tp_quantities', 'bracket'):
+            for key in ('tp_pct', 'tp_quantities', 'bracket'):
                 raw = values.get(key)
                 if isinstance(raw, str):
                     values[key] = tuple(raw.split(' '))
@@ -404,7 +407,10 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
             )
             params.append(
                 Parameter(
-                    name, Parameter.KEYWORD_ONLY, default=binding, annotation=field.annotation
+                    name,
+                    Parameter.KEYWORD_ONLY,
+                    default=binding,
+                    annotation=str if name == 'order_ids' else field.annotation,
                 )
             )
             continue

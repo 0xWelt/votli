@@ -1,5 +1,6 @@
 """Aster signed reads, scoped to V3 production accounts."""
 
+import re
 from typing import Self
 
 from pydantic import Field, model_validator
@@ -30,17 +31,26 @@ class GetPositionMode(Auth):
     pass
 
 
+def order_id(raw: str) -> int:
+    if not re.fullmatch('[1-9][0-9]{0,18}', raw) or int(raw) >= 1 << 63:
+        raise ValueError('Invalid Aster order ID')
+    return int(raw)
+
+
 class GetOrder(Auth, m.Symbol):
     order_id: str | None = Field(default=None, pattern=r'^[1-9][0-9]{0,18}$')
     client_id: str | None = Field(default=None, pattern=r'^[.A-Za-z0-9_:/-]{1,36}$')
 
     @model_validator(mode='after')
     def reference(self) -> Self:
+        self.check_reference()
+        return self
+
+    def check_reference(self) -> None:
         if (self.order_id is None) == (self.client_id is None):
             raise ValueError('Specify exactly one native or client ID')
-        if self.order_id and int(self.order_id) >= 1 << 63:
-            raise ValueError('Order ID exceeds signed long')
-        return self
+        if self.order_id:
+            order_id(self.order_id)
 
     def params(self) -> Row:
         if self.order_id:
@@ -185,6 +195,27 @@ async def positions(req: GetPositions, spec: market.Instrument) -> Row:
     }
 
 
+async def detail(req: GetOrder, *, cash: bool) -> Row:
+    native = row(await private(req, 'order', cash=cash, **req.params()))
+    req.check_scope(native)
+    item = order(native, req.symbol, cash=cash)
+    if (req.order_id and item['orderId'] != req.order_id) or (
+        req.client_id and item['clientOrderId'] != req.client_id
+    ):
+        raise ValueError('Incorrect order reference')
+    return item
+
+
+async def pending(req: Auth, symbol: str, *, cash: bool) -> list[Row]:
+    result = []
+    for entry in rows(await private(req, 'openOrders', cash=cash, symbol=symbol)):
+        req.check_scope(entry)
+        result.append(order(entry, symbol, cash=cash))
+    if len({item['orderId'] for item in result}) != len(result):
+        raise ValueError('Duplicate open order')
+    return result
+
+
 async def read(req: Auth, *, cash: bool) -> Row:
     if isinstance(req, GetBalance):
         return await balance(req, cash=cash)
@@ -206,17 +237,10 @@ async def read(req: Auth, *, cash: bool) -> Row:
     if isinstance(req, GetPositions):
         return await positions(req, spec)
     if isinstance(req, GetOrder):
-        item = order(await private(req, 'order', cash=cash, **req.params()), req.symbol, cash=cash)
-        if (req.order_id and item['orderId'] != req.order_id) or (
-            req.client_id and item['clientOrderId'] != req.client_id
-        ):
-            raise ValueError('Incorrect order reference')
+        item = await detail(req, cash=cash)
         return {'instId': req.symbol, 'data': [item], 'quantityUnit': 'base'}
     if isinstance(req, GetOpenOrders):
-        result = [
-            order(v, req.symbol, cash=cash)
-            for v in rows(await private(req, 'openOrders', cash=cash, symbol=req.symbol))
-        ]
+        result = await pending(req, req.symbol, cash=cash)
         key = 'orderId'
     else:
         result = [

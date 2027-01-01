@@ -37,7 +37,27 @@ class PlaceOrder(m.Write, m.Symbol, auth.Auth):
 
 
 class CancelOrder(read.GetOrder, m.Write):
-    """Cancel one order by order ID or original client ID."""
+    """Cancel a single order or a native futures batch by exact IDs."""
+
+    order_ids: tuple[str, ...] | None = Field(
+        default=None,
+        min_length=2,
+        max_length=10,
+        description='Distinct futures order IDs for one symbol. Never cancels an entire book.',
+    )
+
+    def check_reference(self) -> None:
+        if self.order_ids is None:
+            super().check_reference()
+            return
+        if (
+            self.order_id is not None
+            or self.client_id is not None
+            or len(set(self.order_ids)) != len(self.order_ids)
+        ):
+            raise ValueError('Select a single reference or distinct IDs')
+        for oid in self.order_ids:
+            read.order_id(oid)
 
     submit: bool = Field(
         default=False, description='Verify the external signature and submit once.'
@@ -117,6 +137,8 @@ def validate(spec: market.Instrument, req: PlaceOrder, data: Row) -> None:
 
 
 async def prepare(req: PlaceOrder | CancelOrder, *, cash: bool) -> Row:
+    if isinstance(req, CancelOrder) and req.order_ids is not None:
+        raise ValueError('Batch cancellation requires the batch route')
     symbol = market.token(req.symbol)
     if not cash and not symbol.endswith('USDT'):
         raise ValueError('Select the exact USDT symbol')
@@ -206,6 +228,7 @@ def receipt(req: PlaceOrder | CancelOrder, data: Row, code: int, raw: Row, *, ca
         return {'status': 'rejected', 'exchangeCode': error}
     if code != 200 or error is not None:
         return {}
+    req.check_scope(raw)
     item = read.order(raw, req.symbol, cash=cash)
     reference = data.get('newClientOrderId') or data.get('origClientOrderId')
     if ('orderId' in data and data['orderId'] != item['orderId']) or (
