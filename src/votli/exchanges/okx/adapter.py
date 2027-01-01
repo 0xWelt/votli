@@ -22,7 +22,7 @@ from votli.exchanges.okx.order import (
     product_terms,
     protection,
 )
-from votli.exchanges.okx.settings import NativeSettings
+from votli.exchanges.okx.settings import InverseSettings, NativeSettings
 from votli.exchanges.okx.trailing import NativeTrailing
 from votli.exchanges.okx.trigger import NativeTrigger
 from votli.products.derivatives import models as dm
@@ -561,6 +561,7 @@ class OKX(Derivative):
 
 
 INVERSE_MANAGEMENT = (
+    dm.GetLeverage,
     dm.GetPositionMode,
     dm.GetLongShortRatio,
     dm.GetPositionTiers,
@@ -587,6 +588,7 @@ class CoinAmend(NativeAmend):
 
 
 class OKXInverse(OKX):
+    settings = InverseSettings
     amend_batch = CoinAmend
     product = 'coin_perpetual'
     normalize_symbol = staticmethod(inverse_symbol)

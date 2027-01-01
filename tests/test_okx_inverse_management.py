@@ -279,3 +279,91 @@ def test_account_scope_only(api: Wire, series: Series) -> None:
     api.reply(inv.ok({'posMode': 'unknown'}))
     assert run(account + 'get-position-mode', '') == 3
     assert len(api.calls) == 1
+
+
+def leverage_command(series: Series, margin: str = 'isolated') -> str:
+    return (
+        series.prefix
+        + 'account get-leverage --symbol '
+        + series.symbol
+        + ' --margin-mode '
+        + margin
+    )
+
+
+@pytest.mark.parametrize('margin', ['cross', 'isolated'])
+def test_leverage_scope(
+    series: Series, api: Wire, capsys: pytest.CaptureFixture[str], margin: str
+) -> None:
+    item = {'instId': series.symbol, 'mgnMode': margin, 'ccy': ''}
+    api.reply(
+        inv.ok(series.spec),
+        inv.ok(MODE),
+        history.page(
+            item | {'posSide': 'short', 'lever': '5'},
+            item | {'posSide': 'long', 'lever': '3' if margin == 'isolated' else '5'},
+        ),
+    )
+    assert run(leverage_command(series, margin), '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['symbol'] == series.symbol
+    assert result['product'] == series.product
+    data = result['data'][0]
+    assert data['leverageScope'] == (
+        'contract_side' if margin == 'isolated' else 'underlying' if series.dated else 'contract'
+    )
+    assert data['short'] == '5'
+    assert data['long'] == ('3' if margin == 'isolated' else '5')
+    assert data['settle'] == 'BTC'
+    assert data['positionMode'] == 'hedge'
+    assert api.params() == {'instId': [series.symbol], 'mgnMode': [margin]}
+    assert api.params(0) == {'instId': [series.symbol], 'instType': [series.kind]}
+    assert '/account/leverage-info?' in api.calls[-1][1]
+    assert all(method == 'GET' for method, *_ in api.calls)
+
+
+def test_net_leverage(series: Series, api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    api.reply(
+        inv.ok(series.spec),
+        inv.ok({'posMode': 'net_mode', 'acctLv': '4'}),
+        inv.ok({'instId': series.symbol, 'mgnMode': 'isolated', 'posSide': 'net', 'lever': '2.5'}),
+    )
+    assert run(leverage_command(series), '') == 0
+    data = json.loads(capsys.readouterr().out)['data'][0]
+    assert data['long'] == data['short'] == '2.5'
+    assert data['leverageScope'] == 'contract'
+
+
+@pytest.mark.parametrize('level', ['1', '4', 'other'])
+def test_cross_unavailable(series: Series, api: Wire, level: str) -> None:
+    api.reply(inv.ok(series.spec), inv.ok({'posMode': 'net_mode', 'acctLv': level}))
+    assert run(leverage_command(series, 'cross'), '') == 3
+    assert len(api.calls) == 2
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [
+        {'instId': 'wrong'},
+        {'ccy': 'USDT'},
+        {'instType': 'OPTION'},
+        {'posSide': 'short'},
+        {'posSide': 'net'},
+        {'mgnMode': 'cross'},
+        {'lever': '0'},
+    ],
+)
+def test_inconsistent_leverage(series: Series, api: Wire, changes: dict[str, object]) -> None:
+    item = {'instId': series.symbol, 'mgnMode': 'isolated', 'lever': '5'}
+    api.reply(
+        inv.ok(series.spec),
+        inv.ok(MODE),
+        history.page(item | {'posSide': 'short'}, item | {'posSide': 'long'} | changes),
+    )
+    assert run(leverage_command(series), '') == 1
+
+
+def test_read_only_leverage(series: Series, api: Wire) -> None:
+    cmd = leverage_command(series).replace('get-leverage', 'set-leverage')
+    assert run(cmd + ' --leverage 10 --position-side long', '') == 3
+    assert not api.calls
