@@ -78,3 +78,5 @@ For [closed option positions](https://bybit-exchange.github.io/docs/v5/position/
 [Option batches](https://bybit-exchange.github.io/docs/v5/order/batch-place) have a separate five-order limit. Use the exact series, base quantity and a distinct orderLinkId per order. Pair each result with its retExtInfo code and look up any unconfirmed order.
 
 [Option edits](https://bybit-exchange.github.io/docs/v5/order/amend-order) use price-based orders. Check placeType and cumulative fills. Changing a premium must not silently replace an IV instruction or alter attached stops.
+
+[Cancel all](https://bybit-exchange.github.io/docs/v5/order/cancel-all) can span all options if filters are omitted. Keep both the exact symbol and the ordinary order filter, then verify the same scope.

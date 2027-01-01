@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from votli import models as m
 from votli.cex import options
 from votli.cex.bybit import market, read, trade
+from votli.cex.bybit.cancel import NativeCancel
 from votli.cex.bybit.client import Client
 from votli.cex.bybit.fees import fees
 from votli.cex.common import Row, number, positive
@@ -187,6 +188,13 @@ class OptionOrders(options.OptionOrders):
         return await trade.send_orders(self.call, self.api, self.items, self.symbol)
 
 
+class OptionCancel(NativeCancel):
+    async def pending(self) -> tuple[list[str], bool]:
+        if self.initial is None and (await permissions(self.api))['canTrade'] is not True:
+            raise ValueError('Bybit OptionsTrade permission unavailable')
+        return await super().pending()
+
+
 class BybitOptions(options.Options):
     name = 'bybit'
     capabilities = options.capabilities(
@@ -201,6 +209,7 @@ class BybitOptions(options.Options):
             m.GetFillHistory,
             m.GetBills,
             m.PlaceBatchOrders,
+            m.CancelAllOrders,
             m.AmendOrder,
             m.AmendBatchOrders,
         ),
@@ -208,9 +217,11 @@ class BybitOptions(options.Options):
         partial_amend=True,
         amend_batch_limit=5,
         cancel_limit=5,
+        cancel_all_kinds=('ordinary',),
         position_history_kind='position_history',
     )
     amend_batch = OptionOrders
+    cancellation = OptionCancel
     chain = staticmethod(chain)
     _parse_instrument = staticmethod(parse)
     _instrument = staticmethod(instrument)
