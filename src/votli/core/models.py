@@ -247,7 +247,7 @@ type Amount = Annotated[str | Decimal, BeforeValidator(decimal_text)]
 TimeInForce = Literal['gtc', 'ioc', 'fok']
 
 
-type OrderPrecheck = Literal['margin_change']
+type OrderPrecheck = Literal['margin_change', 'margin_rates']
 
 
 class Precheck(Model):

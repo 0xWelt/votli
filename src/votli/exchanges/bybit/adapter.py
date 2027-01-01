@@ -1,7 +1,7 @@
 """Native Bybit perpetual products."""
 
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from votli.core import models as m
 from votli.core.events import emit
@@ -36,6 +36,8 @@ class Bybit(Contract):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        order_precheck='margin_rates',
+        precheck_margin_modes=('cross', 'portfolio'),
         long_short_samples=('accounts',),
         long_short_periods=('5min', '15min', '30min', '1h', '4h', '1d'),
         long_short_limit=500,
@@ -138,8 +140,9 @@ class Bybit(Contract):
     )
     _reference = staticmethod(market.reference)
     _funding = staticmethod(market.funding)
-    amend_batch = BybitOrders
-    algo_batch = BybitOrders
+    orders: ClassVar[type[BybitOrders]] = BybitOrders
+    amend_batch = orders
+    algo_batch = orders
     trailing = NativeTrailing
     _fees = staticmethod(fees)
     _interest = staticmethod(market.interest)
@@ -202,9 +205,13 @@ class Bybit(Contract):
         )
         return 0
 
-    @staticmethod
-    async def _write(args: dm.WriteRequest) -> int:
-        return await BybitOrders(args).run()
+    @classmethod
+    async def _write(cls, args: dm.WriteRequest) -> int:
+        return await cls.orders(args).run()
+
+    @classmethod
+    async def _precheck(cls, request: dm.PlaceOrder) -> Row:
+        return await cls.orders(request).estimate(request)
 
     def validate(self, request: m.Request) -> None:
         super().validate(request)
@@ -247,19 +254,17 @@ CONTRACT_MANAGEMENT = (
 
 class BybitUSDC(Bybit):
     settings = ContractSettings
-    amend_batch = USDCOrders
-    algo_batch = USDCOrders
+    orders = USDCOrders
+    amend_batch = orders
+    algo_batch = orders
     product = 'usdc_perpetual'
     quote_currency = 'USDC'
     capabilities = native_contract(
         Bybit.capabilities,
+        precheck=True,
         multi_cancel=True,
         extra=CONTRACT_MANAGEMENT,
     )
-
-    @staticmethod
-    async def _write(args: dm.WriteRequest) -> int:
-        return await USDCOrders(args).run()
 
 
 RATIO_CONTRACTS = (*CONTRACT_MANAGEMENT, dm.GetLongShortRatio)
@@ -272,17 +277,19 @@ class CoinOrders(BybitOrders):
 
 class BybitInverse(Bybit):
     settings = InverseSettings
-    amend_batch = CoinOrders
-    algo_batch = CoinOrders
+    orders = CoinOrders
+    amend_batch = orders
+    algo_batch = orders
     product = 'coin_perpetual'
     quote_currency = 'USD'
     capabilities = native_contract(
-        Bybit.capabilities, inverse=True, extra=RATIO_CONTRACTS, multi_cancel=True
+        Bybit.capabilities,
+        precheck=True,
+        precheck_margin_modes=('portfolio',),
+        inverse=True,
+        extra=RATIO_CONTRACTS,
+        multi_cancel=True,
     )
-
-    @staticmethod
-    async def _write(args: dm.WriteRequest) -> int:
-        return await CoinOrders(args).run()
 
 
 class CoinFuturesOrders(BybitOrders):
@@ -293,19 +300,18 @@ class CoinFuturesOrders(BybitOrders):
 class BybitCoinFutures(BybitInverse):
     product = 'coin_futures'
     dated = True
-    amend_batch = CoinFuturesOrders
-    algo_batch = CoinFuturesOrders
+    orders = CoinFuturesOrders
+    amend_batch = orders
+    algo_batch = orders
     capabilities = native_contract(
         Bybit.capabilities,
+        precheck=True,
+        precheck_margin_modes=('portfolio',),
         inverse=True,
         funding=False,
         extra=RATIO_CONTRACTS,
         multi_cancel=True,
     )
-
-    @staticmethod
-    async def _write(args: dm.WriteRequest) -> int:
-        return await CoinFuturesOrders(args).run()
 
 
 class FuturesOrders(BybitOrders):
@@ -317,12 +323,9 @@ class BybitFutures(Bybit):
     settings = ContractSettings
     product = 'usdt_futures'
     dated = True
-    amend_batch = FuturesOrders
-    algo_batch = FuturesOrders
+    orders = FuturesOrders
+    amend_batch = orders
+    algo_batch = orders
     capabilities = native_contract(
-        Bybit.capabilities, funding=False, multi_cancel=True, extra=RATIO_CONTRACTS
+        Bybit.capabilities, precheck=True, funding=False, multi_cancel=True, extra=RATIO_CONTRACTS
     )
-
-    @staticmethod
-    async def _write(args: dm.WriteRequest) -> int:
-        return await FuturesOrders(args).run()

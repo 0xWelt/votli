@@ -281,7 +281,14 @@ def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | 
         hint = '仅支持 hedge，不会切换账户模式'
     if name == 'position_mode' and caps.position_modes == ('one-way',):
         hint = '须显式指定 one-way，不会切换账户模式'
-    if name == 'margin_mode' and len(caps.order_margin_modes) == 1:
+    if name == 'margin_mode' and model is dm.PlaceOrder and caps.precheck_margin_modes:
+        hint = (
+            '委托可用 '
+            + ', '.join(caps.order_margin_modes)
+            + '。--precheck 可用 '
+            + ', '.join(caps.precheck_margin_modes)
+        )
+    elif name == 'margin_mode' and len(caps.order_margin_modes) == 1:
         hint = caps.order_margin_modes[0] + '，使用该产品原生保证金账户，不切换模式'
     if name == 'leverage' and model in (dm.PlaceOrder, dm.PlaceTriggerOrder, dm.PlaceBatchOrders):
         hint = (
