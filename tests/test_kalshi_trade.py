@@ -1,5 +1,6 @@
 """Kalshi event order V2 requests and ambiguous matching engine receipts."""
 
+import asyncio
 import base64
 import json
 import time
@@ -8,6 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
+from votli import create_exchange
 from votli.core import transport
 
 from tests.fixtures.kalshi import DATA, KEY, LIVE, OID, ONE, PREFIX, SCOPE, SYMBOL, connect, login
@@ -221,3 +223,75 @@ def test_existing_scope(api: Wire, change: Row) -> None:
     api.reply(ONE, {'order': LIVE | change})
     assert run(AMEND) == 1
     assert [c[0] for c in api.calls] == ['GET', 'GET']
+
+
+DECREASE = PREFIX + 'trade decrease-order' + SCOPE + ' --order-id ' + OID + ' --unit contract'
+
+
+@pytest.mark.parametrize(
+    ('flag', 'value', 'expected'),
+    [('by', '1', '1.50'), ('to', '1.25', '1.25'), ('to', '0', '0.00'), ('by', '2.50', '0.00')],
+)
+def test_decrease(
+    api: Wire, capsys: pytest.CaptureFixture[str], flag: str, value: str, expected: str
+) -> None:
+    cmd = DECREASE + f' --reduce-{flag} {value}'
+    assert run(cmd, '') == 0
+    assert not api.calls
+    plan = json.loads(capsys.readouterr().out)
+    assert len(plan['order']) == 1
+    api.reply(ONE, {'order': LIVE}, ACK | {'client_order_id': 'test', 'remaining_count': expected})
+    assert run(cmd) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['expectedRemaining'] == expected
+    assert result['previousRemaining'] == '2.50'
+    assert result['lookup'] == plan['lookup']
+    assert api.calls[-1][:2] == ('POST', ENDPOINT + '/' + OID + '/decrease?subaccount=2')
+    assert api.body() == plan['order'] | {'exchange_index': 2}
+    assert [c[0] for c in api.calls] == ['GET', 'GET', 'POST']
+
+
+@pytest.mark.parametrize(
+    ('reply', 'code'),
+    [
+        (ACK | {'client_order_id': 'test', 'remaining_count': '1.00'}, 5),
+        (ACK | {'client_order_id': 'test', 'remaining_count': '1.75'}, 6),
+        (ACK | {'client_order_id': 'mismatch', 'remaining_count': '1.50'}, 6),
+        (ACK | {'order_id': 'other', 'remaining_count': '1.50'}, 6),
+        (ACK, 6),
+        (transport.Response(400, b'{"error":{"code":"invalid_amend_quantity_for_order"}}'), 4),
+        (TimeoutError(), 6),
+    ],
+)
+def test_decrease_state(api: Wire, reply: object, code: int) -> None:
+    api.reply(ONE, {'order': LIVE}, reply)
+    assert run(DECREASE + ' --reduce-by 1') == code
+    assert sum(c[0] == 'POST' for c in api.calls) == 1
+
+
+def test_decrease_invalid(api: Wire) -> None:
+    for arg in ('', ' --reduce-to 2 --reduce-by 1', ' --reduce-by 0', ' --reduce-by 1.221'):
+        assert run(DECREASE + arg) == 1
+    assert not api.calls
+    for arg in (' --reduce-to 2.50', ' --reduce-by 2.51', ' --reduce-to 3'):
+        api.reply(ONE, {'order': LIVE})
+        assert run(DECREASE + arg) == 1
+    assert all(c[0] == 'GET' for c in api.calls)
+
+
+def test_decrease_python(api: Wire) -> None:
+    async def invoke() -> None:
+        async with create_exchange('kalshi', product='prediction') as ex:
+            result = await ex.trade.decrease_order(
+                symbol=SYMBOL,
+                subaccount=2,
+                unit='contract',
+                order_id=OID,
+                reduce_to='2',
+                check=True,
+            )
+            assert result.final['order'] == {'exchange_index': 2, 'reduce_to': '2.00'}
+
+    api.reply(ONE)
+    asyncio.run(invoke())
+    assert len(api.calls) == 1

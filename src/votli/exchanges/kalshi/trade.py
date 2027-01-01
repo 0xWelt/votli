@@ -89,7 +89,39 @@ class CancelOrder(read.Account, m.Symbol, m.Write):
         ]
 
 
-type Action = PlaceOrder | AmendOrder | CancelOrder
+class DecreaseOrder(read.GetOrder, m.Write):
+    """Reduce the remaining quantity of one resting event order. Keep price and side."""
+
+    unit: Literal['contract']
+    reduce_by: str | None = Field(
+        default=None, description='Number of remaining contracts to remove.'
+    )
+    reduce_to: str | None = Field(
+        default=None,
+        description='New number of remaining contracts. Zero requests removal of all remaining size.',
+    )
+
+    def change(self) -> Row:
+        if (self.reduce_by is None) == (self.reduce_to is None):
+            raise ValueError('Choose a reduction or a target')
+        count = positive(self.reduce_by) if self.reduce_by is not None else number(self.reduce_to)
+        if count % Decimal('0.01'):
+            raise ValueError('Use at most two fractional digits')
+        return {'reduce_by' if self.reduce_by is not None else 'reduce_to': format(count, '.2f')}
+
+    def expected(self, old: Row) -> Decimal:
+        remaining = positive(old.get('remaining_count_fp'))
+        target = (
+            remaining - positive(self.reduce_by)
+            if self.reduce_by is not None
+            else number(self.reduce_to)
+        )
+        if not 0 <= target < remaining:
+            raise ValueError('Decrease must remove some or all remaining contracts')
+        return target
+
+
+Action = PlaceOrder | AmendOrder | CancelOrder | DecreaseOrder
 
 
 def follow(req: Action, oid: str | None) -> str:
@@ -155,7 +187,13 @@ def check(spec: market.Instrument, req: Terms) -> None:
 async def prepare(req: Action) -> Row:
     symbol = client.ticker(req.symbol)
     oid = None if isinstance(req, PlaceOrder) else identifier(text(req.order_id))
-    order: Row = {'orderId': oid} if isinstance(req, CancelOrder) else params(req)
+    order: Row
+    if isinstance(req, CancelOrder):
+        order = {'orderId': oid}
+    elif isinstance(req, DecreaseOrder):
+        order = req.change()
+    else:
+        order = params(req)
     plan: Row = {
         'instId': symbol,
         'subaccount': req.subaccount,
@@ -172,13 +210,17 @@ async def prepare(req: Action) -> Row:
     spec = market.instrument(await market.resolve(symbol))
     if spec.exchange_index is None:
         raise ValueError('Missing exchange shard')
+    if isinstance(req, DecreaseOrder):
+        order['exchange_index'] = spec.exchange_index
     if isinstance(req, Terms):
         check(spec, req)
         order['exchange_index'] = spec.exchange_index
     return plan | {'exchangeIndex': spec.exchange_index, 'instrumentChecked': True}
 
 
-async def resting(session: Session, req: CancelOrder | AmendOrder, plan: Row) -> Row:
+async def resting(
+    session: Session, req: CancelOrder | AmendOrder | DecreaseOrder, plan: Row
+) -> Row:
     target = read.GetOrder(
         symbol=req.symbol, order_id=text(req.order_id), subaccount=req.subaccount
     )
@@ -210,6 +252,9 @@ async def authorize(req: Action, plan: Row) -> Send:
         if isinstance(req, CancelOrder):
             query.update(market_ticker=req.symbol, exchange_index=plan['exchangeIndex'])
             call = Call(path, query, 'DELETE')
+        elif isinstance(req, DecreaseOrder):
+            req.expected(old)
+            call = Call(path + '/decrease', query, 'POST', plan['order'])
         else:
             call = Call(path + '/amend', query, 'POST', plan['order'])
 
@@ -275,7 +320,25 @@ def receipt(req: Action, code: int, data: Row, plan: Row, old: Row) -> Row:
     }
     if isinstance(req, PlaceOrder):
         return result | placement(req, data)
-    if isinstance(req, CancelOrder):
+    if isinstance(req, DecreaseOrder):
+        target = req.expected(old)
+        left = number(data.get('remaining_count'))
+        if (
+            left > target
+            or left % Decimal('0.01')
+            or data.get('fill_count') is not None
+            or data.get('reduced_by') is not None
+        ):
+            return {}
+        result.update(
+            previousRemaining=old['remaining_count_fp'], expectedRemaining=format(target, '.2f')
+        )
+        if left < target:
+            result.update(
+                status='partial',
+                warning='Less remains than expected. Verify concurrent fills and the original order.',
+            )
+    elif isinstance(req, CancelOrder):
         reduced = positive(data.get('reduced_by'))
         prior = positive(old.get('remaining_count_fp'))
         if reduced > prior:
