@@ -25,6 +25,8 @@ Use `trade place-batch-orders` within `batchLimit`. When `batchOutcomes` is avai
 
 For `trade cancel-order --order-ids`, confirm every native ID and check the maker, market and unmatched size. Stay within `cancelLimit`. When `batchLimitByAccount` is set, the tier and write capacity are checked at submission. Other requests can still consume the available tokens. Reconcile partial results by ID and check concurrent fills.
 
+Use `trade decrease-order` for an approved reduction in outstanding contracts. Specify `--unit contract` and either `--reduce-by` or `--reduce-to`. Verify the original order and any intervening fills. Reducing to zero requests removal of all remaining size. Never fall back to another action.
+
 ## Reconcile
 
 Use `trade get-order-queue-position` for an exact order or `trade get-order-queue-positions` for one subaccount filtered by market list or event. Only same-price, same-side contracts ahead count. A zero count cannot prove a fill. Recheck an order that changed during the lookup.

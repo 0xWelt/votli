@@ -84,6 +84,7 @@ class Trade(Module):
     place_order = Operation(trade.PlaceOrder)
     place_batch_orders = Operation(batch.PlaceBatchOrders)
     amend_order = Operation(trade.AmendOrder)
+    decrease_order = Operation(trade.DecreaseOrder)
     cancel_order = Operation(trade.CancelOrder)
     get_order = Operation(read.GetOrder)
     get_order_queue_position = Operation(queue.GetOrderQueuePosition)
@@ -113,7 +114,7 @@ class Kalshi(prediction.Prediction):
             return await batch.prepare_cancel(req)
         if isinstance(req, batch.PlaceBatchOrders):
             return await batch.prepare(req)
-        if isinstance(req, (trade.PlaceOrder, trade.AmendOrder, trade.CancelOrder)):
+        if isinstance(req, trade.Action):
             return await trade.prepare(req)
         return await super()._prepare(req)
 
@@ -122,7 +123,7 @@ class Kalshi(prediction.Prediction):
             return await batch.cancel(req, plan)
         if isinstance(req, batch.PlaceBatchOrders):
             return await batch.place(req, plan)
-        if isinstance(req, (trade.PlaceOrder, trade.AmendOrder, trade.CancelOrder)):
+        if isinstance(req, trade.Action):
             return await trade.authorize(req, plan)
         return await super()._authorize(req, plan)
 
