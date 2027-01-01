@@ -14,7 +14,7 @@ from votli.products.market.catalog import CatalogExclusionError
 from votli.products.receipts import Ack, OrderRef
 from votli.products.spot import models as s
 from votli.products.spot.base import GroupAck, Spot, supported
-from votli.products.strategies import CancelStrategy, GetStrategies
+from votli.products.strategies import CancelStrategy, GetStrategies, PlaceTwapOrder
 
 
 if TYPE_CHECKING:
@@ -32,7 +32,8 @@ class KrakenSpot(Spot):
     validate_client = staticmethod(read.client_id)
     validate_algo_id = staticmethod(read.txid)
     capabilities = supported(
-        strategy_actions=(GetStrategies, CancelStrategy),
+        strategy_actions=(GetStrategies, CancelStrategy, PlaceTwapOrder),
+        twap=strategy.twap,
         strategy=KrakenStrategy.support,
         display='displayvol',
         permissions='spot_and_margin',

@@ -1,7 +1,7 @@
 """Margin, leverage, position and protection capabilities for contract markets."""
 
 import time
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field
 
@@ -9,12 +9,13 @@ from votli.core import models as m
 from votli.core.capabilities import require_feature
 from votli.core.values import positive
 from votli.products.derivatives import models as dm
-from votli.products.strategies import StrategyFeatures
+from votli.products.strategies import POSITION_FIELDS, StrategyFeatures, StrategyOrder
 
 
 class DerivativeCapabilities(StrategyFeatures):
     """Contract, margin, position and settlement policies."""
 
+    strategy_positions: ClassVar[bool] = True
     native_unit: m.QuantityUnit
     long_short_samples: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     long_short_periods: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
@@ -186,10 +187,10 @@ class DerivativeCapabilities(StrategyFeatures):
             return self.algo_lookup_types
         if name in ('tp_type', 'sl_type') and issubclass(model, dm.PlaceAlgoOrder):
             return self.position_trigger_types
-        if name == 'position_mode' and issubclass(model, dm.PositionedWrite):
+        if name == 'position_mode' and issubclass(model, (dm.PositionedWrite, StrategyOrder)):
             return self.position_modes
         if name == 'margin_mode' and issubclass(
-            model, (dm.Directional, dm.ClosePosition, dm.PlaceTrailingStop)
+            model, (dm.Directional, dm.ClosePosition, dm.PlaceTrailingStop, StrategyOrder)
         ):
             if model is dm.PlaceOrder and self.precheck_margin_modes:
                 return tuple(dict.fromkeys((*self.order_margin_modes, *self.precheck_margin_modes)))
@@ -212,7 +213,8 @@ class DerivativeCapabilities(StrategyFeatures):
 
     def required(self, model: type[m.Request], name: str) -> bool:
         return (
-            (model is dm.GetPositionTiers and name == 'margin_mode' and self.tier_margin_mode)
+            (issubclass(model, StrategyOrder) and name in POSITION_FIELDS)
+            or (model is dm.GetPositionTiers and name == 'margin_mode' and self.tier_margin_mode)
             or (name == 'order_price_type' and self.max_size_scope == name)
             or (
                 model is dm.PlaceBatchOrders
@@ -294,6 +296,9 @@ class DerivativeCapabilities(StrategyFeatures):
 
     def check(self, request: m.Request) -> None:
         super().check(request)
+        if isinstance(request, StrategyOrder):
+            require_feature(request.position_mode in self.position_modes, 'position_mode')
+            require_feature(request.margin_mode in self.order_margin_modes, 'margin_mode')
         self._check_scope(request)
         if isinstance(request, dm.PlaceTriggerOrder):
             self._check_trigger(request)

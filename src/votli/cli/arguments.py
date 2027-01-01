@@ -14,6 +14,7 @@ from votli.core import models as m
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
 from votli.products.spot import models as s
+from votli.products.strategies import PlaceTwapOrder
 from votli.registry import PRODUCT_NAMES, adapter_for
 
 
@@ -74,6 +75,7 @@ COMMANDS = {
     'get_open_orders': '普通挂单和待触发策略委托',
     'get_open_algo_orders': '待触发策略委托',
     'cancel_strategy': '停止单个执行策略，已成交部分不受影响',
+    'place_twap_order': '提交交易所原生时间加权策略，按秒设置执行时长',
     'get_strategies': '按品种和类型查找执行策略编号，候选结果须逐笔核对',
     'get_strategy': '按执行策略编号核对原生状态和关联子单',
     'get_algo_order': '按策略标识查详情',
@@ -101,6 +103,7 @@ HELP = {
     'trigger_direction': 'up 上穿，down 下穿',
     'algo_type': '选择止盈、止损或原生双保护类型。与 --trigger、--trailing 互斥',
     'trailing': '使用追踪止损专用接口核对原生策略 ID',
+    'duration': '执行秒数，范围见 twap.seconds',
     'strategy_id': '交易所执行策略编号',
     'strategy_client_id': '客户执行策略编号，与 --strategy-id 二选一',
     'child_order_id': '核对指定子单的成交和手续费',
@@ -312,6 +315,14 @@ def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | 
 
 def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | None:
     hint = common_hint(model, name, caps)
+    if model is PlaceTwapOrder:
+        return {
+            'position_mode': '当前持仓模式，不切换账户',
+            'interval': '子单间隔秒数，默认 30，须整除执行时长',
+            'strategy_client_id': '唯一客户策略编号，省略时自动生成',
+            'order_type': '子单类型，仅限价策略指定 --price',
+            'unit': '策略总量使用基础币',
+        }.get(name, hint)
     hint = {
         (
             s.PlaceOrder,

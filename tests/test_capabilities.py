@@ -129,6 +129,7 @@ CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 MISSING = {
     'gate': {
         'get_strategies',
+        'place_twap_order',
         'cancel_strategy',
         'get_strategy',
         'place_batch_algo_orders',
@@ -138,6 +139,7 @@ MISSING = {
     },
     'bitget': {
         'get_strategies',
+        'place_twap_order',
         'cancel_strategy',
         'get_strategy',
         'get_algo_order_history',
@@ -149,6 +151,7 @@ MISSING = {
     },
     'okx': {
         'get_strategies',
+        'place_twap_order',
         'cancel_strategy',
         'place_batch_algo_orders',
         'set_margin_mode',

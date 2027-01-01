@@ -70,6 +70,7 @@ class Trade(Module):
     place_trailing_stop = Operation(dm.PlaceTrailingStop)
     place_trigger_order = Operation(dm.PlaceTriggerOrder)
     get_strategy = Operation(strategies.GetStrategy)
+    place_twap_order = Operation(strategies.PlaceTwapOrder)
     get_strategies = Operation(strategies.GetStrategies)
     cancel_strategy = Operation(strategies.CancelStrategy)
     place_order = Operation(dm.PlaceOrder)

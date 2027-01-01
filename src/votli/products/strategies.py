@@ -3,7 +3,7 @@
 import asyncio
 from abc import ABC, abstractmethod
 from shlex import quote
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from pydantic import Field
 
@@ -39,7 +39,37 @@ class GetStrategies(m.Symbol):
     cursor: str | None = Field(default=None, min_length=1, max_length=2048)
 
 
-StrategyRequest = GetStrategy | GetStrategies | CancelStrategy
+class StrategyOrder(m.Write, m.Symbol):
+    side: Literal['buy', 'sell']
+    quantity: m.Amount
+    unit: Literal['base']
+    position_side: Literal['long', 'short'] | None = None
+    margin_mode: Literal['cross', 'isolated'] | None = None
+    position_mode: Literal['hedge', 'one-way'] | None = None
+
+    @property
+    def closing(self) -> bool:
+        return self.position_side is not None and (self.side == 'sell') == (
+            self.position_side == 'long'
+        )
+
+
+class PlaceTwapOrder(StrategyOrder):
+    kind: ClassVar[Literal['twap']] = 'twap'
+    duration: int = Field(gt=0)
+    interval: int | None = Field(default=None, gt=0)
+    order_type: Literal['limit', 'market']
+    price: m.Amount | None = None
+    strategy_client_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class Twap(m.Model):
+    seconds: tuple[int, int]
+    types: tuple[Literal['limit', 'market'], ...]
+    intervals: tuple[int, ...] = ()
+
+
+StrategyRequest = GetStrategy | GetStrategies | CancelStrategy | PlaceTwapOrder
 
 
 class Support(m.Model):
@@ -48,15 +78,33 @@ class Support(m.Model):
     client: bool = False
 
 
+POSITION_FIELDS = ('position_side', 'margin_mode', 'position_mode')
+
+
 class StrategyFeatures(OrderFeatures):
+    strategy_positions: ClassVar[bool] = False
+    twap: Twap | None = Field(default=None, exclude_if=lambda v: v is None)
     strategy: Support | None = Field(default=None, exclude_if=lambda v: v is None)
 
     def choices(self, model: type[m.Request], name: str) -> tuple[object, ...]:
+        if model is PlaceTwapOrder and self.twap:
+            if name == 'interval':
+                return self.twap.intervals
+            if name == 'order_type':
+                return self.twap.types
         if model is GetStrategies and name == 'strategy_type' and self.strategy:
             return self.strategy.types
         return super().choices(model, name)
 
     def visible(self, model: type[m.Request], name: str) -> bool:
+        if issubclass(model, StrategyOrder) and name in POSITION_FIELDS:
+            return self.strategy_positions and self.supports(model)
+        if model is PlaceTwapOrder and self.twap:
+            return {
+                'interval': bool(self.twap.intervals),
+                'price': 'limit' in self.twap.types,
+                'strategy_client_id': bool(self.strategy and self.strategy.client),
+            }.get(name, True)
         if model is GetStrategy and self.strategy:
             return {
                 'strategy_client_id': self.strategy.client,
@@ -66,8 +114,35 @@ class StrategyFeatures(OrderFeatures):
             }.get(name, True)
         return super().visible(model, name)
 
+    def check_twap(self, req: PlaceTwapOrder) -> None:
+        rules = self.twap
+        if rules is None:
+            raise UnsupportedError('TWAP unavailable')
+        low, high = rules.seconds
+        if not low <= req.duration <= high:
+            raise ValueError(f'Duration must be between {low} and {high} seconds')
+        require_feature(req.order_type in rules.types, 'twap.types')
+        if (req.price is not None) != (req.order_type == 'limit'):
+            raise ValueError('Specify price only for a limit strategy')
+        if req.price is not None:
+            positive(req.price)
+        if req.interval is not None:
+            require_feature(req.interval in rules.intervals, 'twap.intervals')
+            if req.duration % req.interval:
+                raise ValueError('Duration must be divisible by interval')
+        if req.strategy_client_id is not None:
+            require_feature(
+                self.visible(PlaceTwapOrder, 'strategy_client_id'), 'strategy_client_id'
+            )
+
     def check(self, request: m.Request) -> None:
         super().check(request)
+        if isinstance(request, StrategyOrder) and any(
+            (getattr(request, k) is not None) != self.strategy_positions for k in POSITION_FIELDS
+        ):
+            raise ValueError('Provide side and margin and position modes only on contracts')
+        if isinstance(request, PlaceTwapOrder):
+            self.check_twap(request)
         if isinstance(request, GetStrategies):
             require_feature(
                 request.strategy_type in self.choices(GetStrategies, 'strategy_type'),
@@ -159,6 +234,14 @@ async def execute(venue: Derivative | Spot, req: StrategyRequest) -> int:
         return await api.run(req)
     if not isinstance(api, Managed):
         raise UnsupportedError('Cannot manage this strategy')
+    if isinstance(req, PlaceTwapOrder):
+        from votli.products.strategy_orders import place
+
+        return await place(venue, api, req)
+    return await cancel(venue, api, req)
+
+
+async def cancel(venue: Derivative | Spot, api: Managed, req: CancelStrategy) -> int:
     sid = api.validate_id(req.strategy_id)
     ref = GetStrategy(symbol=req.symbol, strategy_id=sid)
     plan: Row = {

@@ -68,6 +68,8 @@ KR: Row = {
         'volume': '2',
         'filled_volume': '0.25',
         'total_fee': '2.55',
+        'ordertype': 'limit',
+        'price': '90000',
         'starttm': '1781169958',
         'expiretm': '1781173558',
     },
