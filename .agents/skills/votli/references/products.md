@@ -16,7 +16,7 @@ Before sizing, check the native `--symbol`, base, quote, settlement and trading 
 | `usdt_perpetual`, `usdc_perpetual` | Check quote and settlement currencies separately. Check the native unit and multiplier. A public listing alone does not establish trading support. |
 | `usd_perpetual` | Check the native symbol and lot precision. For multi-collateral contracts verify the account’s collateral and profit currency separately. |
 | `coin_perpetual` | Verify the settlement coin and the contract face value. |
-| `usdt_futures`, `coin_futures`, `usd_futures` | Check the exact series, `rule_type` when present and `expires_at` in UTC milliseconds. A perpetual-style contract with an expiry is still dated. Recheck pre-market terms after conversion. |
+| `usdt_futures`, `coin_futures`, `usd_futures` | Check the exact series, `rule_type` when present and `expires_at` in UTC milliseconds. A perpetual-style contract with an expiry is still dated. Recheck pre-market terms after conversion. Preserve `view_only` and `session_open` on brokered products. |
 | `option` | Match `underlying`, `expires_at`, `strike_price`, `strike_currency` and `option_type`. Quote `--price` in `premium_currency` and check `price_bands` at that premium. Buying a put to open is a long position. |
 
 For inverse contracts, multiply the contract count by `contract_size` to get face notional in `contract_value_currency`. For dated products recheck active terms with `--check`. An offline preview cannot verify expiry or liquidity.

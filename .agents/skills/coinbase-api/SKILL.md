@@ -1,11 +1,13 @@
 ---
 name: coinbase-api
-description: Check Coinbase Advanced Trade public spot markets, CDP signing, cash quantities and order reconciliation when developing Votli.
+description: Check Coinbase Advanced Trade cash and CDE futures markets, CDP signing, cash quantities and order reconciliation when developing Votli.
 ---
 
 # Coinbase Advanced Trade
 
 Follow the [Votli workflow](../votli/SKILL.md). Use ephemeral synthetic keys and intercepted requests. Never access credentials or private APIs in development.
+
+For [CDE deliveries](https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/guides/futures), verify `product_venue=FCM`, the `cde` venue, contract code, root unit, UTC expiry and trading session. Read the tick from `price_increment`. A series with [perpetual funding](https://help.coinbase.com/en/derivatives/perpetual-style-futures/settlement-and-other-mechanics) can have a placeholder date. Keep it out of delivery lookups. A public session or quote does not prove [brokerage eligibility](https://help.coinbase.com/en/derivatives/general/how-to-trade).
 
 - Check the [REST specification](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/advanced-trade-spec.yaml) against the [API overview](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/introduction). Keep the market endpoints public. Inspect product status and the exact pair. Check the [maker-side convention](https://docs.cdp.coinbase.com/coinbase-app/introduction/changelog) for public trades.
 - Use [CDP ECDSA signing](https://docs.cdp.coinbase.com/coinbase-app/authentication-authorization/api-key-authentication). Bind a fresh short-lived JWT to the method, host and path. Keep signed headers out of diagnostics. Read the three `key_permissions` flags with view access and omit portfolio identifiers.

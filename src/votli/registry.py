@@ -71,6 +71,7 @@ _ENTRIES = (
     ('usd_futures', 'okx.usd.OKXUSD'),
     ('usd_perpetual', 'kraken.futures.KrakenPerpetual'),
     ('usd_futures', 'kraken.futures.KrakenFutures'),
+    ('usd_futures', 'coinbase.futures.CoinbaseFutures'),
     ('option', 'okx.options.OKXOptions'),
     ('option', 'bybit.options.BybitOptions'),
     ('option', 'binance.options.BinanceOptions'),
@@ -140,7 +141,7 @@ def catalog() -> ExchangeRegistry:
 
 
 type DerivativeVenue = Literal[
-    'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'kraken'
+    'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'kraken', 'coinbase'
 ]
 type CashVenue = Literal[
     'okx', 'binance', 'bybit', 'bitget', 'gate', 'mexc', 'kucoin', 'htx', 'coinbase', 'kraken'
