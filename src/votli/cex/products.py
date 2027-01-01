@@ -44,6 +44,9 @@ def native_contract(
         order_margin_modes=margin_modes or source.order_margin_modes,
         entry_leverage_required=source.entry_leverage_required,
         position_modes=source.position_modes,
+        position_history_kind=source.position_history_kind
+        if m.GetPositionHistory in extra
+        else None,
         limit_order=source.limit_order,
         market_order=source.market_order,
         attached_protection=source.attached_protection,

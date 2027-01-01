@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from votli import models as m
 from votli.cex.bitget.client import Client, currency, get
+from votli.cex.common import history_records
 from votli.cex.positions import bounds
 from votli.cex.rest import Call, fields, identifier, one, recent_limit, row, rows, text
 
@@ -122,6 +123,7 @@ async def history(api: Client, req: m.Archive) -> Row:
     params: Row = {'limit': 100, 'startTime': start, 'endTime': end}
     if isinstance(req, m.GetBills):
         path, group = 'account/bill', 'bills'
+        params['coin'] = api.settle
     else:
         params['symbol'] = req.symbol
         path, group = (
@@ -138,13 +140,21 @@ async def history(api: Client, req: m.Archive) -> Row:
             result.extend(
                 fields(i, BILL)
                 for i in entries
-                if i.get('coin') == 'USDT' and str(i.get('symbol')).upper() == req.symbol
+                if str(i.get('coin')).upper() == api.settle
+                and str(i.get('symbol')).upper() == req.symbol
             )
         else:
             entries = scoped(data.get(group), req.symbol)
+            if any(
+                str(i.get('productType', api.settle + '-FUTURES')).upper()
+                != api.settle + '-FUTURES'
+                for i in entries
+            ):
+                raise ValueError('Bitget history product mismatch')
             result.extend(fill(i) if group == 'fillList' else fields(i, CLOSED) for i in entries)
         if len(entries) < 100:
-            return {'source': path, 'data': result, 'windowDays': 7, 'possiblyTruncated': False}
+            identity = {'fillList': 'tradeId', 'list': 'positionId', 'bills': 'billId'}[group]
+            return {'windowDays': 7} | history_records(result, identity, path, start, end)
         cursor = identifier(text(data.get('endId')))
         if cursor in cursors:
             raise ValueError('Repeated Bitget cursor')
@@ -168,7 +178,7 @@ async def query(api: Client, req: m.ReadRequest) -> Row:
     if isinstance(req, m.GetPositions):
         return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
     if isinstance(req, m.Archive):
-        return await history(api, req)
+        return {'settle': api.settle} | await history(api, req)
     if isinstance(req, (m.GetOrder, m.GetAlgoOrder)):
         if isinstance(req, m.GetOrder):
             record = await detail(

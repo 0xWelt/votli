@@ -6,6 +6,7 @@ from urllib.parse import unquote
 
 from votli import models as m
 from votli.cex.bybit.client import Client, category, records
+from votli.cex.common import history_records
 from votli.cex.positions import bounds
 from votli.cex.rest import fields, one, recent_limit, row, rows, text
 
@@ -21,7 +22,7 @@ ORDER = (
 FILL = (
     'symbol execId orderId orderLinkId side execType execQty execPrice execFee feeCurrency execTime'
 )
-BILL = 'symbol type currency cashFlow change funding fee transactionTime tradeId orderId'
+BILL = 'id symbol type currency cashFlow change funding fee transactionTime tradeId orderId'
 CLOSED = (
     'symbol side orderId avgEntryPrice avgExitPrice closedSize closedPnl createdTime updatedTime'
 )
@@ -93,11 +94,12 @@ def next_cursor(page: Row, seen: set[str]) -> str:
     return cursor
 
 
-async def history(api: Client, req: m.Archive) -> Row:
-    query: Row = {'category': 'linear', 'symbol': req.symbol, 'limit': 100}
+async def history(api: Client, req: m.Archive, settle: str) -> Row:
+    product = category(req.symbol)
+    query: Row = {'category': product, 'symbol': req.symbol, 'limit': 100}
     if isinstance(req, m.GetBills):
         path, keys = 'account/transaction-log', BILL
-        query = {'accountType': 'UNIFIED', 'category': 'linear', 'currency': 'USDT', 'limit': 50}
+        query = {'accountType': 'UNIFIED', 'category': product, 'currency': settle, 'limit': 50}
     elif isinstance(req, m.GetPositionHistory):
         path, keys = 'position/closed-pnl', CLOSED
     else:
@@ -111,17 +113,23 @@ async def history(api: Client, req: m.Archive) -> Row:
         if isinstance(req, m.GetBills):
             items = [
                 i
-                for i in records(page)
+                for i in records(page, product)
                 if i.get('symbol') == req.symbol
-                and i.get('currency') == 'USDT'
-                and i.get('category') == 'linear'
+                and i.get('currency') == settle
+                and i.get('category') == product
             ]
         else:
             items = scoped(page, req.symbol)
+            if any(
+                i.get('settleCoin', settle) != settle or i.get('category', product) != product
+                for i in items
+            ):
+                raise ValueError('Bybit history product mismatch')
         data.extend(fields(i, keys) for i in items)
         cursor = next_cursor(page, seen)
         if not cursor:
-            return {'data': data, 'source': path, 'windowDays': 7, 'possiblyTruncated': False}
+            identity = 'id' if keys == BILL else 'execId' if keys == FILL else 'orderId'
+            return {'windowDays': 7} | history_records(data, identity, path, start, end)
         query['cursor'] = cursor
     raise ValueError('Bybit history page limit reached')
 
@@ -145,7 +153,7 @@ async def query(api: Client, req: m.ReadRequest, *, settle: str = 'USDT') -> Row
     if isinstance(req, m.GetPositions):
         return {'data': [fields(i, POSITION) for i in await positions(api, req.symbol)]}
     if isinstance(req, m.Archive):
-        return await history(api, req)
+        return {'settle': settle} | await history(api, req, settle)
     if isinstance(req, m.GetOrder):
         item = await detail(
             api, req.symbol, algo=False, order_id=req.order_id, client_id=req.client_id

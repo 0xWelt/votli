@@ -205,3 +205,86 @@ def test_independent_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
             assert (await t.market.get_instrument('BTCUSDT')).settle == 'USDT'
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize('venue', ['bitget', 'bybit'])
+@pytest.mark.parametrize(
+    ('op', 'key'),
+    [
+        ('trade get-fill-history', 'fillList'),
+        ('account get-position-history', 'list'),
+        ('account get-bills', 'bills'),
+    ],
+)
+def test_usdc_linear_history(
+    venue: str,
+    op: str,
+    key: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = Wire(monkeypatch, venue, HOSTS[venue])
+    client.login()
+    symbol = SYMBOLS[venue]
+    item: dict[str, object] = {
+        'symbol': symbol,
+        'category': 'linear',
+        'currency': 'USDC',
+        'coin': 'USDC',
+        'marginCoin': 'usdc',
+        'settleCoin': 'USDC',
+        'private': 'omit',
+    }
+    data = [item]
+    if key == 'bills':
+        data.extend([item | {'symbol': 'OTHERPERP'}, item | {'coin': 'USDT', 'currency': 'USDT'}])
+    if venue == 'bybit':
+        client.reply(by.page(*data, cursor='follow%3Aup'), by.page())
+    else:
+        client.reply(bg.reply({key: data}))
+    assert run(prefix(venue) + op + ' --symbol ' + symbol, '') == 0
+    out = capsys.readouterr().out
+    assert 'omit' not in out
+    result = json.loads(out)
+    assert result['product'] == 'usdc_perpetual'
+    assert result['settle'] == 'USDC'
+    assert [entry['symbol'] for entry in result['data']] == [symbol]
+    if key == 'list':
+        assert result['historyKind'] == ('closed_pnl' if venue == 'bybit' else 'position_history')
+    if venue == 'bybit':
+        assert client.params()['category'] == ['linear']
+        assert client.params()['cursor'] == ['follow:up']
+    else:
+        assert client.params()['productType'] == ['USDC-FUTURES']
+    if key == 'bills':
+        assert client.params()['coin' if venue == 'bitget' else 'currency'] == ['USDC']
+    else:
+        assert client.params()['symbol'] == [symbol]
+
+
+@pytest.mark.parametrize('venue', ['bitget', 'bybit'])
+def test_linear_history_rejects_other_products(venue: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = Wire(monkeypatch, venue, HOSTS[venue])
+    client.login()
+    symbol = SYMBOLS[venue]
+    for change in (
+        {'symbol': 'BTCUSDT'},
+        {'marginCoin': 'USDT', 'settleCoin': 'USDT'},
+        {'category': 'inverse', 'productType': 'COIN-FUTURES'},
+    ):
+        record = {'symbol': symbol} | change
+        client.reply(bg.reply({'fillList': [record]}) if venue == 'bitget' else by.page({**record}))
+        assert run(prefix(venue) + 'trade get-fill-history --symbol ' + symbol, '') == 1
+
+
+@pytest.mark.parametrize('venue', ['bitget', 'bybit'])
+def test_repeated_usdc_fill(venue: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = Wire(monkeypatch, venue, HOSTS[venue])
+    client.login()
+    symbol = SYMBOLS[venue]
+    item: dict[str, object] = {'symbol': symbol, 'tradeId': '1', 'execId': '1', 'orderId': 'aa'}
+    if venue == 'bybit':
+        client.reply(by.page(item, cursor='next'), by.page(item))
+    else:
+        client.reply(bg.reply({'fillList': [item, item]}))
+    assert run(prefix(venue) + 'trade get-fill-history --symbol ' + symbol, '') == 1
