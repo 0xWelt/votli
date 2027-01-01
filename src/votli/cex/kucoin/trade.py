@@ -1,17 +1,22 @@
 """Native futures orders, with optional attached conditional closes in one request."""
 
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from votli.cex.kucoin import market, read
 from votli.cex.kucoin.client import Client
 from votli.cex.kucoin.settings import margin, mode
-from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.orders import Leg, Orders
 from votli.cex.trigger import CheckedTrigger
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, decimal_string, one, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+
+
+if TYPE_CHECKING:
+    from votli.products.receipts import Ack
 
 
 def order(req: dm.PlaceOrder | dm.PlaceBatchOrders, leg: Leg) -> Row:

@@ -4,11 +4,11 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from votli.cex.binance.fields import identifier
-from votli.cex.common import identify
 from votli.core.errors import UnsupportedError
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+from votli.products.receipts import identify
 
 
 if TYPE_CHECKING:

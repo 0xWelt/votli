@@ -5,12 +5,12 @@ from typing import TYPE_CHECKING
 from votli.cex.bybit import market, read
 from votli.cex.bybit.client import ORIGIN, Client, category
 from votli.cex.bybit.trade import rejected
-from votli.cex.orders import Ack, amount
-from votli.cex.products import venue_prefix
+from votli.cex.orders import amount
 from votli.cex.trailing import Trailing
 from votli.core.events import emit, receipt_exit
 from votli.core.rest import Call, one, row
 from votli.core.values import Row, number, positive
+from votli.products.receipts import Ack, venue_prefix
 
 
 if TYPE_CHECKING:

@@ -10,8 +10,6 @@ from uuid import uuid4
 from votli.auth.terminal import require_terminal
 from votli.cex.cancel import cancel_all
 from votli.cex.catalog import discover
-from votli.cex.common import export_history, order_id
-from votli.cex.orders import Ack, Leg
 from votli.cex.spot import algos, batch
 from votli.cex.spot import models as s
 from votli.cex.spot.cancel import CashCancel
@@ -21,8 +19,10 @@ from votli.core.events import emit, receipt_exit
 from votli.core.exchange import Exchange, Module, Operation
 from votli.core.rest import identifier, one, row, text
 from votli.core.values import Row, number, positive
+from votli.products.history import export_history
 from votli.products.market import candles
 from votli.products.market.base import BookReads
+from votli.products.receipts import Ack, OrderRef, order_id
 
 
 if TYPE_CHECKING:
@@ -484,7 +484,9 @@ class Spot(Exchange, BookReads):
     async def prepare_batch(self, _req: s.Batch) -> None:
         self.authorize()
 
-    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row], /) -> list[Ack]:
+    async def submit_batch(
+        self, req: s.Batch, legs: list[OrderRef], bodies: list[Row], /
+    ) -> list[Ack]:
         raise NotImplementedError
 
     def replacement_client(self, payload: Row, current: Row | None, /) -> str | None:

@@ -5,9 +5,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from votli.cex.okx import algos, queries
 from votli.cex.okx import client as okx
 from votli.cex.okx.order import product_name
-from votli.cex.products import trade_prefix
 from votli.core.errors import RejectedError
 from votli.core.values import Row, number, positive
+from votli.products.receipts import trade_prefix
 
 
 NOTICE = (

@@ -8,13 +8,13 @@ from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
 from votli.cex.expiry import active
-from votli.cex.products import trade_prefix
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
-from votli.core.events import emit, receipt_exit
+from votli.core.events import emit
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+from votli.products.receipts import Ack, OrderRef, report_orders
 
 
 if TYPE_CHECKING:
@@ -37,23 +37,12 @@ def amount(value: object) -> str:
     return format(positive(value), 'f')
 
 
-@dataclass(frozen=True)
-class Leg:
+@dataclass(frozen=True, kw_only=True)
+class Leg(OrderRef):
     quantity: str | None = None
     price: str | None = None
     tp: str | None = None
     sl: str | None = None
-    order_id: str | None = None
-    client_id: str | None = None
-
-    def reference(self, *, algo: bool) -> Row:
-        if self.client_id and self.order_id:
-            return {'previousOrdId': self.order_id, 'clOrdId': self.client_id}
-        if self.order_id:
-            return {'algoId' if algo else 'ordId': self.order_id}
-        if self.client_id:
-            return {'algoClOrdId' if algo else 'clOrdId': self.client_id}
-        return {}
 
     def check_prices(
         self,
@@ -155,70 +144,6 @@ def legs(req: Write, new_id: Callable[[], str]) -> list[Leg]:
             client_id=None if isinstance(req, dm.AmendAlgoOrder) else new_id(),
         )
     ]
-
-
-@dataclass(frozen=True)
-class Ack:
-    status: str = 'unknown'
-    order_id: str | None = None
-    code: str | None = None
-    amend_id: str | None = None
-
-
-def report_orders(
-    items: list[Leg],
-    acks: list[Ack],
-    *,
-    venue: str,
-    product: str,
-    action: str,
-    symbol: str,
-    algo: bool = False,
-    client_lookup: bool = True,
-    lookup_suffix: str = '',
-) -> int:
-    if len(acks) != len(items):
-        acks = [Ack()] * len(items)
-    ids = [a.order_id for a in acks if a.order_id]
-    if len(set(ids)) != len(ids):
-        acks = [Ack()] * len(items)
-    states = {ack.status for ack in acks}
-    status = 'unknown' if 'unknown' in states else acks[0].status if len(states) == 1 else 'partial'
-    results = []
-    for leg, ack in zip(items, acks, strict=True):
-        ref = leg.reference(algo=algo)
-        if product == 'spot' and leg.order_id and leg.client_id:
-            ref['originalLookup'] = (
-                f'{trade_prefix(venue, product)} get-order --symbol {symbol} --order-id {leg.order_id}'
-            )
-        if ack.order_id:
-            ref['algoId' if algo else 'ordId'] = ack.order_id
-        if ack.code is not None:
-            ref['code'] = ack.code
-        if ack.status in ('accepted', 'unknown'):
-            prefix = trade_prefix(venue, product) + ' '
-            which = 'algo-' if algo else ''
-            oid = ack.order_id or (None if leg.client_id else leg.order_id)
-            if oid or (leg.client_id and client_lookup):
-                option = 'id' if algo else 'order-id'
-                flag = option if oid else 'client-id'
-                ref['lookup'] = (
-                    f'{prefix}get-{which}order --symbol {symbol} --{which}{flag} {oid or leg.client_id}{lookup_suffix}'
-                )
-            else:
-                ref['lookup'] = f'{prefix}get-open-{which}orders --symbol {symbol}'
-                if not client_lookup:
-                    ref['fillsLookup'] = f'{prefix}get-fills --symbol {symbol}'
-        results.append(ref | {'status': ack.status})
-    emit(
-        venue=venue,
-        action=action,
-        instId=symbol,
-        status=status,
-        results=results,
-        warning='Check order status, fills, positions and protection before further action. Never automatically retry.',
-    )
-    return receipt_exit(status)
 
 
 class Orders[T: dm.WriteRequest | dm.AmendBatchOrders | dm.PlaceBatchAlgoOrders = dm.WriteRequest](

@@ -5,10 +5,11 @@ from typing import TYPE_CHECKING
 
 from votli.cex.bitget.client import currency, product_type
 from votli.cex.bitget.trade import BitgetOrders
-from votli.cex.orders import Ack, amount
+from votli.cex.orders import amount
 from votli.cex.trailing import Trailing
 from votli.core.rest import row
 from votli.core.values import positive
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

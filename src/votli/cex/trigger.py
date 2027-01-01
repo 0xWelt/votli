@@ -7,13 +7,13 @@ from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
 from votli.cex.expiry import active
-from votli.cex.orders import Ack, Orders, amount
-from votli.cex.products import trade_prefix
+from votli.cex.orders import Orders, amount
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.rest import row
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import Ack, trade_prefix
 
 
 if TYPE_CHECKING:

@@ -4,7 +4,6 @@ from uuid import uuid4
 
 from votli.auth.terminal import require_terminal
 from votli.cex.base import Derivative
-from votli.cex.common import client_id, identify, references
 from votli.cex.expiry import active
 from votli.cex.okx import algos, history, market, plans, queries, split
 from votli.cex.okx import client as okx
@@ -24,13 +23,14 @@ from votli.cex.okx.order import (
 from votli.cex.okx.settings import NativeSettings
 from votli.cex.okx.trailing import NativeTrailing
 from votli.cex.okx.trigger import NativeTrigger
-from votli.cex.products import native_contract, trade_prefix
+from votli.cex.products import native_contract
 from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.capabilities import DerivativeCapabilities
+from votli.products.receipts import client_id, identify, references, trade_prefix
 
 
 STP = '自成交保护 cancel_taker 可能在部分成交后取消新单余量。'

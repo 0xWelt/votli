@@ -11,7 +11,6 @@ from votli.cex.binance.fields import client_id, flag, identifier
 from votli.cex.cancel import CancelAll
 from votli.cex.fees import rates, schedule
 from votli.cex.interest import observation
-from votli.cex.orders import Ack, Leg
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
@@ -21,10 +20,12 @@ from votli.products.derivatives import models as dm
 from votli.products.market.book import snapshot
 from votli.products.market.candles import arrays
 from votli.products.market.prints import report, trade
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:
     from votli.cex.binance.client import BinanceAuth
+    from votli.cex.orders import Leg
 
 
 ORDER = 'symbol orderId clientOrderId status price quantity executedQty avgPrice side type timeInForce reduceOnly postOnly createTime updateTime'

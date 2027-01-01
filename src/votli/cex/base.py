@@ -5,7 +5,6 @@ from decimal import localcontext
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from votli.auth.terminal import require_terminal
-from votli.cex.common import export_history, order_id
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
@@ -13,7 +12,9 @@ from votli.core.exchange import Exchange, Module, Operation, Registry
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+from votli.products.history import export_history
 from votli.products.market.base import BookReads
+from votli.products.receipts import order_id
 
 
 if TYPE_CHECKING:

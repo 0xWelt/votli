@@ -4,9 +4,9 @@ import time
 from asyncio import sleep
 from typing import TYPE_CHECKING
 
-from votli.cex.common import order_id
 from votli.core.rest import fields, identifier, text
 from votli.core.values import Row, epoch_ms, number, positive
+from votli.products.receipts import order_id
 
 
 if TYPE_CHECKING:

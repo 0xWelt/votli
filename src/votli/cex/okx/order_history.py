@@ -4,12 +4,12 @@ from asyncio import sleep
 from typing import TYPE_CHECKING
 
 from votli.cex import order_history
-from votli.cex.common import order_id
 from votli.cex.okx import algos, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.order import instrument_type, product_name
 from votli.core.rest import text
 from votli.core.values import epoch_ms, number, positive
+from votli.products.receipts import order_id
 
 
 if TYPE_CHECKING:

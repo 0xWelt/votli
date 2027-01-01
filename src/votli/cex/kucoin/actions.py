@@ -4,20 +4,20 @@ from typing import TYPE_CHECKING
 
 from votli.cex.cancel import CancelAll
 from votli.cex.close import Close
-from votli.cex.common import order_id
 from votli.cex.kucoin import read
 from votli.cex.kucoin.client import Client, rejection
 from votli.cex.kucoin.settings import margin, mode
 from votli.cex.kucoin.trade import position_size
 from votli.core.rest import Call, row, text
+from votli.products.receipts import order_id
 
 
 if TYPE_CHECKING:
     from decimal import Decimal
 
-    from votli.cex.orders import Ack
     from votli.core import models as m
     from votli.products.derivatives import models as dm
+    from votli.products.receipts import Ack
 
 
 class NativeCancel(CancelAll):

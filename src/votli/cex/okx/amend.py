@@ -5,9 +5,10 @@ from typing import TYPE_CHECKING
 from votli.cex.expiry import active
 from votli.cex.okx import client as api
 from votli.cex.okx import plans, queries
-from votli.cex.orders import Ack, Orders
+from votli.cex.orders import Orders
 from votli.core.events import emit
 from votli.products.derivatives import models as dm
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

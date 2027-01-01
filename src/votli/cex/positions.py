@@ -12,6 +12,17 @@ if TYPE_CHECKING:
     from votli.core import models as m
 
 
+def net_size(raw: object, direction: str) -> Decimal:
+    """The caller retains the intended long/short side even with one net position."""
+    if not isinstance(raw, str) or direction not in ('long', 'short'):
+        raise ValueError('Expected a signed position and direction')
+    negative = raw.startswith('-')
+    size = number(raw.removeprefix('-'))
+    if size and negative != (direction == 'short'):
+        raise ValueError('Net position conflicts with the requested direction')
+    return size
+
+
 def bounds(req: m.Archive, end: int) -> tuple[int, int]:
     if isinstance(req, dm.GetPositionHistory) and (window := req.window()):
         return window[0], window[1] - 1

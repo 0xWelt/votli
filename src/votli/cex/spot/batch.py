@@ -4,11 +4,11 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
-from votli.cex.orders import Ack, Leg, report_orders
 from votli.cex.spot import models as s
 from votli.core.errors import RejectedError
 from votli.core.events import emit
 from votli.core.rest import text
+from votli.products.receipts import Ack, OrderRef, report_orders
 
 
 if TYPE_CHECKING:
@@ -48,8 +48,8 @@ def validate_sizes(spec: s.Instrument, req: s.Batch) -> None:
 
 async def amendments(
     venue: Spot, req: s.AmendBatchOrders, spec: s.Instrument | None
-) -> tuple[list[Leg], list[Row]]:
-    legs: list[Leg] = []
+) -> tuple[list[OrderRef], list[Row]]:
+    legs: list[OrderRef] = []
     bodies: list[Row] = []
     clients: set[str] = set()
     originals = set()
@@ -64,14 +64,14 @@ async def amendments(
             if current:
                 originals.add(current.get('clOrdId'))
             clients.add(client)
-        legs.append(Leg(order_id=change.order_id, client_id=client))
+        legs.append(OrderRef(order_id=change.order_id, client_id=client))
         bodies.append(payload)
     if clients and (len(clients) != len(legs) or not clients.isdisjoint(originals)):
         raise ValueError('Replacement client IDs must be fresh')
     return legs, bodies
 
 
-def consistent(legs: list[Leg], acks: list[Ack], *, replaces: bool) -> bool:
+def consistent(legs: list[OrderRef], acks: list[Ack], *, replaces: bool) -> bool:
     originals = {leg.order_id for leg in legs}
     for leg, ack in zip(legs, acks, strict=True):
         if ack.status != 'accepted':
@@ -86,7 +86,7 @@ def consistent(legs: list[Leg], acks: list[Ack], *, replaces: bool) -> bool:
     return True
 
 
-async def prepare(venue: Spot, req: s.Batch) -> tuple[list[Leg], list[Row]]:
+async def prepare(venue: Spot, req: s.Batch) -> tuple[list[OrderRef], list[Row]]:
     if req.submit:
         require_terminal()
     spec = await venue.instrument(req.symbol) if req.submit or req.check else None
@@ -94,12 +94,12 @@ async def prepare(venue: Spot, req: s.Batch) -> tuple[list[Leg], list[Row]]:
         validate_sizes(spec, req)
     if req.submit:
         await venue.prepare_batch(req)
-    legs: list[Leg] = []
+    legs: list[OrderRef] = []
     bodies: list[Row] = []
     if isinstance(req, s.PlaceBatchOrders):
         for order in req.rows():
             client = venue.validate_client(venue.new_id())
-            legs.append(Leg(client_id=client))
+            legs.append(OrderRef(client_id=client))
             bodies.append(venue.payload(order, client))
         if len({i.client_id for i in legs}) != len(legs):
             raise ValueError('Repeated cash order client ID')
@@ -109,7 +109,7 @@ async def prepare(venue: Spot, req: s.Batch) -> tuple[list[Leg], list[Row]]:
         if req.submit:
             await venue.check_cancellations(req)
         for oid in req.order_ids:
-            legs.append(Leg(order_id=oid))
+            legs.append(OrderRef(order_id=oid))
             bodies.append(venue.cancel_payload(req.symbol, oid))
     return legs, bodies
 
@@ -166,7 +166,7 @@ async def run(venue: Spot, req: s.Batch) -> int:
     return report(acks)
 
 
-def identify(legs: list[Leg], results: dict[str, Ack], *, anonymous: int = 0) -> list[Ack]:
+def identify(legs: list[OrderRef], results: dict[str, Ack], *, anonymous: int = 0) -> list[Ack]:
     """Pair unique receipts by reference. Attribute unnamed failures only by exact exclusion."""
     targets = [text(leg.client_id or leg.order_id) for leg in legs]
     if (

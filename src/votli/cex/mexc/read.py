@@ -5,7 +5,6 @@ from time import time_ns
 from typing import TYPE_CHECKING
 
 from votli.cex import order_history
-from votli.cex.common import order_id
 from votli.cex.fees import rates, schedule
 from votli.cex.mexc import plans, stops
 from votli.cex.mexc.client import PRIVATE, Client
@@ -15,6 +14,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.rest import decimal_string, fields, recent_limit, row, rows, text
 from votli.core.values import epoch_ms, number
 from votli.products.derivatives import models as dm
+from votli.products.receipts import order_id
 
 
 if TYPE_CHECKING:

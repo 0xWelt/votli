@@ -3,9 +3,10 @@ from typing import TYPE_CHECKING
 from votli.cex.gate.client import ORIGIN
 from votli.cex.gate.read import order_id
 from votli.cex.gate.trade import GateOrders, reject, trigger_size
-from votli.cex.orders import Ack, amount
+from votli.cex.orders import amount
 from votli.cex.trigger import CheckedTrigger
 from votli.core.rest import Call, row
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

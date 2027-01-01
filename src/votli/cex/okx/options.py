@@ -1,17 +1,22 @@
 """OKX option premiums use px, never pxUsd or pxVol. Keep each book's tick bands."""
 
+from typing import TYPE_CHECKING
+
 from votli.cex import options
-from votli.cex.common import client_id, remaining
 from votli.cex.okx import adapter, market, queries
 from votli.cex.okx import client as api
 from votli.cex.okx.fees import fees
-from votli.cex.orders import Ack, Leg
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.rest import one, recent_limit, rows, text
 from votli.core.values import Row, positive
 from votli.products.derivatives import models as dm
+from votli.products.receipts import Ack, client_id, remaining
+
+
+if TYPE_CHECKING:
+    from votli.cex.orders import Leg
 
 
 async def chain(base: str, symbol: str | None = None) -> list[Row]:

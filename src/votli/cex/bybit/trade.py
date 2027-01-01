@@ -5,15 +5,18 @@ from typing import TYPE_CHECKING
 
 from votli.cex.bybit import market, read
 from votli.cex.bybit.client import ORIGIN, Client, category
-from votli.cex.orders import Ack, Leg, Orders
+from votli.cex.orders import Leg, Orders
 from votli.core.errors import UnsupportedError
 from votli.core.rest import Call, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.derivatives import models as dm
 from votli.products.derivatives.models import side
+from votli.products.receipts import Ack, OrderRef
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from votli.core import models as m
 
 
@@ -128,7 +131,9 @@ def rejected(code: object) -> Ack:
     return Ack(code=str(code) if type(code) is int else None)
 
 
-def receipt(leg: Leg, result: Row, code: object, symbol: str, *, product: str | None = None) -> Ack:
+def receipt(
+    leg: OrderRef, result: Row, code: object, symbol: str, *, product: str | None = None
+) -> Ack:
     expected = product or category(symbol)
     if result.get('category', expected) != expected or result.get('symbol', symbol) != symbol:
         return Ack()
@@ -305,7 +310,7 @@ async def send_orders(call: Call, api: Client, items: list[Leg], symbol: str) ->
     return [receipt(items[0], result, code, symbol)]
 
 
-def batch_receipts(data: Row, items: list[Leg], symbol: str, product: str) -> list[Ack]:
+def batch_receipts(data: Row, items: Sequence[OrderRef], symbol: str, product: str) -> list[Ack]:
     result = row(data.get('result'))
     if result.get('category', product) != product:
         return []

@@ -7,7 +7,6 @@ from votli.cex.bybit.client import NETWORK, ORIGIN, Client, get
 from votli.cex.bybit.fees import fees
 from votli.cex.bybit.read import ORDER_WARNING, next_cursor, order_rows
 from votli.cex.bybit.trade import batch_receipts, rejected
-from votli.cex.orders import Ack, Leg
 from votli.cex.spot import models as s
 from votli.cex.spot import records
 from votli.cex.spot.base import Spot, supported
@@ -15,6 +14,7 @@ from votli.core import models as m
 from votli.core.rest import Call, fields, identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products.market.candles import arrays
+from votli.products.receipts import Ack, OrderRef
 
 
 STATES = {
@@ -293,7 +293,7 @@ class BybitSpot(Spot):
         return payload
 
     async def place_algo(self, _req: s.PlaceAlgoOrder, payload: Row, client: str) -> Ack:
-        return await self.submit('create', payload, Leg(client_id=client))
+        return await self.submit('create', payload, OrderRef(client_id=client))
 
     async def cancel_algo(self, req: s.CancelAlgoOrder, _current: Row) -> Ack:
         return await self.submit(
@@ -304,7 +304,7 @@ class BybitSpot(Spot):
                 'symbol': req.symbol,
                 'orderId': req.algo_id,
             },
-            Leg(order_id=req.algo_id),
+            OrderRef(order_id=req.algo_id),
         )
 
     async def algo_orders(self, req: s.AlgoQuery) -> list[Row]:
@@ -348,7 +348,7 @@ class BybitSpot(Spot):
                     data[key + 'LimitPrice'] = limit
         return data
 
-    async def submit(self, path: str, payload: Row, leg: Leg) -> Ack:
+    async def submit(self, path: str, payload: Row, leg: OrderRef) -> Ack:
         status, raw = await Call('/v5/order/' + path, method='POST', payload=payload).send(
             ORIGIN, self.api.sign
         )
@@ -370,7 +370,7 @@ class BybitSpot(Spot):
         return Ack('accepted', oid, '0')
 
     async def place(self, _req: s.PlaceOrder, payload: Row, client: str) -> Ack:
-        return await self.submit('create', payload, Leg(client_id=client))
+        return await self.submit('create', payload, OrderRef(client_id=client))
 
     def limit_terms(self, current: Row) -> tuple[str, bool]:
         if current.get('orderType') != 'Limit' or current.get('timeInForce') not in (
@@ -389,9 +389,11 @@ class BybitSpot(Spot):
         return body
 
     async def amend(self, req: s.AmendOrder, payload: Row) -> Ack:
-        return await self.submit('amend', payload, Leg(order_id=req.order_id))
+        return await self.submit('amend', payload, OrderRef(order_id=req.order_id))
 
-    async def submit_batch(self, req: s.Batch, legs: list[Leg], bodies: list[Row]) -> list[Ack]:
+    async def submit_batch(
+        self, req: s.Batch, legs: list[OrderRef], bodies: list[Row]
+    ) -> list[Ack]:
         action = (
             'create'
             if isinstance(req, s.PlaceBatchOrders)
@@ -416,7 +418,7 @@ class BybitSpot(Spot):
         return await self.submit(
             'cancel',
             {'category': 'spot', 'symbol': symbol, 'orderId': oid, 'orderFilter': 'Order'},
-            Leg(order_id=oid),
+            OrderRef(order_id=oid),
         )
 
 

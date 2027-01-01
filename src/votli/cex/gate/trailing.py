@@ -5,10 +5,11 @@ from typing import TYPE_CHECKING
 from votli.cex.gate.client import ORIGIN
 from votli.cex.gate.read import order_id, trail_data
 from votli.cex.gate.trade import GateOrders, reject
-from votli.cex.orders import Ack, amount
+from votli.cex.orders import amount
 from votli.cex.trailing import Trailing
 from votli.core.rest import Call, row
 from votli.core.values import positive
+from votli.products.receipts import Ack
 
 
 if TYPE_CHECKING:

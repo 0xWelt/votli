@@ -4,8 +4,8 @@ from votli.cex.bitget import read
 from votli.cex.bitget.client import ORIGIN, PREFIX, Client, currency, product_type
 from votli.cex.bitget.trade import reject
 from votli.cex.cancel import CancelAll
-from votli.cex.common import order_id
 from votli.core.rest import Call, row, rows, text
+from votli.products.receipts import order_id
 
 
 if TYPE_CHECKING:
