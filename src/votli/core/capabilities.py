@@ -50,6 +50,7 @@ class OrderFeatures(Features):
     """Order book and execution policies shared by cash and derivative products."""
 
     order_client_lookup: bool = True
+    order_client_input: bool = False
     recent_trades_limit: int = Field(default=0, ge=0)
     book_limit: int = Field(default=0, ge=0)
     book_depths: tuple[int, ...] = ()
@@ -90,6 +91,8 @@ class OrderFeatures(Features):
     def visible(self, model: type[m.Request], name: str) -> bool:
         if not self.supports(model):
             return False
+        if issubclass(model, m.ClientReference) and name == 'client_id':
+            return self.order_client_input
         if model is m.GetOrder and name == 'client_id':
             return self.order_client_lookup
         if name == 'algo_client_id':
@@ -121,6 +124,8 @@ class OrderFeatures(Features):
 
     def check(self, request: m.Request) -> None:
         self.require(type(request))
+        if isinstance(request, m.ClientReference) and request.client_id is not None:
+            require_feature(self.order_client_input, 'order_client_input')
         if isinstance(request, m.GetOrder) and request.client_id is not None:
             require_feature(self.order_client_lookup, 'order_client_lookup')
         elif isinstance(request, m.GetRecentTrades):

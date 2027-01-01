@@ -116,6 +116,7 @@ HELP = {
     'order': '逐笔重复指定 PRICE QUANTITY',
     'order_ids': '普通订单编号列表',
     'quantity': '原生数量，改单为新总量',
+    'client_id': '客户端订单编号，沿用交易所原生格式',
     'start_time': '含起点的 UTC 毫秒时间戳，与 --end-time 一起提供',
     'end_time': '不含终点的 UTC 毫秒时间戳，与 --start-time 一起提供',
     'export_dir': '历史记录仅导出到私有目录',
@@ -235,6 +236,8 @@ def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
 
 def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | None:
     hint = HELP.get(name)
+    if name == 'client_id' and issubclass(model, m.ClientReference):
+        return '自定义主单编号，须使用新的唯一值，省略时自动生成'
     if name in ('tp_limit', 'sl_limit') and (
         (model in (dm.PlaceOrder, s.PlaceOrder) and caps.attached_limit_required)
         or (

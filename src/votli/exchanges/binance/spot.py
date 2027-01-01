@@ -42,6 +42,7 @@ class BinanceSpot(Spot):
     network_scope = api.SPOT_NETWORK
     _fees = staticmethod(fees)
     capabilities = supported(
+        order_client_input=True,
         exits=('market', 'limit'),
         oco=True,
         algo_types=('order_list',),

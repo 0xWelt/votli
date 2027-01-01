@@ -116,8 +116,9 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
             if issubclass(model, dm.PlaceAlgoOrder):
                 assert params['tp_type'].metavar == choices(*metadata['positionTriggerTypes'])
                 assert params['sl_type'].metavar == choices(*metadata['positionTriggerTypes'])
-            if model is m.GetOrder:
-                assert ('client_id' in flags) == metadata['orderClientLookup']
+            if model in (m.GetOrder, s.PlaceOrder, dm.PlaceOrder):
+                capability = 'orderClientLookup' if model is m.GetOrder else 'orderClientInput'
+                assert ('client_id' in flags) == metadata[capability]
             if model in (dm.GetAlgoOrder, s.GetAlgoOrder):
                 assert ('algo_client_id' in flags) == metadata['algoClientLookup']
 

@@ -107,6 +107,7 @@ class Features(TypedDict, total=False):
     algo_types: tuple[str, ...]
     algo_operations: tuple[type[s.AlgoQuery | s.CancelAlgoOrder | s.GetAlgoOrderHistory], ...]
     algo_client: bool
+    order_client_input: bool
     attached: Literal['market-or-limit', 'limit']
     attached_tif: tuple[m.TimeInForce, ...]
     attached_buy: tuple[s.Unit, ...]
@@ -171,6 +172,7 @@ def supported(
         ),
         cash_algo_types=features.get('algo_types', ()),
         algo_client_lookup=features.get('algo_client', False),
+        order_client_input=features.get('order_client_input', False),
         exit_order_types=features.get('exits', ()),
         exit_trigger_types=('last',) if features.get('exits') else (),
         oco=features.get('oco', False),
@@ -301,6 +303,8 @@ class Spot(Exchange, BookReads):
             self.normalize(req.symbol)
         if isinstance(req, (s.GetOpenAlgoOrders, s.GetAlgoOrder, s.CancelAlgoOrder)):
             algos.validate(self, req)
+        if isinstance(req, s.PlaceOrder) and req.client_id is not None:
+            self.validate_client(req.client_id)
         if isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder)):
             req.validate_order()
         if isinstance(req, s.AmendOrder):
@@ -605,8 +609,9 @@ class Spot(Exchange, BookReads):
         return payload
 
     async def write(self, req: SingleWrite) -> int:
-        placing = isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder))
-        client = self.new_id() if placing else None
+        client = req.client_id if isinstance(req, s.PlaceOrder) else None
+        if client is None and isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder)):
+            client = self.new_id()
         oid = req.order_ids[0] if isinstance(req, s.CancelOrder) else None
         plan: Row = {
             'scope': 'cash',
