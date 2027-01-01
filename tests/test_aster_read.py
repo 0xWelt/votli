@@ -212,3 +212,81 @@ def test_market_before_signature(wire: Mock, monkeypatch: pytest.MonkeyPatch) ->
     assert run(CASH + 'account get-fee-rates --symbol OTHERUSDT' + sign(wire), '') == 1
     wire.credentials.assert_not_called()
     assert len(api.calls) == 1
+
+
+RISK = PERP + 'account get-positions' + ASSET
+
+
+@pytest.mark.parametrize('automatic', ['false', 'true', True, False])
+def test_position_side_risk(
+    wire: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    automatic: object,
+) -> None:
+    api = connect(monkeypatch, cash=False)
+    item = POS | {
+        'user': USER,
+        'notional': '-500.003',
+        'maxNotionalValue': '20000000',
+        'isolatedMargin': '22.900',
+        'isolatedWallet': '12.3',
+        'isAutoAddMargin': automatic,
+        'marginType': 'isolated',
+        'comment': 'private',
+    }
+    other = POS | {'positionAmt': '0.000', 'positionSide': 'LONG', 'leverage': '10'}
+    api.reply(catalog(), [item, other])
+    assert run(RISK + sign(wire), '') == 0
+    assert api.calls[-1][1].startswith(endpoint(False) + 'positionRisk?')
+    assert api.params()['symbol'] == [SYMBOL]
+    raw = capsys.readouterr().out
+    assert 'private' not in raw
+    assert USER not in raw
+    result = json.loads(raw)
+    assert result['scope'] == 'position_side'
+    assert result['notionalCurrency'] == result['marginCurrency'] == 'USDT'
+    assert result['quantityUnit'] == 'base'
+    short, flat = result['data']
+    assert short['notional'] == '-500.003'
+    assert short['maxNotionalValue'] == '20000000'
+    assert short['isolatedMargin'] == '22.900'
+    assert short['isolatedWallet'] == '12.3'
+    assert short['isAutoAddMargin'] is (automatic is True or automatic == 'true')
+    assert flat == other
+    assert 'positionMode' not in result
+    assert 'maxOrderSize' not in result
+
+
+def test_empty_positions(
+    wire: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = connect(monkeypatch, cash=False)
+    api.reply(catalog(), [])
+    assert run(RISK + sign(wire), '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['data'] == []
+    assert {'positionMode', 'marginType', 'leverage', 'maxOrderSize'}.isdisjoint(result)
+
+
+@pytest.mark.parametrize(
+    'patch',
+    [
+        {'positionAmt': '1.2'},
+        {'positionSide': 'LONG'},
+        {'user': 'other'},
+        {'signer': 'other'},
+        {'notional': '1.2e5'},
+        {'maxNotionalValue': '-1'},
+        {'isAutoAddMargin': 1},
+        {'isolatedMargin': []},
+        {'isolatedWallet': 'invalid'},
+    ],
+)
+def test_reject_invalid_position_risk(
+    wire: Mock, monkeypatch: pytest.MonkeyPatch, patch: dict[str, object]
+) -> None:
+    api = connect(monkeypatch, cash=False)
+    api.reply(catalog(), [POS | patch])
+    assert run(RISK + sign(wire), '') == 1
+    assert len(api.calls) == 2
