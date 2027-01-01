@@ -4,8 +4,9 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
+from votli.core.capabilities import require_feature
 from votli.core.exchange import Module, Operation, Registry
-from votli.exchanges.hyperliquid import history, market, read, trade
+from votli.exchanges.hyperliquid import bars, history, market, read, trade
 from votli.exchanges.hyperliquid.client import NETWORK
 from votli.products.market.catalog import catalog_snapshot
 from votli.products.native import Native, Send
@@ -28,6 +29,8 @@ class Features(BaseFeatures):
     fill_history_window: int = history.FILL_RETENTION
     native_unit: str = 'base'
     book_limit: int = 20
+    candle_intervals: tuple[str, ...] = tuple(bars.INTERVALS)
+    candle_limit: int = bars.CANDLE_LIMIT
     signature: str = 'external_l1'
     unit_required_for_quantity: bool = True
     time_in_force: tuple[str, ...] = ('gtc', 'ioc', 'alo')
@@ -53,6 +56,7 @@ class Market(Module['Hyperliquid']):
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
+    get_candles = Operation(m.GetCandles)
     get_mark_price = Operation(m.GetMarkPrice)
     get_funding_rate = Operation(market.GetFundingRate)
     get_open_interest = Operation(m.GetOpenInterest)
@@ -81,6 +85,7 @@ SHARED = frozenset(
         market.GetInstruments,
         m.GetOrderBook,
         m.GetTicker,
+        m.GetCandles,
         m.GetMarkPrice,
         read.GetBalance,
         read.GetOrder,
@@ -112,6 +117,14 @@ class Hyperliquid(Native):
     @property
     def cash(self) -> bool:
         return self.product == 'spot'
+
+    def _validate_request(self, request: m.Request) -> m.Request:
+        if isinstance(request, m.GetCandles):
+            require_feature(
+                request.interval in self.capabilities.candle_intervals, 'candle_interval'
+            )
+            require_feature(request.limit <= self.capabilities.candle_limit, 'candle_limit')
+        return request
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (trade.PlaceOrder, trade.CancelOrder)):
@@ -149,6 +162,8 @@ class Hyperliquid(Native):
             return catalog_snapshot(items, len(markets) - delisted, unavailable=delisted)
         if isinstance(req, m.GetInstrument):
             return (await self.market.get_instrument(req.symbol)).model_dump(mode='json')
+        if isinstance(req, m.GetCandles):
+            return await bars.snapshot(req, cash=self.cash)
         if isinstance(req, m.GetOrderBook):
             return await market.book(req, cash=self.cash)
         if isinstance(req, (m.GetTicker, m.GetMarkPrice, market.GetFundingRate, m.GetOpenInterest)):

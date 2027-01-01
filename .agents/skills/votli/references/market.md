@@ -15,7 +15,7 @@ Preserve the native symbol’s case and punctuation. Quote symbols containing pa
 | `market get-mark-price` or `market get-index-price` | Verify `source`, `price` and `timestamp` for the requested reference. Never substitute a different trigger basis. |
 | `market get-order-book` | Check supported depths and price basis. Some event books contain bids for two different outcomes. Stop on a crossed or incomplete book. |
 | `market get-recent-trades` | Public trades are newest first. `takerSide` identifies the aggressor. Public prints cannot confirm a private fill. |
-| `market get-candles` | Choose `--interval` and `--limit` using `candleIntervals` and `candleLimit`. Bars ascend by `openTime`. Trust `closed` only when explicit. Never fill gaps. |
+| `market get-candles` | Choose `--interval` and `--limit` using `candleIntervals` and `candleLimit`. Bars ascend by `openTime`. Check `includesOpenCandle` and `missingIntervals` when present. `intervalElapsed` compares the scheduled close with request time. Trust `closed` only when explicit. Never fill gaps. |
 | `market get-open-interest` | Compare `quantityUnit`, `scope` and `interval` before comparing totals. Native scope may leave counting conventions unspecified. |
 | `market get-funding-rate` | Check `kind` and `sourceField` for the current or latest rate. `nextFundingTime` identifies a scheduled event. |
 | `market get-funding-rate-history` | Inspect settled rates oldest first within `fundingHistoryLimit`. Funding rates are signed decimal fractions. |

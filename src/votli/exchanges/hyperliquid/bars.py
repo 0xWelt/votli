@@ -1,0 +1,81 @@
+"""Native HyperCore interval data. Times on the wire include both end buckets."""
+
+import time
+from typing import TYPE_CHECKING
+
+from votli.core.rest import rows
+from votli.core.values import Row, epoch_ms
+from votli.exchanges.hyperliquid import market
+from votli.exchanges.hyperliquid.client import info
+from votli.products.market import candles
+
+
+if TYPE_CHECKING:
+    from votli.core import models as m
+
+
+CANDLE_LIMIT = 5000
+HOUR = 3_600_000
+DAY = 24 * HOUR
+# The exchange's 1M bucket spans 30 days and is distinct from 1m.
+INTERVALS = {
+    **{f'{i}m': i * 60_000 for i in (1, 3, 5, 15, 30)},
+    **{f'{i}h': i * HOUR for i in (1, 2, 4, 8, 12)},
+    '1d': DAY,
+    '3d': 3 * DAY,
+    '1w': 7 * DAY,
+    '1M': 30 * DAY,
+}
+
+
+async def instrument(symbol: str, *, cash: bool) -> market.Instrument:
+    spec = market.resolve(await market.instruments(cash=cash), symbol)
+    if spec.delisted:
+        raise ValueError('Market is delisted')
+    return spec
+
+
+def bar(item: Row, req: m.GetCandles, start: int, now: int) -> Row:
+    opening = epoch_ms(item.get('t'))
+    closing = epoch_ms(item.get('T'))
+    width = INTERVALS[req.interval]
+    if (
+        item.get('s') != req.symbol
+        or item.get('i') != req.interval
+        or not start <= opening <= now
+        or opening % width
+        or closing != opening + width - 1
+    ):
+        raise ValueError('Unexpected Hyperliquid candle identity or bounds')
+    record = candles.candle(
+        [opening, *(item.get(k) for k in ('o', 'h', 'l', 'c', 'v'))], quote_at=None
+    )
+    # T is a scheduled close time. HyperCore does not publish a confirmation flag.
+    return record | {
+        'closeTime': closing,
+        'intervalElapsed': closing < now,
+        'tradeCount': market.uint(item.get('n')),
+    }
+
+
+async def snapshot(req: m.GetCandles, *, cash: bool) -> Row:
+    spec = await instrument(req.symbol, cash=cash)
+    now = time.time_ns() // 1_000_000
+    width = INTERVALS[req.interval]
+    start = max(0, (now // width - req.limit + 1) * width)
+    query = {'coin': spec.symbol, 'interval': req.interval, 'startTime': start, 'endTime': now}
+    raw = rows(await info('candleSnapshot', req=query))
+    data = [bar(item, req, start, now) for item in raw]
+    return candles.series(req, data) | {
+        'source': 'candleSnapshot',
+        'baseUnit': spec.base,
+        'quoteUnit': spec.quote,
+        'volumeUnit': 'base',
+        'assetId': spec.asset_id,
+        'startMs': start,
+        'endMs': now + 1,
+        'count': len(data),
+        'includesOpenCandle': any(not i['intervalElapsed'] for i in data),
+        'missingIntervals': (now // width - start // width + 1) - len(data),
+        'retentionLimit': CANDLE_LIMIT,
+    }
