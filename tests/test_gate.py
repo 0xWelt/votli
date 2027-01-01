@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -509,3 +510,125 @@ def test_limit_stop(ready: Wire) -> None:
         'price': '2110',
         'reduce_only': True,
     }
+
+
+END = 1_800_000_000_000
+TIME_FIELDS: Row = {
+    'create_time': '1799999999.123456',
+    'finish_time': 1799999999.456,
+    'status': 'finished',
+    'user': 'hidden',
+}
+COIN = '--venue gate --product coin_perpetual '
+
+
+@pytest.fixture
+def history_api(api: Wire, monkeypatch: pytest.MonkeyPatch) -> Wire:
+    api.login()
+    monkeypatch.setattr('votli.cex.order_history.recent', lambda: (END - 604800000, END))
+    return api
+
+
+@pytest.mark.parametrize(
+    ('prefix', 'symbol', 'asset'), [(PREFIX, SYMBOL, 'usdt'), (COIN, 'BTC_USD', 'btc')]
+)
+def test_finished_orders(
+    history_api: Wire, capsys: pytest.CaptureFixture[str], prefix: str, symbol: str, asset: str
+) -> None:
+    order = ORDER | TIME_FIELDS | {'contract': symbol, 'size': '-2', 'left': '-1'}
+    history_api.reply(
+        [order | {'id': i} for i in range(300, 200, -1)],
+        [order, order | {'id': 44, 'create_time': 1799000000}],
+    )
+    assert run(prefix + 'trade get-order-history --symbol ' + symbol, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['settle'] == asset.upper()
+    assert result['count'] == 101
+    assert result['data'][0]['cTime'] == END - 877
+    assert result['data'][0]['uTime'] == END - 544
+    assert 'hidden' not in str(result)
+    assert history_api.params(1)['offset'] == ['100']
+    assert history_api.params(0)['contract'] == [symbol]
+    for call in history_api.calls:
+        assert urlsplit(call[1]).path == f'/api/v4/futures/{asset}/orders_timerange'
+        verify_signature(call)
+
+
+@pytest.mark.parametrize(
+    ('prefix', 'symbol', 'asset'), [(PREFIX, SYMBOL, 'usdt'), (COIN, 'BTC_USD', 'btc')]
+)
+def test_finished_plans(
+    history_api: Wire, capsys: pytest.CaptureFixture[str], prefix: str, symbol: str, asset: str
+) -> None:
+    strategy = PLAN | TIME_FIELDS | {'initial': {'contract': symbol}, 'trade_id': 12345}
+    trail = TIME_FIELDS | {
+        'id': 123,
+        'settle': asset,
+        'contract': symbol,
+        'suborder_id': '9007199254740993',
+        'created_at_precise': '1799999999.123654',
+    }
+    history_api.reply([strategy], {'code': 0, 'data': {'orders': [trail]}})
+    assert run(prefix + 'trade get-algo-order-history --symbol ' + symbol, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 2
+    for entry, key in zip(result['data'], ('12345', '9007199254740993'), strict=True):
+        assert entry['algoId'] == '123'
+        assert entry['orderLookups'] == [
+            'vt ' + prefix + 'trade get-order --symbol ' + symbol + ' --order-id ' + key
+        ]
+    assert history_api.params(0)['status'] == ['finished']
+    assert history_api.params(1)['is_finished'] == ['true']
+    assert history_api.params(1)['page_num'] == ['1']
+    assert 'hidden' not in str(result)
+
+
+@pytest.mark.parametrize(
+    'action', ['trade get-fill-history', 'account get-position-history', 'account get-bills']
+)
+def test_btc_archives(history_api: Wire, capsys: pytest.CaptureFixture[str], action: str) -> None:
+    history_api.reply([{'contract': 'BTC_USD', 'id': 91, 'settle': 'btc'}])
+    assert run(COIN + action + ' --symbol BTC_USD', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['count'] == 1
+    assert result['settle'] == 'BTC'
+    assert '/futures/btc/' in history_api.calls[0][1]
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'settle': 'btc'},
+        {'contract': 'BTC_USD'},
+        {'create_time': 'bad'},
+        {'finish_time': 1},
+        {'finish_time': '1799999999.123455'},
+        {'id_string': '1234'},
+    ],
+)
+def test_bad_history(history_api: Wire, change: Row) -> None:
+    history_api.reply([ORDER | TIME_FIELDS | change])
+    assert run(PREFIX + 'trade get-order-history' + SUFFIX + ' --export-dir .', '') == 1
+    assert not list(Path('.').glob('vt-*.json'))
+
+
+def test_history_repeated_keys(history_api: Wire) -> None:
+    history_api.reply([ORDER | TIME_FIELDS] * 2, [ORDER] * 2)
+    for kind in ('order', 'fill'):
+        assert run(PREFIX + 'trade get-' + kind + '-history' + SUFFIX, '') == 1
+
+
+def test_gate_strategy_pagination(history_api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
+    plan = PLAN | TIME_FIELDS
+    trail = TIME_FIELDS | {'contract': SYMBOL, 'settle': 'usdt'}
+    history_api.reply(
+        [plan | {'id': i, 'id_string': str(i)} for i in range(100, 200)],
+        [],
+        {'code': 0, 'data': {'orders': [trail | {'id': str(i)} for i in range(100, 200)]}},
+        {'code': 0, 'data': {'orders': [trail | {'id': '201'}]}},
+    )
+    assert run(PREFIX + 'trade get-algo-order-history' + SUFFIX, '') == 0
+    assert json.loads(capsys.readouterr().out)['count'] == 201
+    assert history_api.params(1)['offset'] == ['100']
+    assert history_api.params(3)['page_num'] == ['2']
+    assert not history_api.queue

@@ -1,11 +1,15 @@
 """Gate futures reads. Preserve fractional contract sizes and int64 order IDs."""
 
 import time
+from asyncio import sleep
 from typing import TYPE_CHECKING
 
 from votli import models as m
+from votli.cex import order_history
+from votli.cex.common import history_records, number
 from votli.cex.gate.client import DELIVERY
-from votli.cex.rest import fields, recent_limit, row, rows, text
+from votli.cex.prices import epoch_ms
+from votli.cex.rest import decimal_string, fields, recent_limit, row, rows, text
 from votli.cex.runtime import order_id as checked_id
 
 
@@ -102,7 +106,117 @@ def order(item: Row, *, algo: bool) -> Row:
     return info | fields(item, ORDER)
 
 
+def historical_order(item: Row, symbol: str, family: str, product: str) -> Row:
+    if family == 'trailing':
+        entry = trail_info(symbol, item) | fields(
+            item,
+            'created_at_precise finished_at_precise created_at finished_at create_time finish_time',
+        )
+        created = (
+            item.get('created_at_precise') or item.get('create_time') or item.get('created_at')
+        )
+        updated = (
+            item.get('finished_at_precise') or item.get('finish_time') or item.get('finished_at')
+        )
+        child = item.get('suborder_id')
+    else:
+        strategy = family == 'trigger'
+        entry = order(scoped(item, symbol, algo=strategy), algo=strategy)
+        created = item.get('create_time')
+        updated = (
+            (item.get('finish_time') or item.get('update_time'))
+            if item.get('status') == 'finished'
+            else item.get('update_time')
+        )
+        child = item.get('trade_id')
+    status = entry['status']
+    first = number(decimal_string(created))
+    last = number(decimal_string(updated))
+    if last < first:
+        raise ValueError('Gate completion precedes creation')
+    row_data = entry | {
+        'family': family,
+        'state': status,
+        'cTime': epoch_ms(int(first * 1000)),
+        'uTime': epoch_ms(int(last * 1000)),
+    }
+    if family == 'orders':
+        if status not in ('finished', 'open'):
+            raise ValueError('Unexpected Gate order status')
+        return row_data | {'ordId': entry['id']}
+    if status != 'finished':
+        raise ValueError('Unexpected Gate strategy state')
+    keys = [] if child is None or str(child) in ('', '0') else [checked_id(str(child))]
+    return row_data | {
+        'algoId': entry['id'],
+        'orderLookups': order_history.lookups('gate', symbol, keys, product=product),
+    }
+
+
+ORDER_PATHS = {
+    'orders': 'orders_timerange',
+    'trigger': 'price_orders',
+    'trailing': 'autoorder/v1/trail/list',
+}
+
+
+async def order_history_rows(api: Client, req: m.GetOrderHistory | m.GetAlgoOrderHistory) -> Row:
+    start, end = order_history.recent()
+    families = ('orders',) if isinstance(req, m.GetOrderHistory) else ('trigger', 'trailing')
+    product = 'coin_perpetual' if api.currency == 'BTC' else 'usdt_perpetual'
+    data: list[Row] = []
+    seen: set[tuple[str, str]] = set()
+    for family in families:
+        path = ORDER_PATHS[family]
+        for page in range(100):
+            if page:
+                await sleep(0.11)
+            params: Row = {'contract': req.symbol, 'limit': 100, 'offset': page * 100}
+            if family == 'orders':
+                params.update({'from': start // 1000, 'to': (end + 999) // 1000})
+            elif family == 'trigger':
+                params['status'] = 'finished'
+            else:
+                params = {
+                    'contract': req.symbol,
+                    'is_finished': 'true',
+                    'page_num': page + 1,
+                    'page_size': 100,
+                    'sort_by': 1,
+                    'hide_cancel': 'false',
+                }
+            raw = await api.get(path, **params)
+            items = rows(trail_data(raw).get('orders') if family == 'trailing' else raw)
+            if len(items) > 100:
+                raise ValueError('Oversized Gate history page')
+            for item in items:
+                entry = historical_order(item, req.symbol, family, product)
+                key = family, str(entry['id'])
+                if key in seen or str(item.get('settle', api.currency)).upper() != api.currency:
+                    raise ValueError('Inconsistent Gate order history')
+                seen.add(key)
+                if start <= epoch_ms(entry['cTime']) < end:
+                    data.append(entry)
+            if len(items) < 100:
+                break
+        else:
+            raise ValueError('Incomplete Gate history')
+    return order_history.report(
+        req.symbol,
+        data,
+        (start, end),
+        source=','.join(api.prefix + ORDER_PATHS[f] for f in families),
+        scope='completed_triggers_and_trails'
+        if isinstance(req, m.GetAlgoOrderHistory)
+        else 'orders_timerange',
+        kind=req.kind,
+        warning='Filtered by creation time. Check open orders, generated orders and executions separately.',
+    ) | {'windowField': 'create_time', 'settle': api.currency}
+
+
 async def history(api: Client, req: m.Archive) -> Row:
+    if isinstance(req, (m.GetOrderHistory, m.GetAlgoOrderHistory)):
+        return await order_history_rows(api, req)
     path, columns = (
         ('account_book', BILL)
         if isinstance(req, m.GetBills)
@@ -118,12 +232,18 @@ async def history(api: Client, req: m.Archive) -> Row:
     previous: list[Row] = []
     for offset in range(0, 10000, 100):
         page = rows(await api.get(path, contract=req.symbol, **query, limit=100, offset=offset))
+        if len(page) > 100 or any(
+            str(i.get('settle', api.currency)).upper() != api.currency for i in page
+        ):
+            raise ValueError('Gate history settlement mismatch or excessive page')
         if page and page == previous:
             raise ValueError('Repeated Gate history page')
         previous = page
         result.extend(fields(scoped(i, req.symbol), columns) for i in page)
         if len(page) < 100:
-            return {'source': path, 'windowDays': 7, 'data': result, 'possiblyTruncated': False}
+            return history_records(
+                result, 'id', path, query['from'] * 1000, (query['to'] + 1) * 1000
+            ) | {'windowDays': 7, 'settle': api.currency}
     raise ValueError('Gate history page limit reached')
 
 
