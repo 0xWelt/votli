@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
-from votli.exchanges.kalshi import candles, client, market, read, schedule, trade
+from votli.exchanges.kalshi import candles, client, market, queue, read, schedule, trade
 from votli.products import prediction
 
 
@@ -82,6 +82,8 @@ class Trade(Module):
     amend_order = Operation(trade.AmendOrder)
     cancel_order = Operation(trade.CancelOrder)
     get_order = Operation(read.GetOrder)
+    get_order_queue_position = Operation(queue.GetOrderQueuePosition)
+    get_order_queue_positions = Operation(queue.GetOrderQueuePositions)
     get_open_orders = Operation(read.GetOpenOrders)
     get_order_history = Operation(read.GetOrderHistory)
     get_fills = Operation(read.GetFills)
@@ -117,6 +119,10 @@ class Kalshi(prediction.Prediction):
             return await schedule.schedule()
         if isinstance(req, candles.GetCandles):
             return await candles.history(req)
+        if isinstance(req, queue.GetOrderQueuePosition):
+            return await queue.single(req)
+        if isinstance(req, queue.GetOrderQueuePositions):
+            return await queue.listing(req)
         if isinstance(req, (read.Account, read.GetPermissions)):
             return await read.read(req)
         return await market.read(req)
