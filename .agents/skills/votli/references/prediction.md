@@ -8,3 +8,5 @@ Select `prediction` explicitly. Check capabilities and command help for the venu
 4. Use `market get-resolution` to inspect the venue's adjudication. A closed market, a proposal or a price of one does not establish a payout. Verify final settlement separately.
 
 Use the authorized funding address for position and order checks. Distinguish the API signer, funding wallet and native signature type. Account for raw balance units and allowance spender separately. A match may leave an unfilled remainder. Inspect your own maker legs, the taker side and settlement status before reporting fills.
+
+Before trading, verify the direction, unit, price bound, expiry and native time in force. A market buy can spend quote currency while a limit buy counts shares. Review typed data on the external signer. Verify unsigned fields such as expiry and post-only against the preview too. Never sign for the user, grant asset approvals or paste signatures into chat. Use the submitted order reference for reconciliation, even on timeout.
