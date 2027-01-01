@@ -8,6 +8,7 @@ from votli.core.exchange import Module, Operation, Registry
 from votli.core.transport import Network
 from votli.exchanges.polymarket import (
     approval,
+    batch,
     client,
     data,
     history,
@@ -51,6 +52,8 @@ class Features(BaseFeatures):
     expiration_lead_seconds: int = 180
     wallet_approval: bool = False
     cancel_limit: int = order.CANCEL_LIMIT
+    batch_limit: int = batch.MAX_ORDERS
+    batch_outcomes: bool = True
 
 
 class Market(Module['Polymarket']):
@@ -85,6 +88,7 @@ class Account(Module):
 class Trade(Module):
     _registry = OPERATIONS
     place_order = Operation(order.PlaceOrder)
+    place_batch_orders = Operation(batch.PlaceBatchOrders)
     cancel_order = Operation(order.CancelOrder)
     get_order = Operation(read.GetOrder)
     get_open_orders = Operation(read.GetOpenOrders)
@@ -118,11 +122,15 @@ class Polymarket(prediction.Prediction):
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (order.PlaceOrder, order.CancelOrder)):
             return await trade.prepare(req)
+        if isinstance(req, batch.PlaceBatchOrders):
+            return await batch.prepare(req)
         return await super()._prepare(req)
 
     async def _authorize(self, req: m.Write, plan: Row) -> Send:
         if isinstance(req, (order.PlaceOrder, order.CancelOrder)):
             return await trade.authorize(req, plan)
+        if isinstance(req, batch.PlaceBatchOrders):
+            return await batch.authorize(req, plan)
         return await super()._authorize(req, plan)
 
     async def _read(self, req: m.Request) -> Row:

@@ -54,13 +54,16 @@ async def prepare(req: PlaceOrder | CancelOrder) -> Row:
     }
 
 
-async def preflight(session: Session, req: PlaceOrder, data: Row) -> None:
+async def permissions(session: Session, req: order.Policy) -> None:
     if (await client.get(SITE, '/api/geoblock')).get('blocked') is not False:
         raise ValueError('Geographic restriction')
     restrict = await session.read(Call('/auth/ban-status/closed-only'))
     closed = restrict.get('closed_only')
     if type(closed) is not bool or (closed and req.side == 'buy'):
         raise ValueError('Account restriction')
+
+
+async def funds_for(session: Session, req: PlaceOrder, data: Row, amount: int) -> None:
     sell = req.side == 'sell'
     funds = await read.balance(
         session,
@@ -74,7 +77,6 @@ async def preflight(session: Session, req: PlaceOrder, data: Row) -> None:
     domain = row(data['domain'])
     target = text(domain['verifyingContract']).lower()
     allowed = int(read.uint(row(funds['allowances']).get(target)))
-    amount = int(read.uint(row(data['message'])['makerAmount']))
     if int(read.uint(funds['balance'])) < amount or allowed < (1 if sell else amount):
         raise ValueError('Insufficient balance or allowance')
 
@@ -118,7 +120,16 @@ def receipt(code: int, body: object, oid: str, *, cancel: bool) -> Row:
             isinstance(reason, str)
             and (code in (400, 401, 403, 422) or (code == 200 and data.get('success') is False))
             and not any(
-                v in reason.lower() for v in ('duplicate', 'already exists', 'already placed')
+                v in reason.lower()
+                for v in (
+                    'duplicate',
+                    'already exists',
+                    'already placed',
+                    'timeout',
+                    'timed out',
+                    'unknown',
+                    'unavailable',
+                )
             )
             and not data.get('orderID')
             and not data.get('tradeIDs')
@@ -169,7 +180,8 @@ async def authorize(req: PlaceOrder | CancelOrder, plan: Row) -> Send:
     else:
         data = row(plan['typedData'])
         oid = order.digest(data)
-        await preflight(session, req, data)
+        await permissions(session, req)
+        await funds_for(session, req, data, int(read.uint(row(data['message'])['makerAmount'])))
         signed = order.authorize(req, data)
         order.check_expiry(req)
         call = Call('/order', method='POST', payload=order.payload(req, data, session.key, signed))

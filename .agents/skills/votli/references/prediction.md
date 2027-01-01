@@ -21,6 +21,8 @@ Set `--product prediction`. Check capabilities and help before each operation. V
 - Confirm size units, price bounds and self-trade behavior. A market buy can spend quote currency without a price cap. Verify existing exposure on both sides. An opposite purchase may automatically offset or reverse a position.
 - Verify the signer, funding wallet, signature type, spender and operator. Obtain permission before `account check-approval` sends an address to a public API or RPC node. Check the chain and block or cached timestamp. An operator flag and an allowance are separate. For a Safe, match its owner and funding address. Confirm existing approvals. Never grant them, switch wallet mode or sign for the user. Check unsigned terms such as expiry and post-only too.
 
+Use `trade place-batch-orders` within `batchLimit`. When `batchOutcomes` is available, repeat `--order OUTCOME_ID PRICE QUANTITY` with one market, side, unit and policy. Check aggregate balances, approvals and every signature. Never retry a batch following missing or partial results.
+
 For `trade cancel-order --order-ids`, confirm every native ID and check the maker, market and unmatched size. Stay within `cancelLimit`. Reconcile partial results by ID and check concurrent fills.
 
 ## Reconcile
