@@ -46,6 +46,11 @@ class Features(m.Model):
     def max_symbols(self, model: type[m.Request]) -> int:
         return 1 if model in self.single_symbol_streams else self.stream_symbol_limit
 
+    def symbol_list(self, model: type[m.Request]) -> bool:
+        return issubclass(model, m.PublicWatch) or (
+            model is m.WatchLiquidations and self.liquidation_scope == 'symbols'
+        )
+
     def max_age_ms(self, model: type[m.Request]) -> int | None:
         if self.supports(model):
             for watch, limit in self.stream_views:
@@ -84,7 +89,11 @@ class Features(m.Model):
 
     def visible(self, model: type[m.Request], name: str, /) -> bool:
         if model is m.WatchLiquidations and name == 'symbol':
-            return self.supports(model) and self.liquidation_scope in ('symbol', 'all_or_symbol')
+            return self.supports(model) and self.liquidation_scope in (
+                'symbol',
+                'all_or_symbol',
+                'symbols',
+            )
         if name in ('start_time', 'end_time'):
             if model is m.GetCandles:
                 return self.candle_window and self.supports(model)
@@ -211,15 +220,25 @@ class OrderFeatures(Features):
         require_feature(self.book_limit is None or request.limit <= self.book_limit, 'book_limit')
         require_feature(not self.book_depths or request.limit in self.book_depths, 'book_depths')
 
+    def check_liquidations(self, request: m.WatchLiquidations) -> None:
+        require_feature(self.liquidation_scope is not None, 'liquidation_scope')
+        if self.liquidation_scope == 'symbols':
+            require_feature(bool(request.symbols), 'liquidation_symbol')
+            require_feature(len(request.symbols) <= self.max_symbols(type(request)), 'multi_symbol')
+            if len(set(request.symbols)) != len(request.symbols):
+                raise ValueError('Expected distinct subscription symbols')
+            return
+        require_feature(not isinstance(request.symbol, tuple), 'multi_symbol')
+        require_feature(
+            self.liquidation_scope == 'all_or_symbol'
+            or (request.symbol is not None) == (self.liquidation_scope == 'symbol'),
+            'liquidation_symbol',
+        )
+
     def check(self, request: m.Request) -> None:
         self.require(type(request))
         if isinstance(request, m.WatchLiquidations):
-            require_feature(self.liquidation_scope is not None, 'liquidation_scope')
-            require_feature(
-                self.liquidation_scope == 'all_or_symbol'
-                or (request.symbol is not None) == (self.liquidation_scope == 'symbol'),
-                'liquidation_symbol',
-            )
+            self.check_liquidations(request)
         if isinstance(request, m.Precheck) and request.precheck:
             require_feature(self.visible(type(request), 'precheck'), request.precheck_feature)
         if isinstance(request, m.ClientReference) and request.client_id is not None:

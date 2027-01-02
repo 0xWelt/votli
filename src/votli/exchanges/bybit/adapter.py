@@ -205,7 +205,7 @@ class Bybit(Contract):
         if (
             self.pool is not None
             and isinstance(request, m.WatchLiquidations)
-            and request.symbol is not None
+            and isinstance(request.symbol, str)
         ):
             return streams.liquidations(self.pool.feed(streams.LINEAR), request.symbol)
         return super()._stream(request)

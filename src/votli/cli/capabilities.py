@@ -39,7 +39,7 @@ def describe(adapter: type[Exchange]) -> Row:
                 metadata['wait'] = {'submit': 'rest', 'updates': 'ws', 'timeoutSeconds': 30}
         if supported and model is not None and issubclass(model, m.Watch):
             metadata['stream'] = True
-            if issubclass(model, m.PublicWatch):
+            if caps.symbol_list(model):
                 metadata['maxSymbols'] = caps.max_symbols(model)
             if model is m.WatchLiquidations:
                 metadata['nativeScope'] = caps.liquidation_scope

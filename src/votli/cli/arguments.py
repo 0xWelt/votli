@@ -431,7 +431,7 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
 
 
 def parse_options(model: type[m.Request], caps: Features, values: dict[str, object]) -> m.Request:
-    if issubclass(model, m.PublicWatch):
+    if caps.symbol_list(model):
         symbols = values['symbol']
         if not isinstance(symbols, list) or not symbols:
             fail()
@@ -455,7 +455,7 @@ def parse_options(model: type[m.Request], caps: Features, values: dict[str, obje
 
 def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Features) -> None:
 
-    multiple = issubclass(model, m.PublicWatch)
+    multiple = caps.symbol_list(model)
 
     def parse(**values: object) -> m.Request:
         return parse_options(model, caps, values)
@@ -499,7 +499,9 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
         default = ... if required else field.default
         if model is m.WatchOrderBook and name == 'limit':
             default = caps.watch_depth
-        annotation: Any = field.annotation
+        annotation: Any = (
+            str | None if model is m.WatchLiquidations and name == 'symbol' else field.annotation
+        )
         if name == 'unit' and isinstance(caps, DerivativeCapabilities):
             annotation = (
                 Literal['base'] if caps.native_unit == m.QuantityUnit.BASE else Literal['contract']
@@ -606,15 +608,13 @@ def arguments(venue: str, product: str, args: list[str]) -> SimpleNamespace | m.
         if product != 'usdt_perpetual':
             prefix += f' --product {product}'
         parser = command(None if args[0] in LOCAL_ACTIONS else venue, product)
-        model = (
-            adapter_for(venue, product).operations.get(args[0], {}).get(args[1].replace('-', '_'))
-            if len(args) > 1 and args[0] == 'market'
-            else None
-        )
+        repeat_symbol = False
+        if len(args) > 1 and args[0] == 'market':
+            adapter = adapter_for(venue, product)
+            model = adapter.operations.get('market', {}).get(args[1].replace('-', '_'))
+            repeat_symbol = model is not None and adapter.capabilities.symbol_list(model)
         parsed = parser.main(
-            args=normalize(
-                args, repeat_symbol=model is not None and issubclass(model, m.PublicWatch)
-            ),
+            args=normalize(args, repeat_symbol=repeat_symbol),
             prog_name=prefix,
             standalone_mode=False,
         )
