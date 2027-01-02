@@ -127,7 +127,14 @@ SUPPORTED = {
 CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 STREAMS = {
-    'bybit': {'watch_trades'},
+    'bybit': {
+        'watch_ticker',
+        'watch_mark_price',
+        'watch_index_price',
+        'watch_funding_rate',
+        'watch_open_interest',
+        'watch_trades',
+    },
     'binance': {
         'watch_liquidations',
         'watch_candles',

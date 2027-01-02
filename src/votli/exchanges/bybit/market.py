@@ -98,7 +98,10 @@ def parse_instrument(
 
 
 async def ticker(symbol: str) -> Row:
-    item = await product('tickers', symbol)
+    return quote(await product('tickers', symbol))
+
+
+def quote(item: Row) -> Row:
     for key in ('lastPrice', 'markPrice'):
         positive(item.get(key))
     return fields(
@@ -259,11 +262,15 @@ async def interest(symbol: str) -> Row:
             singleSideOpenInterest=item.get('singleOpenInterest'),
             singleSideBaseAmount=item.get('singleOpenInterestValue'),
         )
+    return linear_interest(symbol, item, None)
+
+
+def linear_interest(symbol: str, item: Row, stamp: int | None) -> Row:
     return observation(
         symbol,
         item.get('symbol'),
         item.get('openInterest'),
-        None,
+        stamp,
         scope='both_sides',
         quoteValue=item.get('openInterestValue'),
         singleSideOpenInterest=item.get('singleOpenInterest'),
