@@ -1,6 +1,7 @@
 """HyperCore public feeds keyed by the exact native coin."""
 
 import json
+import time
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
@@ -10,6 +11,7 @@ from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms
 from votli.exchanges.hyperliquid import bars, market
 from votli.products.market.book import decimal_text
+from votli.products.market.candles import advance
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds
 
@@ -38,10 +40,13 @@ class Public:
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
         del key  # Confirmations echo the subscription itself.
-        channel, coin = topic.split(':')
+        channel, coin, *params = topic.split(':')
+        sub = {'type': channel, 'coin': coin}
+        if channel == 'candle':
+            (sub['interval'],) = params
         return {
             'method': 'subscribe' if subscribe else 'unsubscribe',
-            'subscription': {'type': channel, 'coin': coin},
+            'subscription': sub,
         }
 
     async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
@@ -57,7 +62,12 @@ class Public:
             op = data.get('method')
             sub = row(data.get('subscription'))
             kind = text(sub.get('type'))
-            if op not in ('subscribe', 'unsubscribe') or kind not in ('trades', CTX, BOOK):
+            if op not in ('subscribe', 'unsubscribe') or kind not in (
+                'trades',
+                CTX,
+                BOOK,
+                'candle',
+            ):
                 raise RejectedError('Unexpected Hyperliquid confirmation')
             if kind == BOOK and (
                 sub.get('nSigFigs') is not None
@@ -65,7 +75,21 @@ class Public:
                 or sub.get('fast', False) is not False
             ):
                 raise RejectedError('Unexpected Hyperliquid book parameters')
-            return Ack(None, kind + ':' + text(sub.get('coin')), subscribed=op == 'subscribe')
+            topic = kind + ':' + text(sub.get('coin'))
+            if kind == 'candle':
+                topic += ':' + text(sub.get('interval'))
+            return Ack(None, topic, subscribed=op == 'subscribe')
+        if channel == 'candle':
+            payload = frame.get('data')
+            items = rows(payload) if isinstance(payload, list) else [row(payload)]
+            return tuple(
+                Message(
+                    'candle:' + text(item.get('s')) + ':' + text(item.get('i')),
+                    item,
+                    buffer_until_ready=True,
+                )
+                for item in items
+            )
         if channel == BOOK:
             data = row(frame.get('data'))
             return (Message(BOOK + ':' + text(data.get('coin')), data, buffer_until_ready=True),)
@@ -188,3 +212,30 @@ async def books(feed: Feed, req: m.WatchOrderBook, *, cash: bool) -> AsyncGenera
                 continue
             latest = stamp
             yield market.parse_book(read, spec.asset_id, msg.data) | {'type': 'book'}
+
+
+async def candles(feed: Feed, req: m.WatchCandles, *, cash: bool) -> AsyncGenerator[Row]:
+    (coin,) = req.symbols
+    spec = await bars.instrument(coin, cash=cash)
+    read = m.GetCandles(symbol=coin, interval=req.interval)
+    latest: dict[str, Row] = {}
+    async with feed.listen(f'candle:{coin}:{req.interval}') as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            current = bars.bar(msg.data, read, 0, time.time_ns() // 1_000_000)
+            if advance(latest, coin, current):
+                yield {
+                    'type': 'candle',
+                    'interval': req.interval,
+                    'instId': coin,
+                    'assetId': spec.asset_id,
+                    'baseUnit': spec.base,
+                    'quoteUnit': spec.quote,
+                    'data': [current],
+                }

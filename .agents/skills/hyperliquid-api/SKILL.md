@@ -5,7 +5,7 @@ description: Check Hyperliquid market IDs, precision and API payloads when devel
 
 Use mainnet [info](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint) over POST. Keep the perpetual universe order including delisted slots. Resolve [spot](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/spot) by the native pair index and resolve its tokens by their own indices. The context array can have gaps.
 
-For [candleSnapshot](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint), resolve the native coin and pair first. Both endpoints can include their time buckets. Only the latest 5,000 candles are available. Preserve `t` and `T` in milliseconds. The observed `1M` bucket spans 30 days. Elapsed wall time alone cannot confirm finality.
+Match each WS candle to both its coin and case-sensitive interval. For [candleSnapshot](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint), resolve the native coin and pair first. Both endpoints can include their time buckets. Only the latest 5,000 candles are available. Preserve `t` and `T` in milliseconds. The observed `1M` bucket spans 30 days. Elapsed wall time alone cannot confirm finality.
 
 Keep public [fundingHistory](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) separate from wallet funding. Settlements are [hourly](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/funding), with inclusive query bounds and timestamps that may fall just after the hour. A full page can omit the latest settlement.
 
