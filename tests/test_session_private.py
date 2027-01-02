@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 from votli.auth import profiles
 
-from tests.fixtures.private_streams import ACK, ARG, FILLED, LOGIN, install
+from tests.fixtures.private_streams import ACK, ARG, FILLED, LOGIN, Console, install
 from tests.helpers import FAKES, ID, reply, run
 
 
@@ -14,11 +14,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import pytest
-
-
-class Console(io.StringIO):
-    def isatty(self) -> bool:
-        return True
 
 
 READ = 'trade get-order --symbol ANTUSDT --order-id 91'

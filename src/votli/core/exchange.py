@@ -147,7 +147,9 @@ class Exchange(ABC):
                 },
             )
 
-    async def execute(self, request: m.Request) -> m.Result:
+    async def execute(
+        self, request: m.Request, *, observer: Callable[[Row], None] | None = None
+    ) -> m.Result:
         self.capabilities.require(type(request))
         if isinstance(request, m.Watch):
             raise InvalidRequestError('Use watch() to consume a stream')
@@ -187,6 +189,8 @@ class Exchange(ABC):
             events.append(event)
             if self.sink is not None:
                 self.sink(deepcopy(event))
+            if observer is not None:
+                observer(deepcopy(event))
 
         with self.scope(), capture.set(record), localcontext(prec=80):
             assert self.pool is not None

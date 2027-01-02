@@ -39,12 +39,15 @@ def parse(venue: Exchange, argv: list[str], response: Response) -> m.Request:
     if not isinstance(request, m.Request):
         fail()
     if isinstance(request, m.Write):
+        response.submitting = request.submit
         if (
             request.submit
             or request.check
             or (isinstance(request, m.Precheck) and request.precheck)
         ):
-            fail('Only offline previews are allowed')
+            if not venue.capabilities.interactive(type(request)):
+                fail('Only offline previews are allowed for this command')
+            require_terminal()
     elif not venue.capabilities.public(argv[0], type(request)):
         if not venue.capabilities.interactive(type(request)):
             fail('Use a separate command for private snapshots')
@@ -135,13 +138,31 @@ async def stream(venue: Exchange, request: m.Watch) -> int:
     return code
 
 
-class Subscriptions:
-    """Keep follow requests alive until explicit cancellation or session exit."""
+class SessionState:
+    """Keep independent subscriptions and prevent reusing a submission ID."""
 
     def __init__(self, venue: Exchange):
         self.venue = venue
+        self.submitted: set[str] = set()
+        self.clients: set[str] = set()
         self.active: dict[str, asyncio.Task[None]] = {}
         self.sequence = 0
+
+    async def submit(self, key: str | None, request: m.Write, response: Response) -> int:
+        client = request.client_id if isinstance(request, m.ClientReference) else None
+        if key in self.submitted or client in self.clients:
+            fail('Repeated order identifier. Reconcile the original request')
+        if key is not None:
+            self.submitted.add(key)
+        if client is not None:
+            self.clients.add(client)
+        try:
+            result = await self.venue.execute(request, observer=response.record)
+        except asyncio.CancelledError:
+            payload = response.payload(Exit.INTERRUPTED)
+            output_line({'id': key, 'result': payload} if key is not None else payload)
+            raise
+        return result.code
 
     async def follow(self, key: str, request: m.Watch, response: Response) -> None:
         try:
@@ -190,7 +211,7 @@ class Subscriptions:
 
 
 async def execute_line(
-    venue: Exchange, argv: list[str], key: str | None, watches: Subscriptions
+    venue: Exchange, argv: list[str], key: str | None, state: SessionState
 ) -> Row | None:
     try:
         options, args = global_options(argv)
@@ -200,27 +221,31 @@ async def execute_line(
         return Response(venue=venue.name, product=venue.product).payload(Exit.INVALID_ARGUMENTS)
     if mode := options.get('--transport'):
         with venue.using_transport(mode):
-            return await dispatch(venue, args, key, watches)
-    return await dispatch(venue, args, key, watches)
+            return await dispatch(venue, args, key, state)
+    return await dispatch(venue, args, key, state)
 
 
 async def dispatch(
-    venue: Exchange, argv: list[str], key: str | None, watches: Subscriptions
+    venue: Exchange, argv: list[str], key: str | None, state: SessionState
 ) -> Row | None:
     response = Response(venue=venue.name, product=venue.product)
     try:
         if len(argv) == 2 and argv[0] == 'unwatch':
             response.action = 'unwatch'
-            await watches.stop(argv[1])
+            await state.stop(argv[1])
             return response.payload(Exit.OK)
         request = parse(venue, argv, response)
         if isinstance(request, m.Watch):
-            return await watches.run(key, request, response)
-        result = await venue.execute(request)
-        for event in result.events:
-            response.record(event)
-        if isinstance(request, (m.GetTicker, m.GetOrderBook)):
-            response.result.setdefault('transport', 'rest')
+            return await state.run(key, request, response)
+        if isinstance(request, m.Write) and request.submit:
+            code = await state.submit(key, request, response)
+        else:
+            result = await venue.execute(request)
+            code = result.code
+            for event in result.events:
+                response.record(event)
+            if isinstance(request, (m.GetTicker, m.GetOrderBook)):
+                response.result.setdefault('transport', 'rest')
     except UnsupportedError as exc:
         response.capability = exc.capability or response.action
         response.result.update(
@@ -231,12 +256,12 @@ async def dispatch(
         return response.payload(Exit.INVALID_ARGUMENTS, str(exc))
     except ValueError, RejectedError, OSError:
         return response.payload(Exit.FAILED, 'Operation failed')
-    return response.payload(result.code)
+    return response.payload(code)
 
 
 async def session(venue: Exchange, *, jsonl: bool) -> int:
-    watches = Subscriptions(venue)
-    async with venue, aclosing(watches), aclosing(lines()) as source:
+    state = SessionState(venue)
+    async with venue, aclosing(state), aclosing(lines()) as source:
         assert venue.pool is not None
         venue.pool.foreground = True
         venue.pool.views.keep_warm = True
@@ -248,7 +273,7 @@ async def session(venue: Exchange, *, jsonl: bool) -> int:
                 continue
             try:
                 group = commands(venue, line, jsonl=jsonl)
-                if any(key in watches.active for key, _ in group if key is not None):
+                if any(key in state.active for key, _ in group if key is not None):
                     fail('Request ID is already active')
             except ValueError, RecursionError:
                 error = Response(venue=venue.name, product=venue.product).payload(
@@ -257,7 +282,7 @@ async def session(venue: Exchange, *, jsonl: bool) -> int:
                 outputs = [(None, error)]
             else:
                 results = await asyncio.gather(
-                    *(execute_line(venue, args, key, watches) for key, args in group)
+                    *(execute_line(venue, args, key, state) for key, args in group)
                 )
                 outputs = [
                     (key, row)
