@@ -9,6 +9,7 @@ import pytest
 
 from votli import OKX
 from votli.core import models as m
+from votli.core import routing
 from votli.core.errors import UnsupportedError
 
 from tests.fixtures.streams import Script
@@ -168,3 +169,64 @@ def test_depth_must_match(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
 
     asyncio.run(check())
     wire.connect.assert_not_called()
+
+
+def test_warm_repeated_queries(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
+    ws = Script()
+    ws.install(monkeypatch)
+    monkeypatch.setattr(routing, 'IDLE_SECONDS', 0.15)
+    monkeypatch.setattr(routing, 'MAX_WARM', 1)
+    wire.http.getresponse.return_value = reply({'instId': ID, 'last': '14'})
+
+    async def check() -> None:
+        async with OKX() as ex:
+            assert ex.pool is not None
+            views = ex.pool.views
+            views.keep_warm = True
+            with ex.using_transport('rest'):
+                await ex.market.get_ticker(symbol=ID)
+                await ex.market.get_ticker(symbol=ID)
+            assert not views.recent
+            assert not views.warm
+            assert (await ex.market.get_ticker(symbol=ID)).final['data'] == [{'last': '14'}]
+            assert not views.warm
+            assert (await ex.market.get_ticker(symbol=ID)).final['data'] == [{'last': '14'}]
+            assert (await ws.request())['args'] == [ARG]
+            entry = next(iter(views.warm.values()))
+            ws.push(ACK, tick())
+            await asyncio.wait_for(entry.changed.wait(), 2)
+            assert (await ex.market.get_ticker(symbol=ID)).final['transport'] == 'ws'
+            assert views.reserve(ex, m.WatchTicker(symbol='OTHER', follow=True), 'auto') is None
+            assert not views.recent
+            assert len(views.warm) == 1
+            assert ws.sent.empty()
+            done, _ = await asyncio.wait({entry.task}, timeout=2)
+            assert done == {entry.task}
+            assert not views.active
+            assert not views.warm
+            assert ws.closed == 1
+            assert (await ex.market.get_ticker(symbol=ID)).final['data'] == [{'last': '14'}]
+
+    asyncio.run(check())
+    assert wire.http.request.call_count == 5
+    wire.credentials.assert_not_called()
+
+
+def test_sequential_forced_ws_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    ws = Script()
+    ws.install(monkeypatch)
+    command = 'market get-ticker --symbol ' + ID
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(f'{command}\n{command}\nexit\n'))
+    ws.push(ACK, tick())
+    assert run('--transport ws session', '') == 0
+    output = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
+    assert [r['transport'] for r in output] == ['ws', 'ws']
+    assert len(ws.opened) == ws.closed == 1
+    assert [ws.sent.get_nowait()['op'] for _ in range(ws.sent.qsize())] in (
+        ['subscribe'],
+        ['subscribe', 'unsubscribe'],
+    )
+    wire.connect.assert_not_called()
+    wire.credentials.assert_not_called()

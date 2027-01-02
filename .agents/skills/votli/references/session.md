@@ -6,9 +6,11 @@ Use `--transport auto` (default), `rest` or `ws` before the module or before `se
 
 In auto mode, an equivalent active quote or book watch can serve an existing read. The symbol, product, depth and exchange session must match. The update and exchange timestamp must be within 1.5 seconds. A gap, stop or stale view restores the REST read. Check the returned `transport`. A forced WS read waits up to eight seconds for a synchronized view if needed. Some streams require public REST instrument checks or initial depth snapshots. A forced route never substitutes another operation. A recent-trade query still needs its history endpoint.
 
+A foreground session automatically starts a shared public watch on a second matching query within 30 seconds. Cold reads still use REST while the stream synchronizes. A forced WS query starts warming immediately. The session retains up to eight such views, each expiring after 30 seconds without another matching query. Forced REST calls bypass warming. No process stays behind on exit.
+
 Start `vt --venue VENUE --product PRODUCT session` once. Keep that process open and send one command per line, starting with the module. Use shell-style quoting for spaces. No shell expansion or command execution occurs. Read one complete JSON line per command and check its `exitCode` and `status` before proceeding. A bad command does not terminate the session. Use `exit` or close stdin to release connections.
 
-Use public reads and offline previews only. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's result or permission.
+Use public reads and offline previews only. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's permission.
 
 Example input for an OKX USDT perpetual session:
 

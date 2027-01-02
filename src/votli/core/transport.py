@@ -76,6 +76,7 @@ class Pool:
 
     async def close(self) -> None:
         try:
+            await self.views.close()
             for feed in self.feeds.values():
                 await feed.close()
         finally:
