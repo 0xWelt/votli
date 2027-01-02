@@ -129,6 +129,10 @@ class WatchOrders(Watch, Symbol):
     pass
 
 
+class WatchFills(Watch, Symbol):
+    pass
+
+
 class WatchTicker(Watch, Symbol):
     pass
 

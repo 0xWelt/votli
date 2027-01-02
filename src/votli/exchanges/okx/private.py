@@ -15,6 +15,7 @@ from votli.exchanges.okx import client as api
 from votli.exchanges.okx import queries
 from votli.exchanges.okx.order import instrument
 from votli.exchanges.okx.streams import Public
+from votli.products.market.prints import RecentIds
 from votli.products.receipts import order_id
 
 
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 
     import aiohttp
 
-    from votli.core import models as m
+    from votli.core.streams import Queue
     from votli.core.transport import Pool
     from votli.core.values import Row
 
@@ -118,6 +119,8 @@ def ordinary(raw: Row, symbol: str) -> Row:
 class Orders:
     """Keep a bounded watermark per exchange order, never by reusable client ID."""
 
+    kind = 'order'
+
     def __init__(self, symbol: str):
         self.symbol = symbol
         self.latest: dict[str, Row] = {}
@@ -139,8 +142,10 @@ class Orders:
         self.latest[key] = deepcopy(data)
         return data
 
+    baseline = accept
 
-async def snapshot(auth: api.Auth, symbol: str, *, recovery: bool) -> tuple[list[Row], bool]:
+
+async def order_page(auth: api.Auth, symbol: str, *, recovery: bool) -> tuple[list[Row], bool]:
     params = {'instType': 'SWAP', 'limit': '100'}
     pending = await queries.scoped(api.PENDING, symbol, auth, **params)
     history = await queries.scoped(api.ORDER_HISTORY, symbol, auth, **params) if recovery else []
@@ -151,11 +156,110 @@ async def snapshot(auth: api.Auth, symbol: str, *, recovery: bool) -> tuple[list
     return pending + history, max(len(pending), len(history)) >= 100
 
 
-async def orders(pool: Pool, request: m.WatchOrders) -> AsyncGenerator[Row]:
-    symbol = request.symbol
+class IncompleteFillError(Exception):
+    """An execution is reported without enough evidence for a per-trade result."""
+
+
+async def fill_page(auth: api.Auth, symbol: str, oid: str | None = None) -> tuple[list[Row], bool]:
+    params = {'instType': 'SWAP', 'limit': '100'}
+    if oid is not None:
+        params['ordId'] = oid
+    page = await queries.scoped(api.FILLS, symbol, auth, **params)
+    if oid is not None and any(r.get('ordId') != oid for r in page):
+        raise ValueError('Unexpected fill order')
+    return sorted(page, key=lambda r: epoch_ms(r.get('fillTime'))), len(page) >= 100
+
+
+class Fills:
+    kind = 'fill'
+
+    def __init__(self, symbol: str):
+        self.symbol = symbol
+        self.seen = RecentIds()
+        self.totals: dict[str, str] = {}
+        self.missing: dict[str, str] = {}
+
+    def accept(self, raw: Row) -> Row | None:
+        order = ordinary(raw, self.symbol)
+        key = text(order['ordId'])
+        total = text(order['accFillSz'])
+        previous = self.totals.get(key, '0')
+        size = number(raw.get('fillSz') or '0')
+        if size > number(total):
+            raise ValueError('Fill exceeds cumulative quantity')
+        detailed = raw.get('tradeId') and size
+        if (
+            number(total) > number(previous) + (size if detailed else 0)
+            and self.missing.get(key) != total
+        ):
+            if len(self.missing) >= 2048:
+                self.missing.pop(next(iter(self.missing)))
+            self.missing[key] = total
+            raise IncompleteFillError
+        return self.from_order(raw)
+
+    def from_order(self, raw: Row) -> Row | None:
+        # fee on an order is cumulative. Only fillFee belongs to this trade.
+        if not raw.get('tradeId') or not number(raw.get('fillSz') or '0'):
+            return None
+        return self.baseline(raw | {'fee': raw.get('fillFee'), 'feeCcy': raw.get('fillFeeCcy')})
+
+    def baseline(self, raw: Row) -> Row | None:
+        data = self.parse(raw)
+        if data is not None:
+            key = text(data['ordId'])
+            if key not in self.totals and len(self.totals) >= 2048:
+                self.totals.pop(next(iter(self.totals)))
+            self.totals[key] = format(
+                number(self.totals.get(key, '0')) + positive(data['fillSz']), 'f'
+            )
+        return data
+
+    def parse(self, raw: Row) -> Row | None:
+        if (
+            not queries.matches(raw, self.symbol)
+            or raw.get('instType') != 'SWAP'
+            or raw.get('settleCcy', 'USDT') != 'USDT'
+        ):
+            raise ValueError('Unexpected fill scope')
+        data = queries.summary(raw, 'fills') | queries.pick(raw, 'fillTime')
+        order_id(text(data.get('ordId')))
+        order_id(text(data.get('tradeId')))
+        epoch_ms(data.get('fillTime'))
+        positive(data.get('fillPx'))
+        positive(data.get('fillSz'))
+        return None if self.seen.duplicate(data) else data
+
+
+async def baseline_event(
+    tracker: Orders | Fills,
+    auth: api.Auth,
+    queue: Queue,
+    *,
+    recovery: bool,
+    oid: str | None = None,
+) -> Row | None:
+    generation = queue.generation
+    if isinstance(tracker, Fills):
+        page, full = await fill_page(auth, tracker.symbol, oid)
+    else:
+        page, full = await order_page(auth, tracker.symbol, recovery=recovery)
+    if generation != queue.generation:
+        return None
+    return {
+        'type': 'snapshot',
+        'source': 'rest',
+        'instId': tracker.symbol,
+        'recovery': recovery,
+        'possiblyTruncated': full,
+        'data': [r for raw in page if (r := tracker.baseline(raw)) is not None],
+    }
+
+
+async def observe(pool: Pool, tracker: Orders | Fills) -> AsyncGenerator[Row]:
+    symbol = tracker.symbol
     auth = api.credentials()
     feed = pool.feed(PRIVATE, login=Login(auth))
-    tracker = Orders(symbol)
     recovery = False
     async with feed.listen('orders:' + symbol, notify=True) as queue:
         while True:
@@ -167,24 +271,31 @@ async def orders(pool: Pool, request: m.WatchOrders) -> AsyncGenerator[Row]:
                 yield {'type': 'gap', 'reason': msg.reason, 'instId': symbol}
                 continue
             if isinstance(msg, Ready):
-                generation = queue.generation
-                page, full = await snapshot(auth, symbol, recovery=recovery)
-                if generation != queue.generation:
-                    continue
-                records = []
-                for raw in page:
-                    accepted = tracker.accept(raw)
-                    if accepted is not None:
-                        records.append(accepted)
-                yield {
-                    'type': 'snapshot',
-                    'source': 'rest',
-                    'instId': symbol,
-                    'recovery': recovery,
-                    'possiblyTruncated': full,
-                    'data': records,
-                }
+                if event := await baseline_event(tracker, auth, queue, recovery=recovery):
+                    yield event
                 continue
+            generation = queue.generation
             for raw in rows(msg.data.get('data')):
-                if data := tracker.accept(raw):
-                    yield {'type': 'order', 'instId': symbol, 'data': [data]}
+                if generation != queue.generation:
+                    break
+                try:
+                    if data := tracker.accept(raw):
+                        yield {'type': tracker.kind, 'instId': symbol, 'data': [data]}
+                except IncompleteFillError:
+                    oid = order_id(text(raw.get('ordId')))
+                    yield {
+                        'type': 'gap',
+                        'reason': 'incomplete_fill',
+                        'instId': symbol,
+                        'ordId': oid,
+                    }
+                    if generation != queue.generation:
+                        break
+                    if event := await baseline_event(tracker, auth, queue, recovery=True, oid=oid):
+                        yield event
+                    if (
+                        generation == queue.generation
+                        and isinstance(tracker, Fills)
+                        and (data := tracker.from_order(raw))
+                    ):
+                        yield {'type': tracker.kind, 'instId': symbol, 'data': [data]}

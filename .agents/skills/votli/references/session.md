@@ -44,3 +44,5 @@ Stop one subscription with `unwatch ID`. This ends the local watch only. EOF sto
 ## Private updates
 
 Use `trade watch-orders` with an exact symbol. The `snapshot` event reports pending orders from REST after subscription confirmation. Only updates count toward `--max-events`. After a `gap`, a recovery snapshot contains changes from a bounded check of open and recent completed orders. Check `possiblyTruncated`. Never infer a fill or cancellation from absence. Recheck specific order IDs independently. Attached parameters alone cannot prove protection.
+
+Use `trade watch-fills` to follow personal executions. Deduplicate by instrument and trade ID and order by `fillTime`. Each fill uses its own size and fee. Never sum cumulative order quantities. Recovery snapshots can contain newly discovered fills. Reconcile gaps and truncated pages against fill history.
