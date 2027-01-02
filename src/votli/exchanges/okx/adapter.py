@@ -5,7 +5,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import NAMESPACE_OID, uuid4, uuid5
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core import transport
 from votli.core.errors import RejectedError
@@ -400,8 +399,6 @@ async def dispatch(
 async def trade(args: dm.WriteRequest) -> int:
     symbol = args.symbol
     terms: Row = {}
-    if args.submit:
-        require_terminal()
     checked = args.check or (args.submit and isinstance(args, dm.PlaceLadder) and not args.lot)
     if checked:
         terms = await queries.product(symbol, args.action)

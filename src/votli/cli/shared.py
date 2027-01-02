@@ -6,7 +6,7 @@ from contextlib import aclosing, suppress
 from typing import TYPE_CHECKING, Literal
 
 from votli.auth import profiles
-from votli.cli import ipc, presence
+from votli.cli import ipc
 from votli.core import models as m
 from votli.core.errors import InvalidRequestError, UnsupportedError
 from votli.core.rest import row
@@ -138,9 +138,6 @@ def query(
             sock.settimeout(90 + (request.timeout or 30))
         sock.sendall(data)
         packet = reader.readline(ipc.MAX_REPLY + 1)
-        if packet == presence.CHALLENGE and not venue.capabilities.public(module, type(request)):
-            presence.prove(sock)
-            packet = reader.readline(ipc.MAX_REPLY + 1)
         if isinstance(request, m.Write):
             from votli.cli import handoff
 
@@ -170,14 +167,8 @@ async def watch(venue: Exchange, module: str, request: m.Watch, mode: str) -> As
     try:
         writer.write(data)
         await writer.drain()
-        private = not venue.capabilities.public(module, type(request))
         while True:
             packet = await reader.readline()
-            if private and packet == presence.CHALLENGE:
-                with writer.get_extra_info('socket').dup() as peer:
-                    presence.prove(peer)
-                private = False
-                continue
             check(packet)
             if packet == b'.\n':
                 return

@@ -141,7 +141,9 @@ def test_scope(api: Wire, cmd: str) -> None:
     assert not api.calls
 
 
-def test_terminal(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_signed_read_without_terminal(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert run(CMD, '') == 1
-    assert not api.calls
+    api.reply([ITEM])
+    assert run(CMD, '') == 0
+    assert len(api.calls) == 1
+    assert api.calls[0][2]['SIGN']

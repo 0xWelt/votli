@@ -5,7 +5,6 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from votli.auth.terminal import require_terminal
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
 from votli.products.market.expiry import active
@@ -65,7 +64,6 @@ class Close(ABC):
         if not req.submit:
             emit(**plan, status='preview')
             return 0
-        require_terminal()
         await self.authorize()
         before = await self.position()
         if not before:
@@ -77,7 +75,6 @@ class Close(ABC):
             raise UnsupportedError(
                 'Position exceeds single native full close limit', capability='close_position_limit'
             )
-        require_terminal()
         if spec.expires_at is not None:
             active(spec.expires_at)
         emit(**plan, status='preview', observedQuantity=format(before, 'f'))

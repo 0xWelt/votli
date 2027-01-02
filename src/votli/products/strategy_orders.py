@@ -6,7 +6,6 @@ from abc import abstractmethod
 from shlex import quote
 from typing import TYPE_CHECKING
 
-from votli.auth.terminal import require_terminal
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
 from votli.core.rest import text
@@ -162,13 +161,11 @@ async def place(venue: Derivative | Spot, api: Managed, req: Placement) -> int:
             _, plan['terms'] = await verify(venue, api, req)
         emit(**plan, status='preview')
         return 0
-    require_terminal()
     spec, _ = await verify(venue, api, req)
     start = time.monotonic()
     await api.authorize(req, payload)
     fresh, plan['terms'] = await verify(venue, api, req)
     if spec != fresh or time.monotonic() - start > 10:
         raise ValueError('Stale execution strategy check')
-    require_terminal()
     emit(**plan, status='preview')
     return await dispatch(api, req, payload, plan)

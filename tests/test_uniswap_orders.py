@@ -75,11 +75,6 @@ def test_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
             return await session.trade.get_order(order_id=ORDER_ID, chain_id=1)
 
     monkeypatch.setattr(sys.stdout, 'isatty', lambda: False)
-    with pytest.raises(ValueError, match='交互终端'):
-        asyncio.run(get())
-    assert not api.calls
-    for stream in (sys.stdout, sys.stderr):
-        monkeypatch.setattr(stream, 'isatty', lambda: True)
     result = asyncio.run(get())
     assert result.code == 6
     assert result.events[0]['status'] == 'unknown'

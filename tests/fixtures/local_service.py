@@ -2,19 +2,34 @@
 
 import asyncio
 import socket
-from contextlib import asynccontextmanager
+import sys
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
+from votli.auth import profiles
 from votli.cli import ipc, service
+
+from tests.helpers import FAKES
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Generator
     from concurrent.futures import Future
 
     import pytest
+
+
+@contextmanager
+def private_client(monkeypatch: pytest.MonkeyPatch, *, saved: bool = False) -> Generator[None]:
+    """Exercise the real local protocol with redirected streams and synthetic credentials."""
+    with monkeypatch.context() as patch:
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            patch.setattr(stream, 'isatty', lambda: False)
+        if not saved:
+            patch.setattr(profiles, 'selected', lambda venue: FAKES if venue == 'okx' else None)
+        yield
 
 
 _connect = socket.socket.connect

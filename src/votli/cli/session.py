@@ -8,7 +8,6 @@ import sys
 from contextlib import aclosing
 from typing import TYPE_CHECKING
 
-from votli.auth.terminal import require_terminal
 from votli.cli import global_options, identify_operation
 from votli.cli.arguments import arguments
 from votli.cli.lines import lines
@@ -47,14 +46,12 @@ def parse(venue: Exchange, argv: list[str], response: Response) -> m.Request:
             request.submit
             or request.check
             or (isinstance(request, m.Precheck) and request.precheck)
-        ):
-            if not venue.capabilities.interactive(type(request)):
-                fail('Only offline previews are allowed for this command')
-            require_terminal()
-    elif not venue.capabilities.public(argv[0], type(request)):
-        if not venue.capabilities.interactive(type(request)):
-            fail('Use a separate command for private snapshots')
-        require_terminal()
+        ) and not venue.capabilities.interactive(type(request)):
+            fail('Only offline previews are allowed for this command')
+    elif not venue.capabilities.public(
+        argv[0], type(request)
+    ) and not venue.capabilities.interactive(type(request)):
+        fail('Use a separate command for private snapshots')
     return request
 
 

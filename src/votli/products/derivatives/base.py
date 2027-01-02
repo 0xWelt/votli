@@ -4,7 +4,7 @@ from abc import abstractmethod
 from decimal import localcontext
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
-from votli.auth.terminal import require_terminal
+from votli.auth.profiles import bind_unattended
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
@@ -303,7 +303,6 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
     async def _account_read(
         self, request: m.GetFeeRates | dm.GetMaxOrderSize | dm.GetLeverageBrackets
     ) -> Row:
-        require_terminal()
         spec = await self._instrument(request.symbol)
         if isinstance(request, dm.GetLeverageBrackets):
             return await self._brackets(spec)
@@ -346,10 +345,10 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
         raise UnsupportedError('order_precheck')
 
     async def _dispatch(self, request: m.Request) -> int:
+        bind_unattended(self, request)
         if isinstance(request, strategies.StrategyRequest):
             return await strategies.execute(self, request)
         if isinstance(request, dm.PlaceOrder) and request.precheck:
-            require_terminal()
             emit(
                 venue=self.name,
                 action=request.operation,

@@ -173,15 +173,80 @@ def test_non_tty(checkout: Path, wire: Mock, monkeypatch: pytest.MonkeyPatch) ->
     assert not (checkout / '.env').exists()
 
 
-def test_saved_credentials_still_require_terminal(
-    wire: Mock, monkeypatch: pytest.MonkeyPatch
+def test_redirected_private_commands_use_saved_credentials(
+    wire: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run('--venue okx login', '') == 0
+    profiles.save('okx', lambda: FAKES)
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    wire.http.getresponse.side_effect = [
+        wire.config,
+        reply(PRODUCT),
+        wire.config,
+        reply({'clOrdId': CLIENT_ID, 'ordId': '123', 'sCode': '0'}),
+    ]
+    assert run('account get-permissions', '') == 0
+    assert json.loads(capsys.readouterr().out)['authenticated']
+    assert run() == 0
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert result['status'] == 'accepted'
+    assert result['events'] == [json.loads(output.err)]
+    assert all(value not in output.out + output.err for value in FAKES)
+    assert [c.args[0] for c in wire.http.request.call_args_list] == ['GET', 'GET', 'GET', 'POST']
+    headers = wire.http.request.call_args.kwargs['headers']
+    assert headers['OK-ACCESS-KEY'] == FAKES[0]
+    assert headers['OK-ACCESS-SIGN']
+    wire.credentials.assert_not_called()
+    wire.confirm.assert_not_called()
+
+
+@pytest.mark.parametrize('flags', ['--submit --check', '--submit --precheck', '--check --precheck'])
+def test_redirected_invalid_flags_do_not_load_credentials(
+    flags: str, wire: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
     monkeypatch.setattr(profiles, 'selected', Mock(side_effect=AssertionError))
-    assert run('account get-permissions', '') == 1
-    assert run('account get-balance', '') == 1
+    with pytest.raises(SystemExit) as error:
+        run(LONG, flags)
+    assert error.value.code == 2
+    wire.credentials.assert_not_called()
+    wire.connect.assert_not_called()
+
+
+def test_redirected_submit_cannot_switch_profiles(
+    wire: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    selected = Mock(side_effect=[FAKES, ('new-key', *FAKES[1:])])
+    monkeypatch.setattr(profiles, 'selected', selected)
     assert run() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'not_sent'
+    assert selected.call_count == 2
+    wire.credentials.assert_not_called()
+    wire.connect.assert_not_called()
+
+
+@pytest.mark.parametrize('redirected', ['stdin', 'stdout', 'stderr'])
+def test_redirected_streams_never_prompt_or_manage_profiles(
+    redirected: str, monkeypatch: pytest.MonkeyPatch, wire: Mock
+) -> None:
+    from votli import cli
+    from votli.auth.terminal import hidden_input
+
+    for name in ('stdin', 'stdout', 'stderr'):
+        monkeypatch.setattr(getattr(sys, name), 'isatty', lambda key=name: key != redirected)
+    with pytest.raises(ValueError, match='login'):
+        profiles.credential('okx', label='test')
+    with pytest.raises(ValueError, match='交互终端'):
+        hidden_input('external signature', ('signature',))
+    profiles.save('okx', lambda: FAKES)
+    for action in ('login', 'logout'):
+        monkeypatch.setattr(sys, 'argv', ['vt', '--venue', 'okx', action])
+        assert cli.main() == 1
+    assert profiles.credential('okx') == FAKES
+    wire.confirm.assert_not_called()
+    wire.credentials.assert_not_called()
     wire.connect.assert_not_called()
 
 

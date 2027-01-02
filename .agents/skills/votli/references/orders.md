@@ -2,7 +2,7 @@
 
 ## Signed precheck
 
-When `orderPrecheck` is present, `trade place-order --precheck` uses the local terminal and signed account access. Use it alone, without `--check` or `--submit`. Match the exact terms and units. Review any `notEvaluated` fields, especially market size adjustments.
+When `orderPrecheck` is present, `trade place-order --precheck` uses signed account access. Use it alone, without `--check` or `--submit`. Match the exact terms and units. Review any `notEvaluated` fields, especially market size adjustments.
 
 | Kind | What to inspect |
 | --- | --- |

@@ -160,9 +160,9 @@ _pool: ContextVar[Pool] = ContextVar('pool')
 before_write: ContextVar[Callable[[], None] | None] = ContextVar('before_write', default=None)
 
 
-def foreground_pool() -> Pool | None:
+def profile_pool() -> Pool | None:
     pool = _pool.get(None)
-    return pool if pool and pool.foreground else None
+    return pool if pool and (pool.foreground or pool.profile_id is not None) else None
 
 
 def account_pool(venue: str) -> Pool:

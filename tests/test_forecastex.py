@@ -172,13 +172,15 @@ def test_no_inference(api: Wire) -> None:
     assert not api.queue
 
 
-def test_python_read_requires_terminal(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_python_read_without_terminal(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys.stdout, 'isatty', lambda: False)
 
     async def inspect() -> None:
         async with create_exchange('forecastex', product='prediction') as exchange:
-            with pytest.raises(ValueError, match='交互终端'):
-                await exchange.market.get_instrument('409')
+            spec = await exchange.market.get_instrument('409')
+            assert spec.event_id == '206'
 
+    api.reply(DETAIL)
     asyncio.run(inspect())
-    assert not api.calls
+    assert api.calls[0][2]['Authorization'] == 'Bearer fake-key'
+    assert api.params() == {'conid': ['409']}

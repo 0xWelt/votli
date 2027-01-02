@@ -117,10 +117,12 @@ def test_public_mismatch(api: Wire, bad: Row) -> None:
 
 def test_no_credential(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
     assert run(ORDER, '') != 0
+    assert not api.calls
     login(api)
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert run(ORDER, '') != 0
-    assert not api.calls
+    api.reply(RECORD, LIVE | {'status': 'MATCHED'})
+    assert run(ORDER, '') == 0
+    assert api.calls[-1][2]['POLY_SIGNATURE']
 
 
 def test_l2(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:

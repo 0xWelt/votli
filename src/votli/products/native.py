@@ -3,7 +3,7 @@
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable
 
-from votli.auth.terminal import require_terminal
+from votli.auth.profiles import bind_unattended
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import Exit, emit, receipt_exit
@@ -45,20 +45,14 @@ class Native(Exchange):
         return event
 
     async def _dispatch(self, request: m.Request) -> int:
+        bind_unattended(self, request)
         if isinstance(request, m.Write):
             return await self._write(request)
-        module = next(
-            group for group, actions in self.operations.items() if type(request) in actions.values()
-        )
-        if not self.capabilities.public(module, type(request)):
-            require_terminal()
         data = await self._read(request)
         emit(**data)
         return Exit.UNKNOWN if data.get('status') == 'unknown' else Exit.OK
 
     async def _write(self, req: m.Write) -> Exit:
-        if req.submit:
-            require_terminal()
         plan = await self._prepare(req)
         emit(**(plan | {'status': 'preview'}))
         if not req.submit:

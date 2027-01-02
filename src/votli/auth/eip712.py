@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import Field
 
-from votli.auth.terminal import hidden_input, require_terminal
+from votli.auth.terminal import hidden_input
 
 
 if TYPE_CHECKING:
@@ -21,7 +21,6 @@ def signature(label: str, signer: str, typed_data: Row) -> str:
     from eth_keys.exceptions import BadSignature
     from eth_utils.exceptions import ValidationError
 
-    require_terminal()
     message = encode_typed_data(full_message=typed_data)
     details = json.dumps(typed_data, ensure_ascii=True, allow_nan=False, separators=(',', ':'))
     (raw,) = hidden_input(f'{label}\n{details}', ('External EIP-712 signature',))

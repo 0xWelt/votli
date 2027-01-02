@@ -15,7 +15,7 @@ from votli import __version__
 
 MAX_REQUEST = 1024 * 1024
 MAX_REPLY = 64 * 1024 * 1024
-HELLO = b'votli/1\n'
+HELLO = b'votli/2\n'
 
 
 def endpoint() -> Path:

@@ -14,13 +14,13 @@ from votli import OKX
 from votli.auth import profiles
 from votli.cli import handoff, ipc, shared
 from votli.cli.arguments import arguments
+from votli.cli.protocol import Response
 from votli.core import models as m
 from votli.core import transport
 from votli.core.events import Exit
 from votli.exchanges.okx import client as api
 
-from tests.fixtures.local_service import local_service
-from tests.fixtures.local_terminal import local_terminal
+from tests.fixtures.local_service import local_service, private_client
 from tests.fixtures.okx_ratios import ACCEPT, FILLED, FIRST, SECOND, SPLIT, STOP
 from tests.fixtures.order_wait import ALGO, Replay, execution
 from tests.fixtures.private_streams import ACK, ARG, LOGIN
@@ -58,7 +58,7 @@ def test_wait_with_attached_ratios(
 
     async def exercise() -> None:
         async with local_service(monkeypatch):
-            with local_terminal(monkeypatch):
+            with private_client(monkeypatch):
                 assert await asyncio.to_thread(run, SPLIT, WAIT) == 0
 
     asyncio.run(exercise())
@@ -100,7 +100,7 @@ def test_native_batch_preserves_partial_rejection(
 
     async def exercise() -> None:
         async with local_service(monkeypatch):
-            with local_terminal(monkeypatch):
+            with private_client(monkeypatch):
                 assert await asyncio.to_thread(run, BATCH, WAIT) == Exit.PARTIAL
 
     asyncio.run(exercise())
@@ -124,7 +124,7 @@ def test_refused_subscription_never_submits(
 
     async def exercise() -> None:
         async with local_service(monkeypatch):
-            with local_terminal(monkeypatch):
+            with private_client(monkeypatch):
                 assert await asyncio.to_thread(run, SINGLE, WAIT) == Exit.FAILED
 
     asyncio.run(exercise())
@@ -146,7 +146,8 @@ def test_without_explicit_submit_and_wait_stays_local(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.parametrize(
-    'fault', ['client-exit', 'bad-confirmation', 'changed-profile', 'lost-receipt']
+    'fault',
+    ['client-exit', 'lost-confirmation', 'bad-confirmation', 'changed-profile', 'lost-receipt'],
 )
 def test_no_replay_across_handoff_faults(
     fault: str, monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
@@ -157,7 +158,6 @@ def test_no_replay_across_handoff_faults(
     wire.http.getresponse.side_effect = [reply(PRODUCT), wire.config]
     original = handoff.submit
     original_send = transport.send
-    original_ack = handoff.require_terminal
     affected: list[asyncio.StreamWriter] = []
     posts = []
 
@@ -182,41 +182,45 @@ def test_no_replay_across_handoff_faults(
             return transport.Response(200, reply(ACCEPT).read())
         return await original_send(method, url, headers, body)
 
-    def before_ack() -> None:
-        original_ack()
-        if fault == 'client-exit':
-            raise OSError('Local client disappeared')
-        if fault == 'changed-profile':
-            account[0] = ('rotated', *FAKES[1:])
+    original_record = Response.record
 
+    def record(response: Response, event: Row) -> None:
+        original_record(response, event)
+        if fault == 'client-exit' and event.get('status') == 'preview':
+            raise OSError('Local client disappeared before confirmation')
+
+    monkeypatch.setattr(Response, 'record', record)
+    original_write = socket.socket.sendall
+
+    def acknowledge(connection: socket.socket, payload: bytes, *_args: object) -> None:
+        if len(payload) == 33:
+            if fault == 'lost-confirmation':
+                raise OSError('Local confirmation interrupted')
+            if fault == 'changed-profile':
+                account[0] = ('rotated', *FAKES[1:])
+            if fault == 'bad-confirmation':
+                payload = b'wrong\n'
+        original_write(connection, payload)
+
+    uncertain = fault in ('lost-confirmation', 'lost-receipt')
     account = [FAKES]
     monkeypatch.setattr(transport, 'send', send)
     monkeypatch.setattr(handoff, 'submit', execute)
-    monkeypatch.setattr(handoff, 'require_terminal', before_ack)
+    monkeypatch.setattr(socket.socket, 'sendall', acknowledge)
 
     async def exercise() -> None:
         async with local_service(monkeypatch):
-            with local_terminal(monkeypatch), monkeypatch.context() as patch:
+            with private_client(monkeypatch), monkeypatch.context() as patch:
                 patch.setattr(profiles, 'selected', lambda _name: account[0])
-                if fault == 'bad-confirmation':
-                    # Stale bytes from another operation cannot release this one.
-                    original_write = socket.socket.sendall
-
-                    def wrong(connection: socket.socket, payload: bytes, *_args: object) -> None:
-                        if len(payload) == 33:
-                            payload = b'wrong\n'
-                        original_write(connection, payload)
-
-                    patch.setattr(socket.socket, 'sendall', wrong)
                 rc = await asyncio.to_thread(run, SINGLE, WAIT)
-                assert rc == (Exit.UNKNOWN if fault == 'lost-receipt' else Exit.FAILED)
+                assert rc == (Exit.UNKNOWN if uncertain else Exit.FAILED)
 
     asyncio.run(exercise())
     result = json.loads(capsys.readouterr().out)
     assert len(affected) == 1
     assert result['events'][0]['order']['clOrdId'] == CLIENT_ID
-    if fault == 'lost-receipt':
-        assert posts == [CLIENT_ID]
+    if uncertain:
+        assert posts == ([CLIENT_ID] if fault == 'lost-receipt' else [])
         assert result['status'] == 'unknown'
         assert result['error']['nextAction'] == 'reconcile'
     else:
@@ -261,7 +265,7 @@ def test_distinct_orders_share_only_the_authenticated_connection(
     async def exercise() -> None:
         async with local_service(monkeypatch):
             for client in ('OrderOne', 'OrderTwo'):
-                with local_terminal(monkeypatch):
+                with private_client(monkeypatch):
                     assert (
                         await asyncio.to_thread(run, SINGLE + ' --client-id ' + client, WAIT) == 0
                     )
@@ -281,7 +285,7 @@ def test_distinct_orders_share_only_the_authenticated_connection(
 def test_direct_fallback_does_not_switch_accounts(
     monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with local_terminal(monkeypatch), monkeypatch.context() as patch:
+    with private_client(monkeypatch), monkeypatch.context() as patch:
         patch.delenv('VOTLI_DAEMON')
         patch.setattr(profiles, 'selected', Mock(side_effect=[FAKES, ('other', *FAKES[1:])]))
         patch.setattr(ipc, 'open_service', lambda: None)
@@ -291,7 +295,7 @@ def test_direct_fallback_does_not_switch_accounts(
 
 
 def test_daemon_checks_write_scope_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    with local_terminal(monkeypatch), monkeypatch.context() as patch:
+    with private_client(monkeypatch), monkeypatch.context() as patch:
         patch.delenv('VOTLI_DAEMON')
         argv: list[str] = [*SINGLE.split(), *WAIT.split()]
         order = arguments('okx', 'usdt_perpetual', argv)

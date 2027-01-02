@@ -3,7 +3,6 @@
 import asyncio
 from typing import TYPE_CHECKING
 
-from votli.auth.terminal import require_terminal
 from votli.core.errors import RejectedError
 from votli.core.events import emit
 from votli.core.rest import text
@@ -89,8 +88,6 @@ def consistent(legs: list[OrderRef], acks: list[Ack], *, replaces: bool) -> bool
 
 
 async def prepare(venue: Spot, req: s.Batch) -> tuple[list[OrderRef], list[Row]]:
-    if req.submit:
-        require_terminal()
     spec = await venue.instrument(req.symbol) if req.submit or req.check else None
     if spec:
         validate_sizes(spec, req)
@@ -134,7 +131,6 @@ async def run(venue: Spot, req: s.Batch) -> int:
     )
     if not req.submit:
         return 0
-    require_terminal()
 
     def report(acks: list[Ack]) -> int:
         return report_orders(

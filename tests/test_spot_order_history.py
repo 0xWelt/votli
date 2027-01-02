@@ -185,10 +185,9 @@ def test_refuse_uncertain_page(monkeypatch: pytest.MonkeyPatch, venue: str, page
 def test_order_history_python(monkeypatch: pytest.MonkeyPatch) -> None:
     api = private(monkeypatch, 'okx')
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert run(command('okx'), '') != 0
-    assert not api.calls
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    api.reply(fx.okx(okx(2)))
+    assert run(command('okx'), '') == 0
+    assert api.calls[0][2]['OK-ACCESS-SIGN']
     api.reply(fx.okx(okx(2)))
 
     async def check() -> None:

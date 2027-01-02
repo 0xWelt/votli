@@ -31,7 +31,9 @@ def receipt_exit(status: object) -> Exit:
 
 
 # A local delegate may only act while its current caller is connected.
-caller_terminal: ContextVar[Callable[[], bool] | None] = ContextVar('caller_terminal', default=None)
+caller_connected: ContextVar[Callable[[], bool] | None] = ContextVar(
+    'caller_connected', default=None
+)
 
 # An independent CLI may hand off a single order only after receiving its live preview.
 confirm_handoff: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
@@ -39,6 +41,13 @@ confirm_handoff: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
 )
 
 capture: ContextVar[Callable[[dict[str, object]], None]] = ContextVar('capture')
+
+
+def require_caller() -> None:
+    """An in-process call needs no IPC check. A delegate must still have a live client."""
+    connected = caller_connected.get()
+    if connected is not None and not connected():
+        raise ValueError('Private client disconnected')
 
 
 def emit(**fields: object) -> None:

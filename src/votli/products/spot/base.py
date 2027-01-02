@@ -8,7 +8,7 @@ from shlex import quote as shell_quote
 from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 from uuid import uuid4
 
-from votli.auth.terminal import require_terminal
+from votli.auth.profiles import bind_unattended
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
@@ -448,7 +448,6 @@ class Spot(Exchange, BookReads):
         return result
 
     async def _private_read(self, req: m.Request) -> Row:
-        require_terminal()
         if isinstance(req, (m.GetPermissions, m.GetFeeRates)):
             return await self._account_terms(req)
         self.authorize()
@@ -717,8 +716,6 @@ class Spot(Exchange, BookReads):
             'environment': 'live' if req.submit else 'public' if req.check else 'offline',
             'productChecked': req.submit or req.check,
         }
-        if req.submit:
-            require_terminal()
         await self.preflight(req, plan)
         if isinstance(req, (s.PlaceOrder, s.PlaceAlgoOrder)):
             payload = self.prepare_order(req, text(client), plan)
@@ -731,7 +728,6 @@ class Spot(Exchange, BookReads):
         if not req.submit:
             return 0
         try:
-            require_terminal()
             if isinstance(req, s.PlaceOrder):
                 ack = await self.place(req, payload, text(client))
             elif isinstance(req, s.PlaceAlgoOrder):
@@ -836,10 +832,10 @@ class Spot(Exchange, BookReads):
         raise UnsupportedError('amend_precheck')
 
     async def _dispatch(self, request: m.Request) -> int:
+        bind_unattended(self, request)
         if isinstance(request, strategies.StrategyRequest):
             return await strategies.execute(self, request)
         if isinstance(request, (s.PlaceOrder, s.AmendOrder)) and request.precheck:
-            require_terminal()
             plan: Row = {'scope': 'cash', 'instId': request.symbol}
             await self.preflight(request, plan)
             if isinstance(request, s.AmendOrder):

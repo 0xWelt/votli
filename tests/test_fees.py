@@ -107,7 +107,7 @@ def test_wrong_fee_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run('--venue bybit account get-fee-rates --symbol BTCUSDT', '') == 1
 
 
-def test_fees_require_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unattended_fees_require_saved_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     api = public(monkeypatch, 'okx')
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
     assert run(f'account get-fee-rates --symbol {SYMBOLS["okx"]}', '') != 0

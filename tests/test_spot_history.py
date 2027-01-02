@@ -179,10 +179,9 @@ def test_empty_api_and_private_guards(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit):
         run(command('okx'), '--submit')
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert run(command('okx'), '') != 0
-    assert not api.calls
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        monkeypatch.setattr(stream, 'isatty', lambda: True)
+    api.reply(fx.okx())
+    assert run(command('okx'), '') == 0
+    assert api.calls[0][2]['OK-ACCESS-SIGN']
     api.reply(fx.okx())
 
     async def check() -> None:
@@ -192,7 +191,7 @@ def test_empty_api_and_private_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             assert result.final['data'] == []
 
     asyncio.run(check())
-    assert len(api.calls) == 1
+    assert len(api.calls) == 2
 
 
 def binance_fill(trade: int, stamp: int) -> Row:
