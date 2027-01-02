@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
-from votli.core.exchange import Module, Operation, Registry
+from votli.core.exchange import Module, Operation, Registry, Subscription
 from votli.core.transport import Network
 from votli.exchanges.polymarket import (
     approval,
@@ -16,6 +16,7 @@ from votli.exchanges.polymarket import (
     order,
     prices,
     read,
+    streams,
     trade,
     wallet,
 )
@@ -23,7 +24,7 @@ from votli.products import prediction
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncGenerator, Callable
 
     from votli.core.values import Row
     from votli.products.native import Send
@@ -71,6 +72,7 @@ class Market(Module['Polymarket']):
     get_event = Operation(prediction.GetEvent)
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(market.GetOrderBook)
+    watch_order_book = Subscription(streams.WatchOrderBook)
     get_ticker = Operation(market.GetTicker)
     get_resolution = Operation(prediction.GetResolution)
 
@@ -99,7 +101,9 @@ class Trade(Module):
 class Polymarket(prediction.Prediction):
     name = 'polymarket'
     network_scope = Network(
-        frozenset({client.GAMMA, client.CLOB, data.HOST, trade.SITE}), account=name
+        frozenset({client.GAMMA, client.CLOB, data.HOST, trade.SITE}),
+        account=name,
+        streams=(streams.PUBLIC,),
     )
     operations = OPERATIONS
     capabilities = Features(
@@ -118,6 +122,11 @@ class Polymarket(prediction.Prediction):
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, streams.WatchOrderBook):
+            return streams.books(self.pool.feed(streams.PUBLIC), request)
+        return super()._stream(request)
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, (order.PlaceOrder, order.CancelOrder)):
