@@ -450,6 +450,7 @@ class OKX(Contract):
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
         stream_intervals=tuple(streams.INTERVALS),
+        liquidation_scope='SWAP',
         stream_views=(
             (m.WatchTicker, 1500),
             (m.WatchOrderBook, 1500),
@@ -504,6 +505,7 @@ class OKX(Contract):
                 m.GetRecentTrades,
                 m.WatchTrades,
                 m.WatchCandles,
+                m.WatchLiquidations,
                 m.WatchOpenInterest,
                 m.WatchFundingRate,
                 m.WatchIndexPrice,
@@ -611,6 +613,8 @@ class OKX(Contract):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and (tracker := private.tracker_for(request)):
             return private.observe(self.pool, tracker)
+        if self.pool is not None and isinstance(request, m.WatchLiquidations):
+            return streams.liquidations(self.pool.feed(streams.PUBLIC))
         if self.pool is not None and isinstance(request, m.WatchCandles):
             return streams.candles(self.pool.feed(streams.CANDLES), request)
         if self.pool is not None and isinstance(request, m.PublicWatch):

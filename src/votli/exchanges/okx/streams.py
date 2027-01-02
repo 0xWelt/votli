@@ -40,7 +40,8 @@ class Public:
         args = []
         for topic in topics:
             channel, symbol = topic.split(':')
-            args.append({'channel': channel, 'instId': symbol})
+            key_name = 'instType' if channel == 'liquidation-orders' else 'instId'
+            args.append({'channel': channel, key_name: symbol})
         return {
             'id': key,
             'op': 'subscribe' if subscribe else 'unsubscribe',
@@ -55,7 +56,9 @@ class Public:
         if event == 'error':
             return Ack(text(frame.get('id')), accepted=False)
         arg = row(frame.get('arg'))
-        topic = text(arg.get('channel')) + ':' + text(arg.get('instId'))
+        channel = text(arg.get('channel'))
+        key_name = 'instType' if channel == 'liquidation-orders' else 'instId'
+        topic = channel + ':' + text(arg.get(key_name))
         if event in ('subscribe', 'unsubscribe'):
             return Ack(
                 text(frame.get('id')),
@@ -325,4 +328,52 @@ async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
                     'interval': req.interval,
                     'quoteUnit': 'USDT',
                     'data': [bar],
+                }
+
+
+def liquidation(raw: Row) -> Row:
+    if raw.get('side') not in ('buy', 'sell') or raw.get('posSide') not in ('net', 'short', 'long'):
+        raise ValueError('Invalid liquidation side')
+    positive(raw.get('bkPx'))
+    positive(raw.get('sz'))
+    return {
+        'side': raw['side'],
+        'positionSide': raw['posSide'],
+        'price': raw['bkPx'],
+        'priceSource': 'bkPx',
+        'quantity': raw['sz'],
+        'timestamp': epoch_ms(raw.get('ts')),
+    }
+
+
+async def liquidations(feed: Feed) -> AsyncGenerator[Row]:
+    # The wire accepts only the whole SWAP family. Never pass a synthetic instId filter.
+    async with feed.listen('liquidation-orders:SWAP') as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield {'type': 'gap', 'nativeScope': 'SWAP', 'reason': msg.reason}
+                continue
+            for record in rows(msg.data.get('data')):
+                symbol = text(record.get('instId'))
+                if record.get('instType') != 'SWAP' or not symbol.endswith('-SWAP'):
+                    raise ValueError('Unexpected liquidation instrument type')
+                if not symbol.endswith('-USDT-SWAP'):
+                    continue
+                if (
+                    not re.fullmatch('[A-Z0-9]{1,24}-USDT-SWAP', symbol)
+                    or record.get('instFamily', symbol[:-5]) != symbol[:-5]
+                ):
+                    raise ValueError('Unexpected liquidation instrument')
+                details = rows(record.get('details'))
+                if not details:
+                    raise ValueError('Missing liquidation orders')
+                yield {
+                    'type': 'liquidation',
+                    'nativeScope': 'SWAP',
+                    'sampled': True,
+                    'instId': symbol,
+                    'data': [liquidation(d) for d in details],
                 }
