@@ -1,6 +1,7 @@
 """Classic V2 public wire fixtures."""
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -84,3 +85,56 @@ def test_oversized_request_before_network(monkeypatch: pytest.MonkeyPatch) -> No
     symbols = ' '.join('--symbol ' + '币' * 30 + str(i) + 'USDT' for i in range(32))
     assert run(fx.PREFIX + 'market watch-trades ' + symbols, '') == Exit.UNSUPPORTED
     assert not ws.opened
+
+
+TICK: Row = fx.TICKER | {
+    'instId': BTC,
+    'symbolType': '1',
+    'indexPrice': '99998.73',
+    'fundingRate': '0.0001',
+    'holdingAmount': '350.3',
+    'bidPr': '99999',
+    'askPr': '100001',
+    'ts': TS,
+}
+
+
+def test_perpetual_ticker_views(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch, *[fx.PRODUCT] * 5)
+
+    async def check() -> None:
+        async with create_exchange('bitget') as ex:
+            for watch, read, key, expected in (
+                (ex.market.watch_ticker, ex.market.get_ticker, 'lastPrice', '100000'),
+                (ex.market.watch_index_price, ex.market.get_index_price, 'price', '99998.73'),
+                (ex.market.watch_mark_price, ex.market.get_mark_price, 'price', '100001'),
+                (
+                    ex.market.watch_open_interest,
+                    ex.market.get_open_interest,
+                    'openInterest',
+                    '350.3',
+                ),
+                (ex.market.watch_funding_rate, ex.market.get_funding_rate, 'rate', '0.0001'),
+            ):
+                stamp = time.time_ns() // 1_000_000
+                tick = TICK | {'ts': str(stamp), 'nextFundingTime': str(stamp + 30_000)}
+                ws.push(ack('ticker'), packet('ticker', [tick]))
+                stream = watch(symbol=BTC, follow=True)
+                assert one(rows((await anext(stream))['data']))[key] == expected
+                view = (await read(symbol=BTC)).final
+                assert view['transport'] == 'ws'
+                assert one(rows(view['data']))[key] == expected
+                await stream.aclose()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    'bad', [{'symbolType': '2'}, {'instId': ETH}, {'symbol': ETH}, {'holdingAmount': None}]
+)
+def test_ticker_scope(monkeypatch: pytest.MonkeyPatch, bad: Row) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ack('ticker'), packet('ticker', [TICK | bad]))
+    assert (
+        run(fx.PREFIX + 'market watch-open-interest --symbol ' + BTC, '--duration 2') == Exit.FAILED
+    )
