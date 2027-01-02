@@ -5,6 +5,8 @@ description: Use for Bybit V5 cash spot and USDT perpetual orders, market rules,
 
 # Bybit V5
 
+For [klines](https://bybit-exchange.github.io/docs/v5/websocket/public/kline), only `confirm=true` marks a closed bar. The `M` interval is calendar monthly.
+
 For [linear depth](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook), use the native update ID `u`. A snapshot replaces the entire book. The cross sequence `seq` may skip values.
 
 The [linear ticker](https://bybit-exchange.github.io/docs/v5/websocket/public/ticker) sends a snapshot followed by deltas. Missing fields on a delta retain their previous values. Keep `openInterest` (both sides) and `singleOpenInterest` distinct.

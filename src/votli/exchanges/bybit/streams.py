@@ -10,6 +10,7 @@ from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.bybit import market
 from votli.products.market.book import merge_levels, snapshot
+from votli.products.market.candles import advance, candle
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
@@ -63,6 +64,7 @@ class Linear:
 
 LINEAR = Linear()
 DEPTHS = (1, 50, 200, 1000)
+INTERVALS = market.INTERVALS | {'1M': 'M'}
 Ticker = (
     m.WatchTicker | m.WatchIndexPrice | m.WatchMarkPrice | m.WatchFundingRate | m.WatchOpenInterest
 )
@@ -221,3 +223,52 @@ async def books(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
                 'baseUnit': symbol.removesuffix('USDT'),
                 'quoteUnit': 'USDT',
             }
+
+
+def bar(raw: Row, interval: str) -> Row:
+    closed = raw.get('confirm')
+    start = epoch_ms(raw.get('start'))
+    end = epoch_ms(raw.get('end'))
+    if raw.get('interval') != interval or type(closed) is not bool or end <= start:
+        raise ValueError('Invalid Bybit kline')
+    result = candle(
+        [
+            start,
+            raw.get('open'),
+            raw.get('high'),
+            raw.get('low'),
+            raw.get('close'),
+            raw.get('volume'),
+            raw.get('turnover'),
+        ]
+    )
+    return result | {'closed': closed, 'endTime': end}
+
+
+async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
+    interval = INTERVALS[req.interval]
+    targets = await topics(req.symbols, 'kline.' + interval)
+    latest: dict[str, Row] = {}
+    async with feed.listen(tuple(targets)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            if msg.data.get('type') != 'snapshot':
+                raise ValueError('Unexpected kline type')
+            symbol = targets[msg.topic]
+            for item in rows(msg.data.get('data')):
+                current = bar(item, interval)
+                if advance(latest, symbol, current):
+                    yield {
+                        'type': 'candle',
+                        'instId': symbol,
+                        'interval': req.interval,
+                        'quoteUnit': 'USDT',
+                        'baseUnit': symbol.removesuffix('USDT'),
+                        'data': [current],
+                    }
