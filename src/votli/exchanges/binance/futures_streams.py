@@ -6,7 +6,7 @@ from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.rest import row, text
 from votli.core.streams import Gap, Message
-from votli.core.values import epoch_ms, number
+from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.binance import market, streams
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
@@ -132,3 +132,58 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
                     'quoteUnit': 'USDT',
                     'data': [item],
                 }
+
+
+def rolling_ticker(symbol: str, data: Row) -> Row:
+    stamp = validate(data, symbol, '24hrTicker')
+    last = positive(data.get('c'))
+    high = positive(data.get('h'))
+    low = positive(data.get('l'))
+    opening = positive(data.get('o'))
+    if not (low <= opening <= high and low <= last <= high):
+        raise ValueError('Invalid rolling price range')
+    number(data.get('q'))
+    number(data.get('v'))
+    start = epoch_ms(data.get('O'))
+    end = epoch_ms(data.get('C'))
+    if start >= end:
+        raise ValueError('Invalid ticker window')
+    return {
+        'last': data['c'],
+        'ts': str(stamp),
+        'open24h': data['o'],
+        'low24h': data['l'],
+        'high24h': data['h'],
+        'volume24h': data['v'],
+        'quoteVolume24h': data['q'],
+        'openTime': start,
+        'closeTime': end,
+    }
+
+
+async def ticker(feed: Feed, req: m.WatchTicker) -> AsyncGenerator[Row]:
+    await contracts(req.symbols)
+    channels = {symbol.lower() + '@ticker': symbol for symbol in req.symbols}
+    latest: dict[str, Row] = {}
+    async with feed.listen(tuple(channels)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = channels[msg.topic]
+            item = rolling_ticker(symbol, msg.data)
+            previous = latest.get(symbol)
+            if previous and (item == previous or epoch_ms(item['ts']) < epoch_ms(previous['ts'])):
+                continue
+            latest[symbol] = item.copy()
+            yield {
+                'type': 'ticker',
+                'instId': symbol,
+                'data': [item],
+                'baseUnit': symbol[:-4],
+                'quoteUnit': 'USDT',
+            }

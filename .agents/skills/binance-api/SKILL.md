@@ -5,6 +5,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
+The USDⓈ-M [24-hour ticker](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) provides the last price and rolling statistics. Bid and ask are absent. A full ticker query cannot reuse this stream.
+
 [Aggregate trades](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) retain the aggregate ID, first and last trade IDs and total quantity. The separate `nq` quantity excludes trades involving RPI orders.
 
 USDⓈ-M [mark price updates](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) carry mark `p`, index `i`, funding rate `r` and next funding time `T` together. Use the [market stream endpoint](https://developers.binance.com/docs/derivatives/usds-margined-futures/websocket-market-streams/Connect). Keep estimated settlement price `P` separate.

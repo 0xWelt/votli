@@ -8,7 +8,7 @@ Read the unit on each public trade. When an event includes `baseUnit` and `quote
 
 Use `market watch-order-book` for a synchronized book. Set `--limit` for depth per side. Discard the old view on a gap. Wait for a new synchronized update before using either side. Check `timestamp`, `sequence` and warnings. Sequence numbers and resets follow venue rules.
 
-Use `market watch-ticker` for the latest trade price and best bid and ask. The quote uses the same price fields as `market get-ticker`. Check the exchange timestamp before use. Silent markets may produce no new quote. Public streams can share a connection within the same exchange session.
+Use `market watch-ticker` for native ticker updates. Only rely on bid and ask fields when provided. Check the `transports` of `market get-ticker` before assuming that a watch can serve a snapshot. Check the exchange timestamp before use. Silent markets may produce no new quote. Public streams can share a connection within the same exchange session.
 
 Use `market watch-mark-price` for the venue's mark. Check `source`, `price` and `timestamp` before use. Keep the mark separate from the last trade.
 
