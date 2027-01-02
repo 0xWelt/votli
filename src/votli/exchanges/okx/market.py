@@ -21,11 +21,16 @@ if TYPE_CHECKING:
     from votli.products.derivatives import models as dm
 
 
+def index_id(symbol: str) -> str:
+    name = symbol.rsplit('-', 1)[0]
+    if instrument_type(symbol) == 'OPTION' or name.endswith(('-USD_UM', '-USD_UM_XPERP')):
+        return symbol.partition('-')[0] + '-USD'
+    return name
+
+
 async def reference(symbol: str, *, index: bool) -> tuple[object, object]:
-    name = symbol.rsplit('-', 1)[0] if index else symbol
+    name = index_id(symbol) if index else symbol
     if index:
-        if instrument_type(symbol) == 'OPTION' or name.endswith(('-USD_UM', '-USD_UM_XPERP')):
-            name = symbol.partition('-')[0] + '-USD'
         item = api.one(await api.get(api.INDEX, instId=name))
     else:
         item = api.one(await api.get(api.MARK, instType=instrument_type(symbol), instId=name))

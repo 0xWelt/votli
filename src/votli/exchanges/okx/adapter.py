@@ -449,7 +449,12 @@ class OKX(Contract):
     _precheck = staticmethod(precheck.estimate)
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
-        stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500), (m.WatchMarkPrice, 12_000)),
+        stream_views=(
+            (m.WatchTicker, 1500),
+            (m.WatchOrderBook, 1500),
+            (m.WatchMarkPrice, 12_000),
+            (m.WatchIndexPrice, 65_000),
+        ),
         wait_for_orders=True,
         private_session=frozenset(
             {
@@ -495,6 +500,7 @@ class OKX(Contract):
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
                 m.WatchTrades,
+                m.WatchIndexPrice,
                 m.WatchMarkPrice,
                 m.WatchTicker,
                 m.WatchOrderBook,
@@ -601,8 +607,8 @@ class OKX(Contract):
             return private.observe(self.pool, tracker)
         if isinstance(request, m.WatchTrades) and self.pool is not None:
             return streams.trades(self.pool.feed(streams.PUBLIC), request)
-        if isinstance(request, m.WatchMarkPrice) and self.pool is not None:
-            return streams.mark_price(self.pool.feed(streams.PUBLIC), request)
+        if isinstance(request, (m.WatchMarkPrice, m.WatchIndexPrice)) and self.pool is not None:
+            return streams.reference(self.pool.feed(streams.PUBLIC), request)
         if isinstance(request, m.WatchTicker) and self.pool is not None:
             return streams.ticker(self.pool.feed(streams.PUBLIC), request)
         if isinstance(request, m.WatchOrderBook) and self.pool is not None:

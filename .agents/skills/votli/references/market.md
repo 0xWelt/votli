@@ -12,6 +12,8 @@ Use `market watch-ticker` for the latest trade price and best bid and ask. The q
 
 Use `market watch-mark-price` for the venue's mark. Check `source`, `price` and `timestamp` before use. Keep the mark separate from the last trade.
 
+Use `market watch-index-price` with a contract symbol. Match `instId` to the request and `indexId` to the exchange index. Only `source=index` describes the index.
+
 Look up `market watch-trades` in capabilities. It uses a native public WebSocket and retains the venue's trade aggregation and native size. Each line is an update, a gap or a final result with counts. In a JSON Lines session, consume every `event` for the request ID until its `result`. Treat gaps and silent timeouts as incomplete. Reconcile gaps separately. An aggregate can represent multiple matches.
 
 Set `--max-events` and/or `--duration` in seconds. The first bound reached stops the watch. With no flags the default is one update within 30 seconds. Use `--follow` alone for continuous monitoring. Use a standalone command or an individual session request, outside concurrent read groups.
