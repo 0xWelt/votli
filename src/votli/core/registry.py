@@ -38,6 +38,8 @@ def validate_adapter(adapter: type[Exchange], actions: dict[str, Action] | None 
             bound.add(model)
     if not adapter.capabilities.operations.issubset(bound):
         raise ValueError(f'Unbound capability for {adapter.name}/{adapter.product}')
+    if not adapter.capabilities.private_session.issubset(adapter.capabilities.operations):
+        raise ValueError('Unknown private session operation')
     for model in adapter.capabilities.public_reads or ():
         if not adapter.capabilities.supports(model) or issubclass(model, m.Write):
             raise ValueError(f'Invalid public read on {adapter.name}/{adapter.product}')

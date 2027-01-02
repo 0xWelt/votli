@@ -48,6 +48,8 @@ class Pool:
         self.network = network
         self.feeds: dict[str, Feed] = {}
         self._login: Login | None = None
+        self.foreground = False
+        self.profile_id: bytes | None = None
         trace = aiohttp.TraceConfig()
         trace.on_request_redirect.append(reject_redirect)
         self.session = aiohttp.ClientSession(
@@ -97,6 +99,7 @@ class Pool:
             self.feeds.clear()
             self._login = None
         finally:
+            self.profile_id = None
             await self.session.close()
 
     async def _start(self) -> None:
@@ -120,6 +123,11 @@ class Pool:
 
 _pool: ContextVar[Pool] = ContextVar('pool')
 before_write: ContextVar[Callable[[], None] | None] = ContextVar('before_write', default=None)
+
+
+def foreground_pool() -> Pool | None:
+    pool = _pool.get(None)
+    return pool if pool and pool.foreground else None
 
 
 def account_pool(venue: str) -> Pool:

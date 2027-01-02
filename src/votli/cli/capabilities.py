@@ -31,6 +31,8 @@ def describe(adapter: type[Exchange]) -> Row:
             'access': 'write' if action.write else access,
             'supported': supported,
         }
+        if supported and model is not None and access == 'private_read' and caps.interactive(model):
+            metadata['interactiveSession'] = True
         if supported and model is not None and issubclass(model, m.Write):
             metadata['execution'] = caps.execution(model)
             if issubclass(model, m.WaitForOrders) and caps.visible(model, 'wait'):

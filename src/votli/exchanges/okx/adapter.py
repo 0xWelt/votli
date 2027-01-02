@@ -449,6 +449,17 @@ class OKX(Contract):
     _precheck = staticmethod(precheck.estimate)
     capabilities = DerivativeCapabilities(
         wait_for_orders=True,
+        private_session=frozenset(
+            {
+                m.GetOrder,
+                m.GetOpenOrders,
+                m.GetFills,
+                m.GetBalance,
+                m.GetPositions,
+                dm.GetAlgoOrder,
+                dm.GetOpenAlgoOrders,
+            }
+        ),
         strategy=OKXStrategy.support,
         order_precheck='margin_change',
         fill_history_window_days=7,
