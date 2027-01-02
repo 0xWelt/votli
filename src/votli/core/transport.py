@@ -3,7 +3,7 @@
 import asyncio
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import aiohttp
 from yarl import URL
@@ -16,6 +16,14 @@ if TYPE_CHECKING:
 
 
 POOL_LIMIT = 8
+
+
+class ScopedStream(Protocol):
+    """Some authenticated endpoints allow only one filter per socket."""
+
+    endpoint: str
+
+    def bind(self, login: Login, topic: str, /) -> ProtocolAdapter: ...
 
 
 @dataclass(frozen=True, repr=False)
@@ -32,6 +40,7 @@ class Network:
     path_intervals: tuple[tuple[str, float], ...] = ()
     streams: tuple[ProtocolAdapter, ...] = ()
     private_streams: tuple[ProtocolAdapter, ...] = ()
+    scoped_streams: tuple[ScopedStream, ...] = ()
 
 
 async def reject_redirect(
@@ -46,7 +55,7 @@ class Pool:
 
         self.views = Views()
         self.network = network
-        self.feeds: dict[tuple[str, bool], Feed] = {}
+        self.feeds: dict[tuple[str, bool] | tuple[str, bool, str], Feed] = {}
         self._login: Login | None = None
         self.foreground = False
         self.profile_id: bytes | None = None
@@ -66,11 +75,43 @@ class Pool:
         self.ready: dict[str, float] = {}
 
     def feed(self, adapter: ProtocolAdapter, *, login: Login | None = None) -> Feed:
-        endpoint = URL(adapter.endpoint)
         allowed = self.network.streams if login is None else self.network.private_streams
+        if not any(item is adapter for item in allowed):
+            raise ValueError('Invalid stream origin')
+        self._verify_stream(adapter.endpoint, login)
+        # A venue can serve public and authenticated channels at the same URL.
+        key = (adapter.endpoint, login is not None)
+        if key not in self.feeds:
+            self.feeds[key] = Feed(self.session, adapter, login)
+        feed = self.feeds[key]
+        if feed.adapter is not adapter or feed.login != login:
+            raise ValueError('Conflicting stream scope')
+        return feed
+
+    def scoped_feed(self, factory: ScopedStream, login: Login, topic: str) -> Feed:
+        if not topic or not any(item is factory for item in self.network.scoped_streams):
+            raise ValueError('Invalid stream origin')
+        self._verify_stream(factory.endpoint, login)
+        if self._login is None or self._login != login:
+            raise ValueError('Missing stream identity')
+        key = (factory.endpoint, True, topic)
+        if key not in self.feeds:
+            for k, feed in list(self.feeds.items()):
+                if len(k) == 3 and feed.task is None and not feed.subscribers:
+                    del self.feeds[k]
+            # Leave room for the initial REST snapshot and public streams.
+            if sum(len(k) == 3 for k in self.feeds) >= POOL_LIMIT - len(self.network.streams) - 1:
+                raise ValueError('Private stream pool is full')
+            adapter = factory.bind(login, topic)
+            if adapter.endpoint != factory.endpoint:
+                raise ValueError('Conflicting stream origin')
+            self.feeds[key] = Feed(self.session, adapter, login)
+        return self.feeds[key]
+
+    def _verify_stream(self, address: str, login: Login | None) -> None:
+        endpoint = URL(address)
         if (
-            not any(item is adapter for item in allowed)
-            or endpoint.scheme != 'wss'
+            endpoint.scheme != 'wss'
             or not endpoint.host
             or endpoint.port != 443
             or endpoint.raw_user is not None
@@ -84,14 +125,6 @@ class Pool:
             if not self.network.account or (self._login is not None and self._login != login):
                 raise ValueError('Private session identity changed')
             self._login = login
-        # A venue can serve public and authenticated channels at the same URL.
-        key = (adapter.endpoint, login is not None)
-        if key not in self.feeds:
-            self.feeds[key] = Feed(self.session, adapter, login)
-        feed = self.feeds[key]
-        if feed.adapter is not adapter or feed.login != login:
-            raise ValueError('Conflicting stream scope')
-        return feed
 
     async def close(self) -> None:
         try:

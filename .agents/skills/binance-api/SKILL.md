@@ -39,6 +39,8 @@ Read [USDⓈ-M ratios](https://developers.binance.com/en/docs/catalog/core-tradi
 
 ## Cash spot
 
+Use the [signed user stream](https://developers.binance.com/en/docs/catalog/core-trading-spot-trading/api/ws-api/user-data-stream) with the native event and symbol filters. Different filters require separate connections. Match `subscriptionId` before reading [execution reports](https://github.com/binance/binance-spot-api-docs/blob/master/user-data-stream.md#order-update). Recover gaps against open and recent orders by exchange order ID.
+
 Use `--venue binance --product spot` for the spot REST API. Verify `quoteOrderQtyMarketAllowed` before proposing a quote-sized market order. Reconcile using spot order IDs. [Trading](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) · [Filters](https://developers.binance.com/docs/binance-spot-api-docs/filters)
 
 Use a fresh `newClientOrderId` for each parent. On a linked order that ID identifies the working order. Reconcile the separate list ID independently.
