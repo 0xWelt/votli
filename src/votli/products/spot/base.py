@@ -90,6 +90,7 @@ class Trade(Module['Spot']):
     cancel_order = Operation(s.CancelOrder)
     cancel_all_orders = Operation(m.CancelAllOrders)
     get_order = Operation(m.GetOrder)
+    watch_orders = Subscription(m.WatchOrders)
     get_open_orders = Operation(s.GetOpenOrders)
     get_fills = Operation(m.GetFills)
     get_fill_history = Operation(m.GetFillHistory)

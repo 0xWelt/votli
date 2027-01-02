@@ -72,7 +72,7 @@ def test_scoped_cursor(path: str, cursor: str, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(private.queries, 'scoped', fetch)
     params = {'ordType': 'trigger', 'state': 'effective'} if path == api.ALGO_HISTORY else {}
     rows, truncated = asyncio.run(
-        private.snapshot_pages(path, ID, api.Auth(*FAKES), paginate=True, **params)
+        private.snapshot_pages(path, ID, api.Auth(*FAKES), paginate=True, spot=False, **params)
     )
     assert not truncated
     assert len(rows) == 101
