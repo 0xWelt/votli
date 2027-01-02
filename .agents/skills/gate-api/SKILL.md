@@ -5,6 +5,8 @@ description: Use for Gate v4 cash spot and perpetual orders, market rules, autho
 
 # Gate
 
+The [ticker stream](https://www.gate.com/docs/developers/futures/ws/en/#tickers-notification) lacks best bid and ask. Use the REST ticker for those fields. Read funding from `funding_rate` and require the venue's next application timestamp. Do not treat `total_size` as the five-minute open-interest observation.
+
 For [USDT futures trades](https://www.gate.com/docs/developers/futures/ws/en/#trades-notification), request decimal size on the socket. The sign of `size` gives the taker direction. Preserve fractional contracts and use the trade timestamp `create_time_ms`.
 
 The [option account book](https://www.gate.com/docs/developers/apiv4/en/options/) has no contract filter or guaranteed unique ID. Preserve repeated entries, fractional seconds and structured contract references. Omit free-form remarks. Distinguish POINT from USDT. Offset pages can shift during account activity.

@@ -5,12 +5,14 @@ import time
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
-from votli.core.errors import RejectedError
-from votli.core.rest import invalid, row, rows, text, unique
+from votli.core.errors import RejectedError, UnsupportedError
+from votli.core.rest import fields, invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
-from votli.core.values import epoch_ms
+from votli.core.values import epoch_ms, positive
 from votli.exchanges.gate import market
 from votli.exchanges.gate.client import DECIMAL
+from votli.products.market.funding import entry, report
+from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
 
 
@@ -24,6 +26,8 @@ if TYPE_CHECKING:
 
 
 TRADES = 'futures.trades'
+TICKERS = 'futures.tickers'
+Ticker = m.WatchTicker | m.WatchIndexPrice | m.WatchMarkPrice | m.WatchFundingRate
 
 
 class Public:
@@ -55,7 +59,7 @@ class Public:
         channel = text(frame.get('channel'))
         if channel == 'futures.pong':
             return None
-        if channel != TRADES:
+        if channel not in (TRADES, TICKERS):
             raise RejectedError('Unknown Gate channel')
         op = frame.get('event')
         if op in ('subscribe', 'unsubscribe'):
@@ -119,3 +123,59 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
             )
             if not seen[symbol].duplicate(tick):
                 yield {'type': 'trade', 'instId': symbol, 'data': [tick]}
+
+
+def ticker_event(req: Ticker, symbol: str, item: Row, stamp: int) -> Row:
+    if isinstance(req, m.WatchTicker):
+        positive(item.get('last'))
+        positive(item.get('mark_price'))
+        tick = fields(item, 'contract index_price funding_rate volume_24h high_24h low_24h') | {
+            'lastPrice': item['last'],
+            'markPrice': item['mark_price'],
+            'ts': stamp,
+        }
+        return {'type': 'ticker', 'instId': symbol, 'data': [tick]}
+    if isinstance(req, m.WatchFundingRate):
+        # The live ticker may include funding_next_apply in seconds. Never guess a schedule.
+        if item.get('funding_next_apply') in (None, ''):
+            raise UnsupportedError(
+                'Gate ticker lacks next funding time', capability='next_funding_time'
+            )
+        rate = entry(
+            item.get('funding_rate'),
+            str(item['funding_next_apply']) + '000',
+            'funding_rate',
+            kind='current',
+        )
+        return report(m.GetFundingRate(symbol=symbol), [rate | {'timestamp': stamp}]) | {
+            'type': 'funding_rate'
+        }
+    if isinstance(req, m.WatchMarkPrice):
+        return reference_price(m.GetMarkPrice(symbol=symbol), item.get('mark_price'), stamp) | {
+            'type': 'mark_price'
+        }
+    return reference_price(m.GetIndexPrice(symbol=symbol), item.get('index_price'), stamp) | {
+        'type': 'index_price'
+    }
+
+
+async def tickers(feed: Feed, req: Ticker) -> AsyncGenerator[Row]:
+    mapping = await topics(req.symbols, TICKERS)
+    latest: dict[str, tuple[int, Row]] = {}
+    async with feed.listen(tuple(mapping)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = mapping[msg.topic]
+            item = row(msg.data['item'])
+            stamp = epoch_ms(item.get('t'))
+            prev = latest.get(symbol)
+            if prev and (stamp < prev[0] or item == prev[1]):
+                continue
+            latest[symbol] = (stamp, item)
+            yield ticker_event(req, symbol, item, stamp)

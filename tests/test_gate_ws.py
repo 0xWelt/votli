@@ -1,6 +1,7 @@
 """Gate V4 USDT public subscriptions with synthetic decimal contracts."""
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -104,3 +105,53 @@ def test_trade_preserves_decimal_protocol(monkeypatch: pytest.MonkeyPatch, bad: 
     ws = setup(monkeypatch)
     ws.push(ack('trades', ETH), packet('trades', [TRADE | bad]))
     assert run(fx.PREFIX + 'market watch-trades' + fx.SUFFIX, '--duration 2') == Exit.FAILED
+
+
+TICK: Row = fx.TICKER | {
+    'index_price': '1998.5',
+    't': TS,
+    'funding_rate': '0.0002',
+    'funding_rate_indicative': '0.5',
+    'funding_next_apply': 1789301000,
+}
+
+
+def test_gate_ticker_and_native_prices(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch, *[ETH] * 4)
+
+    async def check() -> None:
+        async with create_exchange('gate') as ex:
+            watches = [
+                f(symbol=ETH, follow=True)
+                for f in (
+                    ex.market.watch_ticker,
+                    ex.market.watch_mark_price,
+                    ex.market.watch_index_price,
+                    ex.market.watch_funding_rate,
+                )
+            ]
+            ws.push(
+                ack('tickers', ETH), packet('tickers', [TICK | {'t': time.time_ns() // 1_000_000}])
+            )
+            result = await asyncio.wait_for(asyncio.gather(*(anext(s) for s in watches)), 3)
+            tick, mark, index, rate = [one(rows(event['data'])) for event in result]
+            assert tick['lastPrice'] == '2000'
+            assert (mark['price'], index['price']) == ('2001', '1998.5')
+            assert (rate['rate'], rate['nextFundingTime']) == ('0.0002', 1789301000000)
+            assert (await ws.request())['channel'] == 'futures.tickers'
+            assert ws.sent.empty()
+            assert (await ex.market.get_index_price(symbol=ETH)).final['transport'] == 'ws'
+            assert (await ex.market.get_mark_price(symbol=ETH)).final['transport'] == 'ws'
+            for stream in watches:
+                await stream.aclose()
+
+    asyncio.run(check())
+    assert run(fx.PREFIX + '--transport ws market get-ticker' + fx.SUFFIX, '') == Exit.UNSUPPORTED
+
+
+def test_no_funding_schedule_from_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ack('tickers', ETH), packet('tickers', [TICK | {'funding_next_apply': None}]))
+    assert (
+        run(fx.PREFIX + 'market watch-funding-rate' + fx.SUFFIX, '--duration 2') == Exit.UNSUPPORTED
+    )

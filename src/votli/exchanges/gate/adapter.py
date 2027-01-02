@@ -40,6 +40,11 @@ class Gate(Contract):
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
+        stream_views=(
+            (m.WatchMarkPrice, 2500),
+            (m.WatchIndexPrice, 2500),
+            (m.WatchFundingRate, 2500),
+        ),
         long_short_samples=tuple(market.RATIO_FIELDS),
         long_short_periods=('5m', '1m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d'),
         long_short_limit=2000,
@@ -67,6 +72,10 @@ class Gate(Contract):
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
                 m.WatchTrades,
+                m.WatchTicker,
+                m.WatchMarkPrice,
+                m.WatchIndexPrice,
+                m.WatchFundingRate,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -146,6 +155,8 @@ class Gate(Contract):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and isinstance(request, m.WatchTrades):
             return streams.trades(self.pool.feed(streams.PUBLIC), request)
+        if self.pool is not None and isinstance(request, streams.Ticker):
+            return streams.tickers(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)
 
     normalize_symbol = staticmethod(market.normalize)
