@@ -46,7 +46,7 @@ class BinanceSpot(Spot):
     network_scope = replace(api.SPOT_NETWORK, streams=(streams.SPOT,))
     _fees = staticmethod(fees)
     capabilities = supported(
-        streams=(m.WatchTrades,),
+        streams=(m.WatchTrades, m.WatchTicker),
         display='icebergQty',
         display_post_only=True,
         display_attached=True,
@@ -82,7 +82,9 @@ class BinanceSpot(Spot):
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if isinstance(request, m.WatchTrades) and self.pool is not None:
-            return streams.watch(self.pool.feed(streams.SPOT), self, request)
+            return streams.trades(self.pool.feed(streams.SPOT), self, request)
+        if isinstance(request, m.WatchTicker) and self.pool is not None:
+            return streams.ticker(self.pool.feed(streams.SPOT), self, request)
         return super()._stream(request)
 
     async def permissions(self) -> Row:
