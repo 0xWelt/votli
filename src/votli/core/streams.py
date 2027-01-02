@@ -13,7 +13,7 @@ from votli.core.errors import RejectedError
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Callable
 
     from votli.core.values import Row
 
@@ -49,6 +49,7 @@ class ProtocolAdapter(Protocol):
 
 type Update = Message | Gap | RejectedError
 type Queue = asyncio.Queue[Update]
+type Fold = Callable[[Row | None, Row], Row | None]
 
 
 def reset(queue: Queue, event: Gap | RejectedError) -> None:
@@ -64,16 +65,24 @@ class Feed:
         self.session = session
         self.adapter = adapter
         self.subscribers: dict[str, set[Queue]] = defaultdict(set)
+        self.folds: dict[str, Fold] = {}
+        self.latest: dict[str, Row] = {}
         self.changed = asyncio.Event()
         self.task: asyncio.Task[None] | None = None
         self.closed = False
         self._next_connect = 0.0
 
     @asynccontextmanager
-    async def listen(self, topic: str) -> AsyncGenerator[Queue]:
+    async def listen(self, topic: str, *, fold: Fold | None = None) -> AsyncGenerator[Queue]:
         if self.closed or not topic:
             raise ValueError('Stream unavailable')
+        if topic in self.subscribers and self.folds.get(topic) is not fold:
+            raise ValueError('Conflicting channel decoder')
+        if fold is not None:
+            self.folds[topic] = fold
         queue: Queue = asyncio.Queue(maxsize=128)
+        if topic in self.latest:
+            queue.put_nowait(Message(topic, deepcopy(self.latest[topic])))
         self.subscribers[topic].add(queue)
         self.changed.set()
         if self.task is None:
@@ -86,7 +95,10 @@ class Feed:
                 group.remove(queue)
                 if not group:
                     del self.subscribers[topic]
-                    self.changed.set()
+            if topic not in self.subscribers:
+                self.latest.pop(topic, None)
+                self.folds.pop(topic, None)
+                self.changed.set()
             if not self.subscribers:
                 await self._stop()
 
@@ -103,16 +115,30 @@ class Feed:
         await self._stop()
 
     def _invalidate(self, error: Gap | RejectedError) -> None:
+        self.latest.clear()
         for group in self.subscribers.values():
             for queue in group:
                 reset(queue, error)
 
-    def publish(self, event: Message) -> None:
+    def publish(self, event: Message) -> bool:
+        if fold := self.folds.get(event.topic):
+            try:
+                view = fold(self.latest.get(event.topic), event.data)
+            except ValueError:
+                self.latest.pop(event.topic, None)
+                for queue in self.subscribers.get(event.topic, ()):
+                    reset(queue, Gap('resync'))
+                return False
+            if view is None:
+                return True
+            self.latest[event.topic] = view
+            event = Message(event.topic, view)
         for queue in self.subscribers.get(event.topic, ()):
             if queue.full():
                 reset(queue, Gap('overflow'))
             else:
                 queue.put_nowait(deepcopy(event))
+        return True
 
     async def _run(self) -> None:
         delay = 0.5
@@ -149,6 +175,7 @@ class Connection:
         self.feed = feed
         self.socket = socket
         self.active: set[str] = set()
+        self.resync: set[str] = set()
         self.pending: dict[str, tuple[str, bool, float]] = {}
         self.timer = asyncio.Event()
 
@@ -162,10 +189,11 @@ class Connection:
             await self.feed.changed.wait()
             self.feed.changed.clear()
             waiting = {item[0] for item in self.pending.values()}
-            for topic in sorted((self.active ^ self.feed.subscribers.keys()) - waiting):
+            wanted = self.feed.subscribers.keys() - self.resync
+            for topic in sorted((self.active ^ wanted) - waiting):
                 if len(sent) >= adapter.control_limit:
                     await asyncio.sleep(max(0, sent.popleft() + adapter.control_window - clock()))
-                subscribe = topic in self.feed.subscribers
+                subscribe = topic in self.feed.subscribers and topic not in self.resync
                 if subscribe == (topic in self.active):
                     continue
                 sequence += 1
@@ -192,6 +220,7 @@ class Connection:
             self.active.add(topic)
         else:
             self.active.discard(topic)
+            self.resync.discard(topic)
         self.feed.changed.set()
 
     async def reader(self) -> None:
@@ -209,8 +238,14 @@ class Connection:
             event = self.feed.adapter.decode(raw)
             if isinstance(event, Ack):
                 self.confirm(event)
-            elif event is not None and event.topic in self.active:
-                self.feed.publish(event)
+            elif (
+                event is not None
+                and event.topic in self.active
+                and event.topic not in self.resync
+                and not self.feed.publish(event)
+            ):
+                self.resync.add(event.topic)
+                self.feed.changed.set()
 
     async def deadlines(self) -> None:
         while True:

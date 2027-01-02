@@ -160,7 +160,7 @@ class OrderFeatures(Features):
             require_feature(self.order_client_lookup, 'order_client_lookup')
         elif isinstance(request, m.GetRecentTrades):
             require_feature(request.limit <= self.recent_trades_limit, 'recent_trades_limit')
-        elif isinstance(request, m.GetOrderBook):
+        elif isinstance(request, (m.GetOrderBook, m.WatchOrderBook)):
             require_feature(
                 self.book_limit is None or request.limit <= self.book_limit, 'book_limit'
             )
