@@ -12,7 +12,9 @@ Use `--transport auto` (default), `rest` or `ws` before the module or before `se
 
 In auto mode, an equivalent active watch can serve an existing read. The symbol, product, depth and exchange session must match. If present, `wsDepths` lists the exact book sizes available on WS. Check the read's `maxAgeMs` in capabilities. Local receipt age and exchange update age must both meet that limit. A gap, stop or stale view restores the REST read. Check the returned `transport`. A forced WS read waits up to eight seconds for a synchronized view if needed. Some streams require public REST instrument checks or initial depth snapshots. A forced route never substitutes another operation. A recent-trade query still needs its history endpoint.
 
-A foreground session automatically starts a shared public watch on a second matching query within 30 seconds. Cold reads still use REST while the stream synchronizes. A forced WS query starts warming immediately. The session retains up to eight such views, each expiring after 30 seconds without another matching query. Forced REST calls bypass warming. No process stays behind on exit.
+Standalone calls sharing the local service and commands in a foreground session use the same routing rules, with separate pools. A second matching query within 30 seconds starts a shared public watch. Cold reads still use REST while the stream synchronizes. A forced WS query starts warming immediately. Each pool retains up to eight such views, each expiring after 30 seconds without another matching query. Forced REST calls bypass warming. Pass `--transport auto` explicitly to see `rest` as well as `ws` on eligible reads.
+
+## Foreground sessions
 
 Start `vt --venue VENUE --product PRODUCT session` once. Keep that process open and send one command per line, starting with the module. Use shell-style quoting for spaces. No shell expansion or command execution occurs. Read one complete JSON line per command and check its `exitCode` and `status` before proceeding. A bad command does not terminate the session. Use `exit` or close stdin to release connections.
 
