@@ -10,7 +10,7 @@ from votli.core.errors import RejectedError
 from votli.core.rest import fields, invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, number
-from votli.exchanges.kalshi import client, market
+from votli.exchanges.kalshi import book, client, market
 from votli.exchanges.kalshi.auth import Session
 from votli.products.market.prints import RecentIds
 
@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
 PATH = '/trade-api/ws/v2'
 ENDPOINT = 'wss://external-api-ws.kalshi.com' + PATH
-PROBE_ID = 2147483647
 
 
 def terminal() -> None:
@@ -70,6 +69,7 @@ class Channel:
         self.name, _, markets = topic.partition(':')
         self.symbols = markets.split(',')
         self.sid: int | None = None
+        self.probe = 1_000_000_000
 
     @property
     def headers(self) -> dict[str, str]:
@@ -87,15 +87,15 @@ class Channel:
                 'params': {'sids': [identifier(self.sid)]},
             }
         self.sid = None
-        return {
-            'id': int(key),
-            'cmd': 'subscribe',
-            'params': {'channels': [self.name], 'market_tickers': self.symbols},
-        }
+        params: Row = {'channels': [self.name], 'market_tickers': self.symbols}
+        if self.name == book.CHANNEL:
+            params['use_yes_price'] = True
+        return {'id': int(key), 'cmd': 'subscribe', 'params': params}
 
     async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
         # aiohttp replies to control PING frames. Check an idle subscription by ID.
-        await socket.send_json({'id': PROBE_ID, 'cmd': 'list_subscriptions'})
+        self.probe += 1
+        await socket.send_json({'id': self.probe, 'cmd': 'list_subscriptions'})
 
     def decode(self, raw: str) -> Ack | Message | None:
         frame = row(json.loads(raw, object_pairs_hook=unique, parse_constant=invalid))
@@ -108,7 +108,7 @@ class Channel:
                 raise RejectedError('Wrong Kalshi channel')
             self.sid = identifier(payload.get('sid'))
             return Ack(str(identifier(frame.get('id'))), self.topic, subscribed=True)
-        if kind == 'ok' and frame.get('id') == PROBE_ID:
+        if kind == 'ok' and frame.get('id') == self.probe:
             if not any(
                 v.get('channel') == self.name and identifier(v.get('sid')) == self.sid
                 for v in rows(frame.get('msg'))
@@ -119,9 +119,20 @@ class Channel:
             raise RejectedError('Wrong Kalshi subscription ID')
         if kind == 'unsubscribed':
             self.sid = None
-            return Ack(str(identifier(frame.get('id'))), self.topic, subscribed=False)
+            key = str(identifier(frame['id'])) if 'id' in frame else None
+            return Ack(key, self.topic, subscribed=False)
+        return self.update(frame)
+
+    def update(self, frame: Row) -> Message:
+        kind = frame.get('type')
         payload = row(frame.get('msg'))
-        if kind != self.name or payload.get('market_ticker') not in self.symbols:
+        if payload.get('market_ticker') not in self.symbols:
+            raise RejectedError('Wrong Kalshi market')
+        if self.name == book.CHANNEL and kind in ('orderbook_snapshot', book.CHANNEL):
+            return Message(
+                self.topic, payload | {'sequence': identifier(frame.get('seq')), 'type': kind}
+            )
+        if kind != self.name:
             raise RejectedError('Unexpected Kalshi market update')
         if kind == 'trade':
             return Message(self.topic, payload | {'sequence': identifier(frame.get('seq'))})
@@ -240,3 +251,25 @@ async def trades(pool: Pool, req: m.WatchTrades) -> AsyncGenerator[Row]:
                     'quantityUnit': 'contract',
                     'sequence': str(seq),
                 }
+
+
+async def books(pool: Pool, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
+    feed, topic = subscription(pool, book.CHANNEL, req.symbols)
+    initial = True
+    async with feed.listen(topic, fold=book.update) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                initial = True
+                yield msg.for_symbols(req.symbols)
+                continue
+            views = row(msg.data['books'])
+            targets = tuple(views) if initial else (text(msg.data['changed']),)
+            initial = False
+            for symbol in targets:
+                view = views[symbol]
+                if not isinstance(view, book.Book):
+                    raise RejectedError('Missing Kalshi market book')
+                yield view.report(symbol, req.limit)

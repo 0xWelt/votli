@@ -35,6 +35,7 @@ class Features(BaseFeatures):
     native_unit: str = 'contract'
     price_unit: str = 'USD'
     book_sides: tuple[str, ...] = ('yes_bids', 'no_bids')
+    ws_book_sides: tuple[str, ...] = ('yes_bids', 'yes_asks')
     book_limit: int = 100
     page_limit: int = 1000
     event_page_limit: int = 200
@@ -72,6 +73,7 @@ class Market(Module['Kalshi']):
     get_event = Operation(prediction.GetEvent)
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
+    watch_order_book = Subscription(m.WatchOrderBook)
     get_ticker = Operation(m.GetTicker)
     watch_ticker = Subscription(m.WatchTicker)
     watch_open_interest = Subscription(m.WatchOpenInterest)
@@ -133,6 +135,8 @@ class Kalshi(prediction.Prediction):
             return streams.tickers(self.pool, request)
         if self.pool is not None and isinstance(request, m.WatchTrades):
             return streams.trades(self.pool, request)
+        if self.pool is not None and isinstance(request, m.WatchOrderBook):
+            return streams.books(self.pool, request)
         return super()._stream(request)
 
     async def _prepare(self, req: m.Write) -> Row:
