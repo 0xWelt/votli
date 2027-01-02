@@ -11,6 +11,7 @@ from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.okx.queries import summary
 from votli.products.market.book import merge_levels, snapshot
+from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
 
 
@@ -177,3 +178,28 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
                     'instId': symbol,
                     'data': [tick | {'count': int(count)}],
                 }
+
+
+async def mark_price(feed: Feed, req: m.WatchMarkPrice) -> AsyncGenerator[Row]:
+    latest: dict[str, tuple[int, object]] = {}
+    async with feed.listen(topics('mark-price', req)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = msg.topic.split(':')[1]
+            for item in rows(msg.data.get('data')):
+                if item.get('instType') != 'SWAP' or item.get('instId') != symbol:
+                    raise ValueError('Unexpected OKX mark price scope')
+                stamp = epoch_ms(item.get('ts'))
+                value = item.get('markPx')
+                event = reference_price(m.GetMarkPrice(symbol=symbol), value, stamp)
+                previous = latest.get(symbol)
+                if previous and (stamp < previous[0] or previous == (stamp, value)):
+                    continue
+                latest[symbol] = (stamp, value)
+                yield event | {'type': 'mark_price'}

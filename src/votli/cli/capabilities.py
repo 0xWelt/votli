@@ -42,8 +42,9 @@ def describe(adapter: type[Exchange]) -> Row:
             if issubclass(model, m.PublicWatch):
                 metadata['maxSymbols'] = caps.stream_symbol_limit
             metadata['transports'] = ['ws']
-        elif supported and model in SOURCES and caps.supports(SOURCES[model]):
+        elif supported and model in SOURCES and (age := caps.max_age_ms(SOURCES[model])):
             metadata['transports'] = ['rest', 'ws']
+            metadata['maxAgeMs'] = age
         commands.setdefault(module, {})[name.replace('_', '-')] = metadata
 
     fields = {to_camel(k): v for k, v in caps.describe().items()}

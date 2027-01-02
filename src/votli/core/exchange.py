@@ -119,7 +119,7 @@ class Exchange(ABC):
             raise RuntimeError('Open the exchange with async with')
         clock = asyncio.get_running_loop().time
         deadline = None if duration is None else clock() + duration
-        with pool.views.track(checked) as views:
+        with pool.views.track(checked, self.capabilities.max_age_ms(type(checked))) as views:
             async with aclosing(self._stream(checked)) as source:
                 async for event in self._updates(source, checked, maximum, deadline, pool):
                     for view in views:

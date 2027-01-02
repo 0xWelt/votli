@@ -17,6 +17,7 @@ from votli.core import models as m
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
 from votli.core.events import Exit
 from votli.core.rest import unique
+from votli.core.routing import SOURCES
 from votli.core.transport import POOL_LIMIT
 
 
@@ -248,7 +249,7 @@ async def dispatch(
             code = result.code
             for event in result.events:
                 response.record(event)
-            if isinstance(request, (m.GetTicker, m.GetOrderBook)):
+            if type(request) in SOURCES:
                 response.result.setdefault('transport', 'rest')
     except UnsupportedError as exc:
         response.capability = exc.capability or response.action

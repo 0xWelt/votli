@@ -47,6 +47,7 @@ class BinanceSpot(Spot):
     _fees = staticmethod(fees)
     capabilities = supported(
         stream_symbol_limit=32,
+        stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
         streams=(m.WatchTrades, m.WatchTicker, m.WatchOrderBook),
         display='icebergQty',
         display_post_only=True,

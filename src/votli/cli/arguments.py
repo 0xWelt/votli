@@ -45,6 +45,7 @@ COMMANDS = {
     'watch_positions': '跟踪指定合约的持仓变化。未推送某个方向不能证明该方向持仓为零',
     'watch_balance': '跟踪结算币种的余额变化，缺少明细时不推断为零',
     'watch_ticker': '订阅最新成交价和买卖报价，默认最多 1 条或 30 秒',
+    'watch_mark_price': '订阅合约原生标记价格及交易所时间',
     'watch_order_book': '订阅连续盘口，--limit 指定每侧档数，默认 5 档',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',
     'close_position': '按指定持仓方向原生市价全平，不指定数量',
