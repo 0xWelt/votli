@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.rest import invalid, row, text, unique
 from votli.core.streams import Ack, Message
+from votli.core.values import epoch_ms, number, positive
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import trade
@@ -112,3 +113,19 @@ def reference(req: Reference, symbol: str, item: Row, stamp: int) -> Row:
     return reference_price(m.GetMarkPrice(symbol=symbol), item.get('p'), stamp) | {
         'type': 'mark_price'
     }
+
+
+def rolling_window(data: Row) -> tuple[int, int]:
+    last = positive(data.get('c'))
+    high = positive(data.get('h'))
+    low = positive(data.get('l'))
+    opening = positive(data.get('o'))
+    if not (low <= opening <= high and low <= last <= high):
+        raise ValueError('Invalid rolling price range')
+    number(data.get('q'))
+    number(data.get('v'))
+    start = epoch_ms(data.get('O'))
+    end = epoch_ms(data.get('C'))
+    if start >= end:
+        raise ValueError('Invalid ticker window')
+    return start, end

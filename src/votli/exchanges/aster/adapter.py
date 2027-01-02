@@ -107,6 +107,7 @@ class Market(Module['Aster']):
     get_instruments = Operation(m.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
+    watch_ticker = Subscription(m.WatchTicker)
     get_recent_trades = Operation(m.GetRecentTrades)
     watch_trades = Subscription(m.WatchTrades)
     get_candles = Operation(m.GetCandles)
@@ -151,6 +152,7 @@ MARKET = frozenset(
         m.GetInstruments,
         m.GetOrderBook,
         m.GetTicker,
+        m.WatchTicker,
         m.GetRecentTrades,
         m.WatchTrades,
         m.GetCandles,
@@ -255,13 +257,14 @@ class Aster(Native):
         return await super()._authorize(req, plan)
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if self.pool is not None and isinstance(request, m.WatchTrades):
+        if self.pool is not None and isinstance(request, m.PublicWatch):
             feed = self.pool.feed(streams.SPOT if self.cash else streams.FUTURES)
-            return streams.trades(feed, request, product=self.product)
-        if self.pool is not None and isinstance(request, streams.Reference):
-            return streams.references(
-                self.pool.feed(streams.FUTURES), request, product=self.product
-            )
+            if isinstance(request, m.WatchTrades):
+                return streams.trades(feed, request, product=self.product)
+            if isinstance(request, streams.Reference):
+                return streams.references(feed, request, product=self.product)
+            if isinstance(request, m.WatchTicker):
+                return streams.tickers(feed, request, product=self.product)
         return super()._stream(request)
 
     def _validate_request(self, request: m.Request) -> m.Request:

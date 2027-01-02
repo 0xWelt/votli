@@ -18,7 +18,12 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 Reference = combined.Reference
-PERP_VIEWS = ((m.WatchMarkPrice, 2500), (m.WatchIndexPrice, 2500), (m.WatchFundingRate, 2500))
+PERP_VIEWS = (
+    (m.WatchTicker, 2000),
+    (m.WatchMarkPrice, 2500),
+    (m.WatchIndexPrice, 2500),
+    (m.WatchFundingRate, 2500),
+)
 SPOT = combined.Combined('wss://sstream.asterdex.com/stream')
 FUTURES = combined.Combined('wss://fstream.asterdex.com/stream')
 
@@ -91,3 +96,38 @@ async def references(feed: Feed, req: Reference, *, product: str) -> AsyncGenera
                 continue
             latest[msg.topic] = stamp
             yield combined.reference(req, spec.symbol, msg.data, stamp)
+
+
+async def tickers(feed: Feed, req: m.WatchTicker, *, product: str) -> AsyncGenerator[Row]:
+    topics = await channels(req.symbols, product, 'ticker')
+    latest: dict[str, Row] = {}
+    async with feed.listen(tuple(topics)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            spec = topics[msg.topic]
+            data = msg.data
+            stamp = validate(data, spec.symbol, '24hrTicker')
+            start, end = combined.rolling_window(data)
+            tick: Row = {
+                'type': 'ticker',
+                'instId': spec.symbol,
+                'last': data['c'],
+                'ts': end,
+                'openPrice': data['o'],
+                'highPrice': data['h'],
+                'lowPrice': data['l'],
+                'volume': data['v'],
+                'quoteVolume': data['q'],
+                'openTime': start,
+            }
+            previous = latest.get(msg.topic)
+            if previous and (end < epoch_ms(previous['ts']) or tick == previous):
+                continue
+            latest[msg.topic] = tick
+            yield tick | {'pushedAt': stamp}

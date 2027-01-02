@@ -32,3 +32,6 @@ Verify the [futures WebSocket](https://asterdex.github.io/aster-api-website/futu
 
 
 Use the futures markPrice event for mark p, index i and funding r at event time E. T is the next funding time. Estimated settlement P is a separate price.
+
+
+For 24hrTicker, C is the statistics cutoff and E is the push time. Spot REST also returns bid and ask, so use a fresh stream snapshot only for the equivalent futures read.

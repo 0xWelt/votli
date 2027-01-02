@@ -50,7 +50,7 @@ def fresh(event: Row, max_age_ms: int) -> bool:
         ):
             return False
     elif event.get('type') == 'ticker':
-        quote = one(rows(event.get('data')))
+        quote = one(rows(event['data'])) if 'data' in event else event
         timestamp = quote.get('ts', quote.get('closeTime'))
     elif event.get('type') in ('mark_price', 'index_price', 'open_interest'):
         timestamp = one(rows(event.get('data'))).get('timestamp')
