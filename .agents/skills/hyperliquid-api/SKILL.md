@@ -32,3 +32,6 @@ For [orders and cancellations](https://hyperliquid.gitbook.io/hyperliquid-docs/f
 See [HIP-4](https://hyperliquid.gitbook.io/hyperliquid-docs/hyperliquid-improvement-proposals-hips/hip-4-outcome-markets) and [native metadata](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/spot). Keep question ID, outcome number, side index, spot coin, balance token and order asset distinct. Bind template variables without evaluating them. Resolve the original side with `settledOutcome` or the active catalog. Filter histories by the exact [side coin](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids) and check any reported asset ID. Shared book liquidity never licenses a conversion to the opposite side.
 
 The [HIP-4 guide](https://www.quicknode.com/guides/hyperliquid/trade-hip-4-prediction-markets-on-hyperliquid) and observed books indicate whole tokens. Validate that assumption when metadata changes. Preserve the balance token and order asset for each binary side. Never sign a converted opposite order.
+
+
+Use [HyperCore subscriptions](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions) with the exact spot or perpetual coin. The first trades frame can include older prints. Deduplicate by block time, coin and tid. Keep the native side and omit participant addresses.
