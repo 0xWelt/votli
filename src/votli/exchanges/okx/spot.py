@@ -9,7 +9,7 @@ from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, number, positive
-from votli.exchanges.okx import algos, market, precheck, queries, streams
+from votli.exchanges.okx import algos, market, precheck, private, queries, streams
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
 from votli.exchanges.okx.strategy import OKXStrategy
@@ -50,11 +50,13 @@ class OKXSpot(Spot):
     name = 'okx'
     strategy = OKXStrategy
     order_retention_days = 7
-    network_scope = replace(api.NETWORK, streams=(streams.PUBLIC, streams.CANDLES))
+    network_scope = replace(
+        api.NETWORK, streams=(streams.PUBLIC, streams.CANDLES), private_streams=(private.CASH,)
+    )
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
-        streams=(m.WatchTicker, m.WatchTrades, m.WatchOrderBook, m.WatchCandles),
+        streams=(m.WatchTicker, m.WatchTrades, m.WatchOrderBook, m.WatchCandles, m.WatchOrders),
         stream_intervals=tuple(streams.INTERVALS),
         stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
         stream_symbol_limit=32,
@@ -103,6 +105,13 @@ class OKXSpot(Spot):
         return pairs
 
     async def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchOrders):
+            async with aclosing(
+                private.observe(self.pool, CashOrders(request.symbol), adapter=private.CASH)
+            ) as events:
+                async for event in events:
+                    yield event
+            return
         if self.pool is None or not isinstance(
             request, (m.WatchTicker, m.WatchTrades, m.WatchOrderBook, m.WatchCandles)
         ):
@@ -466,6 +475,28 @@ def normalize(item: Row, symbol: str) -> Row:
     if 'attachAlgoOrds' in detail:
         data['attachAlgoOrds'] = detail['attachAlgoOrds']
     return data
+
+
+class CashOrders(private.Orders):
+    spot = True
+
+    @staticmethod
+    def parse(raw: Row, symbol: str) -> Row:
+        if (
+            raw.get('instType') != 'SPOT'
+            or raw.get('instId') != symbol
+            or raw.get('tdMode') != 'cash'
+            or raw.get('ordType') not in ('limit', 'market', 'post_only', 'ioc', 'fok')
+        ):
+            raise ValueError('Unexpected cash order')
+        data = normalize(raw, symbol)
+        if data.get('quantityUnit') not in ('base', 'quote') or data.get('side') not in (
+            'buy',
+            'sell',
+        ):
+            raise ValueError('Unknown cash order terms')
+        private.check_progress(data)
+        return data
 
 
 def acknowledgement(entry: Row) -> Ack:

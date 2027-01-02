@@ -59,6 +59,8 @@ Use the original read-only lookup in the same session to check a receipt. Keep t
 
 Use `trade watch-orders` with an exact symbol. The `snapshot` event reports pending orders from REST after subscription confirmation. Only updates count toward `--max-events`. After a `gap`, a recovery snapshot contains changes from a bounded check of open and recent completed orders. Recovery follows native cursors for orders, strategies and fills. Check `possiblyTruncated` for a page limit or a stalled cursor. Even a complete snapshot only covers the venue's retention window. Never infer a fill or cancellation from absence. Recheck specific order IDs independently. Attached parameters alone cannot prove protection.
 
+For spot orders, read `quantityUnit` and `fillUnit` separately. A quote-sized market order reports fills in the base asset. Do not subtract the two quantities.
+
 Use `trade watch-fills` to follow personal executions. Deduplicate by instrument and trade ID and order by `fillTime`. Each fill uses its own size and fee. Never sum cumulative order quantities. Recovery snapshots can contain newly discovered fills. Reconcile gaps and truncated pages against fill history.
 
 Use `trade watch-algo-orders` for conditional orders, OCO pairs and trigger orders. Match the strategy ID and client label. A triggered strategy can create a separate order. Verify each generated order ID and its fills independently. Check the exact strategy again before relying on a live stop. Silence cannot prove it remains active.

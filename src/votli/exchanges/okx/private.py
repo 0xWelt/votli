@@ -62,12 +62,15 @@ class Login:
 
 class Private(Public):
     endpoint = 'wss://ws.okx.com/ws/v5/private'
+    spot = False
     # The initial login also counts against the hourly control budget.
     control_limit = 479
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
         channel, symbol = topic.split(':')
-        if topic == 'account:USDT':
+        if self.spot:
+            arg = {'channel': channel, 'instType': 'SPOT', 'instId': symbol}
+        elif topic == 'account:USDT':
             arg = {'channel': channel, 'ccy': symbol}
         else:
             arg = {'channel': channel, 'instType': 'SWAP', 'instId': instrument(symbol)}
@@ -85,7 +88,7 @@ class Private(Public):
         if event not in (None, 'subscribe', 'unsubscribe'):
             raise RejectedError('Private subscription lost')
         arg = row(frame.get('arg'))
-        topic = private_topic(arg, push=event is None)
+        topic = private_topic(arg, push=event is None, spot=self.spot)
         if event is not None:
             return Ack(
                 text(frame.get('id')),
@@ -96,7 +99,11 @@ class Private(Public):
         return Message(topic, frame)
 
 
-def private_topic(arg: Row, *, push: bool) -> str:
+def private_topic(arg: Row, *, push: bool, spot: bool) -> str:
+    if spot:
+        if arg.get('instType') != 'SPOT':
+            raise RejectedError('Unexpected product')
+        return text(arg.get('channel')) + ':' + text(arg.get('instId'))
     if arg.get('channel') == 'account':
         # Account pushes can omit ccy in the envelope. Validate the details as well.
         if arg.get('ccy') == 'USDT' or (push and 'ccy' not in arg):
@@ -111,7 +118,12 @@ class Business(Private):
     endpoint = 'wss://ws.okx.com/ws/v5/business'
 
 
+class Cash(Private):
+    spot = True
+
+
 PRIVATE = Private()
+CASH = Cash()
 BUSINESS = Business()
 TERMINAL = ('filled', 'canceled', 'mmp_canceled')
 
@@ -127,19 +139,25 @@ def ordinary(raw: Row, symbol: str) -> Row:
         raw, 'tradeId fillSz fillPx fillTime cTime'
     )
     order_id(text(order.get('ordId')))
+    check_progress(order)
+    return order
+
+
+def check_progress(order: Row) -> None:
     epoch_ms(order.get('uTime'))
     size = positive(order.get('sz'))
     filled = number(order.get('accFillSz'))
     state = order.get('state')
+    # Cash market orders may specify quote size but always report fills in base.
+    same_unit = order.get('quantityUnit') != 'quote'
     if (
         state not in ('live', 'partially_filled', *TERMINAL)
-        or filled > size
-        or (state == 'filled' and size != filled)
+        or (same_unit and filled > size)
+        or (state == 'filled' and (not filled or (same_unit and size != filled)))
         or (state == 'live' and filled)
-        or (state == 'partially_filled' and not 0 < filled < size)
+        or (state == 'partially_filled' and (not filled or (same_unit and filled >= size)))
     ):
         raise ValueError('Invalid order progress')
-    return order
 
 
 class Tracker(Protocol):
@@ -158,7 +176,13 @@ MAX_ROWS = MAX_PAGES * order_history.PAGE
 
 
 async def snapshot_pages(
-    path: str, symbol: str, auth: api.Auth, *, paginate: bool = True, **params: str
+    path: str,
+    symbol: str,
+    auth: api.Auth,
+    *,
+    paginate: bool = True,
+    spot: bool = False,
+    **params: str,
 ) -> tuple[list[Row], bool]:
     cursor = {
         api.PENDING: 'ordId',
@@ -169,9 +193,16 @@ async def snapshot_pages(
     }[path]
     result: list[Row] = []
     for _ in range(MAX_PAGES):
-        page = await queries.scoped(
-            path, symbol, auth, instType='SWAP', limit=str(order_history.PAGE), **params
-        )
+        if spot:
+            page = await api.get(
+                path, auth, instId=symbol, instType='SPOT', limit=str(order_history.PAGE), **params
+            )
+            if any(r.get('instType') != 'SPOT' or r.get('instId') != symbol for r in page):
+                raise ValueError('Unexpected OKX cash snapshot')
+        else:
+            page = await queries.scoped(
+                path, symbol, auth, instType='SWAP', limit=str(order_history.PAGE), **params
+            )
         if len(page) > order_history.PAGE:
             raise ValueError('Oversized OKX snapshot')
         if not page:
@@ -201,13 +232,15 @@ class Orders:
 
     kind = 'order'
     channel = 'orders'
+    spot = False
+    parse = staticmethod(ordinary)
 
     def __init__(self, symbol: str):
         self.symbol = symbol
         self.latest: dict[str, Row] = {}
 
     def accept(self, raw: Row) -> Row | None:
-        data = ordinary(raw, self.symbol)
+        data = self.parse(raw, self.symbol)
         key = text(data['ordId'])
         previous = self.latest.get(key)
         if previous and (
@@ -226,10 +259,12 @@ class Orders:
     baseline = accept
 
     async def page(self, auth: api.Auth, recovery: bool) -> tuple[list[Row], bool]:
-        pending, full = await snapshot_pages(api.PENDING, self.symbol, auth)
+        pending, full = await snapshot_pages(api.PENDING, self.symbol, auth, spot=self.spot)
         history: list[Row] = []
         if recovery:
-            history, truncated = await snapshot_pages(api.ORDER_HISTORY, self.symbol, auth)
+            history, truncated = await snapshot_pages(
+                api.ORDER_HISTORY, self.symbol, auth, spot=self.spot
+            )
             full |= truncated
         if any(r.get('state') in TERMINAL for r in pending) or any(
             r.get('state') not in TERMINAL for r in history
@@ -307,7 +342,9 @@ async def fill_page(
     params: dict[str, str] = {}
     if oid is not None:
         params['ordId'] = oid
-    page, truncated = await snapshot_pages(api.FILLS, symbol, auth, paginate=recovery, **params)
+    page, truncated = await snapshot_pages(
+        api.FILLS, symbol, auth, paginate=recovery, spot=False, **params
+    )
     if oid is not None and any(r.get('ordId') != oid for r in page):
         raise ValueError('Unexpected fill order')
     return sorted(page, key=lambda r: epoch_ms(r.get('fillTime'))), truncated
@@ -421,10 +458,12 @@ def tracker_for(request: m.Watch) -> Tracker | None:
     return None
 
 
-async def observe(pool: Pool, tracker: Tracker) -> AsyncGenerator[Row]:
+async def observe(
+    pool: Pool, tracker: Tracker, *, adapter: Private | None = None
+) -> AsyncGenerator[Row]:
     symbol = tracker.symbol
     auth = api.credentials()
-    adapter = BUSINESS if tracker.channel == 'orders-algo' else PRIVATE
+    adapter = adapter or (BUSINESS if tracker.channel == 'orders-algo' else PRIVATE)
     feed = pool.feed(adapter, login=Login(auth))
     recovery = False
     async with feed.listen(tracker.channel + ':' + symbol, notify=True) as queue:
