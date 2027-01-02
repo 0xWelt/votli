@@ -75,6 +75,7 @@ class Market(Module['Polymarket']):
     get_order_book = Operation(market.GetOrderBook)
     watch_order_book = Subscription(streams.WatchOrderBook)
     get_ticker = Operation(market.GetTicker)
+    watch_ticker = Subscription(streams.WatchTicker)
     get_resolution = Operation(prediction.GetResolution)
 
 
@@ -127,8 +128,10 @@ class Polymarket(prediction.Prediction):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and isinstance(request, streams.WatchOrderBook):
             return streams.books(self.pool.feed(streams.PUBLIC), request)
-        if self.pool is not None and isinstance(request, streams.WatchTrades):
-            return streams.trades(self.pool.feed(streams.PUBLIC), request)
+        if self.pool is not None and isinstance(
+            request, (streams.WatchTrades, streams.WatchTicker)
+        ):
+            return streams.events(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)
 
     async def _prepare(self, req: m.Write) -> Row:
