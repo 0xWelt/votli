@@ -2,7 +2,6 @@
 
 import json
 import re
-from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
@@ -12,7 +11,7 @@ from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.okx.queries import summary
 from votli.products.market.book import merge_levels, snapshot
-from votli.products.market.prints import trade
+from votli.products.market.prints import RecentIds, trade
 
 
 if TYPE_CHECKING:
@@ -131,7 +130,7 @@ async def ticker(feed: Feed, req: m.WatchTicker) -> AsyncGenerator[Row]:
 
 async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
     recent = m.GetRecentTrades(symbol=req.symbol)
-    seen: OrderedDict[str, None] = OrderedDict()
+    seen = RecentIds()
     async with feed.listen('trades:' + req.symbol) as queue:
         while True:
             msg = await queue.get()
@@ -153,12 +152,8 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
                 count = text(item.get('count'))
                 if not re.fullmatch('[1-9][0-9]{0,15}', count):
                     raise ValueError('Invalid aggregate count')
-                identifier = text(tick['tradeId'])
-                if identifier in seen:
+                if seen.duplicate(tick):
                     continue
-                seen[identifier] = None
-                if len(seen) > 4096:
-                    seen.popitem(last=False)
                 yield {
                     'type': 'trade',
                     'instId': req.symbol,

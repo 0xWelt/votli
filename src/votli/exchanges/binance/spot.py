@@ -1,5 +1,6 @@
-"""Binance Spot REST, isolated from USD-M endpoints and symbol rules."""
+"""Binance spot, isolated from USD-M endpoints and symbol rules."""
 
+from dataclasses import replace
 from shlex import quote
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl
@@ -9,7 +10,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, number, positive
 from votli.exchanges.binance import client as api
-from votli.exchanges.binance import market, precheck, spot_lists
+from votli.exchanges.binance import market, precheck, spot_lists, streams
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import STATES, client_id
 from votli.products.market.candles import arrays
@@ -23,6 +24,8 @@ from votli.products.spot.cancel import canceled_orders
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
     from votli.exchanges.binance.client import BinanceAuth
 
 
@@ -40,9 +43,10 @@ def reject(response: api.Reply, body: Row) -> Ack:
 
 class BinanceSpot(Spot):
     name = 'binance'
-    network_scope = api.SPOT_NETWORK
+    network_scope = replace(api.SPOT_NETWORK, streams=(streams.SPOT,))
     _fees = staticmethod(fees)
     capabilities = supported(
+        streams=(m.WatchTrades,),
         display='icebergQty',
         display_post_only=True,
         display_attached=True,
@@ -75,6 +79,11 @@ class BinanceSpot(Spot):
     validate_client = staticmethod(client_id)
     validate_algo_id = staticmethod(spot_lists.list_id)
     auth: BinanceAuth
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if isinstance(request, m.WatchTrades) and self.pool is not None:
+            return streams.watch(self.pool.feed(streams.SPOT), self, request)
+        return super()._stream(request)
 
     async def permissions(self) -> Row:
         flags = api.row(await api.get(api.KEY, self.auth))
