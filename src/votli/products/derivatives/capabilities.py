@@ -17,6 +17,7 @@ class DerivativeCapabilities(StrategyFeatures):
 
     strategy_positions: ClassVar[bool] = True
     native_unit: m.QuantityUnit
+    wait_for_orders: bool = Field(default=False, exclude=True)
     long_short_samples: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     long_short_periods: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
     long_short_limit: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
@@ -121,6 +122,8 @@ class DerivativeCapabilities(StrategyFeatures):
         if not super().visible(model, name):
             return False
         flags: dict[tuple[type[m.Request], str], bool] = {
+            (dm.PlaceBatchOrders, 'wait'): self.wait_for_orders and self.supports(m.WatchOrders),
+            (dm.PlaceBatchOrders, 'timeout'): self.wait_for_orders and self.supports(m.WatchOrders),
             (dm.GetPositionTiers, 'margin_mode'): self.tier_margin_mode,
             (m.GetOrderHistory, 'start_time'): bool(self.order_history_window_days),
             (m.GetFillHistory, 'start_time'): bool(self.fill_history_window_days),
@@ -246,7 +249,14 @@ class DerivativeCapabilities(StrategyFeatures):
             return self.precheck_margin_modes
         return self.order_margin_modes
 
+    def _check_wait(self, request: m.Request) -> None:
+        if isinstance(request, m.WaitForOrders) and (request.wait or request.timeout is not None):
+            require_feature(self.visible(type(request), 'wait'), 'wait_for_orders')
+            if not (isinstance(request, m.Write) and request.submit and request.wait):
+                raise ValueError('Use --timeout with --wait and --submit')
+
     def _check_scope(self, request: m.Request) -> None:
+        self._check_wait(request)
         if isinstance(request, dm.GetLongShortRatio):
             require_feature(request.limit <= self.long_short_limit, 'long_short_limit')
             require_feature(

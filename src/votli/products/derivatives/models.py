@@ -371,7 +371,7 @@ class PlaceLadder(Single, m.LimitPolicy):
     lot: m.Amount | None = None
 
 
-class PlaceBatchOrders(Directional, m.LimitPolicy):
+class PlaceBatchOrders(Directional, m.LimitPolicy, m.WaitForOrders):
     execution: ClassVar[m.Execution] = 'native_batch'
     batch: ClassVar[bool] = True
     leverage: m.Amount | None = None

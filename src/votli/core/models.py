@@ -259,6 +259,11 @@ class GetOrder(Symbol):
 type Execution = Literal['native', 'native_batch', 'single_or_batch', 'calculated_batch']
 
 
+class WaitForOrders(Model):
+    wait: bool = False
+    timeout: int | None = Field(default=None, ge=1, le=300)
+
+
 class Write(Request):
     execution: ClassVar[Execution] = 'native'
     submit: bool = False

@@ -94,6 +94,17 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
                 else 'private_read'
             )
             assert ('submit' in flags) == issubclass(model, m.Write)
+            expected_wait = (
+                issubclass(model, m.WaitForOrders)
+                and venue == 'okx'
+                and product == 'usdt_perpetual'
+            )
+            assert (
+                ('wait' in flags)
+                == ('timeout' in flags)
+                == ('wait' in command_meta)
+                == expected_wait
+            )
             if not isinstance(caps, OrderFeatures):
                 continue
             assert ('precheck' in flags) == (

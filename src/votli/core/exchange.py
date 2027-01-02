@@ -154,6 +154,10 @@ class Exchange(ABC):
         # model_copy and model_construct can bypass Pydantic field validation.
         request = type(request).model_validate(request)
         if isinstance(request, m.Write):
+            if isinstance(request, m.WaitForOrders) and request.wait and self._mode.get() != 'auto':
+                raise UnsupportedError(
+                    'Order waits use REST and WS together', capability='transport'
+                )
             if (
                 isinstance(request, m.Precheck)
                 and request.precheck

@@ -3,11 +3,16 @@
 import asyncio
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import aiohttp
 from yarl import URL
 
 from votli.core.streams import Feed, Login, ProtocolAdapter
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 POOL_LIMIT = 8
@@ -114,6 +119,12 @@ class Pool:
 
 
 _pool: ContextVar[Pool] = ContextVar('pool')
+before_write: ContextVar[Callable[[], None] | None] = ContextVar('before_write', default=None)
+
+
+def account_pool(venue: str) -> Pool:
+    require_account(venue)
+    return _pool.get()
 
 
 def bind(pool: Pool) -> Token[Pool]:
@@ -153,6 +164,8 @@ async def send(method: str, url: str, headers: dict[str, str], body: bytes = b''
         return await handler(req)
 
     await pool.pace(target.raw_path)
+    if method == 'POST' and (guard := before_write.get()):
+        guard()
     try:
         async with pool.session.request(
             method,

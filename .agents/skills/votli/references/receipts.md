@@ -6,6 +6,10 @@ Inspect `schemaVersion`, `ok`, `status`, `exitCode` and per-order `results`. Mat
 
 ## Decide what to do next
 
+When the command advertises `wait`, use `--submit --wait` only for a separately authorized plan. Use the default transport. The CLI confirms private subscriptions before sending the native REST request once. It then waits up to 30 seconds for updates. Set `--timeout` between 1 and 300 seconds to change that wait. Preflight, submission and read-only checks take additional time.
+
+Inspect each leg's `acknowledgementStatus`, `execution.state`, `execution.accFillSz`, `protectionStatus` and `waitEnd`. A missing or incomplete result stays `unknown` even when the request was accepted. A timeout never cancels the order. Use the original identifiers for subsequent checks. Never resubmit because the wait ended, or combine separately authorized sequential orders into a batch.
+
 If `replyRequired` is true, stop immediately for owner review. Even a read can invalidate a pending instruction. Never accept or suppress broker warnings.
 
 | Exit | Meaning and next action |
