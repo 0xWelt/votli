@@ -205,3 +205,52 @@ def test_candle_updates_without_finality(monkeypatch: pytest.MonkeyPatch) -> Non
         run(fx.PREFIX + 'market watch-candles --symbol ' + BTC, '--interval 3m') == Exit.UNSUPPORTED
     )
     assert len(ws.opened) == 1
+
+
+SCOPE = {'instType': 'usdt-futures', 'topic': 'liquidation'}
+LIQ_ACK = {'event': 'subscribe', 'arg': SCOPE}
+LIQ: Row = {'symbol': BTC, 'side': 'sell', 'amount': '21.6', 'price': '12', 'ts': TS}
+
+
+def test_v3_liquidation_amount_is_quote(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    cmd = fx.PREFIX + 'market watch-liquidations'
+    assert run(cmd, '--symbol BTCUSDT') == Exit.UNSUPPORTED
+    assert not ws.opened
+    ws.push(
+        LIQ_ACK,
+        {
+            'arg': SCOPE,
+            'action': 'update',
+            'ts': int(TS),
+            'data': [LIQ, LIQ | {'side': 'buy', 'symbol': ETH}],
+        },
+    )
+
+    async def check() -> None:
+        async with create_exchange('bitget') as ex:
+            stream = ex.market.watch_liquidations(follow=True)
+            first = await anext(stream)
+            assert (first['quantityUnit'], first['quoteUnit'], first['sampled']) == (
+                'quote',
+                'USDT',
+                True,
+            )
+            item = one(rows(first['data']))
+            assert item['positionSide'] == 'short'
+            assert item['quoteAmount'] == '21.6'
+            assert 'quantity' not in item
+            second = await anext(stream)
+            assert second['instId'] == ETH
+            assert one(rows(second['data']))['positionSide'] == 'long'
+            assert (await ws.request()) == {'op': 'subscribe', 'args': [SCOPE]}
+            await stream.aclose()
+
+    asyncio.run(check())
+    assert ws.opened == ['wss://ws.bitget.com/v3/ws/public']
+
+
+def test_liquidation_scope_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    ws.push(LIQ_ACK | {'arg': SCOPE | {'instType': 'coin-futures'}})
+    assert run(fx.PREFIX + 'market watch-liquidations', '--duration 2') == Exit.FAILED

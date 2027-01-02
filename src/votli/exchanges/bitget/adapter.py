@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 class Bitget(Contract):
     candle_grid = market.CONTRACT_GRID
     name = 'bitget'
-    network_scope = replace(NETWORK, streams=(streams.PUBLIC,))
+    network_scope = replace(NETWORK, streams=(streams.PUBLIC, streams.LIQUIDATIONS))
     settlement = 'USDT'
     settings = NativeSettings
     closing = NativeClose
@@ -40,6 +40,7 @@ class Bitget(Contract):
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
+        liquidation_scope='usdt-futures',
         stream_depths=tuple(streams.DEPTHS),
         stream_intervals=tuple(streams.INTERVALS),
         stream_views=(
@@ -80,6 +81,7 @@ class Bitget(Contract):
                 m.WatchTrades,
                 m.WatchOrderBook,
                 m.WatchCandles,
+                m.WatchLiquidations,
                 m.WatchTicker,
                 m.WatchMarkPrice,
                 m.WatchIndexPrice,
@@ -173,7 +175,15 @@ class Bitget(Contract):
             return streams.books(self.pool.feed(streams.PUBLIC), request)
         if self.pool is not None and isinstance(request, m.WatchCandles):
             return streams.candles(self.pool.feed(streams.PUBLIC), request)
+        if self.pool is not None and isinstance(request, m.WatchLiquidations):
+            return streams.liquidations(self.pool.feed(streams.LIQUIDATIONS))
         return super()._stream(request)
+
+    def _event(self, request: m.Request, event: Row) -> Row:
+        result = super()._event(request, event)
+        if isinstance(request, m.WatchLiquidations):
+            result.update(quantityUnit='quote', quoteUnit='USDT')
+        return result
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:

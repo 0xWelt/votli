@@ -1,4 +1,4 @@
-"""Bitget Classic V2 public USDT futures channels."""
+"""Bitget public USDT futures channels."""
 
 import json
 from typing import TYPE_CHECKING
@@ -34,12 +34,21 @@ Ticker = (
 )
 
 
-class Public:
-    endpoint = 'wss://ws.bitget.com/v2/ws/public'
+class Heartbeat:
     control_limit = 240
     control_window = 3600.0
     control_spacing = 0.125
     ping_interval = 30.0
+
+    async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
+        await socket.send_str('ping')
+
+    def pong(self, raw: str) -> bool:
+        return raw == 'pong'
+
+
+class Public(Heartbeat):
+    endpoint = 'wss://ws.bitget.com/v2/ws/public'
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
         return self.control_many(key, (topic,), subscribe=subscribe)
@@ -70,12 +79,6 @@ class Public:
         if event is not None or frame.get('action') not in ('snapshot', 'update'):
             raise RejectedError('Unexpected Bitget event')
         return Message(topic, frame, buffer_until_ready=True)
-
-    async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
-        await socket.send_str('ping')
-
-    def pong(self, raw: str) -> bool:
-        return raw == 'pong'
 
 
 PUBLIC = Public()
@@ -259,3 +262,78 @@ async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
                         'quoteUnit': 'USDT',
                         'data': [bar],
                     }
+
+
+class Liquidations(Heartbeat):
+    endpoint = 'wss://ws.bitget.com/v3/ws/public'
+    topic = 'liquidation'
+    scope = 'usdt-futures'
+
+    def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
+        del key  # The channel acknowledges by topic alone.
+        if topic != self.topic:
+            raise RejectedError('Unexpected Bitget channel')
+        return {
+            'op': 'subscribe' if subscribe else 'unsubscribe',
+            'args': [{'topic': topic, 'instType': self.scope}],
+        }
+
+    def decode(self, raw: str) -> Ack | Message:
+        frame = row(json.loads(raw, object_pairs_hook=unique, parse_constant=invalid))
+        event = frame.get('event')
+        if event == 'error':
+            raise RejectedError('Liquidation subscription failed')
+        arg = row(frame.get('arg'))
+        if arg.get('instType') != self.scope or arg.get('topic') != self.topic or arg.get('symbol'):
+            raise RejectedError('Unexpected Bitget liquidation scope')
+        if event in ('subscribe', 'unsubscribe'):
+            return Ack(
+                None,
+                self.topic,
+                subscribed=event == 'subscribe',
+                accepted=frame.get('code', '00000') == '00000',
+            )
+        if event is not None or frame.get('action') not in ('update', 'snapshot'):
+            raise RejectedError('Unexpected Bitget liquidation event')
+        return Message(self.topic, frame, buffer_until_ready=True)
+
+
+LIQUIDATIONS = Liquidations()
+
+
+async def liquidations(feed: Feed) -> AsyncGenerator[Row]:
+    async with feed.listen(LIQUIDATIONS.topic) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield {'type': 'gap', 'nativeScope': LIQUIDATIONS.scope, 'reason': msg.reason}
+                continue
+            for item in rows(msg.data.get('data')):
+                symbol = text(item.get('symbol'))
+                if not symbol.endswith('USDT'):
+                    continue
+                market.normalize(symbol)
+                side = item.get('side')
+                if side not in ('buy', 'sell'):
+                    raise ValueError('Invalid position side')
+                positive(item.get('amount'))
+                positive(item.get('price'))
+                yield {
+                    'type': 'liquidation',
+                    'instId': symbol,
+                    'nativeScope': LIQUIDATIONS.scope,
+                    'sampled': True,
+                    'timestamp': epoch_ms(msg.data.get('ts')),
+                    'data': [
+                        {
+                            'positionSide': 'long' if side == 'buy' else 'short',
+                            'nativePositionSide': side,
+                            'price': item['price'],
+                            'priceSource': 'price',
+                            'quoteAmount': item['amount'],
+                            'timestamp': epoch_ms(item.get('ts')),
+                        }
+                    ],
+                }
