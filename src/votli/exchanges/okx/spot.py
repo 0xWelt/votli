@@ -9,7 +9,7 @@ from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, epoch_ms, number, positive
-from votli.exchanges.okx import algos, market, precheck, private, queries, streams
+from votli.exchanges.okx import algos, market, order_history, precheck, private, queries, streams
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
 from votli.exchanges.okx.strategy import OKXStrategy
@@ -51,7 +51,9 @@ class OKXSpot(Spot):
     strategy = OKXStrategy
     order_retention_days = 7
     network_scope = replace(
-        api.NETWORK, streams=(streams.PUBLIC, streams.CANDLES), private_streams=(private.CASH,)
+        api.NETWORK,
+        streams=(streams.PUBLIC, streams.CANDLES),
+        private_streams=(private.CASH, private.CASH_BUSINESS),
     )
     separator = '-'
     _fees = staticmethod(fees)
@@ -63,6 +65,7 @@ class OKXSpot(Spot):
             m.WatchCandles,
             m.WatchOrders,
             m.WatchFills,
+            m.WatchAlgoOrders,
         ),
         stream_intervals=tuple(streams.INTERVALS),
         stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
@@ -111,19 +114,20 @@ class OKXSpot(Spot):
             raise UnsupportedError('Missing OKX spot pair')
         return pairs
 
-    async def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if self.pool is not None and isinstance(request, (m.WatchOrders, m.WatchFills)):
-            tracker = (
-                CashOrders(request.symbol)
-                if isinstance(request, m.WatchOrders)
-                else CashFills(request.symbol)
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is None:
+            raise UnsupportedError(request.operation)
+        if isinstance(request, m.WatchOrders):
+            return private.observe(self.pool, CashOrders(request.symbol), adapter=private.CASH)
+        if isinstance(request, m.WatchFills):
+            return private.observe(self.pool, CashFills(request.symbol), adapter=private.CASH)
+        if isinstance(request, m.WatchAlgoOrders):
+            return private.observe(
+                self.pool, CashAlgoOrders(request.symbol), adapter=private.CASH_BUSINESS
             )
-            async with aclosing(
-                private.observe(self.pool, tracker, adapter=private.CASH)
-            ) as events:
-                async for event in events:
-                    yield event
-            return
+        return self._public_stream(request)
+
+    async def _public_stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is None or not isinstance(
             request, (m.WatchTicker, m.WatchTrades, m.WatchOrderBook, m.WatchCandles)
         ):
@@ -526,6 +530,21 @@ class CashFills(private.Fills):
         order_id(text(data['tradeId']))
         epoch_ms(data.get('fillTime'))
         return None if self.seen.duplicate(data) else data
+
+
+class CashAlgoOrders(private.AlgoOrders):
+    groups = ('conditional,oco',)
+    spot = True
+
+    def parse(self, raw: Row) -> Row | None:
+        if raw.get('instId') != self.symbol or raw.get('instType') != 'SPOT':
+            raise ValueError('Unexpected cash strategy scope')
+        if raw.get('ordType') == 'trigger':
+            return None
+        if raw.get('ordType') not in ('conditional', 'oco'):
+            raise ValueError('Unexpected cash strategy type')
+        data = cash_strategy(raw, self.symbol)
+        return order_history.with_children(raw, data, self.symbol, 'spot')
 
 
 def acknowledgement(entry: Row) -> Ack:

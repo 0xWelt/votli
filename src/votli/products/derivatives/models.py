@@ -60,10 +60,6 @@ class GetPositionTiers(m.Symbol):
     margin_mode: Literal['cross', 'isolated'] | None = None
 
 
-class WatchAlgoOrders(m.Watch, m.Symbol):
-    pass
-
-
 class GetOpenAlgoOrders(m.Recent):
     trigger: bool = False
     trailing: bool = False
