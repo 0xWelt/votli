@@ -155,6 +155,7 @@ class Binance(Contract):
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
         stream_depths=(5, 10, 20),
+        stream_intervals=(*market.INTERVALS, '1M'),
         stream_views=(
             (m.WatchOrderBook, 1500),
             (m.WatchMarkPrice, 2500),
@@ -196,6 +197,7 @@ class Binance(Contract):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                m.WatchCandles,
                 m.WatchOrderBook,
                 m.WatchTicker,
                 m.WatchTrades,
@@ -290,6 +292,8 @@ class Binance(Contract):
     settlement = 'USDT'
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchCandles):
+            return ws.candles(self.pool.feed(ws.MARKET), request)
         if self.pool is not None and isinstance(request, m.WatchOrderBook):
             return ws.book(self.pool.feed(ws.DEPTH), request)
         if self.pool is not None and isinstance(request, m.WatchTicker):

@@ -45,6 +45,20 @@ def candle(values: object, *, quote_at: int | None = 6, confirm: bool = False) -
     }
 
 
+def advance(latest: dict[str, Row], symbol: str, bar: Row) -> bool:
+    """Accept a native revision without reopening an already closed bar."""
+    stamp = epoch_ms(bar['openTime'])
+    previous = latest.get(symbol)
+    if previous and (
+        bar == previous
+        or stamp < epoch_ms(previous['openTime'])
+        or (stamp == previous['openTime'] and previous['closed'] and not bar['closed'])
+    ):
+        return False
+    latest[symbol] = bar.copy()
+    return True
+
+
 def arrays(data: object, *, quote_at: int = 6, confirm: bool = False) -> list[Row]:
     if type(data) is not list:
         raise ValueError('Expected candle list')

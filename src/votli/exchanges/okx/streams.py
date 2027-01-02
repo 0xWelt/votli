@@ -13,7 +13,7 @@ from votli.exchanges.okx import market
 from votli.exchanges.okx.market import current_funding, index_id
 from votli.exchanges.okx.queries import summary
 from votli.products.market.book import merge_levels, snapshot
-from votli.products.market.candles import arrays
+from votli.products.market.candles import advance, arrays
 from votli.products.market.funding import report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
@@ -313,15 +313,8 @@ async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
                 continue
             symbol = msg.topic.split(':')[1]
             for bar in arrays(msg.data.get('data'), quote_at=7, confirm=True):
-                stamp = epoch_ms(bar['openTime'])
-                previous = latest.get(symbol)
-                if previous and (
-                    bar == previous
-                    or stamp < epoch_ms(previous['openTime'])
-                    or (stamp == previous['openTime'] and previous['closed'] and not bar['closed'])
-                ):
+                if not advance(latest, symbol, bar):
                     continue
-                latest[symbol] = bar.copy()
                 yield {
                     'type': 'candle',
                     'instId': symbol,

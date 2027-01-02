@@ -9,6 +9,7 @@ from votli.core.streams import Gap, Message
 from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.binance import market, streams
 from votli.products.market.book import snapshot
+from votli.products.market.candles import advance, candle, month_number, month_start, width_ms
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
@@ -231,3 +232,51 @@ async def book(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
             # Partial depth streams supply complete top levels on every frame.
             latest[symbol] = last
             yield data | {'type': 'book', 'baseUnit': symbol[:-4], 'quoteUnit': 'USDT'}
+
+
+def native_bar(data: Row, symbol: str, interval: str) -> Row:
+    stamp = validate(data, symbol, 'kline')
+    item = row(data.get('k'))
+    if item.get('s') != symbol or item.get('i') != interval or type(item.get('x')) is not bool:
+        raise ValueError('Unexpected Binance candle')
+    start = epoch_ms(item.get('t'))
+    if interval == '1M' and start != month_start(month_number(start)):
+        raise ValueError('Invalid UTC month boundary')
+    end = month_start(month_number(start) + 1) if interval == '1M' else start + width_ms(interval)
+    if epoch_ms(item.get('T')) != end - 1 or stamp < start:
+        raise ValueError('Unexpected Binance candle window')
+    result = candle([item.get(k) for k in ('t', 'o', 'h', 'l', 'c', 'v', 'q')])
+    return result | {'closed': item['x']}
+
+
+async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
+    await contracts(req.symbols)
+    channels = {s.lower() + '@kline_' + req.interval: s for s in req.symbols}
+    latest: dict[str, Row] = {}
+    stamps: dict[str, int] = {}
+    async with feed.listen(tuple(channels)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                stamps.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = channels[msg.topic]
+            data = native_bar(msg.data, symbol, req.interval)
+            stamp = epoch_ms(msg.data['E'])
+            if stamp < stamps.get(symbol, 0):
+                continue
+            stamps[symbol] = stamp
+            if not advance(latest, symbol, data):
+                continue
+            yield {
+                'type': 'candle',
+                'interval': req.interval,
+                'instId': symbol,
+                'baseUnit': symbol[:-4],
+                'quoteUnit': 'USDT',
+                'data': [data],
+            }
