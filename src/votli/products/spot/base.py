@@ -52,6 +52,7 @@ class Market(Module['Spot']):
     watch_trades = Subscription(m.WatchTrades)
     watch_ticker = Subscription(m.WatchTicker)
     watch_order_book = Subscription(m.WatchOrderBook)
+    watch_candles = Subscription(m.WatchCandles)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
 
@@ -105,6 +106,7 @@ class GroupAck(Ack):
 
 class Features(TypedDict, total=False):
     streams: tuple[type[m.Watch], ...]
+    stream_intervals: tuple[str, ...]
     stream_symbol_limit: int
     stream_views: tuple[tuple[type[m.PublicWatch], int], ...]
     iceberg_max_children: int
@@ -165,6 +167,7 @@ def supported(
     attached = 'attached' in features
     return s.Capabilities(
         stream_views=features.get('stream_views', ()),
+        stream_intervals=features.get('stream_intervals', ()),
         stream_symbol_limit=features.get('stream_symbol_limit', 1),
         operations=frozenset(
             {

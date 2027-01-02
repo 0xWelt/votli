@@ -152,3 +152,30 @@ def test_spot_books_use_base_and_exact_depth(monkeypatch: pytest.MonkeyPatch) ->
         == Exit.UNSUPPORTED
     )
     assert len(ws.opened) == 1
+
+
+def test_native_spot_candles(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    api.reply(fx.okx(ETH))
+    ws = Script()
+    ws.install(monkeypatch)
+    arg = {'channel': 'candle1s', 'instId': 'ETH-BTC'}
+    bar = ['1789300000000', '0.03', '0.04', '0.02', '0.03', '2.5', '0.075', '0.075']
+    ws.push(ACK | {'arg': arg}, {'arg': arg, 'data': [[*bar, '0'], [*bar, '1']]})
+
+    async def check() -> None:
+        async with create_exchange('okx', product='spot') as ex:
+            stream = ex.market.watch_candles(symbol='ETH-BTC', interval='1s', follow=True)
+            first = await anext(stream)
+            assert (first['baseUnit'], first['quoteUnit']) == ('ETH', 'BTC')
+            item = one(rows(first['data']))
+            assert (item['volume'], item['quoteVolume'], item['closed']) == ('2.5', '0.075', False)
+            assert one(rows((await anext(stream))['data']))['closed'] is True
+            assert (await ws.request())['args'] == [arg]
+            await stream.aclose()
+
+    asyncio.run(check())
+    cmd = fx.prefix('okx') + 'market watch-candles --symbol ETH-BTC'
+    assert run(cmd, '--interval 7m') == Exit.UNSUPPORTED
+    assert ws.opened == ['wss://ws.okx.com/ws/v5/business']
+    assert len(api.calls) == 1
