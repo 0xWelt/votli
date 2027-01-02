@@ -9,6 +9,7 @@ from votli.core.errors import RejectedError
 from votli.core.rest import invalid, one, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
+from votli.exchanges.okx.market import index_id
 from votli.exchanges.okx.queries import summary
 from votli.products.market.book import merge_levels, snapshot
 from votli.products.market.prices import reference_price
@@ -180,9 +181,12 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
                 }
 
 
-async def mark_price(feed: Feed, req: m.WatchMarkPrice) -> AsyncGenerator[Row]:
+async def reference(feed: Feed, req: m.WatchMarkPrice | m.WatchIndexPrice) -> AsyncGenerator[Row]:
+    index = isinstance(req, m.WatchIndexPrice)
+    channel = 'index-tickers' if index else 'mark-price'
+    targets = {index_id(symbol) if index else symbol: symbol for symbol in req.symbols}
     latest: dict[str, tuple[int, object]] = {}
-    async with feed.listen(topics('mark-price', req)) as queue:
+    async with feed.listen(tuple(channel + ':' + target for target in targets)) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):
@@ -191,15 +195,19 @@ async def mark_price(feed: Feed, req: m.WatchMarkPrice) -> AsyncGenerator[Row]:
                 latest.clear()
                 yield msg.for_symbols(req.symbols)
                 continue
-            symbol = msg.topic.split(':')[1]
+            target = msg.topic.split(':')[1]
+            symbol = targets[target]
+            query = m.GetIndexPrice(symbol=symbol) if index else m.GetMarkPrice(symbol=symbol)
             for item in rows(msg.data.get('data')):
-                if item.get('instType') != 'SWAP' or item.get('instId') != symbol:
-                    raise ValueError('Unexpected OKX mark price scope')
+                if item.get('instId') != target or (not index and item.get('instType') != 'SWAP'):
+                    raise ValueError('Unexpected OKX reference price scope')
                 stamp = epoch_ms(item.get('ts'))
-                value = item.get('markPx')
-                event = reference_price(m.GetMarkPrice(symbol=symbol), value, stamp)
+                value = item.get('idxPx' if index else 'markPx')
+                event = reference_price(query, value, stamp)
+                if index:
+                    event['indexId'] = target
                 previous = latest.get(symbol)
                 if previous and (stamp < previous[0] or previous == (stamp, value)):
                     continue
                 latest[symbol] = (stamp, value)
-                yield event | {'type': 'mark_price'}
+                yield event | {'type': 'index_price' if index else 'mark_price'}
