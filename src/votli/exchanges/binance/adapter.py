@@ -154,6 +154,7 @@ class Binance(Contract):
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
+        liquidation_scope='all_or_symbol',
         stream_depths=(5, 10, 20),
         stream_intervals=(*market.INTERVALS, '1M'),
         stream_views=(
@@ -197,6 +198,7 @@ class Binance(Contract):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                m.WatchLiquidations,
                 m.WatchCandles,
                 m.WatchOrderBook,
                 m.WatchTicker,
@@ -292,18 +294,10 @@ class Binance(Contract):
     settlement = 'USDT'
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if self.pool is not None and isinstance(request, m.WatchCandles):
-            return ws.candles(self.pool.feed(ws.MARKET), request)
         if self.pool is not None and isinstance(request, m.WatchOrderBook):
             return ws.book(self.pool.feed(ws.DEPTH), request)
-        if self.pool is not None and isinstance(request, m.WatchTicker):
-            return ws.ticker(self.pool.feed(ws.MARKET), request)
-        if self.pool is not None and isinstance(request, m.WatchTrades):
-            return ws.trades(self.pool.feed(ws.MARKET), request)
-        if self.pool is not None and isinstance(
-            request, (m.WatchMarkPrice, m.WatchIndexPrice, m.WatchFundingRate)
-        ):
-            return ws.references(self.pool.feed(ws.MARKET), request)
+        if self.pool is not None and isinstance(request, (m.PublicWatch, m.WatchLiquidations)):
+            return ws.market_stream(self.pool.feed(ws.MARKET), request)
         return super()._stream(request)
 
     @classmethod
