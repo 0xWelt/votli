@@ -9,6 +9,8 @@ from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.rest import invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
+from votli.core.values import epoch_ms, positive
+from votli.exchanges.okx.queries import summary
 from votli.products.market.prints import trade
 
 
@@ -54,6 +56,36 @@ class Public:
 
 
 PUBLIC = Public()
+
+
+def quote(item: Row, symbol: str) -> Row:
+    if item.get('instId') != symbol or item.get('instType') != 'SWAP':
+        raise ValueError('Unrelated quote')
+    for field in ('last', 'bidPx', 'askPx'):
+        positive(item.get(field))
+    epoch_ms(item.get('ts'))
+    return summary(item, 'ticker')
+
+
+async def ticker(feed: Feed, req: m.WatchTicker) -> AsyncGenerator[Row]:
+    previous: Row | None = None
+    async with feed.listen('tickers:' + req.symbol) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                previous = None
+                yield {'type': 'gap', 'reason': msg.reason, 'instId': req.symbol}
+                continue
+            for item in rows(msg.data.get('data')):
+                tick = quote(item, req.symbol)
+                if previous is not None and (
+                    tick == previous or epoch_ms(tick['ts']) < epoch_ms(previous['ts'])
+                ):
+                    continue
+                previous = tick.copy()
+                yield {'type': 'ticker', 'instId': req.symbol, 'data': [tick]}
 
 
 async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:

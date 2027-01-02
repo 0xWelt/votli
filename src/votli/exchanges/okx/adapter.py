@@ -416,6 +416,7 @@ class OKX(Contract):
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
                 m.WatchTrades,
+                m.WatchTicker,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -512,6 +513,8 @@ class OKX(Contract):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if isinstance(request, m.WatchTrades) and self.pool is not None:
             return streams.trades(self.pool.feed(streams.PUBLIC), request)
+        if isinstance(request, m.WatchTicker) and self.pool is not None:
+            return streams.ticker(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)
 
     @classmethod

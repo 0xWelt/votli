@@ -42,6 +42,7 @@ class Market(Module['Derivative']):
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_recent_trades = Operation(m.GetRecentTrades)
     watch_trades = Subscription(m.WatchTrades)
+    watch_ticker = Subscription(m.WatchTicker)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
     get_open_interest = Operation(m.GetOpenInterest)

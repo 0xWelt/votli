@@ -257,7 +257,9 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
                 key for items in OPERATIONS.values() for key in items
             } - unsupported == SUPPORTED[name]
         else:
-            expected = MISSING[name] | ({'watch_trades'} if name != 'okx' else set())
+            expected = MISSING[name] | (
+                {'watch_trades', 'watch_ticker'} if name != 'okx' else set()
+            )
             assert unsupported == expected
 
 
