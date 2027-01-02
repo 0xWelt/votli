@@ -41,6 +41,8 @@ def describe(adapter: type[Exchange]) -> Row:
             metadata['stream'] = True
             if issubclass(model, m.PublicWatch):
                 metadata['maxSymbols'] = caps.stream_symbol_limit
+            if model is m.WatchCandles:
+                metadata['intervals'] = list(caps.stream_intervals)
             metadata['transports'] = ['ws']
         elif supported and model in SOURCES and (age := caps.max_age_ms(SOURCES[model])):
             metadata['transports'] = ['rest', 'ws']

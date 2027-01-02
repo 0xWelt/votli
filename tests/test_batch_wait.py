@@ -207,7 +207,7 @@ def test_lost_confirmation_rechecked_before_send(
         from votli.core import transport
 
         pool = transport.account_pool('okx')
-        pool.feeds[private.PRIVATE.endpoint].confirmed.clear()
+        pool.feeds[private.PRIVATE.endpoint, True].confirmed.clear()
         guard = transport.before_write.get()
         assert guard
         guard()

@@ -35,6 +35,7 @@ class Ack:
 class Message:
     topic: str
     data: Row
+    buffer_until_ready: bool = False
 
 
 class Ready(Message):
@@ -342,6 +343,7 @@ class Connection:
         self.resync: set[str] = set()
         self.pending: dict[str, Pending] = {}
         self.groups: dict[str, tuple[str, ...]] = {}
+        self.early: dict[str, list[Message]] = {}
         self.timer = asyncio.Event()
 
     def batch(self, topic: str, remaining: set[str], *, subscribe: bool) -> tuple[str, ...]:
@@ -410,6 +412,10 @@ class Connection:
         targets = {event.topic} if event.topic is not None else pending.topics.copy()
         for topic in targets:
             self.confirm_one(event, topic, subscribe=pending.subscribe)
+            initial = self.early.pop(topic, [])
+            if pending.subscribe and event.accepted:
+                for item in initial:
+                    self.publish(item)
         pending.topics.difference_update(targets)
         if not pending.topics:
             del self.pending[event.key]
@@ -434,6 +440,23 @@ class Connection:
             self.active.discard(topic)
             self.resync.discard(topic)
 
+    def publish(self, event: Message) -> None:
+        topic = event.topic
+        if topic in self.resync:
+            return
+        if topic in self.active and topic in self.feed.confirmed:
+            if not self.feed.publish(event):
+                self.resync.add(topic)
+                self.feed.changed.set()
+        elif (
+            event.buffer_until_ready
+            and self.feed.login is None
+            and any(p.subscribe and topic in p.topics for p in self.pending.values())
+        ):
+            if sum(map(len, self.early.values())) >= 128:
+                raise ValueError('Too much data before subscription confirmation')
+            self.early.setdefault(topic, []).append(event)
+
     async def reader(self) -> None:
         pong = False
         while True:
@@ -449,15 +472,8 @@ class Connection:
             event = self.feed.adapter.decode(raw)
             if isinstance(event, Ack):
                 self.confirm(event)
-            elif (
-                event is not None
-                and event.topic in self.active
-                and event.topic in self.feed.confirmed
-                and event.topic not in self.resync
-                and not self.feed.publish(event)
-            ):
-                self.resync.add(event.topic)
-                self.feed.changed.set()
+            elif event is not None:
+                self.publish(event)
 
     async def deadlines(self) -> None:
         while True:
