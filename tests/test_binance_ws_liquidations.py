@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from votli.exchanges.binance.futures_streams import forced_order
+from votli.products.market.combined import forced_order
 
 from tests.fixtures.binance import product
 from tests.fixtures.streams import Script

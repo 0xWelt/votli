@@ -144,3 +144,25 @@ def kline(data: Row, symbol: str, interval: str, stamp: int) -> Row:
         raise ValueError('Unexpected candle window')
     result = candle([item.get(k) for k in ('t', 'o', 'h', 'l', 'c', 'v', 'q')])
     return result | {'closed': item['x']}
+
+
+def forced_order(order: Row) -> Row:
+    side = order.get('S')
+    size = positive(order.get('q'))
+    cumulative = number(order.get('z'))
+    if side not in ('BUY', 'SELL') or not number(order.get('l')) <= cumulative <= size:
+        raise ValueError('Invalid liquidation side or quantity')
+    positive(order.get('p'))
+    if cumulative:
+        positive(order.get('ap'))
+    return {
+        'side': text(side).lower(),
+        'price': order['p'],
+        'priceSource': 'p',
+        'quantity': order['q'],
+        'lastFillQuantity': order['l'],
+        'filledQuantity': order['z'],
+        **({'averagePrice': order['ap']} if cumulative else {}),
+        'state': text(order.get('X')),
+        'timestamp': epoch_ms(order.get('T')),
+    }

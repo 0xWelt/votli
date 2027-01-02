@@ -7,6 +7,7 @@ from pydantic import computed_field
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.capabilities import require_feature
+from votli.core.errors import UnsupportedError
 from votli.core.exchange import Module, Operation, Registry, Subscription
 from votli.core.transport import Network
 from votli.exchanges.aster import (
@@ -112,6 +113,7 @@ class Market(Module['Aster']):
     watch_ticker = Subscription(m.WatchTicker)
     get_recent_trades = Operation(m.GetRecentTrades)
     watch_trades = Subscription(m.WatchTrades)
+    watch_liquidations = Subscription(m.WatchLiquidations)
     get_candles = Operation(m.GetCandles)
     watch_candles = Subscription(m.WatchCandles)
     get_funding_rate = Operation(m.GetFundingRate)
@@ -164,6 +166,7 @@ MARKET = frozenset(
     }
 )
 PERP_MARKET = MARKET | {
+    m.WatchLiquidations,
     m.WatchMarkPrice,
     m.WatchIndexPrice,
     m.WatchFundingRate,
@@ -211,6 +214,7 @@ class Aster(Native):
         stream_depths=streams.DEPTHS,
         stream_intervals=market.INTERVALS,
         stream_views=streams.PERP_VIEWS,
+        liquidation_scope='symbols',
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
         trigger_direction='explicit',
@@ -276,9 +280,15 @@ class Aster(Native):
                 return streams.books(feed, request, product=self.product)
             if isinstance(request, m.WatchCandles):
                 return streams.candles(feed, request, product=self.product)
-        return super()._stream(request)
+        if self.pool is not None and isinstance(request, m.WatchLiquidations):
+            return streams.liquidations(
+                self.pool.feed(streams.FUTURES), request, product=self.product
+            )
+        raise UnsupportedError(request.operation, capability=request.operation)
 
     def _validate_request(self, request: m.Request) -> m.Request:
+        if isinstance(request, m.WatchLiquidations):
+            self.capabilities.check_liquidations(request)
         if isinstance(request, m.WatchCandles):
             require_feature(
                 request.interval in self.capabilities.stream_intervals, 'candle_interval'
@@ -339,6 +349,7 @@ class AsterUSDC(Aster):
         stream_depths=streams.DEPTHS,
         stream_intervals=market.INTERVALS,
         stream_views=streams.PERP_VIEWS,
+        liquidation_scope='symbols',
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
     )

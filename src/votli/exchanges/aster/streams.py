@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
+from votli.core.rest import row
 from votli.core.streams import Gap
 from votli.core.values import epoch_ms
 from votli.exchanges.aster import market
@@ -220,3 +221,33 @@ async def candles(feed: Feed, req: m.WatchCandles, *, product: str) -> AsyncGene
                     'quoteUnit': spec.quote,
                     'data': [current],
                 }
+
+
+async def liquidations(
+    feed: Feed, req: m.WatchLiquidations, *, product: str
+) -> AsyncGenerator[Row]:
+    topics = await channels(req.symbols, product, 'forceOrder')
+    async with feed.listen(tuple(topics)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols) | {'nativeScope': 'symbols'}
+                continue
+            spec = topics[msg.topic]
+            order = row(msg.data.get('o'))
+            if msg.data.get('e') != 'forceOrder' or order.get('s') != spec.symbol:
+                raise RejectedError('Wrong Aster liquidation channel')
+            yield {
+                'type': 'liquidation',
+                'instId': spec.symbol,
+                'nativeScope': 'symbols',
+                'sampled': True,
+                'samplingIntervalMs': 1000,
+                'timestamp': epoch_ms(msg.data.get('E')),
+                'baseUnit': spec.base,
+                'quoteUnit': spec.quote,
+                'quantityUnit': spec.quantity_unit,
+                'data': [combined.forced_order(order)],
+            }
