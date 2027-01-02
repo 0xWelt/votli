@@ -125,6 +125,10 @@ class WatchTrades(Watch, Symbol):
     pass
 
 
+class WatchTicker(Watch, Symbol):
+    pass
+
+
 class GetRecentTrades(Symbol):
     limit: int = Field(default=20, ge=1)
 
