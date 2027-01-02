@@ -194,6 +194,7 @@ class Binance(Contract):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                m.WatchTrades,
                 m.WatchMarkPrice,
                 m.WatchIndexPrice,
                 m.WatchFundingRate,
@@ -285,6 +286,8 @@ class Binance(Contract):
     settlement = 'USDT'
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchTrades):
+            return ws.trades(self.pool.feed(ws.MARKET), request)
         if self.pool is not None and isinstance(
             request, (m.WatchMarkPrice, m.WatchIndexPrice, m.WatchFundingRate)
         ):

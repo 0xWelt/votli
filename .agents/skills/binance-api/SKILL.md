@@ -5,6 +5,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
+[Aggregate trades](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) retain the aggregate ID, first and last trade IDs and total quantity. The separate `nq` quantity excludes trades involving RPI orders.
+
 USDⓈ-M [mark price updates](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) carry mark `p`, index `i`, funding rate `r` and next funding time `T` together. Use the [market stream endpoint](https://developers.binance.com/docs/derivatives/usds-margined-futures/websocket-market-streams/Connect). Keep estimated settlement price `P` separate.
 
 Use [Futures Algo](https://developers.binance.com/en/docs/catalog/advanced-trading-algo-trading/api/rest-api/future-algo) on SAPI for TWAP. Check open orders and the selected history page for the parent, then page sub-orders by `algoId`. Preserve signed fees by asset. Cancel only a verified working parent by its numeric ID. For USDT TWAP, verify mark notional, minimum size per minute, delivery buffer and a fresh 32-character client ID. Check the parent even after a success response.
