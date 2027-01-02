@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from votli.cli import identify_operation
 from votli.cli.arguments import arguments
+from votli.cli.lines import lines
 from votli.cli.protocol import Response, fail
 from votli.core import models as m
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
@@ -102,6 +103,7 @@ async def consume(venue: Exchange, request: m.Watch, response: Response, key: st
                 gaps += 1
             else:
                 count += 1
+            response.result.update(transport='ws', received=count, gaps=gaps)
             output_line({'id': key, 'event': event} if key is not None else event)
     response.result.update(transport='ws', received=count, gaps=gaps)
     return response.payload(Exit.OK if count and not gaps else Exit.UNKNOWN)
@@ -127,12 +129,72 @@ async def stream(venue: Exchange, request: m.Watch) -> int:
     return code
 
 
-async def execute_line(venue: Exchange, argv: list[str], key: str | None) -> Row:
+class Subscriptions:
+    """Keep follow requests alive until explicit cancellation or session exit."""
+
+    def __init__(self, venue: Exchange):
+        self.venue = venue
+        self.active: dict[str, asyncio.Task[None]] = {}
+        self.sequence = 0
+
+    async def follow(self, key: str, request: m.Watch, response: Response) -> None:
+        try:
+            payload = await consume(self.venue, request, response, key)
+        except asyncio.CancelledError:
+            response.result['status'] = 'stopped'
+            payload = response.payload(Exit.OK)
+        except InvalidRequestError as exc:
+            payload = response.payload(Exit.INVALID_ARGUMENTS, str(exc))
+        except UnsupportedError as exc:
+            response.capability = exc.capability
+            payload = response.payload(Exit.UNSUPPORTED, str(exc))
+        except ValueError, RejectedError, OSError:
+            payload = response.payload(Exit.FAILED, 'Stream unavailable')
+        finally:
+            self.active.pop(key, None)
+        output_line({'id': key, 'result': payload})
+
+    async def run(self, key: str | None, request: m.Watch, response: Response) -> Row | None:
+        if not request.follow:
+            return await consume(self.venue, request, response, key)
+        request.bounds()
+        if key is None:
+            self.sequence += 1
+            key = f'watch-{self.sequence}'
+        if key in self.active:
+            fail('Request ID is already active')
+        output_line({'id': key, 'event': {'type': 'started', 'action': request.operation}})
+        self.active[key] = asyncio.create_task(self.follow(key, request, response))
+        # Give the iterator a chance to enter its cancellation handler.
+        await asyncio.sleep(0)
+        return None
+
+    async def stop(self, key: str) -> None:
+        task = self.active.get(key)
+        if task is None:
+            fail('Unknown subscription')
+        task.cancel()
+        await task
+
+    async def aclose(self) -> None:
+        tasks = tuple(self.active.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def execute_line(
+    venue: Exchange, argv: list[str], key: str | None, watches: Subscriptions
+) -> Row | None:
     response = Response(venue=venue.name, product=venue.product)
     try:
+        if len(argv) == 2 and argv[0] == 'unwatch':
+            response.action = 'unwatch'
+            await watches.stop(argv[1])
+            return response.payload(Exit.OK)
         request = parse(venue, argv, response)
         if isinstance(request, m.Watch):
-            return await consume(venue, request, response, key)
+            return await watches.run(key, request, response)
         result = await venue.execute(request)
         for event in result.events:
             response.record(event)
@@ -150,8 +212,9 @@ async def execute_line(venue: Exchange, argv: list[str], key: str | None) -> Row
 
 
 async def session(venue: Exchange, *, jsonl: bool) -> int:
-    async with venue:
-        for raw in sys.stdin:
+    watches = Subscriptions(venue)
+    async with venue, aclosing(watches), aclosing(lines()) as source:
+        async for raw in source:
             line = raw.strip()
             if not jsonl and line == 'exit':
                 break
@@ -159,6 +222,8 @@ async def session(venue: Exchange, *, jsonl: bool) -> int:
                 continue
             try:
                 group = commands(venue, line, jsonl=jsonl)
+                if any(key in watches.active for key, _ in group if key is not None):
+                    fail('Request ID is already active')
             except ValueError, RecursionError:
                 error = Response(venue=venue.name, product=venue.product).payload(
                     Exit.INVALID_ARGUMENTS, 'Invalid session input'
@@ -166,9 +231,13 @@ async def session(venue: Exchange, *, jsonl: bool) -> int:
                 outputs = [(None, error)]
             else:
                 results = await asyncio.gather(
-                    *(execute_line(venue, args, key) for key, args in group)
+                    *(execute_line(venue, args, key, watches) for key, args in group)
                 )
-                outputs = [(key, row) for (key, _), row in zip(group, results, strict=True)]
+                outputs = [
+                    (key, row)
+                    for (key, _), row in zip(group, results, strict=True)
+                    if row is not None
+                ]
             for key, row in outputs:
                 payload = {'id': key, 'result': row} if jsonl else row
                 output_line(payload)
