@@ -43,6 +43,7 @@ COMMANDS = {
     'watch_fills': '在交互终端跟踪个人成交，按合约和成交 ID 去重',
     'watch_algo_orders': '跟踪条件单、OCO 和触发单。策略触发后须另查生成订单',
     'watch_positions': '跟踪指定合约的持仓变化。未推送某个方向不能证明该方向持仓为零',
+    'watch_balance': '跟踪结算币种的余额变化，缺少明细时不推断为零',
     'watch_ticker': '订阅最新成交价和买卖报价，默认最多 1 条或 30 秒',
     'watch_order_book': '订阅连续盘口，--limit 指定每侧档数，默认 5 档',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',

@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from votli.core.rest import text
+from votli.core.rest import one, rows, text
 from votli.core.values import epoch_ms, number
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx import queries
@@ -54,3 +54,36 @@ class Positions:
         return data
 
     baseline = accept
+
+
+class Balance:
+    kind = 'balance'
+    channel = 'account'
+    symbol = 'USDT'
+
+    def __init__(self):
+        self.latest: Row | None = None
+
+    async def page(self, auth: api.Auth, _recovery: bool) -> tuple[list[Row], bool]:
+        account = one(await api.get(api.BALANCE, auth, ccy=self.symbol))
+        return self.details(account), False
+
+    def details(self, account: Row) -> list[Row]:
+        matches = [d for d in rows(account.get('details')) if d.get('ccy') == self.symbol]
+        if len(matches) > 1:
+            raise ValueError('Duplicate balance currency')
+        return matches
+
+    def accept(self, raw: Row) -> Row | None:
+        matches = self.details(raw)
+        return self.baseline(matches[0]) if matches else None
+
+    def baseline(self, raw: Row) -> Row | None:
+        updated = epoch_ms(raw.get('uTime'))
+        data = queries.summary(raw, 'balance') | {'uTime': str(updated)}
+        if data.get('ccy') != self.symbol or 'eq' not in data:
+            raise ValueError('Invalid currency balance')
+        if self.latest and (updated < epoch_ms(self.latest['uTime']) or self.latest == data):
+            return None
+        self.latest = data.copy()
+        return data

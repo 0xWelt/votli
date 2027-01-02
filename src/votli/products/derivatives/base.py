@@ -427,6 +427,7 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
             request,
             (
                 m.GetPermissions,
+                m.WatchBalance,
                 m.GetFeeRates,
                 dm.GetLeverageBrackets,
                 dm.GetLongShortRatio,

@@ -266,6 +266,7 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
                     'watch_fills',
                     'watch_algo_orders',
                     'watch_positions',
+                    'watch_balance',
                 }
                 if name != 'okx'
                 else set()

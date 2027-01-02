@@ -137,6 +137,10 @@ class WatchPositions(Watch, Symbol):
     pass
 
 
+class WatchBalance(Watch):
+    pass
+
+
 class WatchTicker(Watch, Symbol):
     pass
 

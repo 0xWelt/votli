@@ -437,6 +437,7 @@ class OKX(Contract):
                 m.WatchFills,
                 dm.WatchAlgoOrders,
                 m.WatchPositions,
+                m.WatchBalance,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
