@@ -67,3 +67,41 @@ def test_binance_spot_control() -> None:
         channel.decode('{"id":1,"id":2,"result":null}')
     with pytest.raises(ValueError, match='Invalid spot trade'):
         streams.parse_trade(m.GetRecentTrades(symbol='BTCUSDT'), PRINT | {'m': 1})
+
+
+def test_binance_ticker(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = Wire(monkeypatch, 'binance', fx.ORIGINS['binance'])
+    api.reply(fx.product('binance'))
+    ws = Script()
+    ws.install(monkeypatch)
+    tick: dict[str, object] = {
+        's': 'BTCUSDT',
+        'e': '24hrTicker',
+        'c': '2.2',
+        'a': '2.3',
+        'b': '2.1',
+        'C': 1789200000000,
+    }
+    ws.push(
+        {'id': 1, 'result': None},
+        PRINT,
+        tick,
+        tick,
+        tick | {'C': 1789100000000},
+        tick | {'c': '2.1', 'C': 1789200000020},
+    )
+    assert run(fx.prefix('binance') + 'market watch-ticker --symbol BTCUSDT', '--max-events 2') == 0
+    a, b, done = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
+    assert a['data'] == [
+        {'lastPrice': '2.2', 'askPrice': '2.3', 'bidPrice': '2.1', 'closeTime': 1789200000000}
+    ]
+    assert (a['base'], a['quote'], a['product']) == ('BTC', 'USDT', 'spot')
+    assert b['data'][0]['closeTime'] == 1789200000020
+    assert done['gaps'] == 0
+    assert ws.sent.get_nowait()['params'] == ['btcusdt@ticker']
+    with pytest.raises(ValueError, match='Unrelated Binance'):
+        streams.quote(tick, 'ETHUSDT')
+    with pytest.raises(ValueError, match='需要'):
+        streams.quote(tick | {'b': 'NaN'}, 'BTCUSDT')

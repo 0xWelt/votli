@@ -7,6 +7,7 @@ from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.rest import invalid, row, text, unique
 from votli.core.streams import Ack, Gap, Message
+from votli.core.values import epoch_ms, positive
 from votli.products.market.prints import RecentIds, trade
 
 
@@ -44,9 +45,10 @@ class Public:
                 str(key),
                 accepted='code' not in data and 'result' in data and data['result'] is None,
             )
-        if data.get('e') != 'trade':
+        channel = {'trade': 'trade', '24hrTicker': 'ticker'}.get(text(data.get('e')))
+        if channel is None:
             raise ValueError('Unexpected Binance event')
-        return Message(text(data.get('s')).lower() + '@trade', data)
+        return Message(text(data.get('s')).lower() + '@' + channel, data)
 
     async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
         # aiohttp handles protocol PING/PONG. Probe idle subscriptions separately.
@@ -72,7 +74,7 @@ def parse_trade(req: m.GetRecentTrades, item: Row) -> Row:
     )
 
 
-async def watch(feed: Feed, exchange: Spot, request: m.WatchTrades) -> AsyncGenerator[Row]:
+async def trades(feed: Feed, exchange: Spot, request: m.WatchTrades) -> AsyncGenerator[Row]:
     symbol = request.symbol
     spec = await exchange.instrument(symbol)
     recent = m.GetRecentTrades(symbol=symbol)
@@ -95,4 +97,45 @@ async def watch(feed: Feed, exchange: Spot, request: m.WatchTrades) -> AsyncGene
                 'quantityUnit': 'base',
                 'baseUnit': spec.base,
                 'quoteUnit': spec.quote,
+            }
+
+
+def quote(item: Row, symbol: str) -> Row:
+    if item.get('s') != symbol:
+        raise ValueError('Unrelated Binance quote')
+    for field in ('c', 'b', 'a'):
+        positive(item.get(field))
+    return {
+        'lastPrice': item['c'],
+        'bidPrice': item['b'],
+        'askPrice': item['a'],
+        'closeTime': epoch_ms(item.get('C')),
+    }
+
+
+async def ticker(feed: Feed, exchange: Spot, request: m.WatchTicker) -> AsyncGenerator[Row]:
+    symbol = request.symbol
+    spec = await exchange.instrument(symbol)
+    previous: Row | None = None
+    async with feed.listen(symbol.lower() + '@ticker') as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                previous = None
+                yield {'type': 'gap', 'reason': msg.reason, 'instId': symbol}
+                continue
+            tick = quote(msg.data, symbol)
+            if previous is not None and (
+                tick == previous or epoch_ms(tick['closeTime']) < epoch_ms(previous['closeTime'])
+            ):
+                continue
+            previous = tick.copy()
+            yield {
+                'type': 'ticker',
+                'instId': symbol,
+                'base': spec.base,
+                'quote': spec.quote,
+                'data': [tick],
             }
