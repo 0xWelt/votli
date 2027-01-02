@@ -38,3 +38,6 @@ Use [HyperCore subscriptions](https://hyperliquid.gitbook.io/hyperliquid-docs/fo
 
 
 The activeAssetCtx subscription returns activeSpotAssetCtx on spot. Keep oraclePx distinct from an index. The native context has no exchange timestamp or next settlement time. Use it for streaming only.
+
+
+Use ungrouped l2Book snapshots with native exchange time. WS provides up to 20 levels. Reuse only matching 20-level reads.

@@ -1,14 +1,17 @@
 """Offline HyperCore spot and perpetual subscriptions."""
 
+import asyncio
 import json
+import time
 from typing import TYPE_CHECKING
 
 import pytest
 
+from votli import create_exchange
 from votli.core.events import Exit
 from votli.exchanges.hyperliquid import streams
 
-from tests.fixtures.hyperliquid import CASH, META, PERP, SPOT
+from tests.fixtures.hyperliquid import BOOK, CASH, META, PERP, SPOT
 from tests.fixtures.streams import Script
 from tests.helpers import run
 from tests.rest_helpers import Wire
@@ -160,3 +163,57 @@ def test_spot_context(
         run(CASH + 'market watch-mark-price', '--symbol @107 --duration 2 --max-events 1')
         == outcome
     )
+
+
+def test_perp_book(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    ws = setup(monkeypatch)
+    cmd = PERP + 'market watch-order-book --symbol BTC'
+    assert run(cmd, '--limit 5') == Exit.UNSUPPORTED
+    assert json.loads(capsys.readouterr().out)['status'] == 'not_sent'
+    assert not ws.opened
+    ws.push(
+        ack('l2Book', 'BTC', nSigFigs=None, mantissa=None, fast=False),
+        {'channel': 'l2Book', 'data': BOOK | {'coin': 'BTC'}},
+    )
+    assert run(cmd, '--max-events 1 --duration 2') == 0
+    item = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert item['limit'] == 20
+    assert item['sequence'] is None
+    assert item['assetId'] == 0
+
+
+def test_spot_book_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch, spot=True)
+
+    async def check() -> None:
+        async with create_exchange('hyperliquid', product='spot') as ex:
+            stamp = time.time_ns() // 1_000_000
+            ws.push(
+                ack('l2Book', '@107'),
+                *(
+                    {'channel': 'l2Book', 'data': BOOK | {'time': stamp + offset}}
+                    for offset in (-5000, -7000, 0)
+                ),
+            )
+            feed = ex.market.watch_order_book(symbol='@107', follow=True)
+            assert (await anext(feed))['timestamp'] == stamp - 5000
+            assert ex.pool is not None
+            assert not ex.pool.views.status(ex.pool)[0]['reusable']
+            assert (await anext(feed))['timestamp'] == stamp
+            assert (await ws.request()) == {
+                'method': 'subscribe',
+                'subscription': {'type': 'l2Book', 'coin': '@107'},
+            }
+            view = (await ex.market.get_order_book(symbol='@107', limit=20)).final
+            assert view['transport'] == 'ws'
+            assert view['assetId'] == 10107
+            assert view['timestamp'] == stamp
+            await feed.aclose()
+
+    asyncio.run(check())
+
+
+def test_reject_rounded_book(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ack('l2Book', 'BTC', nSigFigs=3))
+    assert run(PERP + 'market watch-order-book --symbol BTC', '--duration 1') == Exit.FAILED

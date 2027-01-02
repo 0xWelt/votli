@@ -24,6 +24,9 @@ if TYPE_CHECKING:
 
 
 Context = m.WatchTicker | m.WatchMarkPrice | m.WatchFundingRate | m.WatchOpenInterest
+BOOK = 'l2Book'
+DEPTHS = (market.BOOK_DEPTH,)
+VIEWS = ((m.WatchOrderBook, 1500),)
 CTX = 'activeAssetCtx'
 SPOT_CTX = 'activeSpotAssetCtx'
 
@@ -54,9 +57,18 @@ class Public:
             op = data.get('method')
             sub = row(data.get('subscription'))
             kind = text(sub.get('type'))
-            if op not in ('subscribe', 'unsubscribe') or kind not in ('trades', CTX):
+            if op not in ('subscribe', 'unsubscribe') or kind not in ('trades', CTX, BOOK):
                 raise RejectedError('Unexpected Hyperliquid confirmation')
+            if kind == BOOK and (
+                sub.get('nSigFigs') is not None
+                or sub.get('mantissa') is not None
+                or sub.get('fast', False) is not False
+            ):
+                raise RejectedError('Unexpected Hyperliquid book parameters')
             return Ack(None, kind + ':' + text(sub.get('coin')), subscribed=op == 'subscribe')
+        if channel == BOOK:
+            data = row(frame.get('data'))
+            return (Message(BOOK + ':' + text(data.get('coin')), data, buffer_until_ready=True),)
         if channel in (CTX, SPOT_CTX):
             data = row(frame.get('data'))
             return (Message(CTX + ':' + text(data.get('coin')), frame, buffer_until_ready=True),)
@@ -155,3 +167,24 @@ async def contexts(feed: Feed, req: Context, *, cash: bool) -> AsyncGenerator[Ro
                 'instId': coin,
                 'assetId': spec.asset_id,
             }
+
+
+async def books(feed: Feed, req: m.WatchOrderBook, *, cash: bool) -> AsyncGenerator[Row]:
+    (coin,) = req.symbols
+    spec = await bars.instrument(coin, cash=cash)
+    read = m.GetOrderBook(symbol=coin, limit=req.limit)
+    latest = 0
+    async with feed.listen(BOOK + ':' + coin) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest = 0
+                yield msg.for_symbols(req.symbols)
+                continue
+            stamp = epoch_ms(msg.data.get('time'))
+            if stamp < latest:
+                continue
+            latest = stamp
+            yield market.parse_book(read, spec.asset_id, msg.data) | {'type': 'book'}
