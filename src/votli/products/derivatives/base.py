@@ -70,6 +70,7 @@ class Trade(Module):
     _registry = OPERATIONS
     watch_orders = Subscription(m.WatchOrders)
     watch_fills = Subscription(m.WatchFills)
+    watch_algo_orders = Subscription(dm.WatchAlgoOrders)
     close_position = Operation(dm.ClosePosition)
     cancel_all_orders = Operation(m.CancelAllOrders)
     place_trailing_stop = Operation(dm.PlaceTrailingStop)
