@@ -54,7 +54,7 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
-        streams=(m.WatchTicker,),
+        streams=(m.WatchTicker, m.WatchTrades),
         stream_views=((m.WatchTicker, 1500),),
         stream_symbol_limit=32,
         strategy=OKXStrategy.support,
@@ -102,17 +102,29 @@ class OKXSpot(Spot):
         return pairs
 
     async def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if self.pool is None or not isinstance(request, m.WatchTicker):
+        if self.pool is None or not isinstance(request, (m.WatchTicker, m.WatchTrades)):
             raise UnsupportedError(request.operation)
         pairs = await self.stream_pairs(request.symbols)
         feed = self.pool.feed(streams.PUBLIC)
-        async with aclosing(streams.ticker(feed, request, spot=True)) as events:
+        source = (
+            streams.ticker(feed, request, spot=True)
+            if isinstance(request, m.WatchTicker)
+            else streams.trades(feed, request)
+        )
+        async with aclosing(source) as events:
             async for event in events:
                 if event['type'] == 'gap':
                     yield event
                     continue
                 pair = pairs[text(event['instId'])]
-                yield event | {'base': pair.base, 'quote': pair.quote}
+                if isinstance(request, m.WatchTicker):
+                    yield event | {'base': pair.base, 'quote': pair.quote}
+                else:
+                    yield event | {
+                        'quantityUnit': 'base',
+                        'baseUnit': pair.base,
+                        'quoteUnit': pair.quote,
+                    }
 
     async def permissions(self) -> Row:
         config = api.one(await api.get(api.CONFIG, self.auth))
