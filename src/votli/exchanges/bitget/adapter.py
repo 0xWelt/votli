@@ -40,6 +40,13 @@ class Bitget(Contract):
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
+        stream_views=(
+            (m.WatchTicker, 1500),
+            (m.WatchMarkPrice, 1500),
+            (m.WatchIndexPrice, 1500),
+            (m.WatchFundingRate, 1500),
+            (m.WatchOpenInterest, 1500),
+        ),
         long_short_samples=('active-accounts', 'active-positions'),
         long_short_periods=('5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1Dutc'),
         long_short_limit=30,
@@ -68,6 +75,11 @@ class Bitget(Contract):
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
                 m.WatchTrades,
+                m.WatchTicker,
+                m.WatchMarkPrice,
+                m.WatchIndexPrice,
+                m.WatchFundingRate,
+                m.WatchOpenInterest,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -150,6 +162,8 @@ class Bitget(Contract):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and isinstance(request, m.WatchTrades):
             return streams.trades(self.pool.feed(streams.PUBLIC), request)
+        if self.pool is not None and isinstance(request, streams.Ticker):
+            return streams.tickers(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)
 
     @classmethod

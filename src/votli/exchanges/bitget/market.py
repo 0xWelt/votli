@@ -79,7 +79,10 @@ def parse_instrument(data: Row, *, settle: str = 'USDT') -> dm.Instrument:
 
 
 async def ticker(symbol: str) -> Row:
-    data = await product('ticker', symbol)
+    return quote(await product('ticker', symbol))
+
+
+def quote(data: Row) -> Row:
     positive(data.get('lastPr'))
     positive(data.get('markPrice'))
     return fields(data, 'symbol markPrice indexPrice bidPr askPr fundingRate ts') | {

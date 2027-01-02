@@ -5,9 +5,13 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
-from votli.core.rest import invalid, row, rows, text, unique
+from votli.core.rest import invalid, one, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
+from votli.core.values import epoch_ms
 from votli.exchanges.bitget import market
+from votli.products.market.funding import entry, report
+from votli.products.market.interest import observation
+from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
 
 
@@ -21,6 +25,9 @@ if TYPE_CHECKING:
 
 
 PRODUCT = 'USDT-FUTURES'
+Ticker = (
+    m.WatchTicker | m.WatchMarkPrice | m.WatchIndexPrice | m.WatchOpenInterest | m.WatchFundingRate
+)
 
 
 class Public:
@@ -103,3 +110,60 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
                 )
                 if not seen[symbol].duplicate(tick):
                     yield {'type': 'trade', 'instId': symbol, 'data': [tick]}
+
+
+def ticker_event(req: Ticker, symbol: str, item: Row, stamp: int) -> Row:
+    if isinstance(req, m.WatchTicker):
+        return {'type': 'ticker', 'instId': symbol, 'data': [market.quote(item)]}
+    if isinstance(req, m.WatchOpenInterest):
+        value = observation(symbol, item.get('symbol'), item.get('holdingAmount'), stamp)
+        return {
+            'type': 'open_interest',
+            'instId': symbol,
+            'baseUnit': symbol.removesuffix('USDT'),
+            'quoteUnit': 'USDT',
+            'data': [value],
+        }
+    if isinstance(req, m.WatchFundingRate):
+        current = entry(
+            item.get('fundingRate'), item.get('nextFundingTime'), 'fundingRate', kind='current'
+        )
+        return report(m.GetFundingRate(symbol=symbol), [current | {'timestamp': stamp}]) | {
+            'type': 'funding_rate'
+        }
+    if isinstance(req, m.WatchMarkPrice):
+        return reference_price(m.GetMarkPrice(symbol=symbol), item.get('markPrice'), stamp) | {
+            'type': 'mark_price'
+        }
+    return reference_price(m.GetIndexPrice(symbol=symbol), item.get('indexPrice'), stamp) | {
+        'type': 'index_price'
+    }
+
+
+async def tickers(feed: Feed, req: Ticker) -> AsyncGenerator[Row]:
+    mapping = await topics(req.symbols, 'ticker')
+    latest: dict[str, tuple[int, Row]] = {}
+    async with feed.listen(tuple(mapping)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = mapping[msg.topic]
+            item = one(rows(msg.data.get('data')))
+            if (
+                msg.data.get('action') != 'snapshot'
+                or item.get('instId') != symbol
+                or item.get('symbol') != symbol
+                or item.get('symbolType') != '1'
+            ):
+                raise ValueError('Unexpected Bitget perpetual ticker')
+            stamp = epoch_ms(item.get('ts'))
+            prev = latest.get(symbol)
+            if prev and (stamp < prev[0] or item == prev[1]):
+                continue
+            latest[symbol] = (stamp, item)
+            yield ticker_event(req, symbol, item, stamp)
