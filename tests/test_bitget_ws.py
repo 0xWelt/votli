@@ -138,3 +138,47 @@ def test_ticker_scope(monkeypatch: pytest.MonkeyPatch, bad: Row) -> None:
     assert (
         run(fx.PREFIX + 'market watch-open-interest --symbol ' + BTC, '--duration 2') == Exit.FAILED
     )
+
+
+BOOK: Row = {'bids': [['12', '1']], 'asks': [['13', '2']], 'seq': 8, 'pseq': 0, 'ts': TS}
+
+
+@pytest.mark.parametrize(
+    ('limit', 'channel'),
+    [(1, 'books1'), (5, 'books5'), (15, 'books15'), (50, 'books'), (100, 'books')],
+)
+def test_native_book(monkeypatch: pytest.MonkeyPatch, limit: int, channel: str) -> None:
+    ws = setup(monkeypatch)
+
+    async def check() -> None:
+        async with create_exchange('bitget') as ex:
+            ws.push(
+                ack(channel), packet(channel, [BOOK | {'ts': str(time.time_ns() // 1_000_000)}])
+            )
+            feed = ex.market.watch_order_book(symbol=BTC, limit=limit, follow=True)
+            item = await anext(feed)
+            assert item['nativeChannel'] == channel
+            assert item['sequence'] == '8'
+            assert (await ws.request())['args'] == [arg(channel)]
+            view = (await ex.market.get_order_book(symbol=BTC, limit=limit)).final
+            assert view['transport'] == 'ws'
+            assert view['bids'] == [{'price': '12', 'quantity': '1'}]
+            await feed.aclose()
+
+    asyncio.run(check())
+    assert (
+        run(fx.PREFIX + 'market watch-order-book --symbol ' + BTC, '--limit 3') == Exit.UNSUPPORTED
+    )
+
+
+def test_full_book_requires_contiguous_native_sequence() -> None:
+    state = streams.depth(None, packet('books', [BOOK]))
+    update = BOOK | {'pseq': '8', 'seq': 55, 'bids': [['12', '0'], ['11', '3']], 'asks': []}
+    event = packet('books', [update], action='update')
+    after = streams.depth(state, event)
+    assert after
+    assert after['bids'] == [['11', '3']]
+    with pytest.raises(ValueError, match='Missing Bitget depth'):
+        streams.depth(after, event)
+    with pytest.raises(ValueError, match='complete Bitget snapshot'):
+        streams.depth(state, packet('books1', [update], action='update'))
