@@ -48,11 +48,17 @@ class ProtocolAdapter(Protocol):
 
 
 type Update = Message | Gap | RejectedError
-type Queue = asyncio.Queue[Update]
 type Fold = Callable[[Row | None, Row], Row | None]
 
 
+class Queue(asyncio.Queue[Update]):
+    """A snapshot fetch must not bridge a disconnect or a consumer overrun."""
+
+    generation: int = 0
+
+
 def reset(queue: Queue, event: Gap | RejectedError) -> None:
+    queue.generation += 1
     while not queue.empty():
         queue.get_nowait()
     queue.put_nowait(event)
@@ -80,7 +86,7 @@ class Feed:
             raise ValueError('Conflicting channel decoder')
         if fold is not None:
             self.folds[topic] = fold
-        queue: Queue = asyncio.Queue(maxsize=128)
+        queue = Queue(maxsize=128)
         if topic in self.latest:
             queue.put_nowait(Message(topic, deepcopy(self.latest[topic])))
         self.subscribers[topic].add(queue)
