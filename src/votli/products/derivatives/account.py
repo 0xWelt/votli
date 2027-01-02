@@ -1,7 +1,7 @@
 """Shared derivative account operations. Each product binds bills at its native scope."""
 
 from votli.core import models as m
-from votli.core.exchange import Module, Operation, Registry
+from votli.core.exchange import Module, Operation, Registry, Subscription
 from votli.products.derivatives import models as dm
 
 
@@ -23,4 +23,5 @@ class Account(Module):
     get_permissions = Operation(m.GetPermissions)
     get_balance = Operation(m.GetBalance)
     get_positions = Operation(m.GetPositions)
+    watch_positions = Subscription(m.WatchPositions)
     get_position_history = Operation(dm.GetPositionHistory)

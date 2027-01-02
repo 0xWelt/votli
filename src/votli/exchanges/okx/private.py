@@ -15,6 +15,7 @@ from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.okx import algos, order_history, queries
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.order import instrument
+from votli.exchanges.okx.private_account import Positions
 from votli.exchanges.okx.streams import Public
 from votli.products.derivatives import models as dm
 from votli.products.market.prints import RecentIds
@@ -347,6 +348,8 @@ def tracker_for(request: m.Watch) -> Tracker | None:
         return Fills(request.symbol)
     if isinstance(request, dm.WatchAlgoOrders):
         return AlgoOrders(request.symbol)
+    if isinstance(request, m.WatchPositions):
+        return Positions(request.symbol)
     return None
 
 

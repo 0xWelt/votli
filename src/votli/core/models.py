@@ -133,6 +133,10 @@ class WatchFills(Watch, Symbol):
     pass
 
 
+class WatchPositions(Watch, Symbol):
+    pass
+
+
 class WatchTicker(Watch, Symbol):
     pass
 
