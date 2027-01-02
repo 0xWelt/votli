@@ -1,0 +1,80 @@
+"""Run independent CLI requests on a single foreground exchange session."""
+
+import json
+import shlex
+import sys
+from typing import TYPE_CHECKING
+
+from votli.cli import identify_operation
+from votli.cli.arguments import arguments
+from votli.cli.protocol import Response, fail
+from votli.core import models as m
+from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
+from votli.core.events import Exit
+
+
+if TYPE_CHECKING:
+    from votli.core.exchange import Exchange
+    from votli.core.values import Row
+
+
+def parse(venue: Exchange, argv: list[str], response: Response) -> m.Request:
+    if (
+        len(argv) < 2
+        or argv[0] not in venue.operations
+        or any(v.startswith('-h') or v in ('--help', '--version', '--skill-path') for v in argv)
+    ):
+        fail('Use a module and operation with the session selectors fixed')
+    identify_operation(venue.name, venue.product, argv, response, available=True)
+    if response.action is None:
+        fail()
+    request = arguments(venue.name, venue.product, argv)
+    if not isinstance(request, m.Request):
+        fail()
+    if isinstance(request, m.Write):
+        if (
+            request.submit
+            or request.check
+            or (isinstance(request, m.Precheck) and request.precheck)
+        ):
+            fail('Only offline previews are allowed')
+    elif not venue.capabilities.public(argv[0], type(request)):
+        fail('Only public reads are allowed')
+    return request
+
+
+async def execute_line(venue: Exchange, line: str) -> Row:
+    response = Response(venue=venue.name, product=venue.product)
+    try:
+        try:
+            argv = shlex.split(line)
+        except ValueError:
+            fail('Invalid quoting')
+        request = parse(venue, argv, response)
+        result = await venue.execute(request)
+        for event in result.events:
+            response.record(event)
+    except UnsupportedError as exc:
+        response.capability = exc.capability or response.action
+        response.result.update(
+            status='not_sent' if response.write else 'unsupported', supported=False
+        )
+        return response.payload(Exit.UNSUPPORTED, str(exc))
+    except InvalidRequestError as exc:
+        return response.payload(Exit.INVALID_ARGUMENTS, str(exc))
+    except ValueError, RejectedError, OSError:
+        return response.payload(Exit.FAILED, 'Operation failed')
+    return response.payload(result.code)
+
+
+async def session(venue: Exchange) -> int:
+    async with venue:
+        for raw in sys.stdin:
+            line = raw.strip()
+            if line == 'exit':
+                break
+            if line:
+                payload = await execute_line(venue, line)
+                sys.stdout.write(json.dumps(payload, allow_nan=False) + '\n')
+                sys.stdout.flush()
+    return 0
