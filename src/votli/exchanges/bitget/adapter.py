@@ -1,12 +1,13 @@
 """Native Bitget perpetual products."""
 
+from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.events import emit
 from votli.core.rest import identifier
-from votli.exchanges.bitget import market, read
+from votli.exchanges.bitget import market, read, streams
 from votli.exchanges.bitget.cancel import NativeCancel
 from votli.exchanges.bitget.capacity import max_size
 from votli.exchanges.bitget.client import NETWORK, Client
@@ -23,19 +24,22 @@ from votli.products.derivatives.contracts import native_contract
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
     from votli.core.values import Row
 
 
 class Bitget(Contract):
     candle_grid = market.CONTRACT_GRID
     name = 'bitget'
-    network_scope = NETWORK
+    network_scope = replace(NETWORK, streams=(streams.PUBLIC,))
     settlement = 'USDT'
     settings = NativeSettings
     closing = NativeClose
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        stream_symbol_limit=32,
         long_short_samples=('active-accounts', 'active-positions'),
         long_short_periods=('5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1Dutc'),
         long_short_limit=30,
@@ -63,6 +67,7 @@ class Bitget(Contract):
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
+                m.WatchTrades,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -141,6 +146,11 @@ class Bitget(Contract):
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchTrades):
+            return streams.trades(self.pool.feed(streams.PUBLIC), request)
+        return super()._stream(request)
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:
