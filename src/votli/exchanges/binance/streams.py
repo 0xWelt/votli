@@ -12,8 +12,8 @@ from votli.core.streams import Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.binance import client as api
 from votli.products.market.book import merge_levels, snapshot
-from votli.products.market.combined import Combined, update_id
-from votli.products.market.prints import RecentIds, trade
+from votli.products.market.combined import Combined, parse_trade, update_id
+from votli.products.market.prints import RecentIds
 
 
 if TYPE_CHECKING:
@@ -135,22 +135,6 @@ async def book(feed: Feed, exchange: Spot, request: m.WatchOrderBook) -> AsyncGe
                     'baseUnit': spec.base,
                     'quoteUnit': spec.quote,
                 }
-
-
-def parse_trade(req: m.GetRecentTrades, item: Row) -> Row:
-    maker = item.get('m')
-    identifier = item.get('t')
-    if type(maker) is not bool or type(identifier) is not int or identifier < 0:
-        raise ValueError('Invalid spot trade')
-    return trade(
-        req,
-        item.get('s'),
-        identifier,
-        item.get('p'),
-        item.get('q'),
-        'sell' if maker else 'buy',
-        item.get('T'),
-    )
 
 
 async def trades(feed: Feed, exchange: Spot, request: m.WatchTrades) -> AsyncGenerator[Row]:

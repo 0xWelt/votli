@@ -78,3 +78,19 @@ def aggregate(symbol: str, data: Row) -> Row:
     )
     result.update(aggregation='aggTrade', firstTradeId=str(first), lastTradeId=str(last))
     return result
+
+
+def parse_trade(req: m.GetRecentTrades, item: Row) -> Row:
+    maker = item.get('m')
+    identifier = item.get('t')
+    if type(maker) is not bool or type(identifier) is not int or identifier < 0:
+        raise ValueError('Invalid spot trade')
+    return trade(
+        req,
+        item.get('s'),
+        identifier,
+        item.get('p'),
+        item.get('q'),
+        'sell' if maker else 'buy',
+        item.get('T'),
+    )

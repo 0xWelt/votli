@@ -149,11 +149,11 @@ MARKET = frozenset(
         m.GetOrderBook,
         m.GetTicker,
         m.GetRecentTrades,
+        m.WatchTrades,
         m.GetCandles,
     }
 )
 PERP_MARKET = MARKET | {
-    m.WatchTrades,
     m.GetFundingRate,
     m.GetFundingRateHistory,
     m.GetMarkPrice,
@@ -249,7 +249,8 @@ class Aster(Native):
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and isinstance(request, m.WatchTrades):
-            return streams.trades(self.pool.feed(streams.FUTURES), request, product=self.product)
+            feed = self.pool.feed(streams.SPOT if self.cash else streams.FUTURES)
+            return streams.trades(feed, request, product=self.product)
         return super()._stream(request)
 
     def _validate_request(self, request: m.Request) -> m.Request:
@@ -311,9 +312,10 @@ class AsterUSDC(Aster):
 
 class AsterSpot(Aster):
     product = 'spot'
-    network_scope = Network(frozenset({client.host(cash=True)}))
+    network_scope = Network(frozenset({client.host(cash=True)}), streams=(streams.SPOT,))
     capabilities = Features(
         operations=CASH,
+        stream_symbol_limit=32,
         cancel_limit=1,
         batch_limit=0,
         amend_batch_limit=0,
