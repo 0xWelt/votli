@@ -10,6 +10,7 @@ from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.bitget import market
 from votli.products.market.book import merge_levels, snapshot
+from votli.products.market.candles import advance, arrays
 from votli.products.market.funding import entry, report
 from votli.products.market.interest import observation
 from votli.products.market.prices import reference_price
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
 
 
 PRODUCT = 'USDT-FUTURES'
+INTERVALS = market.INTERVALS | {'6h': '6Hutc', '12h': '12Hutc', '3d': '3Dutc', '1M': '1Mutc'}
 DEPTHS = {5: 'books5', 1: 'books1', 15: 'books15', 50: 'books', 100: 'books'}
 Ticker = (
     m.WatchTicker | m.WatchMarkPrice | m.WatchIndexPrice | m.WatchOpenInterest | m.WatchFundingRate
@@ -232,3 +234,28 @@ async def books(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
                 'baseUnit': symbol.removesuffix('USDT'),
                 'quoteUnit': 'USDT',
             }
+
+
+async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
+    mapping = await topics(req.symbols, 'candle' + INTERVALS[req.interval])
+    latest: dict[str, Row] = {}
+    async with feed.listen(tuple(mapping)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = mapping[msg.topic]
+            for bar in arrays(msg.data.get('data')):
+                if advance(latest, symbol, bar):
+                    yield {
+                        'type': 'candle',
+                        'instId': symbol,
+                        'interval': req.interval,
+                        'baseUnit': symbol.removesuffix('USDT'),
+                        'quoteUnit': 'USDT',
+                        'data': [bar],
+                    }

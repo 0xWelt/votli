@@ -182,3 +182,26 @@ def test_full_book_requires_contiguous_native_sequence() -> None:
         streams.depth(after, event)
     with pytest.raises(ValueError, match='complete Bitget snapshot'):
         streams.depth(state, packet('books1', [update], action='update'))
+
+
+def test_candle_updates_without_finality(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    channel = 'candle1Mutc'
+    bar = ['1798761600000', '20', '22', '18', '20', '2', '40', '39.99']
+    later = [*bar[:4], '21', '3', '61', '60.99']
+    ws.push(ack(channel), packet(channel, [bar, bar, later], action='update'))
+
+    async def check() -> None:
+        async with create_exchange('bitget') as ex:
+            stream = ex.market.watch_candles(symbol=BTC, interval='1M', follow=True)
+            first = one(rows((await anext(stream))['data']))
+            assert (first['volume'], first['quoteVolume'], first['closed']) == ('2', '40', None)
+            assert one(rows((await anext(stream))['data']))['close'] == '21'
+            assert (await ws.request())['args'] == [arg(channel)]
+            await stream.aclose()
+
+    asyncio.run(check())
+    assert (
+        run(fx.PREFIX + 'market watch-candles --symbol ' + BTC, '--interval 3m') == Exit.UNSUPPORTED
+    )
+    assert len(ws.opened) == 1
