@@ -41,7 +41,10 @@ def test_three_modules() -> None:
             for method, model in operations.items():
                 assert to_snake(model.__name__) == method
                 func = getattr(module, method)
-                assert inspect.iscoroutinefunction(func)
+                if issubclass(model, m.Watch):
+                    assert inspect.isasyncgenfunction(func)
+                else:
+                    assert inspect.iscoroutinefunction(func)
                 assert set(inspect.signature(func).parameters) == set(model.model_fields)
     with pytest.raises(UnsupportedError):
         create_exchange('unknown')

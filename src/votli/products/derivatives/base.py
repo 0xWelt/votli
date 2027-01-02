@@ -8,7 +8,7 @@ from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
-from votli.core.exchange import Exchange, Module, Operation, Registry
+from votli.core.exchange import Exchange, Module, Operation, Registry, Subscription
 from votli.core.values import Row, positive
 from votli.products import strategies
 from votli.products.derivatives import account as accounts
@@ -41,6 +41,7 @@ class Market(Module['Derivative']):
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_recent_trades = Operation(m.GetRecentTrades)
+    watch_trades = Subscription(m.WatchTrades)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
     get_open_interest = Operation(m.GetOpenInterest)

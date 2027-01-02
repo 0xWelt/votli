@@ -38,6 +38,7 @@ COMMANDS = {
     'get_position_tiers': '查询公开风险档位，核对范围、计量单位和保证金要求',
     'get_open_interest': '查合约未平仓量，保留交易所原始统计口径和时间',
     'get_recent_trades': '市场公开成交，保留主动方和原生数量，默认 20 笔',
+    'watch_trades': '订阅公开成交，输出逐行 JSON，默认最多 1 条或 30 秒',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',
     'close_position': '按指定持仓方向原生市价全平，不指定数量',
     'cancel_all_orders': '按指定产品代码及订单类别原生全撤，可能包括保护单',
@@ -142,6 +143,8 @@ HELP = {
     'start_time': '含起点的 UTC 毫秒时间戳，与 --end-time 一起提供',
     'end_time': '不含终点的 UTC 毫秒时间戳，与 --start-time 一起提供',
     'export_dir': '历史记录仅导出到私有目录',
+    'max_events': '最多接收的有效更新数，缺口事件不计入',
+    'follow': '持续订阅，与 --duration 和 --max-events 互斥',
 }
 MULTI = {'--bracket', '--tp-pct', '--tp-quantities', '--order', '--order-ids', '--client-ids'}
 
@@ -161,6 +164,7 @@ def normalize(args: list[str]) -> list[str]:
             seen.add(flag)
             if flag in {
                 '--reduce-only',
+                '--follow',
                 '--trigger',
                 '--trailing',
                 '--full-position',
@@ -316,6 +320,8 @@ def common_hint(model: type[m.Request], name: str, caps: OrderOptions) -> str | 
 
 def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | None:
     hint = common_hint(model, name, caps)
+    if issubclass(model, m.Watch) and name == 'duration':
+        hint = '最多等待秒数，1 至 86400'
     if model is PlaceIcebergOrder:
         hint = {
             'price': '所有子单使用的固定限价',

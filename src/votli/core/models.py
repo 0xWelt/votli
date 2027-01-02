@@ -108,6 +108,23 @@ class GetFundingRateHistory(Symbol, TimeBounds):
     limit: int = Field(default=20, ge=1)
 
 
+class Watch(Request):
+    max_events: int | None = Field(default=None, ge=1)
+    duration: int | None = Field(default=None, ge=1, le=86400)
+    follow: bool = False
+
+    def bounds(self) -> tuple[int | None, int | None]:
+        if self.follow:
+            if self.max_events is not None or self.duration is not None:
+                raise ValueError('Use --follow alone or specify finite bounds')
+            return None, None
+        return (self.max_events if self.duration else self.max_events or 1), self.duration or 30
+
+
+class WatchTrades(Watch, Symbol):
+    pass
+
+
 class GetRecentTrades(Symbol):
     limit: int = Field(default=20, ge=1)
 

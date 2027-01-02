@@ -1,5 +1,7 @@
 import asyncio
 import time
+from dataclasses import replace
+from typing import TYPE_CHECKING
 from uuid import NAMESPACE_OID, uuid4, uuid5
 
 from votli.auth.terminal import require_terminal
@@ -7,7 +9,7 @@ from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, positive
-from votli.exchanges.okx import algos, history, market, plans, precheck, queries, split
+from votli.exchanges.okx import algos, history, market, plans, precheck, queries, split, streams
 from votli.exchanges.okx import client as okx
 from votli.exchanges.okx.amend import NativeAmend
 from votli.exchanges.okx.capacity import max_size
@@ -34,6 +36,10 @@ from votli.products.market.catalog import CatalogExclusionError
 from votli.products.market.expiry import active
 from votli.products.receipts import client_id, identify, references, trade_prefix
 from votli.products.strategies import GetStrategy
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
 
 STP = '自成交保护 cancel_taker 可能在部分成交后取消新单余量。'
@@ -373,7 +379,7 @@ async def trade(args: dm.WriteRequest) -> int:
 class OKX(Contract):
     name = 'okx'
     strategy = OKXStrategy
-    network_scope = okx.NETWORK
+    network_scope = replace(okx.NETWORK, streams=(streams.PUBLIC,))
     settings = NativeSettings
     closing = NativeClose
     trigger = NativeTrigger
@@ -409,6 +415,7 @@ class OKX(Contract):
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
+                m.WatchTrades,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -501,6 +508,11 @@ class OKX(Contract):
     _permissions = staticmethod(check_account)
     _read = staticmethod(query)
     _write = staticmethod(trade)
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if isinstance(request, m.WatchTrades) and self.pool is not None:
+            return streams.trades(self.pool.feed(streams.PUBLIC), request)
+        return super()._stream(request)
 
     @classmethod
     async def _instrument(cls, symbol: str) -> dm.Instrument:
@@ -597,6 +609,7 @@ class CoinAmend(NativeAmend):
 
 
 class OKXInverse(OKX):
+    network_scope = okx.NETWORK
     settings = InverseSettings
     amend_batch = CoinAmend
     product = 'coin_perpetual'
