@@ -175,6 +175,10 @@ class WatchOpenInterest(PublicWatch):
     pass
 
 
+class WatchLiquidations(Watch):
+    symbol: str | None = None
+
+
 class WatchOrderBook(PublicWatch):
     limit: int = Field(default=5, ge=1)
 

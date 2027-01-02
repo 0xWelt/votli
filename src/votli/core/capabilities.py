@@ -23,6 +23,7 @@ class Features(m.Model):
 
     stream_symbol_limit: int = Field(default=1, ge=1, exclude=True)
 
+    liquidation_scope: str | None = Field(default=None, exclude=True)
     stream_intervals: tuple[str, ...] = Field(default=(), exclude=True)
     stream_views: tuple[tuple[type[m.PublicWatch], int], ...] = Field(default=(), exclude=True)
 
@@ -63,6 +64,8 @@ class Features(m.Model):
         return model.execution
 
     def visible(self, model: type[m.Request], name: str, /) -> bool:
+        if model is m.WatchLiquidations and name == 'symbol':
+            return self.supports(model) and self.liquidation_scope == 'symbol'
         if name in ('start_time', 'end_time'):
             if model is m.GetCandles:
                 return self.candle_window and self.supports(model)
@@ -172,6 +175,12 @@ class OrderFeatures(Features):
 
     def check(self, request: m.Request) -> None:
         self.require(type(request))
+        if isinstance(request, m.WatchLiquidations):
+            require_feature(self.liquidation_scope is not None, 'liquidation_scope')
+            require_feature(
+                (request.symbol is not None) == (self.liquidation_scope == 'symbol'),
+                'liquidation_symbol',
+            )
         if isinstance(request, m.Precheck) and request.precheck:
             require_feature(self.visible(type(request), 'precheck'), request.precheck_feature)
         if isinstance(request, m.ClientReference) and request.client_id is not None:
