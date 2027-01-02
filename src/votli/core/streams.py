@@ -25,7 +25,7 @@ IDLE_SECONDS = 30.0
 
 @dataclass(frozen=True)
 class Ack:
-    key: str
+    key: str | None
     topic: str | None = None
     accepted: bool = True
     subscribed: bool | None = None
@@ -64,6 +64,13 @@ class ProtocolAdapter(Protocol):
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row: ...
     def decode(self, raw: str) -> Ack | Message | None: ...
     async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None: ...
+
+
+@runtime_checkable
+class PeriodicPing(Protocol):
+    ping_interval: float
+
+    def pong(self, raw: str, /) -> bool: ...
 
 
 @runtime_checkable
@@ -345,6 +352,7 @@ class Connection:
         self.groups: dict[str, tuple[str, ...]] = {}
         self.early: dict[str, list[Message]] = {}
         self.timer = asyncio.Event()
+        self.pong = asyncio.Event()
 
     def batch(self, topic: str, remaining: set[str], *, subscribe: bool) -> tuple[str, ...]:
         if subscribe:
@@ -382,6 +390,8 @@ class Connection:
                     continue
                 if len(sent) >= adapter.control_limit:
                     await asyncio.sleep(max(0, sent.popleft() + adapter.control_window - clock()))
+                if sent and (spacing := getattr(adapter, 'control_spacing', 0)):
+                    await asyncio.sleep(max(0, sent[-1] + spacing - clock()))
                 subscribe = topic in self.feed.subscribers and topic not in self.resync
                 if subscribe == (topic in self.active):
                     continue
@@ -402,9 +412,20 @@ class Connection:
                 await self.socket.send_json(frame)
 
     def confirm(self, event: Ack) -> None:
-        if event.key not in self.pending:
+        key = event.key
+        if key is None:
+            # Certain protocols echo only the native channel and operation.
+            matches = [
+                k
+                for k, p in self.pending.items()
+                if event.topic in p.topics and event.subscribed == p.subscribe
+            ]
+            if len(matches) != 1:
+                raise RejectedError('Ambiguous subscription confirmation')
+            key = matches[0]
+        if key not in self.pending:
             raise ValueError('Unknown subscription acknowledgement')
-        pending = self.pending[event.key]
+        pending = self.pending[key]
         if event.topic is not None and event.topic not in pending.topics:
             raise ValueError('Unexpected acknowledgement channel')
         if event.subscribed is not None and event.subscribed != pending.subscribe:
@@ -418,7 +439,7 @@ class Connection:
                     self.publish(item)
         pending.topics.difference_update(targets)
         if not pending.topics:
-            del self.pending[event.key]
+            del self.pending[key]
         self.timer.set()
         self.feed.changed.set()
 
@@ -457,18 +478,31 @@ class Connection:
                 raise ValueError('Too much data before subscription confirmation')
             self.early.setdefault(topic, []).append(event)
 
+    async def heartbeat(self, interval: float) -> None:
+        while True:
+            await asyncio.sleep(interval)
+            self.pong.clear()
+            await self.feed.adapter.ping(self.socket)
+            await asyncio.wait_for(self.pong.wait(), 10)
+
     async def reader(self) -> None:
         pong = False
+        adapter = self.feed.adapter
+        periodic = adapter if isinstance(adapter, PeriodicPing) else None
         while True:
             try:
-                raw = await self.socket.receive_str(timeout=10 if pong else 18)
+                timeout = periodic.ping_interval + 12 if periodic else 10 if pong else 18
+                raw = await self.socket.receive_str(timeout=timeout)
             except TimeoutError:
-                if pong:
+                if pong or periodic:
                     raise
                 await self.feed.adapter.ping(self.socket)
                 pong = True
                 continue
             pong = False
+            if periodic and periodic.pong(raw):
+                self.pong.set()
+                continue
             event = self.feed.adapter.decode(raw)
             if isinstance(event, Ack):
                 self.confirm(event)
@@ -484,6 +518,8 @@ class Connection:
 
     async def run(self) -> None:
         tasks = [asyncio.create_task(f()) for f in (self.writer, self.reader, self.deadlines)]
+        if isinstance(self.feed.adapter, PeriodicPing):
+            tasks.append(asyncio.create_task(self.heartbeat(self.feed.adapter.ping_interval)))
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:

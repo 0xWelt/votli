@@ -5,6 +5,8 @@ description: Use for Bitget Classic cash spot and USDT perpetual orders, market 
 
 # Bitget Classic V2
 
+Keep [heartbeats](https://www.bitget.com/legacy-docs/classic/quickStart/websocket-intro) running during active streams. Match each confirmation to its product, channel and symbol. The [trade channel](https://www.bitget.com/zh-CN/docs/classic/websocket/contract/public/New-Trades-Channel) publishes taker executions. Use REST for historical trades.
+
 Keep [active account and position ratios](https://www.bitget.com/docs/catalog/classic-common-apidata/classic-common-apidata) separate. The public daily series requires `1Dutc`. The server selects the window. Retain the latest requested observations.
 
 Use [spot history](https://www.bitget.com/legacy-docs/classic/spot/market/Get-History-Candle-Data) with an aligned exclusive end time. [Contract history](https://www.bitget.com/docs/catalog/classic-contract-market/classic-contract-market) accepts both bounds over at most 90 days. Query the current candle endpoint for unfinished intervals.

@@ -127,6 +127,7 @@ SUPPORTED = {
 CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 STREAMS = {
+    'bitget': {'watch_trades'},
     'bybit': {
         'watch_liquidations',
         'watch_candles',
