@@ -34,6 +34,12 @@ class WatchTrades(m.WatchTrades):
     outcome: str
 
 
+class WatchTicker(m.WatchTicker):
+    """Watch native best_bid_ask events for one outcome, without a last trade."""
+
+    outcome: str
+
+
 def topic(message: Row, asset: object) -> str:
     return condition(message.get('market')) + ':' + asset_id(asset)
 
@@ -42,7 +48,7 @@ def messages(event: Row) -> list[Message]:
     kind = text(event.get('event_type'))
     if kind == 'book':
         return [Initial(topic(event, event.get('asset_id')), event)]
-    if kind == 'last_trade_price':
+    if kind in ('last_trade_price', 'best_bid_ask'):
         return [Transient(topic(event, event.get('asset_id')), event)]
     if kind == 'price_change':
         return [
@@ -195,7 +201,22 @@ def trade(data: Row) -> Row:
     }
 
 
-async def trades(feed: Feed, req: WatchTrades) -> AsyncGenerator[Row]:
+def quote(data: Row) -> Row:
+    bid = number(data.get('best_bid'))
+    ask = number(data.get('best_ask'))
+    if ask > 1 or bid > ask or number(data.get('spread')) != ask - bid:
+        raise RejectedError('Invalid Polymarket spread')
+    return {
+        'bid': data['best_bid'],
+        'ask': data['best_ask'],
+        'spread': data['spread'],
+        'timestamp': epoch_ms(data.get('timestamp')),
+    }
+
+
+async def events(feed: Feed, req: WatchTrades | WatchTicker) -> AsyncGenerator[Row]:
+    ticker = isinstance(req, WatchTicker)
+    kind = 'best_bid_ask' if ticker else 'last_trade_price'
     (symbol,) = req.symbols
     spec = await resolve(symbol, req.outcome)
     async with feed.listen(spec.condition_id + ':' + req.outcome, fold=update) as queue:
@@ -210,14 +231,14 @@ async def trades(feed: Feed, req: WatchTrades) -> AsyncGenerator[Row]:
                 if msg.data['version'] != spec.version:
                     raise RejectedError('Unexpected outcome book version')
                 continue
-            if msg.data.get('event_type') == 'last_trade_price':
+            if msg.data.get('event_type') == kind:
                 yield {
-                    'type': 'trade',
+                    'type': 'ticker' if ticker else 'trade',
                     'instId': symbol,
                     'outcome': req.outcome,
                     'conditionId': spec.condition_id,
                     'version': spec.version,
-                    'quantityUnit': 'share',
-                    'nativeEvent': 'last_trade_price',
-                    'data': [trade(msg.data)],
+                    **({} if ticker else {'quantityUnit': 'share'}),
+                    'nativeEvent': kind,
+                    'data': [quote(msg.data) if ticker else trade(msg.data)],
                 }

@@ -229,3 +229,37 @@ def test_trade_and_book_share_one_market(monkeypatch: pytest.MonkeyPatch) -> Non
             await book.aclose()
 
     asyncio.run(check())
+
+
+TICKER_CMD = fx.MARKET + 'watch-ticker' + fx.KEY + fx.OUTCOME
+QUOTE: Row = {
+    'event_type': 'best_bid_ask',
+    'market': fx.CONDITION,
+    'asset_id': fx.ASSET,
+    'best_bid': '0.3',
+    'best_ask': '0.50',
+    'spread': '0.20',
+    'timestamp': BOOK['timestamp'],
+}
+
+
+def test_native_quote(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    ws = setup(monkeypatch)
+    ws.push([BOOK], TRADE, QUOTE | {'asset_id': '42', 'best_bid': '0.2'}, QUOTE)
+    assert run(TICKER_CMD, '--duration 2 --max-events 1') == 0
+    item = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert item['nativeEvent'] == 'best_bid_ask'
+    assert item['data'] == [
+        {'bid': '0.3', 'ask': '0.50', 'spread': '0.20', 'timestamp': int(str(BOOK['timestamp']))}
+    ]
+    assert ws.sent.get_nowait()['custom_feature_enabled'] is True
+    assert (
+        run(fx.PREFIX + '--transport ws market get-ticker' + fx.KEY, fx.OUTCOME) == Exit.UNSUPPORTED
+    )
+
+
+@pytest.mark.parametrize('change', [{'spread': None}, {'best_ask': '1.2'}, {'spread': '0.1'}])
+def test_invalid_quote(monkeypatch: pytest.MonkeyPatch, change: Row) -> None:
+    ws = setup(monkeypatch)
+    ws.push([BOOK], QUOTE | change)
+    assert run(TICKER_CMD, '--duration 1') == Exit.FAILED
