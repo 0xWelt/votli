@@ -1,6 +1,8 @@
 """Native Binance spot public streams."""
 
+import asyncio
 import json
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
@@ -8,6 +10,8 @@ from votli.core.errors import RejectedError
 from votli.core.rest import invalid, row, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
+from votli.exchanges.binance import client as api
+from votli.products.market.book import merge_levels, snapshot
 from votli.products.market.prints import RecentIds, trade
 
 
@@ -45,7 +49,9 @@ class Public:
                 str(key),
                 accepted='code' not in data and 'result' in data and data['result'] is None,
             )
-        channel = {'trade': 'trade', '24hrTicker': 'ticker'}.get(text(data.get('e')))
+        channel = {'trade': 'trade', '24hrTicker': 'ticker', 'depthUpdate': 'depth@100ms'}.get(
+            text(data.get('e'))
+        )
         if channel is None:
             raise ValueError('Unexpected Binance event')
         return Message(text(data.get('s')).lower() + '@' + channel, data)
@@ -56,6 +62,94 @@ class Public:
 
 
 SPOT = Public()
+
+
+def update_id(value: object) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError('Invalid spot depth ID')
+    return value
+
+
+@dataclass
+class Depth:
+    last: int
+    bids: list[list[str]]
+    asks: list[list[str]]
+
+    @classmethod
+    async def start(cls, symbol: str, first: int) -> Depth:
+        for attempt in range(3):
+            if attempt:
+                await asyncio.sleep(attempt)
+            data = api.row(await api.get(api.SPOT_DEPTH, symbol=symbol, limit=5000))
+            if data.get('symbol', symbol) != symbol:
+                raise ValueError('Unrelated depth snapshot')
+            last = update_id(data.get('lastUpdateId'))
+            if last >= first:
+                return cls(
+                    last,
+                    merge_levels([], data.get('bids'), 5000, bid=True),
+                    merge_levels([], data.get('asks'), 5000, bid=False),
+                )
+        raise ValueError('Depth snapshot did not reach the buffered updates')
+
+    def apply(self, req: m.GetOrderBook, frame: Row) -> Row | None:
+        first, final = update_id(frame.get('U')), update_id(frame.get('u'))
+        if first > final or first > self.last + 1:
+            raise ValueError('Missing depth updates')
+        if final <= self.last:
+            return None
+        bids = merge_levels(self.bids, frame.get('b'), 5000, bid=True)
+        asks = merge_levels(self.asks, frame.get('a'), 5000, bid=False)
+        view = snapshot(req, bids[: req.limit], asks[: req.limit], epoch_ms(frame.get('E')), final)
+        if 'warning' in view:
+            raise ValueError('Unusable spot book')
+        self.bids, self.asks, self.last = bids, asks, final
+        return view
+
+
+async def book(feed: Feed, exchange: Spot, request: m.WatchOrderBook) -> AsyncGenerator[Row]:
+    symbol = request.symbol
+    spec = await exchange.instrument(symbol)
+    req = m.GetOrderBook(symbol=symbol, limit=request.limit)
+    depth = None
+    failures = 0
+    async with feed.listen(symbol.lower() + '@depth@100ms') as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                depth = None
+                yield {'type': 'gap', 'reason': msg.reason, 'instId': symbol}
+                continue
+            if msg.data.get('s') != symbol:
+                raise ValueError('Unrelated depth')
+            if depth is None:
+                generation = queue.generation
+                if failures:
+                    await asyncio.sleep(failures)
+                initial = await Depth.start(symbol, update_id(msg.data.get('U')))
+                if queue.generation != generation:
+                    continue
+                depth = initial
+            try:
+                view = depth.apply(req, msg.data)
+            except ValueError:
+                depth = None
+                failures += 1
+                yield {'type': 'gap', 'reason': 'resync', 'instId': symbol}
+                if failures >= 3:
+                    raise ValueError('Could not synchronize the order book') from None
+                continue
+            if view is not None:
+                failures = 0
+                yield view | {
+                    'type': 'book',
+                    'quantityUnit': 'base',
+                    'baseUnit': spec.base,
+                    'quoteUnit': spec.quote,
+                }
 
 
 def parse_trade(req: m.GetRecentTrades, item: Row) -> Row:

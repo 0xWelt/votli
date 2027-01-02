@@ -2,6 +2,8 @@
 
 ## Live updates
 
+Some incremental books require an initial public REST snapshot. Allow time for synchronization. A depth limit bounds the returned view. Do not assume the feed covers changes outside the venue's snapshot range.
+
 Read the unit on each public trade. When an event includes `baseUnit` and `quoteUnit`, quantity is in the base asset and price is quoted per base unit. Keep the native symbol and product with the trade ID.
 
 Use `market watch-order-book` for a synchronized book. Set `--limit` for depth per side. Discard the old view on a gap. Wait for a new synchronized update before using either side. Check `timestamp`, `sequence` and warnings. Sequence numbers and resets follow venue rules.

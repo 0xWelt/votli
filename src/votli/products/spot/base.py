@@ -51,6 +51,7 @@ class Market(Module['Spot']):
     get_recent_trades = Operation(m.GetRecentTrades)
     watch_trades = Subscription(m.WatchTrades)
     watch_ticker = Subscription(m.WatchTicker)
+    watch_order_book = Subscription(m.WatchOrderBook)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
 
