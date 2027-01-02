@@ -27,7 +27,10 @@ class Service:
             call = Call.model_validate_json(data)
             adapter, request = call.resolve()
             if adapter not in self.venues:
-                self.venues[adapter] = await self.stack.enter_async_context(adapter())
+                opened = await self.stack.enter_async_context(adapter())
+                assert opened.pool is not None
+                opened.pool.views.keep_warm = True
+                self.venues[adapter] = opened
             venue = self.venues[adapter]
             with venue.using_transport(call.mode):
                 result = await venue.execute(request)
