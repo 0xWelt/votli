@@ -1,11 +1,13 @@
 import asyncio
 import time
+from contextlib import AsyncExitStack
 from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import NAMESPACE_OID, uuid4, uuid5
 
 from votli.auth.terminal import require_terminal
 from votli.core import models as m
+from votli.core import transport
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, positive
@@ -13,6 +15,7 @@ from votli.exchanges.okx import (
     algos,
     history,
     market,
+    order_wait,
     plans,
     precheck,
     private,
@@ -188,7 +191,10 @@ def identified(args: dm.WriteRequest, terms: Row, seed: str) -> list[Row]:
         # in the derivation so similarly prefixed parent orders keep distinct legs.
         (item,) = identify(targets, uuid5(NAMESPACE_OID, args.client_id).hex)
         return [item | {'clOrdId': args.client_id}]
-    return identify(targets, seed)
+    items = identify(targets, seed)
+    if isinstance(args, m.WaitForOrders) and args.wait:
+        order_wait.identify_protection(items)
+    return items
 
 
 async def preflight(args: dm.WriteRequest, items: list[Row], terms: Row) -> okx.Auth:
@@ -282,6 +288,7 @@ def report(args: dm.WriteRequest, rows: list[Row], receipt: Row) -> int:
                 option = (
                     f'--client-id {row["clOrdId"]}'
                     if 'clOrdId' in row
+                    and not ('acknowledgementStatus' in row and row.get('ordId'))
                     else f'--order-id {row["ordId"]}'
                 )
                 row['lookup'] = f'{prefix} get-order --symbol {args.symbol} {option}'
@@ -300,6 +307,7 @@ def report(args: dm.WriteRequest, rows: list[Row], receipt: Row) -> int:
         result['results'] = rows
     if (
         status != 'unknown'
+        and not (isinstance(args, m.WaitForOrders) and args.wait)
         and args.action in ('open', 'ladder', 'batch')
         and not (isinstance(args, dm.PlaceOrder) and args.order_type == 'market')
     ):
@@ -313,28 +321,61 @@ def report(args: dm.WriteRequest, rows: list[Row], receipt: Row) -> int:
 
 
 async def submit(args: dm.WriteRequest, items: list[Row], terms: Row) -> int:
-    try:
-        auth = await preflight(args, items, terms)
-        if instrument_type(args.symbol) == 'FUTURES':
-            active(terms.get('expTime'))
-    except RejectedError, ValueError, KeyboardInterrupt, OSError, EOFError, asyncio.CancelledError:
-        emit(status='not_sent', results=references(items, 'not_sent'))
-        raise
+    async with AsyncExitStack() as stack:
+        monitor = None
+        try:
+            auth = await preflight(args, items, terms)
+            if instrument_type(args.symbol) == 'FUTURES':
+                active(terms.get('expTime'))
+            if isinstance(args, m.WaitForOrders) and args.wait:
+                monitor = order_wait.Monitor(items)
+                await monitor.arm(stack, auth, args.symbol)
+        except (
+            RejectedError,
+            ValueError,
+            KeyboardInterrupt,
+            OSError,
+            EOFError,
+            asyncio.CancelledError,
+        ):
+            emit(status='not_sent', results=references(items, 'not_sent'))
+            raise
+        return await dispatch(args, items, terms, auth, monitor)
+
+
+async def dispatch(
+    args: dm.WriteRequest,
+    items: list[Row],
+    terms: Row,
+    auth: okx.Auth,
+    monitor: order_wait.Monitor | None,
+) -> int:
     path = plans.route(args.action, len(items))
     receipt: Row = {}
     try:
-        response = await okx.post(path, auth, items, receipt=receipt)
+        with transport.before_write.set(monitor.guard if monitor else None):
+            response = await okx.post(path, auth, items, receipt=receipt)
         rows = (
             [algos.outcome(items[0], response)]
             if isinstance(args, dm.AlgoWrite)
             else okx.results(items, response)
         )
+    except order_wait.NotReadyError:
+        emit(status='not_sent', results=references(items, 'not_sent'))
+        raise
     except asyncio.CancelledError:
         report(args, references(items, 'unknown'), {})
         raise
     except ValueError, OSError, KeyboardInterrupt:
         rows = references(items, 'unknown')
     okx.mask_unrelated(receipt, items)
+    if monitor is not None and isinstance(args, m.WaitForOrders):
+        try:
+            await monitor.finish(auth, rows, args.timeout or 30)
+        except asyncio.CancelledError:
+            report(args, rows, receipt)
+            raise
+        return report(args, rows, receipt)
     if (
         isinstance(args, dm.PlaceOrder)
         and args.action == 'open'
@@ -367,6 +408,10 @@ async def trade(args: dm.WriteRequest) -> int:
         'warning': caution(args),
         'count': len(items),
     }
+    if isinstance(args, m.WaitForOrders) and args.wait:
+        preview.update(
+            wait=True, timeout=args.timeout or 30, submitTransport='rest', updateTransport='ws'
+        )
     if args.action in ('open', 'batch', 'ladder'):
         protection_modes = [plans.protection_mode(item) for item in items]
         preview['attachedProtection'] = protection_modes
@@ -400,6 +445,7 @@ class OKX(Contract):
     trigger = NativeTrigger
     _precheck = staticmethod(precheck.estimate)
     capabilities = DerivativeCapabilities(
+        wait_for_orders=True,
         strategy=OKXStrategy.support,
         order_precheck='margin_change',
         fill_history_window_days=7,

@@ -33,6 +33,8 @@ def describe(adapter: type[Exchange]) -> Row:
         }
         if supported and model is not None and issubclass(model, m.Write):
             metadata['execution'] = caps.execution(model)
+            if issubclass(model, m.WaitForOrders) and caps.visible(model, 'wait'):
+                metadata['wait'] = {'submit': 'rest', 'updates': 'ws', 'timeoutSeconds': 30}
         if supported and model is not None and issubclass(model, m.Watch):
             metadata['stream'] = True
             metadata['transports'] = ['ws']

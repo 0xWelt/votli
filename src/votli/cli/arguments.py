@@ -123,6 +123,8 @@ HELP = {
     'trigger': '选择独立触发单，查询和撤销时须匹配原策略类型',
     'post_only': '仅挂单，适用于整组限价单，可能被拒绝或自动取消',
     'submit': '通过预检后直接实盘提交，不再二次确认',
+    'wait': '与 --submit 同用。提交前确认订阅，提交后逐笔核对，超时不会撤单或重发',
+    'timeout': '等待回报秒数，默认 30，范围 1 至 300。后续只读补查另计',
     'check': '仅核验公开规格和行情',
     'precheck': '明确请求交易所签名预检，不提交委托。与 --check 和 --submit 互斥',
     'asset': '选择账户资产，如 BTC',
@@ -172,6 +174,7 @@ def normalize(args: list[str]) -> list[str]:
             if flag in {
                 '--reduce-only',
                 '--follow',
+                '--wait',
                 '--trigger',
                 '--trailing',
                 '--full-position',

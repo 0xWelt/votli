@@ -25,16 +25,19 @@ class Script:
         self.opened: list[str] = []
         self.closed = 0
 
-    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def install(
+        self, monkeypatch: pytest.MonkeyPatch, *, endpoints: dict[str, Script] | None = None
+    ) -> None:
         @asynccontextmanager
         async def connect(
             _session: aiohttp.ClientSession, url: str, **_kw: object
         ) -> AsyncGenerator[Script]:
-            self.opened.append(url)
+            socket = endpoints[url] if endpoints is not None else self
+            socket.opened.append(url)
             try:
-                yield self
+                yield socket
             finally:
-                self.closed += 1
+                socket.closed += 1
 
         monkeypatch.setattr(aiohttp.ClientSession, 'ws_connect', connect)
 
