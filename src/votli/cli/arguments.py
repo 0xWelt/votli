@@ -592,8 +592,16 @@ def command(venue: str | None, product: str = 'usdt_perpetual') -> Any:
         return SimpleNamespace(action='session', jsonl=jsonl)
 
     @app.command(help=COMMANDS['capabilities'])
-    def capabilities() -> SimpleNamespace:
-        return SimpleNamespace(action='capabilities')
+    def capabilities(
+        module: Literal['market', 'account', 'trade'] | None = typer.Argument(
+            None, help='按模块筛选，仅返回匹配的命令元数据。省略筛选条件可查完整功能与限制'
+        ),
+        operation: str | None = typer.Argument(
+            None,
+            help='例如 vt capabilities trade place-order。当前产品无匹配时 commands 为空',
+        ),
+    ) -> SimpleNamespace:
+        return SimpleNamespace(action='capabilities', module=module, operation=operation)
 
     @app.command(help=COMMANDS['status'], hidden=product != 'usdt_perpetual')
     def status() -> SimpleNamespace:

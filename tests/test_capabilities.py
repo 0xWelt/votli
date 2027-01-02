@@ -328,6 +328,67 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
             assert unsupported == expected
 
 
+@pytest.mark.parametrize('product', PRODUCTS)
+def test_module_filters(product: str, capsys: pytest.CaptureFixture[str]) -> None:
+    prefix = f'--product {product} capabilities'
+    assert run(prefix, '') == 0
+    full = json.loads(capsys.readouterr().out)
+    for module in ('account', 'market', 'trade'):
+        assert run(f'{prefix} {module}', '') == 0
+        selected = json.loads(capsys.readouterr().out)
+        expected = {
+            name: {
+                'commands': {module: entry['commands'][module]}
+                if module in entry['commands']
+                else {}
+            }
+            for name, entry in full['venues'].items()
+        }
+        assert selected == full | {'venues': expected}
+
+
+@pytest.mark.parametrize(
+    ('prefix', 'module', 'operation'),
+    [
+        ('', 'trade', 'place-order'),
+        ('--venue gate', 'market', 'get-order-book'),
+        ('--venue okx --product spot', 'account', 'get-balance'),
+        ('--venue binance', 'trade', 'place-ladder'),
+        ('--product prediction', 'market', 'get-events'),
+        ('--venue uniswap', 'market', 'get-quote'),
+    ],
+)
+def test_command_filters(
+    prefix: str, module: str, operation: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = f'{prefix} capabilities'.strip()
+    assert run(base, '') == 0
+    full = json.loads(capsys.readouterr().out)
+    assert run(f'{base} {module} {operation}', '') == 0
+    selected = json.loads(capsys.readouterr().out)
+    expected = {
+        name: {'commands': {module: {operation: entry['commands'][module][operation]}}}
+        for name, entry in full['venues'].items()
+    }
+    assert selected == full | {'venues': expected}
+
+
+def test_filter_help(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as result:
+        run('capabilities --help', '')
+    assert result.value.code == 0
+    help_text = ' '.join(capsys.readouterr().out.split())
+    assert 'market|account|trade' in help_text
+    assert 'vt capabilities trade place-order' in help_text
+
+
+def test_filter_does_not_switch_products(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run('--venue okx --product usd_futures capabilities trade place-order', '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['product'] == 'usd_futures'
+    assert result['venues'] == {'okx': {'commands': {}}}
+
+
 @pytest.mark.parametrize(
     'command',
     [
@@ -335,7 +396,12 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
         '--venue=binance capabilities --check',
         'capabilities --venue okx',
         '--venue invalid capabilities',
-        'capabilities trade place-order',
+        'capabilities orders',
+        'capabilities trade get-balance',
+        'capabilities trade place_order',
+        'capabilities trade unknown-operation',
+        'capabilities trade place-order extra',
+        'capabilities trade place-order --submit',
         'capabilities --symbol BTCUSDT',
         'capabilities --login',
     ],
