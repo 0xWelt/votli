@@ -26,3 +26,6 @@ Use one `POST batchOrders` with up to five ordinary futures legs. Encode the ent
 Futures `DELETE batchOrders` accepts up to ten distinct order IDs. Spot lacks a documented batch format. Only `cancel-all-orders --order-kind all` calls `allOpenOrders`, on one symbol. Check open orders on both sides of either operation with distinct signatures and nonces. Absence alone cannot distinguish a fill from a cancellation.
 
 Send a signed order as a form POST, a cancellation as a form DELETE. Check `positionSide` before any perpetual order. Hedge mode forbids `reduceOnly`. Check cash `quoteOrderQty` independently of base lots. Treat backend timeouts as unknown and reconcile using the original order reference.
+
+
+Verify the [futures WebSocket](https://asterdex.github.io/aster-api-website/futures-v3/websocket-market-streams/) envelope and symbol against exchangeInfo for the selected settlement asset. The aggTrade stream reports native aggregates for a taker order. Keep first and last trade IDs and the aggregate ID separately.

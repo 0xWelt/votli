@@ -6,14 +6,15 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.rest import row, text
-from votli.core.streams import Gap, Message
+from votli.core.streams import Gap
 from votli.core.values import epoch_ms, number, positive
-from votli.exchanges.binance import market, streams
+from votli.exchanges.binance import market
+from votli.products.market import combined
 from votli.products.market.book import snapshot
 from votli.products.market.candles import advance, candle, month_number, month_start, width_ms
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
-from votli.products.market.prints import RecentIds, trade
+from votli.products.market.prints import RecentIds
 
 
 if TYPE_CHECKING:
@@ -23,19 +24,8 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-class Combined(streams.Public):
-    endpoint = 'wss://fstream.binance.com/market/stream'
-
-    def push(self, data: Row) -> Message:
-        return Message(text(data.get('stream')), row(data.get('data')), buffer_until_ready=True)
-
-
-class PublicDepth(Combined):
-    endpoint = 'wss://fstream.binance.com/public/stream'
-
-
-DEPTH = PublicDepth()
-MARKET = Combined()
+DEPTH = combined.Combined('wss://fstream.binance.com/public/stream')
+MARKET = combined.Combined('wss://fstream.binance.com/market/stream')
 type Reference = m.WatchMarkPrice | m.WatchIndexPrice | m.WatchFundingRate
 
 
@@ -95,22 +85,7 @@ async def references(feed: Feed, req: Reference) -> AsyncGenerator[Row]:
 
 def aggregate(symbol: str, data: Row) -> Row:
     validate(data, symbol, 'aggTrade')
-    maker = data.get('m')
-    key = streams.update_id(data.get('a'))
-    first = streams.update_id(data.get('f'))
-    last = streams.update_id(data.get('l'))
-    if type(maker) is not bool or first > last:
-        raise ValueError('Invalid native aggregate')
-    result = trade(
-        m.GetRecentTrades(symbol=symbol),
-        symbol,
-        key,
-        data.get('p'),
-        data.get('q'),
-        'sell' if maker else 'buy',
-        data.get('T'),
-    )
-    result.update(aggregation='aggTrade', firstTradeId=str(first), lastTradeId=str(last))
+    result = combined.aggregate(symbol, data)
     if 'nq' in data:
         if number(data['nq']) > number(data['q']):
             raise ValueError('Invalid quantity without RPI orders')
@@ -213,8 +188,8 @@ async def book(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
             symbol = channels[msg.topic]
             frame = msg.data
             stamp = validate(frame, symbol, 'depthUpdate')
-            last = streams.update_id(frame.get('u'))
-            if streams.update_id(frame.get('U')) > last:
+            last = combined.update_id(frame.get('u'))
+            if combined.update_id(frame.get('U')) > last:
                 raise ValueError('Reversed update range')
             if last <= latest.get(symbol, -1):
                 continue
@@ -227,7 +202,7 @@ async def book(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
             )
             if 'warning' in data:
                 raise ValueError('Unusable partial book')
-            prior = streams.update_id(frame.get('pu'))
+            prior = combined.update_id(frame.get('pu'))
             if symbol in latest and prior != latest[symbol]:
                 yield {'type': 'gap', 'reason': 'sequence', 'instId': symbol}
             # Partial depth streams supply complete top levels on every frame.
