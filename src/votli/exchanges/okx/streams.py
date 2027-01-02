@@ -138,16 +138,23 @@ async def book(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
             ) | {'type': 'book'}
 
 
-def quote(item: Row, symbol: str) -> Row:
-    if item.get('instId') != symbol or item.get('instType') != 'SWAP':
+def quote(item: Row, symbol: str, *, spot: bool = False) -> Row:
+    if item.get('instId') != symbol or item.get('instType') != ('SPOT' if spot else 'SWAP'):
         raise ValueError('Unrelated quote')
     for field in ('last', 'bidPx', 'askPx'):
         positive(item.get(field))
     epoch_ms(item.get('ts'))
+    if spot:
+        return {
+            'lastPrice': item['last'],
+            'bidPx': item['bidPx'],
+            'askPx': item['askPx'],
+            'ts': item['ts'],
+        }
     return summary(item, 'ticker')
 
 
-async def ticker(feed: Feed, req: m.WatchTicker) -> AsyncGenerator[Row]:
+async def ticker(feed: Feed, req: m.WatchTicker, *, spot: bool = False) -> AsyncGenerator[Row]:
     latest: dict[str, Row] = {}
     async with feed.listen(topics('tickers', req)) as queue:
         while True:
@@ -160,7 +167,7 @@ async def ticker(feed: Feed, req: m.WatchTicker) -> AsyncGenerator[Row]:
                 continue
             symbol = msg.topic.split(':')[1]
             for item in rows(msg.data.get('data')):
-                tick = quote(item, symbol)
+                tick = quote(item, symbol, spot=spot)
                 previous = latest.get(symbol)
                 if previous is not None and (
                     tick == previous or epoch_ms(tick['ts']) < epoch_ms(previous['ts'])
