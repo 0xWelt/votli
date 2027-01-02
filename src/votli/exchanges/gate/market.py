@@ -302,6 +302,10 @@ async def interest(symbol: str) -> Row:
             symbol, product.get('name'), product.get('position_size'), None, scope='long_positions'
         )
     item = one(await stats(symbol, '5m', 1))
+    return interest_sample(symbol, item)
+
+
+def interest_sample(symbol: str, item: Row) -> Row:
     return observation(
         symbol,
         item.get('contract', symbol),
