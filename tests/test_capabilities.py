@@ -126,6 +126,11 @@ SUPPORTED = {
 }
 CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
+STREAMS = {
+    'binance': {'watch_mark_price', 'watch_index_price', 'watch_funding_rate'},
+}
+
+
 MISSING = {
     'gate': {
         'place_iceberg_order',
@@ -274,6 +279,7 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
                     'watch_positions',
                     'watch_balance',
                 }
+                - STREAMS.get(name, set())
                 if name != 'okx'
                 else set()
             )

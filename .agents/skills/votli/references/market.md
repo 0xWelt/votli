@@ -12,9 +12,9 @@ Use `market watch-ticker` for the latest trade price and best bid and ask. The q
 
 Use `market watch-mark-price` for the venue's mark. Check `source`, `price` and `timestamp` before use. Keep the mark separate from the last trade.
 
-Use `market watch-index-price` with a contract symbol. Match `instId` to the request and `indexId` to the exchange index. Only `source=index` describes the index.
+Use `market watch-index-price` with a contract symbol. Match `instId` to the request and, where supplied, `indexId` to the exchange index. Only `source=index` describes the index.
 
-Use `market watch-funding-rate` for current rates. `nextFundingTime` is the settlement time of the displayed rate. Confirm actual past settlements with `market get-funding-rate-history`. A cached rate expires at settlement even if recently received.
+Use `market watch-funding-rate` for rates. Check `kind` and `sourceField`. `nextFundingTime` is the settlement time of the displayed rate. Confirm actual past settlements with `market get-funding-rate-history`. A cached rate expires at settlement even if recently received.
 
 Use `market watch-candles` with an advertised `--interval`. Revisions of the same `openTime` update a single bar. Use the venue's `closed` flag for finality. After a gap, query historical candles separately. No watch fabricates missing bars.
 

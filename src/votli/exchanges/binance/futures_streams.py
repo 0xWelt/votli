@@ -1,0 +1,84 @@
+"""Binance USD-M native combined envelopes. Verify the stream and payload independently."""
+
+from typing import TYPE_CHECKING
+
+from votli.core import models as m
+from votli.core.errors import RejectedError, UnsupportedError
+from votli.core.rest import row, text
+from votli.core.streams import Gap, Message
+from votli.core.values import epoch_ms
+from votli.exchanges.binance import market, streams
+from votli.products.market.funding import entry, report
+from votli.products.market.prices import reference_price
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
+    from votli.core.streams import Feed
+    from votli.core.values import Row
+
+
+class Combined(streams.Public):
+    endpoint = 'wss://fstream.binance.com/market/stream'
+
+    def push(self, data: Row) -> Message:
+        return Message(text(data.get('stream')), row(data.get('data')), buffer_until_ready=True)
+
+
+MARKET = Combined()
+type Reference = m.WatchMarkPrice | m.WatchIndexPrice | m.WatchFundingRate
+
+
+async def contracts(symbols: tuple[str, ...]) -> None:
+    entries = await market.instruments()
+    for symbol in symbols:
+        matches = [r for r in entries if r.get('symbol') == symbol]
+        if len(matches) != 1:
+            raise UnsupportedError('Unknown or ambiguous USDT contract')
+        market.validate_product(symbol, matches[0])
+
+
+def validate(data: Row, symbol: str, event: str) -> int:
+    if (
+        data.get('e') != event
+        or data.get('s') != symbol
+        or data.get('ps', symbol) != symbol
+        or ('st' in data and (type(data['st']) is not int or data['st'] != 1))
+    ):
+        raise ValueError('Unexpected USD-M stream scope')
+    return epoch_ms(data.get('E'))
+
+
+def reference(req: Reference, symbol: str, item: Row, stamp: int) -> Row:
+    if isinstance(req, m.WatchFundingRate):
+        rate = entry(item.get('r'), item.get('T'), 'r', kind='latest') | {'timestamp': stamp}
+        return report(m.GetFundingRate(symbol=symbol), [rate]) | {'type': 'funding_rate'}
+    if isinstance(req, m.WatchIndexPrice):
+        return reference_price(m.GetIndexPrice(symbol=symbol), item.get('i'), stamp) | {
+            'type': 'index_price'
+        }
+    return reference_price(m.GetMarkPrice(symbol=symbol), item.get('p'), stamp) | {
+        'type': 'mark_price'
+    }
+
+
+async def references(feed: Feed, req: Reference) -> AsyncGenerator[Row]:
+    await contracts(req.symbols)
+    channels = {symbol.lower() + '@markPrice@1s': symbol for symbol in req.symbols}
+    latest: dict[str, int] = {}
+    async with feed.listen(tuple(channels)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = channels[msg.topic]
+            stamp = validate(msg.data, symbol, 'markPriceUpdate')
+            if stamp <= latest.get(symbol, 0):
+                continue
+            latest[symbol] = stamp
+            yield reference(req, symbol, msg.data, stamp)
