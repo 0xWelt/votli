@@ -11,7 +11,7 @@ Run `vt --version` and stop unless it identifies Votli. Resolve the links below 
 
 1. Identify the action, venue and product. Run `vt --help` for selectors. Discover venues offline with `vt --product PRODUCT capabilities`. Inspect one adapter with `vt --venue VENUE --product PRODUCT capabilities`.
 2. Treat the installed CLI as the source of truth. Check `venues[venue].commands[module][operation]` for `supported` and `access` (`public_read`, `private_read` or `write`). Compare commands within one product. Treat missing commands as unsupported. Check feature flags and limits on `venues[venue]`. A supported command can still lack a requested feature. Report missing support and stop. Never switch venues, emulate an order or drop requested protection.
-3. Use `vt --venue VENUE --product PRODUCT MODULE OPERATION [flags]`. Append `--help` for the exact arguments. Keep the selectors on every lookup and follow-up. Adapter support alone cannot verify a symbol, account or permission.
+3. Use `vt --venue VENUE --product PRODUCT MODULE OPERATION [flags]`. Append `--help` for the available flags, quantity units, batch limits and transport choices. Put `--transport` before the module. Keep the selectors on every lookup and follow-up. Adapter support alone cannot verify a symbol, account or permission.
 
 For supported writes, check `execution`. `native` sends a venue operation, `native_batch` submits multiple instructions together, and `single_or_batch` depends on the number of IDs. `calculated_batch` computes the legs locally before submission. Inspect every leg. A batch may succeed only in part.
 
