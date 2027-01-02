@@ -4,19 +4,21 @@ import asyncio
 import json
 import socket
 import sys
-from contextlib import AsyncExitStack, aclosing, suppress
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager, suppress
 from typing import TYPE_CHECKING
 
-from votli.auth import profiles
-from votli.auth.terminal import caller_terminal
 from votli.cli import ipc, presence
+from votli.cli.accounts import Accounts
 from votli.cli.shared import Call, Failure
 from votli.core import models as m
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
+from votli.core.events import caller_terminal
 from votli.core.routing import IDLE_SECONDS
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
     from votli.core.exchange import Exchange
 
 
@@ -51,28 +53,25 @@ async def relay(
 class Service:
     def __init__(self, stack: AsyncExitStack):
         self.stack = stack
-        self.venues: dict[tuple[type[Exchange], bool], Exchange] = {}
+        self.venues: dict[type[Exchange], Exchange] = {}
+        self.accounts = Accounts()
+        stack.push_async_callback(self.accounts.close)
         self.clients = 0
 
-    async def exchange(self, adapter: type[Exchange], profile: str | None) -> Exchange:
-        key = adapter, profile is not None
-        identity = None
+    @asynccontextmanager
+    async def exchange(
+        self, adapter: type[Exchange], profile: str | None
+    ) -> AsyncGenerator[Exchange]:
         if profile is not None:
-            identity = profiles.saved_identity(adapter.name)
-            if identity is None or identity.hex() != profile:
-                raise ValueError('Saved profile changed before dispatch')
-        if key not in self.venues:
+            async with self.accounts.acquire(adapter, profile) as account:
+                yield account
+            return
+        if adapter not in self.venues:
             opened = await self.stack.enter_async_context(adapter())
             assert opened.pool is not None
-            opened.pool.views.keep_warm = profile is None
-            opened.pool.foreground = profile is not None
-            opened.pool.profile_id = identity
-            self.venues[key] = opened
-        venue = self.venues[key]
-        assert venue.pool is not None
-        if venue.pool.profile_id != identity:
-            raise ValueError('Profile changed. Start a new session')
-        return venue
+            opened.pool.views.keep_warm = True
+            self.venues[adapter] = opened
+        yield self.venues[adapter]
 
     async def execute(
         self, data: bytes, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -82,11 +81,11 @@ class Service:
             adapter, request = call.resolve()
             present = await presence.confirm(reader, writer) if call.profile is not None else None
             with caller_terminal.set(present):
-                venue = await self.exchange(adapter, call.profile)
-                with venue.using_transport(call.mode):
-                    if isinstance(request, m.Watch):
-                        return await relay(venue, request, reader, writer)
-                    result = await venue.execute(request)
+                async with self.exchange(adapter, call.profile) as venue:
+                    with venue.using_transport(call.mode):
+                        if isinstance(request, m.Watch):
+                            return await relay(venue, request, reader, writer)
+                        result = await venue.execute(request)
             return result.model_dump_json().encode()
         except UnsupportedError as exc:
             error = Failure(kind='unsupported', message=str(exc), capability=exc.capability)
