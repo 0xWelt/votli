@@ -180,7 +180,13 @@ class WatchOpenInterest(PublicWatch):
 
 
 class WatchLiquidations(Watch):
-    symbol: str | None = None
+    symbol: str | tuple[str, ...] | None = None
+
+    @property
+    def symbols(self) -> tuple[str, ...]:
+        if self.symbol is None:
+            return ()
+        return (self.symbol,) if isinstance(self.symbol, str) else self.symbol
 
 
 class WatchOrderBook(PublicWatch):

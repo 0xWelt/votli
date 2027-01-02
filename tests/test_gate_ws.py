@@ -1,6 +1,7 @@
 """Gate V4 USDT public subscriptions with synthetic decimal contracts."""
 
 import asyncio
+import json
 import time
 from typing import TYPE_CHECKING
 
@@ -296,3 +297,34 @@ def test_gate_reject_other_stats_interval(monkeypatch: pytest.MonkeyPatch) -> No
     ws = setup(monkeypatch)
     ws.push(ack('contract_stats', ETH, '1m'), packet('contract_stats', [STAT]))
     assert run(fx.PREFIX + 'market watch-open-interest' + fx.SUFFIX, '--duration 2') == Exit.FAILED
+
+
+LIQ: Row = {'contract': ETH, 'time': TS - 150, 'price': '12.4', 'size': '-0.5'}
+LQ = 'public_liquidates'
+
+
+def test_gate_native_liquidation_group(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = setup(monkeypatch, ETH, BTC)
+    ws.push(ack(LQ, ETH, BTC), packet(LQ, [LIQ, LIQ | {'price': 12.2, 'size': '1.3'}]))
+    cmd = fx.PREFIX + 'market watch-liquidations' + fx.SUFFIX
+    assert run(cmd, '--symbol BTC_USDT --duration 3 --max-events 1') == 0
+    event, final = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert event['nativeScope'] == 'symbols'
+    assert event['quantityUnit'] == 'contract'
+    assert final['received'] == 1
+    first, second = event['data']
+    assert first['signedQuantity'] == '-0.5'
+    assert second['price'] == '12.2'
+    assert 'positionSide' not in first
+    assert ws.sent.get_nowait()['payload'] == [ETH, BTC]
+
+
+def test_gate_liquidation_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ack(LQ, ETH), packet(LQ, [LIQ, LIQ | {'contract': BTC}]))
+    cmd = fx.PREFIX + 'market watch-liquidations' + fx.SUFFIX
+    assert run(cmd, fx.SUFFIX) == Exit.INVALID_ARGUMENTS
+    assert not ws.opened
+    assert run(cmd, '--duration 2') == Exit.FAILED

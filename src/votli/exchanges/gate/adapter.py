@@ -40,6 +40,7 @@ class Gate(Contract):
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
+        liquidation_scope='symbols',
         single_symbol_streams=frozenset({m.WatchCandles, m.WatchOpenInterest}),
         stream_intervals=streams.INTERVALS,
         stream_depths=streams.DEPTHS,
@@ -80,6 +81,7 @@ class Gate(Contract):
                 m.WatchOrderBook,
                 m.WatchCandles,
                 m.WatchOpenInterest,
+                m.WatchLiquidations,
                 m.WatchTicker,
                 m.WatchMarkPrice,
                 m.WatchIndexPrice,
@@ -161,16 +163,8 @@ class Gate(Contract):
     _candles = staticmethod(market.candles)
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if self.pool is not None and isinstance(request, m.WatchTrades):
-            return streams.trades(self.pool.feed(streams.PUBLIC), request)
-        if self.pool is not None and isinstance(request, streams.Ticker):
-            return streams.tickers(self.pool.feed(streams.PUBLIC), request)
-        if self.pool is not None and isinstance(request, m.WatchOrderBook):
-            return streams.books(self.pool.feed(streams.PUBLIC), request)
-        if self.pool is not None and isinstance(request, m.WatchCandles):
-            return streams.candles(self.pool.feed(streams.PUBLIC), request)
-        if self.pool is not None and isinstance(request, m.WatchOpenInterest):
-            return streams.interest(self.pool.feed(streams.PUBLIC), request)
+        if self.pool is not None and isinstance(request, (m.PublicWatch, m.WatchLiquidations)):
+            return streams.public_stream(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)
 
     normalize_symbol = staticmethod(market.normalize)

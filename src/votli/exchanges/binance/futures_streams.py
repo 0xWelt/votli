@@ -320,6 +320,8 @@ def forced_order(order: Row) -> Row:
 
 
 async def liquidations(feed: Feed, req: m.WatchLiquidations) -> AsyncGenerator[Row]:
+    if isinstance(req.symbol, tuple):
+        raise UnsupportedError('Expected one contract or all USDT contracts')
     if req.symbol is not None:
         await contracts((req.symbol,))
     topic = req.symbol.lower() + '@forceOrder' if req.symbol else '!forceOrder@arr'

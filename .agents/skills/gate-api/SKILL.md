@@ -5,6 +5,8 @@ description: Use for Gate v4 cash spot and perpetual orders, market rules, autho
 
 # Gate
 
+The [public liquidation channel](https://www.gate.com/docs/developers/futures/ws/en/#public-liquidate-order-notification) accepts a contract list. Each push can contain multiple orders for one contract. Read the signed size and order price directly. No execution price or liquidated position side is inferred.
+
 For [contract statistics](https://www.gate.com/docs/developers/futures/ws/en/#contract-stats-notification), `timestamp` is the native five-minute statistic time. `pushedAt` is the separate notification time.
 
 For [candlesticks](https://www.gate.com/docs/developers/futures/ws/en/#candlesticks-notification), subscribe by interval and one contract. `v` is in contracts. Only the venue's `w` flag confirms a closed bar. Preserve the native seven-day window.

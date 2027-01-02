@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
-from votli.core.rest import fields, invalid, row, rows, text, unique
+from votli.core.rest import decimal_string, fields, invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.gate import market
@@ -32,6 +32,7 @@ TRADES = 'futures.trades'
 BOOK = 'futures.obu'
 CANDLES = 'futures.candlesticks'
 STATS = 'futures.contract_stats'
+LIQ = 'futures.public_liquidates'
 INTERVALS = ('10s', '1m', '5m', '15m', '30m', '1h', '4h', '8h', '1d', '7d')
 DEPTHS = (50, 400)
 TICKERS = 'futures.tickers'
@@ -74,7 +75,7 @@ class Public:
         channel = text(frame.get('channel'))
         if channel == 'futures.pong':
             return None
-        if channel not in (TRADES, TICKERS, BOOK, CANDLES, STATS):
+        if channel not in (TRADES, TICKERS, BOOK, CANDLES, STATS, LIQ):
             raise RejectedError('Unknown Gate channel')
         op = frame.get('event')
         if op in ('subscribe', 'unsubscribe'):
@@ -96,6 +97,8 @@ class Public:
         stamp = epoch_ms(frame.get('time_ms'))
         result = frame.get('result')
         items = [row(result)] if channel == STATS and isinstance(result, dict) else rows(result)
+        if channel == LIQ:
+            return (liquidation_message(items, stamp),)
         return tuple(
             Message(
                 channel + ':' + text(item.get('n' if channel == CANDLES else 'contract')),
@@ -348,3 +351,62 @@ async def interest(feed: Feed, req: m.WatchOpenInterest) -> AsyncGenerator[Row]:
                 'pushedAt': msg.data['ts'],
                 'data': [result],
             }
+
+
+def liquidation_message(items: list[Row], stamp: int) -> Message:
+    if not items:
+        raise RejectedError('Missing Gate liquidation rows')
+    symbol = text(items[0].get('contract'))
+    if any(r.get('contract') != symbol for r in items):
+        raise RejectedError('Mixed liquidation contracts')
+    return Message(LIQ + ':' + symbol, {'orders': items, 'ts': stamp}, buffer_until_ready=True)
+
+
+def liquidation(item: Row) -> Row:
+    price = decimal_string(item.get('price'))
+    positive(price)
+    size = text(item.get('size'))
+    positive(size.removeprefix('-'))
+    return {
+        'price': price,
+        'priceSource': 'price',
+        'priceType': 'order',
+        'signedQuantity': size,
+        'timestamp': epoch_ms(item.get('time')),
+    }
+
+
+async def liquidations(feed: Feed, req: m.WatchLiquidations) -> AsyncGenerator[Row]:
+    mapping = await topics(req.symbols, LIQ)
+    async with feed.listen(tuple(mapping)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols) | {'nativeScope': 'symbols'}
+                continue
+            yield {
+                'type': 'liquidation',
+                'instId': mapping[msg.topic],
+                'nativeScope': 'symbols',
+                'sampled': False,
+                'timestamp': msg.data['ts'],
+                'data': [liquidation(item) for item in rows(msg.data['orders'])],
+            }
+
+
+def public_stream(feed: Feed, req: m.PublicWatch | m.WatchLiquidations) -> AsyncGenerator[Row]:
+    if isinstance(req, m.WatchLiquidations):
+        return liquidations(feed, req)
+    if isinstance(req, m.WatchTrades):
+        return trades(feed, req)
+    if isinstance(req, Ticker):
+        return tickers(feed, req)
+    if isinstance(req, m.WatchOrderBook):
+        return books(feed, req)
+    if isinstance(req, m.WatchCandles):
+        return candles(feed, req)
+    if isinstance(req, m.WatchOpenInterest):
+        return interest(feed, req)
+    raise UnsupportedError(req.operation)
