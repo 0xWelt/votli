@@ -15,7 +15,7 @@ from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.okx import algos, order_history, queries
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.order import instrument
-from votli.exchanges.okx.private_account import Positions
+from votli.exchanges.okx.private_account import Balance, Positions
 from votli.exchanges.okx.streams import Public
 from votli.products.derivatives import models as dm
 from votli.products.market.prints import RecentIds
@@ -66,7 +66,10 @@ class Private(Public):
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
         channel, symbol = topic.split(':')
-        arg = {'channel': channel, 'instType': 'SWAP', 'instId': instrument(symbol)}
+        if topic == 'account:USDT':
+            arg = {'channel': channel, 'ccy': symbol}
+        else:
+            arg = {'channel': channel, 'instType': 'SWAP', 'instId': instrument(symbol)}
         return {'id': key, 'op': 'subscribe' if subscribe else 'unsubscribe', 'args': [arg]}
 
     def decode(self, raw: str) -> Ack | Message | None:
@@ -81,12 +84,21 @@ class Private(Public):
         if event not in (None, 'subscribe', 'unsubscribe'):
             raise RejectedError('Private subscription lost')
         arg = row(frame.get('arg'))
-        if arg.get('instType') != 'SWAP':
-            raise RejectedError('Unexpected product')
-        topic = text(arg.get('channel')) + ':' + instrument(text(arg.get('instId')))
+        topic = private_topic(arg, push=event is None)
         if event is not None:
             return Ack(text(frame.get('id')), topic, frame.get('code', '0') == '0')
         return Message(topic, frame)
+
+
+def private_topic(arg: Row, *, push: bool) -> str:
+    if arg.get('channel') == 'account':
+        # Account pushes can omit ccy in the envelope. Validate the details as well.
+        if arg.get('ccy') == 'USDT' or (push and 'ccy' not in arg):
+            return 'account:USDT'
+        raise RejectedError('Unexpected currency')
+    if arg.get('instType') != 'SWAP':
+        raise RejectedError('Unexpected product')
+    return text(arg.get('channel')) + ':' + instrument(text(arg.get('instId')))
 
 
 class Business(Private):
@@ -316,6 +328,10 @@ class Fills:
         return None if self.seen.duplicate(data) else data
 
 
+def scope(tracker: Tracker) -> Row:
+    return {'ccy' if isinstance(tracker, Balance) else 'instId': tracker.symbol}
+
+
 async def baseline_event(
     tracker: Tracker,
     auth: api.Auth,
@@ -334,7 +350,7 @@ async def baseline_event(
     return {
         'type': 'snapshot',
         'source': 'rest',
-        'instId': tracker.symbol,
+        **scope(tracker),
         'recovery': recovery,
         'possiblyTruncated': full,
         'data': [r for raw in page if (r := tracker.baseline(raw)) is not None],
@@ -350,6 +366,8 @@ def tracker_for(request: m.Watch) -> Tracker | None:
         return AlgoOrders(request.symbol)
     if isinstance(request, m.WatchPositions):
         return Positions(request.symbol)
+    if isinstance(request, m.WatchBalance):
+        return Balance()
     return None
 
 
@@ -366,7 +384,7 @@ async def observe(pool: Pool, tracker: Tracker) -> AsyncGenerator[Row]:
                 raise msg
             if isinstance(msg, Gap):
                 recovery = True
-                yield {'type': 'gap', 'reason': msg.reason, 'instId': symbol}
+                yield {'type': 'gap', 'reason': msg.reason, **scope(tracker)}
                 continue
             if isinstance(msg, Ready):
                 if event := await baseline_event(tracker, auth, queue, recovery=recovery):
@@ -378,7 +396,7 @@ async def observe(pool: Pool, tracker: Tracker) -> AsyncGenerator[Row]:
                     break
                 try:
                     if data := tracker.accept(raw):
-                        yield {'type': tracker.kind, 'instId': symbol, 'data': [data]}
+                        yield {'type': tracker.kind, **scope(tracker), 'data': [data]}
                 except IncompleteFillError:
                     oid = order_id(text(raw.get('ordId')))
                     yield {

@@ -22,6 +22,7 @@ class Account(Module):
     get_fee_rates = Operation(m.GetFeeRates)
     get_permissions = Operation(m.GetPermissions)
     get_balance = Operation(m.GetBalance)
+    watch_balance = Subscription(m.WatchBalance)
     get_positions = Operation(m.GetPositions)
     watch_positions = Subscription(m.WatchPositions)
     get_position_history = Operation(dm.GetPositionHistory)
