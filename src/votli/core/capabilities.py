@@ -22,6 +22,9 @@ class Features(m.Model):
     private_session: frozenset[type[m.Request]] = Field(default_factory=frozenset, exclude=True)
 
     stream_symbol_limit: int = Field(default=1, ge=1, exclude=True)
+    single_symbol_streams: frozenset[type[m.PublicWatch]] = Field(
+        default_factory=frozenset, exclude=True
+    )
 
     liquidation_scope: str | None = Field(default=None, exclude=True)
     stream_depths: tuple[int, ...] = Field(default=(), exclude=True)
@@ -39,6 +42,9 @@ class Features(m.Model):
             if self.stream_depths
             else m.WatchOrderBook.model_fields['limit'].default
         )
+
+    def max_symbols(self, model: type[m.Request]) -> int:
+        return 1 if model in self.single_symbol_streams else self.stream_symbol_limit
 
     def max_age_ms(self, model: type[m.Request]) -> int | None:
         if self.supports(model):

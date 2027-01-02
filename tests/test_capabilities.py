@@ -128,6 +128,7 @@ CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 STREAMS = {
     'gate': {
+        'watch_candles',
         'watch_order_book',
         'watch_ticker',
         'watch_mark_price',

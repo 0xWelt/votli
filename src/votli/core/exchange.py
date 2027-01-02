@@ -107,7 +107,8 @@ class Exchange(ABC):
                 raise InvalidRequestError('Expected a stream request')
             if isinstance(checked, m.PublicWatch):
                 require_feature(
-                    len(checked.symbols) <= self.capabilities.stream_symbol_limit, 'multi_symbol'
+                    len(checked.symbols) <= self.capabilities.max_symbols(type(checked)),
+                    'multi_symbol',
                 )
                 if not checked.symbols or len(set(checked.symbols)) != len(checked.symbols):
                     raise InvalidRequestError('Expected distinct subscription symbols')
