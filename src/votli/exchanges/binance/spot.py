@@ -50,7 +50,14 @@ class BinanceSpot(Spot):
     capabilities = supported(
         stream_symbol_limit=32,
         stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
-        streams=(m.WatchTrades, m.WatchTicker, m.WatchOrderBook, m.WatchOrders, m.WatchFills),
+        streams=(
+            m.WatchTrades,
+            m.WatchTicker,
+            m.WatchOrderBook,
+            m.WatchOrders,
+            m.WatchFills,
+            m.WatchAlgoOrders,
+        ),
         display='icebergQty',
         display_post_only=True,
         display_attached=True,
@@ -85,10 +92,8 @@ class BinanceSpot(Spot):
     auth: BinanceAuth
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if isinstance(request, m.WatchOrders) and self.pool is not None:
-            return spot_streams.observe(self.pool, spot_streams.Orders(request.symbol, normalize))
-        if isinstance(request, m.WatchFills) and self.pool is not None:
-            return spot_streams.observe(self.pool, spot_streams.Fills(request.symbol))
+        if self.pool is not None and (tracker := spot_streams.tracker_for(request, normalize)):
+            return spot_streams.observe(self.pool, tracker)
         if isinstance(request, m.WatchTrades) and self.pool is not None:
             return streams.trades(self.pool.feed(streams.SPOT), self, request)
         if isinstance(request, m.WatchTicker) and self.pool is not None:

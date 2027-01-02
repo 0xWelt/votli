@@ -39,6 +39,8 @@ Read [USDⓈ-M ratios](https://developers.binance.com/en/docs/catalog/core-tradi
 
 ## Cash spot
 
+Read `listStatus` for a native order list and `executionReport` for each member. `ALL_DONE` ends the list without proving which orders filled. The REST list history limit applies across the account before filtering the symbol.
+
 Only `TRADE` reports actual fills. Match trade ID `t` and last quantity `l` against [myTrades](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#account-trade-list-user_data). Ignore prevented matches and cumulative size for this purpose.
 
 Use the [signed user stream](https://developers.binance.com/en/docs/catalog/core-trading-spot-trading/api/ws-api/user-data-stream) with the native event and symbol filters. Different filters require separate connections. Match `subscriptionId` before reading [execution reports](https://github.com/binance/binance-spot-api-docs/blob/master/user-data-stream.md#order-update). Recover gaps against open and recent orders by exchange order ID.

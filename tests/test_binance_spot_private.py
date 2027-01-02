@@ -341,3 +341,81 @@ def test_cli_refuses_bad_fill(monkeypatch: pytest.MonkeyPatch, bad: Row) -> None
         == Exit.FAILED
     )
     assert len(rest.calls) == 1
+
+
+LIST: Row = {
+    'symbol': SYMBOL,
+    'orderListId': 0,
+    'contingencyType': 'OCO',
+    'listStatusType': 'EXEC_STARTED',
+    'listOrderStatus': 'EXECUTING',
+    'listClientOrderId': 'pair',
+    'transactionTime': 1780000000000,
+    'orders': [
+        {'symbol': SYMBOL, 'orderId': 1, 'clientOrderId': 'a'},
+        {'symbol': SYMBOL, 'orderId': 2, 'clientOrderId': 'b'},
+    ],
+}
+STATUS: Row = {
+    'e': 'listStatus',
+    's': SYMBOL,
+    'g': 0,
+    'c': 'OCO',
+    'l': 'ALL_DONE',
+    'L': 'ALL_DONE',
+    'C': 'pair',
+    'T': 1780000000001,
+    'O': [{'s': SYMBOL, 'i': 1, 'c': 'a'}, {'s': SYMBOL, 'i': 2, 'c': 'b'}],
+}
+
+
+def test_list_event_preserves_native_members(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rest, ws = setup(monkeypatch)
+    rest.reply([LIST, LIST | {'symbol': 'ETHUSDT', 'orderListId': 20}])
+    ws.push(ACK, frame(STATUS))
+    assert (
+        run(fx.prefix('binance') + 'trade watch-algo-orders --symbol ' + SYMBOL, '--duration 2')
+        == 0
+    )
+    first, event, final = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
+    assert len(first['data']) == 1
+    assert first['data'][0]['state'] == 'live'
+    assert ws.sent.get_nowait()['params']['filter'] == {'e': ['listStatus'], 's': [SYMBOL]}
+    item = event['data'][0]
+    assert item['algoId'] == '0'
+    assert item['state'] == 'finished'
+    assert item['orders'] == [{'ordId': '1', 'clOrdId': 'a'}, {'ordId': '2', 'clOrdId': 'b'}]
+    assert final['received'] == 1
+
+
+def test_list_recovery_scopes_account_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    rest, ws = setup(monkeypatch)
+    done = LIST | {
+        'listStatusType': 'ALL_DONE',
+        'listOrderStatus': 'ALL_DONE',
+        'transactionTime': 1780000000001,
+    }
+    other = LIST | {'symbol': 'ETHBTC'}
+    rest.reply([LIST], [], [done] + [other] * 999)
+    ws.push(ACK)
+
+    async def check() -> None:
+        async with create_exchange('binance', product='spot') as ex:
+            stream = ex.trade.watch_algo_orders(symbol=SYMBOL, follow=True)
+            assert (await anext(stream))['type'] == 'snapshot'
+            ws.push(OSError(), ACK)
+            assert (await anext(stream))['type'] == 'gap'
+            snap = await anext(stream)
+            assert snap['possiblyTruncated'] is True
+            assert one(rows(snap['data']))['state'] == 'finished'
+            await stream.aclose()
+
+    asyncio.run(check())
+    assert '/api/v3/allOrderList?' in rest.calls[-1][1]
+
+
+def test_foreign_list_member() -> None:
+    with pytest.raises(ValueError, match='symbol mismatch'):
+        user.Lists(SYMBOL).accept(STATUS | {'O': [{'s': 'ETHBTC'}]})
