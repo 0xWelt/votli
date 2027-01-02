@@ -29,3 +29,6 @@ Send a signed order as a form POST, a cancellation as a form DELETE. Check `posi
 
 
 Verify the [futures WebSocket](https://asterdex.github.io/aster-api-website/futures-v3/websocket-market-streams/) envelope and symbol against exchangeInfo for the selected settlement asset. The aggTrade stream reports native aggregates for a taker order. Keep first and last trade IDs and the aggregate ID separately. The [spot trade channel](https://asterdex.github.io/aster-api-website/spot-v3/websocket-market-streams/#tick-by-tick-trades) reports individual trades on the separate spot host.
+
+
+Use the futures markPrice event for mark p, index i and funding r at event time E. T is the next funding time. Estimated settlement P is a separate price.

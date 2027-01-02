@@ -1,10 +1,13 @@
 """Aster V3 combined streams with synthetic product catalogs."""
 
+import asyncio
 import json
+import time
 from typing import TYPE_CHECKING
 
 import pytest
 
+from votli import create_exchange
 from votli.core.events import Exit
 from votli.exchanges.aster import streams
 
@@ -142,3 +145,64 @@ def test_spot_reject_aggregate(monkeypatch: pytest.MonkeyPatch) -> None:
     ws = setup(monkeypatch, cash=True)
     ws.push(ACK, packet('trade', TRADE))
     assert run(fx.CASH + 'market watch-trades' + fx.ASSET, '--duration 2') == Exit.FAILED
+
+
+def mark(stamp: int, *, delay: int = 60000) -> Row:
+    return packet(
+        'markPrice@1s',
+        {
+            'e': 'markPriceUpdate',
+            'E': stamp,
+            's': BTC,
+            'p': '51.2',
+            'i': '51.5',
+            'P': '54',
+            'r': '-0.000015',
+            'T': stamp + delay,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ('name', 'field', 'value'),
+    [
+        ('mark-price', 'price', '51.2'),
+        ('index-price', 'price', '51.5'),
+        ('funding-rate', 'rate', '-0.000015'),
+    ],
+)
+def test_reference(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    field: str,
+    value: str,
+) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ACK, mark(fx.TIME), mark(fx.TIME - 50), mark(fx.TIME + 50))
+    assert run(fx.PERP + 'market watch-' + name + fx.ASSET, '--duration 2 --max-events 2') == 0
+    first, second, final = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert first['data'][0][field] == value
+    assert second['data'][0]['timestamp'] == fx.TIME + 50
+    assert final['received'] == 2
+    assert ws.sent.get_nowait()['params'] == ['btcusdt@markPrice@1s']
+
+
+def test_funding_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+
+    async def check() -> None:
+        async with create_exchange('aster') as ex:
+            stamp = time.time_ns() // 1_000_000
+            ws.push(ACK, mark(stamp - 5000), mark(stamp - 100, delay=-1000), mark(stamp))
+            stream = ex.market.watch_funding_rate(symbol=BTC, follow=True)
+            assert ex.pool is not None
+            for _ in range(2):
+                await anext(stream)
+                assert not ex.pool.views.status(ex.pool)[0]['reusable']
+            await anext(stream)
+            result = (await ex.market.get_funding_rate(symbol=BTC)).final
+            assert result['transport'] == 'ws'
+            await stream.aclose()
+
+    asyncio.run(check())

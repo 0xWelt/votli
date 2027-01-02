@@ -12,8 +12,6 @@ from votli.exchanges.binance import market
 from votli.products.market import combined
 from votli.products.market.book import snapshot
 from votli.products.market.candles import advance, candle, month_number, month_start, width_ms
-from votli.products.market.funding import entry, report
-from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds
 
 
@@ -26,7 +24,6 @@ if TYPE_CHECKING:
 
 DEPTH = combined.Combined('wss://fstream.binance.com/public/stream')
 MARKET = combined.Combined('wss://fstream.binance.com/market/stream')
-type Reference = m.WatchMarkPrice | m.WatchIndexPrice | m.WatchFundingRate
 
 
 async def contracts(symbols: tuple[str, ...]) -> None:
@@ -49,20 +46,7 @@ def validate(data: Row, symbol: str, event: str) -> int:
     return epoch_ms(data.get('E'))
 
 
-def reference(req: Reference, symbol: str, item: Row, stamp: int) -> Row:
-    if isinstance(req, m.WatchFundingRate):
-        rate = entry(item.get('r'), item.get('T'), 'r', kind='latest') | {'timestamp': stamp}
-        return report(m.GetFundingRate(symbol=symbol), [rate]) | {'type': 'funding_rate'}
-    if isinstance(req, m.WatchIndexPrice):
-        return reference_price(m.GetIndexPrice(symbol=symbol), item.get('i'), stamp) | {
-            'type': 'index_price'
-        }
-    return reference_price(m.GetMarkPrice(symbol=symbol), item.get('p'), stamp) | {
-        'type': 'mark_price'
-    }
-
-
-async def references(feed: Feed, req: Reference) -> AsyncGenerator[Row]:
+async def references(feed: Feed, req: combined.Reference) -> AsyncGenerator[Row]:
     await contracts(req.symbols)
     channels = {symbol.lower() + '@markPrice@1s': symbol for symbol in req.symbols}
     latest: dict[str, int] = {}
@@ -80,7 +64,7 @@ async def references(feed: Feed, req: Reference) -> AsyncGenerator[Row]:
             if stamp <= latest.get(symbol, 0):
                 continue
             latest[symbol] = stamp
-            yield reference(req, symbol, msg.data, stamp)
+            yield combined.reference(req, symbol, msg.data, stamp)
 
 
 def aggregate(symbol: str, data: Row) -> Row:
