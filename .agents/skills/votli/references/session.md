@@ -21,3 +21,14 @@ Use `session --jsonl` for an agent. Send a JSON object with exactly two keys. Us
 ```
 
 For independent public reads only, send one JSON array of up to eight such objects on a single line. Use distinct IDs within the group. The existing venue limits still apply. Results arrive in input order, one line per request, before processing the next input line. Invalid framing, duplicate IDs, private operations or writes reject the whole group with a null ID. Individual argument or API errors appear under the affected ID. Keep dependent operations on separate lines.
+
+## Keep watching during other commands
+
+Add `--follow` to a watch in a foreground session. The local `started` event gives the subscription ID. Wait for an actual update before using any data. Keep reading lines while sending other commands. In text mode the session assigns an ID such as `watch-1`. In JSON Lines mode the request ID is the subscription ID. Use a fresh ID for each other command. Match streamed `event` objects and the final `result` by ID.
+
+Stop one subscription with `unwatch ID`. This ends the local watch only. EOF stops all watches and exits. Finite watches finish before the next input line.
+
+```jsonl
+{"id":"live","argv":["market","watch-ticker","--symbol","BTC-USDT-SWAP","--follow"]}
+{"id":"end","argv":["unwatch","live"]}
+```

@@ -529,7 +529,7 @@ def command(venue: str | None, product: str = 'usdt_perpetual') -> Any:
     def logout() -> SimpleNamespace:
         return SimpleNamespace(action='logout')
 
-    @app.command(help='复用同一交易所和产品的连接，逐行执行公开查询或离线预览，exit 退出')
+    @app.command(help='复用连接。--follow 持续订阅，unwatch ID 结束单个订阅，exit 退出会话')
     def session(
         jsonl: bool = typer.Option(
             False,
