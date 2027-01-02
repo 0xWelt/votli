@@ -5,6 +5,8 @@ description: Use for Binance cash spot and USDT perpetual orders, market rules, 
 
 # Binance
 
+For the [USDⓈ-M symbol kline](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market), match the nested symbol and interval. `x` is the native close flag. `1m` is a minute and `1M` is a calendar month.
+
 [Partial depth](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/public) publishes complete top levels at the requested depth. Use the public endpoint and keep the depth in the subscription key.
 
 The USDⓈ-M [24-hour ticker](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) provides the last price and rolling statistics. Bid and ask are absent. A full ticker query cannot reuse this stream.

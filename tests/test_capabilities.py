@@ -128,6 +128,7 @@ CONTRACT_UNITS = {'okx', 'gate', 'mexc', 'kucoin', 'htx'}
 
 STREAMS = {
     'binance': {
+        'watch_candles',
         'watch_order_book',
         'watch_ticker',
         'watch_trades',
