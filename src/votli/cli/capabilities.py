@@ -40,7 +40,7 @@ def describe(adapter: type[Exchange]) -> Row:
         if supported and model is not None and issubclass(model, m.Watch):
             metadata['stream'] = True
             if issubclass(model, m.PublicWatch):
-                metadata['maxSymbols'] = caps.stream_symbol_limit
+                metadata['maxSymbols'] = caps.max_symbols(model)
             if model is m.WatchLiquidations:
                 metadata['nativeScope'] = caps.liquidation_scope
             if model is m.WatchCandles:

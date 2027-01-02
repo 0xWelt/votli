@@ -202,3 +202,49 @@ def test_obu_gap_and_reset() -> None:
     assert reset
     assert reset['sequence'] == 1
     assert streams.depth(snapshot, delta | {'U': 199, 'u': 200}) is None
+
+
+BAR: Row = {
+    't': 1789300000,
+    'n': '10s_ETH_USDT',
+    'o': '10',
+    'h': '12',
+    'l': '9',
+    'c': '11',
+    'v': '1.25',
+    'a': '13.3',
+}
+
+
+def test_gate_candles_preserve_optional_finality(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    cmd = fx.PREFIX + 'market watch-candles' + fx.SUFFIX
+    assert run(cmd, '--symbol BTC_USDT') == Exit.UNSUPPORTED
+    assert run(cmd, '--interval 1w') == Exit.UNSUPPORTED
+    assert not ws.opened
+    ws.push(ack('candlesticks', '10s', ETH), packet('candlesticks', [BAR, BAR | {'w': True}]))
+
+    async def check() -> None:
+        async with create_exchange('gate') as ex:
+            table = row(row(describe(type(ex))['commands'])['market'])
+            assert row(table['watch-candles'])['maxSymbols'] == 1
+            assert row(table['watch-trades'])['maxSymbols'] == 32
+            stream = ex.market.watch_candles(symbol=ETH, interval='10s', follow=True)
+            first = await anext(stream)
+            candle = one(rows(first['data']))
+            assert (first['quantityUnit'], candle['openTime'], candle['closed']) == (
+                'contract',
+                TS,
+                None,
+            )
+            assert (candle['volume'], candle['quoteVolume']) == ('1.25', '13.3')
+            assert one(rows((await anext(stream))['data']))['closed'] is True
+            assert (await ws.request())['payload'] == ['10s', ETH]
+            await stream.aclose()
+
+    asyncio.run(check())
+
+
+def test_bad_gate_candle_confirmation() -> None:
+    with pytest.raises(ValueError, match='confirmation'):
+        streams.bar(BAR | {'w': 'true'})

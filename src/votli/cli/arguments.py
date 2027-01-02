@@ -464,8 +464,8 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
     for name, field in model.model_fields.items():
         if multiple and name == 'symbol':
             hint = '原生订阅标的'
-            if caps.stream_symbol_limit > 1:
-                hint += f'，可重复 --symbol，最多 {caps.stream_symbol_limit} 个'
+            if (limit := caps.max_symbols(model)) > 1:
+                hint += f'，可重复 --symbol，最多 {limit} 个'
             params.append(
                 Parameter(
                     name,

@@ -12,6 +12,7 @@ from votli.core.values import epoch_ms, positive
 from votli.exchanges.gate import market
 from votli.exchanges.gate.client import DECIMAL
 from votli.products.market.book import merge_levels, snapshot
+from votli.products.market.candles import advance, candle
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
@@ -28,6 +29,8 @@ if TYPE_CHECKING:
 
 TRADES = 'futures.trades'
 BOOK = 'futures.obu'
+CANDLES = 'futures.candlesticks'
+INTERVALS = ('10s', '1m', '5m', '15m', '30m', '1h', '4h', '8h', '1d', '7d')
 DEPTHS = (50, 400)
 TICKERS = 'futures.tickers'
 Ticker = m.WatchTicker | m.WatchIndexPrice | m.WatchMarkPrice | m.WatchFundingRate
@@ -47,6 +50,9 @@ class Public:
         if any(t.partition(':')[0] != channel for t in topics):
             raise RejectedError('Mixed Gate channels')
         payload = [t.split(':')[1] for t in topics]
+        if channel == CANDLES:
+            interval, symbol = one_topic(payload).split('_', 1)
+            payload = [interval, symbol]
         return {
             'id': int(key),
             'time': int(time.time()),
@@ -62,7 +68,7 @@ class Public:
         channel = text(frame.get('channel'))
         if channel == 'futures.pong':
             return None
-        if channel not in (TRADES, TICKERS, BOOK):
+        if channel not in (TRADES, TICKERS, BOOK, CANDLES):
             raise RejectedError('Unknown Gate channel')
         op = frame.get('event')
         if op in ('subscribe', 'unsubscribe'):
@@ -70,6 +76,10 @@ class Public:
             key = frame.get('id')
             if type(key) is not int or not isinstance(payload, list) or not payload:
                 raise RejectedError('Invalid Gate acknowledgement')
+            if channel == CANDLES:
+                if len(payload) != 2:
+                    raise RejectedError('Expected Gate candle parameters')
+                payload = [text(payload[0]) + '_' + text(payload[1])]
             return Ack(
                 str(key),
                 topics=tuple(channel + ':' + text(s) for s in payload),
@@ -84,7 +94,7 @@ class Public:
         stamp = epoch_ms(frame.get('time_ms'))
         return tuple(
             Message(
-                channel + ':' + text(item.get('contract')),
+                channel + ':' + text(item.get('n' if channel == CANDLES else 'contract')),
                 {'item': item, 'ts': stamp},
                 buffer_until_ready=True,
             )
@@ -96,6 +106,12 @@ class Public:
 
 
 PUBLIC = Public()
+
+
+def one_topic(payload: list[str]) -> str:
+    if len(payload) != 1:
+        raise UnsupportedError('One Gate channel target required')
+    return payload[0]
 
 
 async def topics(symbols: tuple[str, ...], channel: str) -> dict[str, str]:
@@ -242,3 +258,45 @@ async def books(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
                 'baseUnit': symbol.removesuffix('_USDT'),
                 'quoteUnit': 'USDT',
             }
+
+
+def bar(item: Row) -> Row:
+    closed = item.get('w')
+    if closed is not None and type(closed) is not bool:
+        raise ValueError('Invalid Gate candle confirmation')
+    return candle(
+        [
+            str(item.get('t')) + '000',
+            item.get('o'),
+            item.get('h'),
+            item.get('l'),
+            item.get('c'),
+            item.get('v'),
+            item.get('a'),
+        ]
+    ) | {'closed': closed}
+
+
+async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
+    (symbol,) = req.symbols
+    await market.instrument(symbol)
+    topic = f'{CANDLES}:{req.interval}_{symbol}'
+    latest: dict[str, Row] = {}
+    async with feed.listen(topic) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            current = bar(row(msg.data.get('item')))
+            if advance(latest, symbol, current):
+                yield {
+                    'type': 'candle',
+                    'instId': symbol,
+                    'interval': req.interval,
+                    'quoteUnit': 'USDT',
+                    'data': [current],
+                }
