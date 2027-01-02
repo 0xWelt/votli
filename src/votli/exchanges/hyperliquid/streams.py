@@ -3,12 +3,14 @@
 import json
 from typing import TYPE_CHECKING
 
+from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.rest import invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms
 from votli.exchanges.hyperliquid import bars, market
 from votli.products.market.book import decimal_text
+from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds
 
 
@@ -17,9 +19,13 @@ if TYPE_CHECKING:
 
     import aiohttp
 
-    from votli.core import models as m
     from votli.core.streams import Feed
     from votli.core.values import Row
+
+
+Context = m.WatchTicker | m.WatchMarkPrice | m.WatchFundingRate | m.WatchOpenInterest
+CTX = 'activeAssetCtx'
+SPOT_CTX = 'activeSpotAssetCtx'
 
 
 class Public:
@@ -47,9 +53,13 @@ class Public:
             data = row(frame.get('data'))
             op = data.get('method')
             sub = row(data.get('subscription'))
-            if op not in ('subscribe', 'unsubscribe') or sub.get('type') != 'trades':
+            kind = text(sub.get('type'))
+            if op not in ('subscribe', 'unsubscribe') or kind not in ('trades', CTX):
                 raise RejectedError('Unexpected Hyperliquid confirmation')
-            return Ack(None, 'trades:' + text(sub.get('coin')), subscribed=op == 'subscribe')
+            return Ack(None, kind + ':' + text(sub.get('coin')), subscribed=op == 'subscribe')
+        if channel in (CTX, SPOT_CTX):
+            data = row(frame.get('data'))
+            return (Message(CTX + ':' + text(data.get('coin')), frame, buffer_until_ready=True),)
         if channel == 'trades':
             return tuple(
                 Message('trades:' + text(item.get('coin')), item, buffer_until_ready=True)
@@ -95,3 +105,53 @@ async def trades(feed: Feed, req: m.WatchTrades, *, cash: bool) -> AsyncGenerato
                     'quantityUnit': spec.quantity_unit,
                     'data': [data],
                 }
+
+
+def asset_event(req: Context, item: Row, coin: str, *, cash: bool) -> Row:
+    if item.get('coin', coin) != coin:
+        raise RejectedError('Unexpected Hyperliquid context coin')
+    ctx = market.asset_fields(item, cash=cash)
+    if isinstance(req, m.WatchMarkPrice):
+        return reference_price(m.GetMarkPrice(symbol=coin), ctx['markPx'], None) | {
+            'type': 'mark_price'
+        }
+    if isinstance(req, m.WatchOpenInterest):
+        return {
+            'type': 'open_interest',
+            'quantityUnit': 'base',
+            'data': [{'openInterest': text(ctx.get('openInterest')), 'timestamp': None}],
+        }
+    if isinstance(req, m.WatchFundingRate):
+        return {
+            'type': 'funding_rate',
+            'data': [
+                {
+                    'rate': text(ctx.get('funding')),
+                    'kind': 'current',
+                    'sourceField': 'funding',
+                    'nextFundingTime': None,
+                    'timestamp': None,
+                }
+            ],
+        }
+    return {'type': 'ticker', 'data': [ctx]}
+
+
+async def contexts(feed: Feed, req: Context, *, cash: bool) -> AsyncGenerator[Row]:
+    (coin,) = req.symbols
+    spec = await bars.instrument(coin, cash=cash)
+    async with feed.listen(CTX + ':' + coin) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols)
+                continue
+            if msg.data.get('channel') != (SPOT_CTX if cash else CTX):
+                raise RejectedError('Wrong Hyperliquid asset context')
+            item = row(row(msg.data.get('data')).get('ctx'))
+            yield asset_event(req, item, coin, cash=cash) | {
+                'instId': coin,
+                'assetId': spec.asset_id,
+            }

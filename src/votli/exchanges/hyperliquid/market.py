@@ -138,6 +138,10 @@ async def context(symbol: str, *, cash: bool) -> Row:
     data = row(raw[1][index])
     if data.get('coin', None if cash else symbol) != symbol:
         raise ValueError('Market context mismatch')
+    return {'instId': symbol, 'assetId': item.asset_id, **asset_fields(data, cash=cash)}
+
+
+def asset_fields(data: Row, *, cash: bool) -> Row:
     positive(data.get('markPx'))
     if data.get('midPx') is not None:
         positive(data['midPx'])
@@ -147,11 +151,7 @@ async def context(symbol: str, *, cash: bool) -> Row:
         if 'openInterest' in data:
             number(data['openInterest'])
     names = 'markPx midPx prevDayPx dayNtlVlm dayBaseVlm'
-    return {
-        'instId': symbol,
-        'assetId': item.asset_id,
-        **fields(data, names if cash else names + ' funding openInterest oraclePx'),
-    }
+    return fields(data, names if cash else names + ' funding openInterest oraclePx')
 
 
 async def book(req: m.GetOrderBook, *, cash: bool) -> Row:

@@ -84,6 +84,10 @@ class Market(Module['Hyperliquid']):
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
     watch_trades = Subscription(m.WatchTrades)
+    watch_ticker = Subscription(m.WatchTicker)
+    watch_mark_price = Subscription(m.WatchMarkPrice)
+    watch_funding_rate = Subscription(m.WatchFundingRate)
+    watch_open_interest = Subscription(m.WatchOpenInterest)
     get_candles = Operation(m.GetCandles)
     get_mark_price = Operation(m.GetMarkPrice)
     get_funding_rate = Operation(market.GetFundingRate)
@@ -122,6 +126,8 @@ SHARED = frozenset(
         m.GetOrderBook,
         m.GetTicker,
         m.WatchTrades,
+        m.WatchTicker,
+        m.WatchMarkPrice,
         m.GetCandles,
         m.GetMarkPrice,
         read.GetBalance,
@@ -149,6 +155,8 @@ PERP = SHARED | {
     market.GetFundingRate,
     m.GetFundingRateHistory,
     m.GetOpenInterest,
+    m.WatchOpenInterest,
+    m.WatchFundingRate,
     read.GetPositions,
     ledger.GetFundingPayments,
 }
@@ -198,6 +206,8 @@ class Hyperliquid(Native):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and isinstance(request, m.WatchTrades):
             return streams.trades(self.pool.feed(streams.PUBLIC), request, cash=self.cash)
+        if self.pool is not None and isinstance(request, streams.Context):
+            return streams.contexts(self.pool.feed(streams.PUBLIC), request, cash=self.cash)
         return super()._stream(request)
 
     async def _prepare(self, req: m.Write) -> Row:
