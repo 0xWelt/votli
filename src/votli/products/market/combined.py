@@ -7,6 +7,7 @@ from votli.core import models as m
 from votli.core.rest import invalid, row, text, unique
 from votli.core.streams import Ack, Message
 from votli.core.values import epoch_ms, number, positive
+from votli.products.market.candles import candle, month_number, month_start, width_ms
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import trade
@@ -129,3 +130,17 @@ def rolling_window(data: Row) -> tuple[int, int]:
     if start >= end:
         raise ValueError('Invalid ticker window')
     return start, end
+
+
+def kline(data: Row, symbol: str, interval: str, stamp: int) -> Row:
+    item = row(data.get('k'))
+    if item.get('s') != symbol or item.get('i') != interval or type(item.get('x')) is not bool:
+        raise ValueError('Unexpected candle payload')
+    start = epoch_ms(item.get('t'))
+    if interval == '1M' and start != month_start(month_number(start)):
+        raise ValueError('Invalid UTC month boundary')
+    end = month_start(month_number(start) + 1) if interval == '1M' else start + width_ms(interval)
+    if epoch_ms(item.get('T')) != end - 1 or stamp < start:
+        raise ValueError('Unexpected candle window')
+    result = candle([item.get(k) for k in ('t', 'o', 'h', 'l', 'c', 'v', 'q')])
+    return result | {'closed': item['x']}

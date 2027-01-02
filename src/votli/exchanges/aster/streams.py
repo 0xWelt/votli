@@ -9,6 +9,7 @@ from votli.core.values import epoch_ms
 from votli.exchanges.aster import market
 from votli.products.market import combined
 from votli.products.market.book import snapshot
+from votli.products.market.candles import advance
 from votli.products.market.prints import RecentIds
 
 
@@ -188,3 +189,34 @@ async def books(feed: Feed, req: m.WatchOrderBook, *, product: str) -> AsyncGene
                 'quoteUnit': spec.quote,
                 'quantityUnit': spec.quantity_unit,
             }
+
+
+async def candles(feed: Feed, req: m.WatchCandles, *, product: str) -> AsyncGenerator[Row]:
+    topics = await channels(req.symbols, product, 'kline_' + req.interval)
+    latest: dict[str, Row] = {}
+    stamps: dict[str, int] = {}
+    async with feed.listen(tuple(topics)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                stamps.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            spec = topics[msg.topic]
+            stamp = validate(msg.data, spec.symbol, 'kline')
+            if stamp < stamps.get(spec.symbol, 0):
+                continue
+            current = combined.kline(msg.data, spec.symbol, req.interval, stamp)
+            stamps[spec.symbol] = stamp
+            if advance(latest, spec.symbol, current):
+                yield {
+                    'type': 'candle',
+                    'instId': spec.symbol,
+                    'interval': req.interval,
+                    'baseUnit': spec.base,
+                    'quoteUnit': spec.quote,
+                    'data': [current],
+                }

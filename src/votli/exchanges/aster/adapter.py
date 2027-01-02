@@ -113,6 +113,7 @@ class Market(Module['Aster']):
     get_recent_trades = Operation(m.GetRecentTrades)
     watch_trades = Subscription(m.WatchTrades)
     get_candles = Operation(m.GetCandles)
+    watch_candles = Subscription(m.WatchCandles)
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_mark_price = Operation(m.GetMarkPrice)
@@ -159,6 +160,7 @@ MARKET = frozenset(
         m.GetRecentTrades,
         m.WatchTrades,
         m.GetCandles,
+        m.WatchCandles,
     }
 )
 PERP_MARKET = MARKET | {
@@ -207,6 +209,7 @@ class Aster(Native):
         operations=PERP,
         stream_symbol_limit=32,
         stream_depths=streams.DEPTHS,
+        stream_intervals=market.INTERVALS,
         stream_views=streams.PERP_VIEWS,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
@@ -271,9 +274,15 @@ class Aster(Native):
                 return streams.tickers(feed, request, product=self.product)
             if isinstance(request, m.WatchOrderBook):
                 return streams.books(feed, request, product=self.product)
+            if isinstance(request, m.WatchCandles):
+                return streams.candles(feed, request, product=self.product)
         return super()._stream(request)
 
     def _validate_request(self, request: m.Request) -> m.Request:
+        if isinstance(request, m.WatchCandles):
+            require_feature(
+                request.interval in self.capabilities.stream_intervals, 'candle_interval'
+            )
         if isinstance(request, m.WatchOrderBook):
             require_feature(request.limit in self.capabilities.stream_depths, 'stream_depths')
         if isinstance(request, bills.GetBills):
@@ -328,6 +337,7 @@ class AsterUSDC(Aster):
         operations=PERP_MARKET,
         stream_symbol_limit=32,
         stream_depths=streams.DEPTHS,
+        stream_intervals=market.INTERVALS,
         stream_views=streams.PERP_VIEWS,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
@@ -342,6 +352,7 @@ class AsterSpot(Aster):
         stream_views=streams.BOOK_VIEW,
         stream_symbol_limit=32,
         stream_depths=streams.DEPTHS,
+        stream_intervals=market.INTERVALS,
         cancel_limit=1,
         batch_limit=0,
         amend_batch_limit=0,

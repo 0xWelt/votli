@@ -313,3 +313,60 @@ def test_depth_reject(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not ws.opened
     ws.push(ACK, packet('depth5@100ms', DEPTH | SIDES | {'bids': SIDES['b']}))
     assert run(cmd, '--duration 1') == Exit.FAILED
+
+
+MONTH = 1798761600000
+BAR: Row = {
+    'i': '1M',
+    's': BTC,
+    't': MONTH,
+    'T': 1801439999999,
+    'o': '5',
+    'h': '7',
+    'l': '3',
+    'c': '6',
+    'v': '10',
+    'q': '53',
+    'x': False,
+}
+
+
+def bar_event(stamp: int, **opts: object) -> Row:
+    return packet('kline_1M', {'s': BTC, 'e': 'kline', 'E': stamp, 'k': BAR | opts})
+
+
+@pytest.mark.parametrize('cash', [False, True])
+def test_candles(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, cash: bool
+) -> None:
+    ws = setup(monkeypatch, cash=cash)
+    ws.push(
+        ACK,
+        bar_event(MONTH + 2),
+        bar_event(MONTH + 1, c='7'),
+        bar_event(MONTH + 3),
+        bar_event(MONTH + 4, x=True),
+    )
+    assert (
+        run(
+            fx.prefix(cash) + 'market watch-candles' + fx.ASSET,
+            '--interval 1M --max-events 2 --duration 2',
+        )
+        == 0
+    )
+    first, second, final = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert ws.sent.get_nowait()['params'] == ['btcusdt@kline_1M']
+    assert first['data'][0]['closed'] is False
+    assert second['data'][0]['closed'] is True
+    assert second['data'][0]['quoteVolume'] == '53'
+    assert final['received'] == 2
+
+
+@pytest.mark.parametrize('change', [{'x': 'yes'}, {'T': MONTH + 1}, {'s': ETH}, {'i': '1m'}])
+def test_reject_bad_bar(monkeypatch: pytest.MonkeyPatch, change: Row) -> None:
+    ws = setup(monkeypatch)
+    cmd = fx.PERP + 'market watch-candles' + fx.ASSET
+    assert run(cmd, '--interval 2m') == Exit.UNSUPPORTED
+    assert not ws.opened
+    ws.push(ACK, bar_event(MONTH + 10, **change))
+    assert run(cmd, '--interval 1M --duration 2') == Exit.FAILED

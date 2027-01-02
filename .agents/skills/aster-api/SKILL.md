@@ -38,3 +38,6 @@ For 24hrTicker, C is the statistics cutoff and E is the push time. Spot REST als
 
 
 Use partial depth snapshots at the requested native depth. Compare pu with the last u and use T for freshness. Spot examples use bids and asks while observed messages use b and a.
+
+
+Kline updates use a case-sensitive interval. Keep the nested symbol, UTC boundaries and the x confirmation flag. A new push alone does not close a candle.
