@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import aiohttp
 from yarl import URL
 
+from votli.core.streams import Feed, ProtocolAdapter
+
 
 POOL_LIMIT = 8
 
@@ -23,12 +25,23 @@ class Network:
     account: str | None = None
     min_interval: float = 0.05
     path_intervals: tuple[tuple[str, float], ...] = ()
+    streams: tuple[ProtocolAdapter, ...] = ()
+
+
+async def reject_redirect(
+    _session: aiohttp.ClientSession, _context: object, _params: aiohttp.TraceRequestRedirectParams
+) -> None:
+    raise ValueError('Exchange redirects are disabled')
 
 
 class Pool:
     def __init__(self, network: Network):
         self.network = network
+        self.feeds: dict[str, Feed] = {}
+        trace = aiohttp.TraceConfig()
+        trace.on_request_redirect.append(reject_redirect)
         self.session = aiohttp.ClientSession(
+            trace_configs=[trace],
             connector=aiohttp.TCPConnector(limit=POOL_LIMIT, limit_per_host=POOL_LIMIT),
             trust_env=False,
             cookie_jar=aiohttp.DummyCookieJar(),
@@ -39,6 +52,31 @@ class Pool:
         self.intervals = dict(network.path_intervals)
         self.path_gates = {path: asyncio.Lock() for path in self.intervals}
         self.ready: dict[str, float] = {}
+
+    def feed(self, adapter: ProtocolAdapter) -> Feed:
+        endpoint = URL(adapter.endpoint)
+        if (
+            not any(item is adapter for item in self.network.streams)
+            or endpoint.scheme != 'wss'
+            or not endpoint.host
+            or endpoint.port != 443
+            or endpoint.raw_user is not None
+            or endpoint.raw_password is not None
+            or endpoint.raw_fragment
+            or endpoint.raw_query_string
+            or self.session.closed
+        ):
+            raise ValueError('Invalid stream origin')
+        if adapter.endpoint not in self.feeds:
+            self.feeds[adapter.endpoint] = Feed(self.session, adapter)
+        return self.feeds[adapter.endpoint]
+
+    async def close(self) -> None:
+        try:
+            for feed in self.feeds.values():
+                await feed.close()
+        finally:
+            await self.session.close()
 
     async def _start(self) -> None:
         async with self.gate:
