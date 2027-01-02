@@ -5,6 +5,8 @@ description: Use for Bybit V5 cash spot and USDT perpetual orders, market rules,
 
 # Bybit V5
 
+For [linear depth](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook), use the native update ID `u`. A snapshot replaces the entire book. The cross sequence `seq` may skip values.
+
 The [linear ticker](https://bybit-exchange.github.io/docs/v5/websocket/public/ticker) sends a snapshot followed by deltas. Missing fields on a delta retain their previous values. Keep `openInterest` (both sides) and `singleOpenInterest` distinct.
 
 The [linear socket](https://bybit-exchange.github.io/docs/v5/ws/connect) can push data before subscription confirmation. [Public trades](https://bybit-exchange.github.io/docs/v5/websocket/public/trade) can share a sequence. Deduplicate each symbol by trade ID and read the taker side from `S`.

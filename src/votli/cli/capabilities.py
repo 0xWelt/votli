@@ -51,6 +51,8 @@ def describe(adapter: type[Exchange]) -> Row:
             metadata['maxAgeMs'] = age
         if supported and model in (m.GetOrderBook, m.WatchOrderBook) and caps.stream_depths:
             metadata['wsDepths'] = list(caps.stream_depths)
+            if model is m.WatchOrderBook:
+                metadata['defaultDepth'] = caps.watch_depth
         commands.setdefault(module, {})[name.replace('_', '-')] = metadata
 
     fields = {to_camel(k): v for k, v in caps.describe().items()}

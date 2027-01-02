@@ -28,6 +28,14 @@ class Features(m.Model):
     stream_intervals: tuple[str, ...] = Field(default=(), exclude=True)
     stream_views: tuple[tuple[type[m.PublicWatch], int], ...] = Field(default=(), exclude=True)
 
+    @property
+    def watch_depth(self) -> int:
+        return (
+            self.stream_depths[0]
+            if self.stream_depths
+            else m.WatchOrderBook.model_fields['limit'].default
+        )
+
     def max_age_ms(self, model: type[m.Request]) -> int | None:
         if self.supports(model):
             for watch, limit in self.stream_views:
