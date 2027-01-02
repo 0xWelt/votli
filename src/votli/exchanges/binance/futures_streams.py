@@ -7,7 +7,7 @@ from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.rest import row, text
 from votli.core.streams import Gap
-from votli.core.values import epoch_ms, number, positive
+from votli.core.values import epoch_ms, number
 from votli.exchanges.binance import market
 from votli.products.market import combined
 from votli.products.market.book import snapshot
@@ -235,28 +235,6 @@ def market_stream(feed: Feed, req: m.PublicWatch | m.WatchLiquidations) -> Async
     raise UnsupportedError(req.operation)
 
 
-def forced_order(order: Row) -> Row:
-    side = order.get('S')
-    size = positive(order.get('q'))
-    cumulative = number(order.get('z'))
-    if side not in ('BUY', 'SELL') or not number(order.get('l')) <= cumulative <= size:
-        raise ValueError('Invalid liquidation side or quantity')
-    positive(order.get('p'))
-    if cumulative:
-        positive(order.get('ap'))
-    return {
-        'side': text(side).lower(),
-        'price': order['p'],
-        'priceSource': 'p',
-        'quantity': order['q'],
-        'lastFillQuantity': order['l'],
-        'filledQuantity': order['z'],
-        **({'averagePrice': order['ap']} if cumulative else {}),
-        'state': text(order.get('X')),
-        'timestamp': epoch_ms(order.get('T')),
-    }
-
-
 async def liquidations(feed: Feed, req: m.WatchLiquidations) -> AsyncGenerator[Row]:
     if isinstance(req.symbol, tuple):
         raise UnsupportedError('Expected one contract or all USDT contracts')
@@ -297,5 +275,5 @@ async def liquidations(feed: Feed, req: m.WatchLiquidations) -> AsyncGenerator[R
                 'nativeScope': scope,
                 'sampled': True,
                 'timestamp': epoch_ms(msg.data.get('E')),
-                'data': [forced_order(order)],
+                'data': [combined.forced_order(order)],
             }

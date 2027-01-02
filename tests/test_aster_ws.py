@@ -370,3 +370,46 @@ def test_reject_bad_bar(monkeypatch: pytest.MonkeyPatch, change: Row) -> None:
     assert not ws.opened
     ws.push(ACK, bar_event(MONTH + 10, **change))
     assert run(cmd, '--interval 1M --duration 2') == Exit.FAILED
+
+
+FORCED: Row = {
+    's': BTC,
+    'S': 'SELL',
+    'q': '3',
+    'z': '2',
+    'l': '1',
+    'T': fx.TIME,
+    'X': 'PARTIALLY_FILLED',
+    'p': '15',
+    'ap': '16',
+}
+LIQ: Row = {'e': 'forceOrder', 'E': fx.TIME + 1, 'o': FORCED}
+LIQ_CMD = 'market watch-liquidations'
+
+
+def test_liquidations(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ACK, packet('forceOrder', LIQ))
+    assert run(fx.PERP + LIQ_CMD + fx.ASSET, '--symbol ETHUSDT --max-events 1 --duration 2') == 0
+    sample = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert ws.sent.get_nowait()['params'] == ['btcusdt@forceOrder', 'ethusdt@forceOrder']
+    assert sample['nativeScope'] == 'symbols'
+    assert sample['sampled'] is True
+    assert sample['samplingIntervalMs'] == 1000
+    assert sample['quantityUnit'] == 'base'
+    order = sample['data'][0]
+    assert (order['price'], order['averagePrice']) == ('15', '16')
+    assert (order['lastFillQuantity'], order['filledQuantity'], order['quantity']) == (
+        '1',
+        '2',
+        '3',
+    )
+
+
+def test_wrong_liquidation(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    assert run(fx.CASH + LIQ_CMD, fx.ASSET) == Exit.UNSUPPORTED
+    assert run(fx.PERP + LIQ_CMD + fx.ASSET, fx.ASSET) == Exit.INVALID_ARGUMENTS
+    assert not ws.opened
+    ws.push(ACK, packet('forceOrder', LIQ | {'o': FORCED | {'s': ETH}}))
+    assert run(fx.PERP + LIQ_CMD + fx.ASSET, '--duration 2') == Exit.FAILED

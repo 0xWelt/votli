@@ -41,3 +41,6 @@ Use partial depth snapshots at the requested native depth. Compare pu with the l
 
 
 Kline updates use a case-sensitive interval. Keep the nested symbol, UTC boundaries and the x confirmation flag. A new push alone does not close a candle.
+
+
+The futures forceOrder snapshot contains only the latest liquidation order per symbol in a one-second window. Subscribe to named contracts. Keep the order price, average price, submitted quantity and filled quantities distinct.

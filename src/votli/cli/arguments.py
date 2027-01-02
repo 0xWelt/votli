@@ -484,6 +484,9 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
         default = ... if required else field.default
         if model is m.WatchOrderBook and name == 'limit':
             default = caps.watch_depth
+        annotation: Any = (
+            str | None if model is m.WatchLiquidations and name == 'symbol' else field.annotation
+        )
         if not isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
             binding = typer.Option(
                 default,
@@ -497,14 +500,11 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
                     Parameter.KEYWORD_ONLY,
                     default=binding,
                     annotation={'order_ids': str, 'client_ids': str, 'order': list[str]}.get(
-                        name, field.annotation
+                        name, annotation
                     ),
                 )
             )
             continue
-        annotation: Any = (
-            str | None if model is m.WatchLiquidations and name == 'symbol' else field.annotation
-        )
         if name == 'unit' and isinstance(caps, DerivativeCapabilities):
             annotation = (
                 Literal['base'] if caps.native_unit == m.QuantityUnit.BASE else Literal['contract']
