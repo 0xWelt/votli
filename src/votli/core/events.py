@@ -30,6 +30,9 @@ def receipt_exit(status: object) -> Exit:
     return Exit.UNKNOWN
 
 
+# A local delegate may only act while its current caller is connected.
+caller_terminal: ContextVar[Callable[[], bool] | None] = ContextVar('caller_terminal', default=None)
+
 capture: ContextVar[Callable[[dict[str, object]], None]] = ContextVar('capture')
 
 

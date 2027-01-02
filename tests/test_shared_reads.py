@@ -10,10 +10,10 @@ import pytest
 
 from votli import OKX
 from votli.auth import profiles
-from votli.auth.terminal import caller_terminal, require_terminal
+from votli.auth.terminal import require_terminal
 from votli.cli import ipc, presence, shared
 from votli.core import models as m
-from votli.core.events import emit
+from votli.core.events import caller_terminal, emit
 from votli.registry import adapter_for
 
 from tests.fixtures.local_service import local_service

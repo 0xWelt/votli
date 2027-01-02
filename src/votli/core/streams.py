@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import aiohttp
 
 from votli.core.errors import RejectedError
+from votli.core.events import caller_terminal
 
 
 if TYPE_CHECKING:
@@ -99,6 +100,7 @@ class Queue(asyncio.Queue[Update]):
 
     def __init__(self, maxsize: int = 0, topics: tuple[str, ...] = ()):
         super().__init__(maxsize)
+        self.caller = caller_terminal.get()
         self.topics = topics
         self.pending = set(topics) if len(topics) > 1 else set()
         self.buffer: list[Message] = []
@@ -178,6 +180,14 @@ class Feed:
             ],
         }
 
+    def _has_caller(self) -> bool:
+        # Resolve presence from current subscribers, never from the client that opened the socket.
+        return any(
+            q.caller is not None and q.caller()
+            for group in self.subscribers.values()
+            for q in group
+        )
+
     async def _resume(self) -> None:
         if self._idle is not None:
             self._idle.cancel()
@@ -221,12 +231,15 @@ class Feed:
         if self.task is None:
             # An idle authenticated reader must not retain the submitting command's
             # event sink, receipts, or context-local dispatch guard.
-            self.task = asyncio.create_task(self._run(), context=Context() if self.login else None)
+            context = Context() if self.login else None
+            if context is not None and queue.caller is not None:
+                context.run(caller_terminal.set, self._has_caller)
+            self.task = asyncio.create_task(self._run(), context=context)
         try:
             yield queue
         finally:
             for name in topics:
-                await self._leave(name, queue, keep_open=keep_open)
+                await self._leave(name, queue, keep_open=keep_open or queue.caller is not None)
 
     async def _leave(self, topic: str, queue: Queue, *, keep_open: bool) -> None:
         group = self.subscribers.get(topic)

@@ -26,7 +26,7 @@ def eligible(adapter: type[Exchange], module: str, model: type[m.Request]) -> bo
         return False
     if caps.public(module, model):
         return True
-    return model in caps.private_session and not issubclass(model, m.Watch)
+    return caps.interactive(model)
 
 
 class Call(m.Model):
@@ -134,8 +134,14 @@ async def watch(venue: Exchange, module: str, request: m.Watch, mode: str) -> As
     try:
         writer.write(data)
         await writer.drain()
+        private = not venue.capabilities.public(module, type(request))
         while True:
             packet = await reader.readline()
+            if private and packet == presence.CHALLENGE:
+                with writer.get_extra_info('socket').dup() as peer:
+                    presence.prove(peer)
+                private = False
+                continue
             check(packet)
             if packet == b'.\n':
                 return

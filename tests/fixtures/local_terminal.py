@@ -19,14 +19,15 @@ if TYPE_CHECKING:
 
 
 @contextmanager
-def local_terminal(monkeypatch: pytest.MonkeyPatch) -> Generator[int]:
+def local_terminal(monkeypatch: pytest.MonkeyPatch, *, saved: bool = False) -> Generator[int]:
     master, slave = os.openpty()
     try:
         with monkeypatch.context() as patch:
             for stream in (sys.stdin, sys.stdout, sys.stderr):
                 patch.setattr(stream, 'isatty', lambda: True)
             patch.setattr(presence, 'descriptors', Mock(return_value=[slave] * 3))
-            patch.setattr(profiles, 'selected', lambda venue: FAKES if venue == 'okx' else None)
+            if not saved:
+                patch.setattr(profiles, 'selected', lambda venue: FAKES if venue == 'okx' else None)
             yield slave
     finally:
         os.close(slave)

@@ -3,16 +3,8 @@
 import getpass
 import sys
 import warnings
-from contextvars import ContextVar
-from typing import TYPE_CHECKING
 
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-
-# A delegated request must prove its own terminal, independently of the daemon's stdio.
-caller_terminal: ContextVar[Callable[[], bool] | None] = ContextVar('caller_terminal', default=None)
+from votli.core.events import caller_terminal
 
 
 def require_terminal() -> None:
