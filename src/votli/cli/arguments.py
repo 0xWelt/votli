@@ -39,6 +39,7 @@ COMMANDS = {
     'get_open_interest': '查合约未平仓量，保留交易所原始统计口径和时间',
     'get_recent_trades': '市场公开成交，保留主动方和原生数量，默认 20 笔',
     'watch_trades': '订阅公开成交，输出逐行 JSON，默认最多 1 条或 30 秒',
+    'watch_orders': '在交互终端跟踪普通订单。挂单快照不计入更新条数',
     'watch_ticker': '订阅最新成交价和买卖报价，默认最多 1 条或 30 秒',
     'watch_order_book': '订阅连续盘口，--limit 指定每侧档数，默认 5 档',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',

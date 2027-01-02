@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import aiohttp
 from yarl import URL
 
-from votli.core.streams import Feed, ProtocolAdapter
+from votli.core.streams import Feed, Login, ProtocolAdapter
 
 
 POOL_LIMIT = 8
@@ -26,6 +26,7 @@ class Network:
     min_interval: float = 0.05
     path_intervals: tuple[tuple[str, float], ...] = ()
     streams: tuple[ProtocolAdapter, ...] = ()
+    private_streams: tuple[ProtocolAdapter, ...] = ()
 
 
 async def reject_redirect(
@@ -41,6 +42,7 @@ class Pool:
         self.views = Views()
         self.network = network
         self.feeds: dict[str, Feed] = {}
+        self._login: Login | None = None
         trace = aiohttp.TraceConfig()
         trace.on_request_redirect.append(reject_redirect)
         self.session = aiohttp.ClientSession(
@@ -56,10 +58,11 @@ class Pool:
         self.path_gates = {path: asyncio.Lock() for path in self.intervals}
         self.ready: dict[str, float] = {}
 
-    def feed(self, adapter: ProtocolAdapter) -> Feed:
+    def feed(self, adapter: ProtocolAdapter, *, login: Login | None = None) -> Feed:
         endpoint = URL(adapter.endpoint)
+        allowed = self.network.streams if login is None else self.network.private_streams
         if (
-            not any(item is adapter for item in self.network.streams)
+            not any(item is adapter for item in allowed)
             or endpoint.scheme != 'wss'
             or not endpoint.host
             or endpoint.port != 443
@@ -70,15 +73,24 @@ class Pool:
             or self.session.closed
         ):
             raise ValueError('Invalid stream origin')
+        if login is not None:
+            if not self.network.account or (self._login is not None and self._login != login):
+                raise ValueError('Private session identity changed')
+            self._login = login
         if adapter.endpoint not in self.feeds:
-            self.feeds[adapter.endpoint] = Feed(self.session, adapter)
-        return self.feeds[adapter.endpoint]
+            self.feeds[adapter.endpoint] = Feed(self.session, adapter, login)
+        feed = self.feeds[adapter.endpoint]
+        if feed.adapter is not adapter or feed.login != login:
+            raise ValueError('Conflicting stream scope')
+        return feed
 
     async def close(self) -> None:
         try:
             await self.views.close()
             for feed in self.feeds.values():
                 await feed.close()
+            self.feeds.clear()
+            self._login = None
         finally:
             await self.session.close()
 

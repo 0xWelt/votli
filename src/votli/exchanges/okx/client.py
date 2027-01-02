@@ -80,13 +80,15 @@ class Auth:
         if not all(re.fullmatch(r'[!-~]+', s) for s in (self.key, self.secret, self.passphrase)):
             raise ValueError('凭据为空或含不支持的字符')
 
+    def sign(self, message: bytes) -> str:
+        return base64.b64encode(hmac.digest(self.secret.encode(), message, 'sha256')).decode()
+
     def headers(self, method: str, path: str, body: bytes) -> dict[str, str]:
         timestamp = datetime.now(UTC).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
         message = (timestamp + method + path).encode() + body
-        digest = hmac.digest(self.secret.encode(), message, 'sha256')
         return {
             'OK-ACCESS-KEY': self.key,
-            'OK-ACCESS-SIGN': base64.b64encode(digest).decode(),
+            'OK-ACCESS-SIGN': self.sign(message),
             'OK-ACCESS-TIMESTAMP': timestamp,
             'OK-ACCESS-PASSPHRASE': self.passphrase,
         }

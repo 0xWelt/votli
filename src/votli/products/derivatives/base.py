@@ -68,6 +68,7 @@ class Account(accounts.Account):
 
 class Trade(Module):
     _registry = OPERATIONS
+    watch_orders = Subscription(m.WatchOrders)
     close_position = Operation(dm.ClosePosition)
     cancel_all_orders = Operation(m.CancelAllOrders)
     place_trailing_stop = Operation(dm.PlaceTrailingStop)
