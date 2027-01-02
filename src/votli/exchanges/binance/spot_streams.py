@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING, Protocol
 from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import RejectedError
-from votli.core.rest import invalid, row, rows, text, unique
+from votli.core.rest import invalid, one, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message, Ready
 from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.binance import client as api
 from votli.exchanges.binance import spot_lists
 from votli.products.market.prints import RecentIds
+from votli.products.spot import models as s
 from votli.products.spot import records
 
 
@@ -53,7 +54,7 @@ class Channel:
     def __init__(self, auth: api.BinanceAuth, topic: str):
         self.auth = auth
         self.topic = topic
-        self.event, self.symbol = topic.split(':')
+        self.event, _, self.symbol = topic.partition(':')
         self.subscription: int | None = None
         self.signature = ''
 
@@ -69,7 +70,9 @@ class Channel:
         require_terminal()
         self.subscription = None
         stamp = time.time_ns() // 1_000_000
-        selected = {'e': [self.event], 's': [self.symbol]}
+        selected = {'e': [self.event]}
+        if self.symbol:
+            selected['s'] = [self.symbol]
         encoded = json.dumps(selected, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
         payload = f'apiKey={self.auth.key}&filter={encoded}&timestamp={stamp}'
         self.signature = hmac.digest(self.auth.secret.encode(), payload.encode(), 'sha256').hex()
@@ -120,7 +123,7 @@ class Channel:
         event = row(frame.get('event'))
         if event.get('e') in ('eventStreamTerminated', 'listenKeyExpired', 'serverShutdown'):
             raise ValueError('User stream ended')
-        if event.get('e') != self.event or event.get('s') != self.symbol:
+        if event.get('e') != self.event or (self.symbol and event.get('s') != self.symbol):
             raise RejectedError('Unexpected user event')
         return Message(self.topic, event)
 
@@ -159,6 +162,8 @@ def tracker_for(request: m.Watch, normalize: Callable[[Row, str], Row]) -> Track
         return Fills(request.symbol)
     if isinstance(request, m.WatchAlgoOrders):
         return Lists(request.symbol)
+    if isinstance(request, s.WatchBalance):
+        return Balance(request.asset)
     return None
 
 
@@ -404,3 +409,43 @@ class Lists:
         if len(page) > 1000:
             raise ValueError('Oversized list snapshot')
         return active + spot_lists.for_symbol(page, self.symbol), len(page) == 1000
+
+
+class Balance:
+    kind = 'balance'
+    topic = 'outboundAccountPosition'
+
+    def __init__(self, asset: str):
+        self.asset = asset
+        self.scope: Row = {'ccy': asset}
+        self.latest: Row | None = None
+
+    def update(self, raw: Row) -> Row | None:
+        free, locked = text(raw.get('free')), text(raw.get('locked'))
+        number(free)
+        number(locked)
+        stamp = epoch_ms(raw.get('updateTime'))
+        data: Row = {'asset': self.asset, 'free': free, 'locked': locked, 'updateTime': stamp}
+        if self.latest and (self.latest == data or epoch_ms(self.latest['updateTime']) > stamp):
+            return None
+        self.latest = data.copy()
+        return data
+
+    def accept(self, data: Row) -> Row | None:
+        # The venue's asset-level filter doesn't apply to this event type.
+        matches = [r for r in rows(data.get('B')) if r.get('a') == self.asset]
+        if not matches:
+            return None
+        item = one(matches)
+        return self.update(
+            {'free': item.get('f'), 'locked': item.get('l'), 'updateTime': data.get('u')}
+        )
+
+    async def snapshot(self, auth: api.BinanceAuth, _recovery: bool) -> tuple[list[Row], bool]:
+        account = api.row(await api.get(api.SPOT_ACCOUNT, auth, omit_zero_balances='false'))
+        if account.get('accountType') != 'SPOT':
+            raise ValueError('Unexpected Binance account type')
+        matches = [r for r in rows(account.get('balances')) if r.get('asset') == self.asset]
+        if not matches:
+            return [], False
+        return [one(matches) | {'updateTime': account.get('updateTime')}], False
