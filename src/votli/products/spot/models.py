@@ -20,6 +20,10 @@ class GetBalance(m.Request):
     asset: m.AssetFilter | None = None
 
 
+class WatchBalance(m.Watch):
+    asset: m.AssetFilter
+
+
 class GetBills(m.Request):
     asset: str = Field(pattern=r'^[A-Za-z0-9\u3400-\u9fff]{1,32}$')
     export_dir: str | None = None

@@ -67,10 +67,10 @@ class Private(Public):
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
         channel, symbol = topic.split(':')
-        if self.spot:
-            arg = {'channel': channel, 'instType': 'SPOT', 'instId': symbol}
-        elif topic == 'account:USDT':
+        if channel == 'account' and (self.spot or symbol == 'USDT'):
             arg = {'channel': channel, 'ccy': symbol}
+        elif self.spot:
+            arg = {'channel': channel, 'instType': 'SPOT', 'instId': symbol}
         else:
             arg = {'channel': channel, 'instType': 'SWAP', 'instId': instrument(symbol)}
         return {'id': key, 'op': 'subscribe' if subscribe else 'unsubscribe', 'args': [arg]}
@@ -87,6 +87,18 @@ class Private(Public):
         if event not in (None, 'subscribe', 'unsubscribe'):
             raise RejectedError('Private subscription lost')
         arg = row(frame.get('arg'))
+        if self.spot and event is None and arg.get('channel') == 'account' and 'ccy' not in arg:
+            # A currency-scoped push can carry the asset solely in details.
+            assets = {
+                text(d.get('ccy'))
+                for item in rows(frame.get('data'))
+                for d in rows(item.get('details'))
+            }
+            if not assets:
+                return None
+            if len(assets) != 1:
+                raise RejectedError('Ambiguous currency update')
+            arg = arg | {'ccy': assets.pop()}
         topic = private_topic(arg, push=event is None, spot=self.spot)
         if event is not None:
             return Ack(
@@ -100,6 +112,8 @@ class Private(Public):
 
 def private_topic(arg: Row, *, push: bool, spot: bool) -> str:
     if spot:
+        if arg.get('channel') == 'account':
+            return 'account:' + text(arg.get('ccy'))
         if arg.get('instType') != 'SPOT':
             raise RejectedError('Unexpected product')
         return text(arg.get('channel')) + ':' + text(arg.get('instId'))
