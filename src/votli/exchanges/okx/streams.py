@@ -1,0 +1,93 @@
+"""OKX native JSON streams. Aggregated prints retain their last trade ID."""
+
+import json
+import re
+from collections import OrderedDict
+from typing import TYPE_CHECKING
+
+from votli.core import models as m
+from votli.core.errors import RejectedError
+from votli.core.rest import invalid, row, rows, text, unique
+from votli.core.streams import Ack, Gap, Message
+from votli.products.market.prints import trade
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
+    import aiohttp
+
+    from votli.core.streams import Feed
+    from votli.core.values import Row
+
+
+class Public:
+    endpoint = 'wss://ws.okx.com/ws/v5/public'
+    control_limit = 480
+    control_window = 3600.0
+
+    def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
+        channel, symbol = topic.split(':')
+        return {
+            'id': key,
+            'op': 'subscribe' if subscribe else 'unsubscribe',
+            'args': [{'channel': channel, 'instId': symbol}],
+        }
+
+    def decode(self, raw: str) -> Ack | Message | None:
+        if raw == 'pong':
+            return None
+        frame = row(json.loads(raw, object_pairs_hook=unique, parse_constant=invalid))
+        event = frame.get('event')
+        if event == 'error':
+            return Ack(text(frame.get('id')), accepted=False)
+        arg = row(frame.get('arg'))
+        topic = text(arg.get('channel')) + ':' + text(arg.get('instId'))
+        if event in ('subscribe', 'unsubscribe'):
+            return Ack(text(frame.get('id')), topic)
+        if event is not None:
+            raise ValueError('Unexpected OKX frame')
+        return Message(topic, frame)
+
+    async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
+        await socket.send_str('ping')
+
+
+PUBLIC = Public()
+
+
+async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
+    recent = m.GetRecentTrades(symbol=req.symbol)
+    seen: OrderedDict[str, None] = OrderedDict()
+    async with feed.listen('trades:' + req.symbol) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield {'type': 'gap', 'reason': msg.reason, 'instId': req.symbol}
+                continue
+            for item in rows(msg.data.get('data')):
+                tick = trade(
+                    recent,
+                    item.get('instId'),
+                    item.get('tradeId'),
+                    item.get('px'),
+                    item.get('sz'),
+                    item.get('side'),
+                    item.get('ts'),
+                )
+                count = text(item.get('count'))
+                if not re.fullmatch('[1-9][0-9]{0,15}', count):
+                    raise ValueError('Invalid aggregate count')
+                identifier = text(tick['tradeId'])
+                if identifier in seen:
+                    continue
+                seen[identifier] = None
+                if len(seen) > 4096:
+                    seen.popitem(last=False)
+                yield {
+                    'type': 'trade',
+                    'instId': req.symbol,
+                    'data': [tick | {'count': int(count)}],
+                }

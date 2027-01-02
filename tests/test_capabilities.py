@@ -257,7 +257,8 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
                 key for items in OPERATIONS.values() for key in items
             } - unsupported == SUPPORTED[name]
         else:
-            assert unsupported == MISSING[name]
+            expected = MISSING[name] | ({'watch_trades'} if name != 'okx' else set())
+            assert unsupported == expected
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,11 @@
 # Market data
 
+## Live updates
+
+Look up `market watch-trades` in capabilities. It uses a native public WebSocket and retains the venue's trade aggregation and native size. Each line is an update, a gap or a final result with counts. In a JSON Lines session, consume every `event` for the request ID until its `result`. Treat gaps and silent timeouts as incomplete. Reconcile gaps separately. An aggregate can represent multiple matches.
+
+Set `--max-events` and/or `--duration` in seconds. The first bound reached stops the watch. With no flags the default is one update within 30 seconds. Use `--follow` alone for continuous monitoring. Use a standalone command or an individual session request, outside concurrent read groups.
+
 Preserve the native symbol’s case and punctuation. Quote symbols containing parentheses in the shell, for example `--symbol 'GOLD(XAUT)USDT'`. If the venue uses numeric identifiers, verify the order asset, pair index and token IDs separately. Some markets constrain price by both significant figures and decimal places. Oracle, mark and midpoint values cannot establish a last execution price. Keep indicative funding separate from settled history.
 
 ## Resolve the instrument

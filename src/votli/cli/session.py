@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 import sys
+from contextlib import aclosing
 from typing import TYPE_CHECKING
 
 from votli.cli import identify_operation
@@ -13,6 +14,7 @@ from votli.cli.protocol import Response, fail
 from votli.core import models as m
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
 from votli.core.events import Exit
+from votli.core.rest import unique
 from votli.core.transport import POOL_LIMIT
 
 
@@ -46,13 +48,6 @@ def parse(venue: Exchange, argv: list[str], response: Response) -> m.Request:
     return request
 
 
-def unique_fields(pairs: list[tuple[str, object]]) -> Row:
-    values = dict(pairs)
-    if len(values) != len(pairs):
-        fail('Duplicate field')
-    return values
-
-
 def tokens(packet: object) -> tuple[str, list[str]]:
     if not isinstance(packet, dict) or packet.keys() != {'id', 'argv'}:
         fail()
@@ -70,7 +65,7 @@ type Command = tuple[str | None, list[str]]
 def commands(venue: Exchange, line: str, *, jsonl: bool) -> list[Command]:
     if not jsonl:
         return [(None, shlex.split(line))]
-    packet = json.loads(line, object_pairs_hook=unique_fields)
+    packet = json.loads(line, object_pairs_hook=unique)
     if not isinstance(packet, list):
         return [tokens(packet)]
     if not 1 <= len(packet) <= POOL_LIMIT:
@@ -84,16 +79,60 @@ def commands(venue: Exchange, line: str, *, jsonl: bool) -> list[Command]:
         seen.add(key)
         module, verb = argv[:2]
         model = venue.operations.get(module, {}).get(verb.replace('-', '_'))
-        if model is None or not venue.capabilities.public(module, model):
+        if (
+            model is None
+            or issubclass(model, m.Watch)
+            or not venue.capabilities.public(module, model)
+        ):
             fail()
         group.append((key, argv))
     return group
 
 
-async def execute_line(venue: Exchange, argv: list[str]) -> Row:
+def output_line(data: Row) -> None:
+    sys.stdout.write(json.dumps(data, allow_nan=False) + '\n')
+    sys.stdout.flush()
+
+
+async def consume(venue: Exchange, request: m.Watch, response: Response, key: str | None) -> Row:
+    count = gaps = 0
+    async with aclosing(venue.watch(request)) as stream:
+        async for event in stream:
+            if event.get('type') == 'gap':
+                gaps += 1
+            else:
+                count += 1
+            output_line({'id': key, 'event': event} if key is not None else event)
+    response.result.update(transport='ws', received=count, gaps=gaps)
+    return response.payload(Exit.OK if count and not gaps else Exit.UNKNOWN)
+
+
+async def stream(venue: Exchange, request: m.Watch) -> int:
+    response = Response(venue=venue.name, product=venue.product, action=request.operation)
+    try:
+        async with venue:
+            payload = await consume(venue, request, response, None)
+    except InvalidRequestError as exc:
+        payload = response.payload(Exit.INVALID_ARGUMENTS, str(exc))
+    except UnsupportedError as exc:
+        response.capability = exc.capability
+        payload = response.payload(Exit.UNSUPPORTED, str(exc))
+    except ValueError, RejectedError, OSError:
+        payload = response.payload(Exit.FAILED, 'Stream unavailable')
+    except asyncio.CancelledError, KeyboardInterrupt:
+        payload = response.payload(Exit.INTERRUPTED)
+    output_line(payload)
+    code = payload['exitCode']
+    assert isinstance(code, int)
+    return code
+
+
+async def execute_line(venue: Exchange, argv: list[str], key: str | None) -> Row:
     response = Response(venue=venue.name, product=venue.product)
     try:
         request = parse(venue, argv, response)
+        if isinstance(request, m.Watch):
+            return await consume(venue, request, response, key)
         result = await venue.execute(request)
         for event in result.events:
             response.record(event)
@@ -126,10 +165,11 @@ async def session(venue: Exchange, *, jsonl: bool) -> int:
                 )
                 outputs = [(None, error)]
             else:
-                results = await asyncio.gather(*(execute_line(venue, args) for _, args in group))
+                results = await asyncio.gather(
+                    *(execute_line(venue, args, key) for key, args in group)
+                )
                 outputs = [(key, row) for (key, _), row in zip(group, results, strict=True)]
             for key, row in outputs:
                 payload = {'id': key, 'result': row} if jsonl else row
-                sys.stdout.write(json.dumps(payload, allow_nan=False) + '\n')
-            sys.stdout.flush()
+                output_line(payload)
     return 0

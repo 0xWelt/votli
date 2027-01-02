@@ -32,6 +32,8 @@ def describe(adapter: type[Exchange]) -> Row:
         }
         if supported and model is not None and issubclass(model, m.Write):
             metadata['execution'] = caps.execution(model)
+        if supported and model is not None and issubclass(model, m.Watch):
+            metadata['stream'] = True
         commands.setdefault(module, {})[name.replace('_', '-')] = metadata
 
     fields = {to_camel(k): v for k, v in caps.describe().items()}

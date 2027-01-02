@@ -1,6 +1,8 @@
 """Session lifecycle and typed module bindings shared across trading venues."""
 
+import asyncio
 from abc import ABC, abstractmethod
+from contextlib import aclosing
 from copy import deepcopy
 from decimal import localcontext
 from inspect import signature
@@ -14,7 +16,7 @@ from votli.core.events import capture
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncGenerator, Awaitable, Callable
     from contextvars import Token
 
     from votli.core.values import Row
@@ -70,8 +72,61 @@ class Exchange(ABC):
     async def _dispatch(self, request: m.Request) -> int:
         """Execute a validated native request once, emitting its result in the current scope."""
 
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        raise UnsupportedError(request.operation, capability=request.operation)
+
+    async def watch(self, request: m.Watch) -> AsyncGenerator[Row]:
+        """Apply validation and time bounds without retaining an event history."""
+        self.capabilities.require(type(request))
+        if not isinstance(request, m.Watch):
+            raise InvalidRequestError('Expected a stream request')
+        try:
+            checked = self._validate_request(type(request).model_validate(request))
+            if not isinstance(checked, m.Watch):
+                raise InvalidRequestError('Expected a stream request')
+            maximum, duration = checked.bounds()
+        except UnsupportedError:
+            raise
+        except ValueError as exc:
+            raise InvalidRequestError(str(exc)) from None
+        pool = self.pool
+        if pool is None:
+            raise RuntimeError('Open the exchange with async with')
+        clock = asyncio.get_running_loop().time
+        deadline = None if duration is None else clock() + duration
+        count = 0
+        async with aclosing(self._stream(checked)) as source:
+            while self.pool is pool and (maximum is None or count < maximum):
+                if deadline is not None and clock() >= deadline:
+                    return
+                timeout = asyncio.timeout_at(deadline)
+                try:
+                    with self.scope(), localcontext(prec=80):
+                        async with timeout:
+                            row = await anext(source)
+                except StopAsyncIteration:
+                    return
+                except TimeoutError:
+                    if timeout.expired():
+                        return
+                    raise
+                if row.get('type') != 'gap':
+                    count += 1
+                yield self._event(
+                    checked,
+                    row
+                    | {
+                        'action': checked.operation,
+                        'venue': self.name,
+                        'product': self.product,
+                        'transport': 'ws',
+                    },
+                )
+
     async def execute(self, request: m.Request) -> m.Result:
         self.capabilities.require(type(request))
+        if isinstance(request, m.Watch):
+            raise InvalidRequestError('Use watch() to consume a stream')
         # model_copy and model_construct can bypass Pydantic field validation.
         request = type(request).model_validate(request)
         if isinstance(request, m.Write):
@@ -147,3 +202,37 @@ class Operation[**P]:
         call.__name__ = self.name
         vars(call)['__signature__'] = signature(self.model).replace(return_annotation=m.Result)
         return call
+
+
+class Subscription[**P]:
+    """Register an iterator with the exact fields exposed to Typer."""
+
+    def __init__(self, model: Callable[P, m.Watch]):
+        if not isinstance(model, type) or not issubclass(model, m.Watch):
+            raise TypeError('Expected a watch model')
+        self.model = model
+
+    def __set_name__(self, owner: type[Module], name: str) -> None:
+        self.name = name
+        owner._registry.setdefault(owner.__name__.lower(), {})[name] = self.model
+
+    @overload
+    def __get__(self, module: None, owner: type[Module]) -> Self: ...
+
+    @overload
+    def __get__(self, module: Module, owner: type[Module]) -> Callable[P, AsyncGenerator[Row]]: ...
+
+    def __get__(
+        self, module: Module | None, owner: type[Module]
+    ) -> Self | Callable[P, AsyncGenerator[Row]]:
+        if module is None:
+            return self
+
+        async def subscribe(*args: P.args, **kwargs: P.kwargs) -> AsyncGenerator[Row]:
+            async with aclosing(module._exchange.watch(self.model(*args, **kwargs))) as stream:
+                async for event in stream:
+                    yield event
+
+        subscribe.__name__ = self.name
+        vars(subscribe)['__signature__'] = signature(self.model)
+        return subscribe
