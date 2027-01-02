@@ -22,7 +22,7 @@ exit
 
 ## Interactive execution
 
-Use a separate line per order or native batch. Only submit a specifically approved plan with an explicit `--submit` on that request. Recheck the live preview on stderr and read the final JSON before sending the next command. When supported, add `--wait` for [execution and protection checks](receipts.md). An active matching watch shares its subscription with the wait. Subsequent commands default to preview again.
+Use a separate line per order or native batch. Only submit a specifically approved plan with an explicit `--submit` on that request. Recheck the live preview on stderr and read the final JSON before sending the next command. When supported, add `--wait` for [execution and protection checks](receipts.md). An active matching watch shares its subscription with the wait. After the last waiter leaves, the session unsubscribes and can keep the connection idle for up to 30 seconds. Each new wait checks subscription readiness again. Closing the session releases the socket. Subsequent orders default to preview again.
 
 Keep a unique request ID for every JSON Lines submission and a new client order ID when supplied. A repeated submission ID is rejected within the session. Reconcile every unknown or partial result by its original identifiers. Do not create a new ID to bypass this check. Piped input cannot access private data or submit orders.
 

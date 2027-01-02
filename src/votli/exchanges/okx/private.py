@@ -86,7 +86,12 @@ class Private(Public):
         arg = row(frame.get('arg'))
         topic = private_topic(arg, push=event is None)
         if event is not None:
-            return Ack(text(frame.get('id')), topic, frame.get('code', '0') == '0')
+            return Ack(
+                text(frame.get('id')),
+                topic,
+                frame.get('code', '0') == '0',
+                subscribed=event == 'subscribe',
+            )
         return Message(topic, frame)
 
 
