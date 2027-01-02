@@ -24,6 +24,7 @@ class Features(m.Model):
     stream_symbol_limit: int = Field(default=1, ge=1, exclude=True)
 
     liquidation_scope: str | None = Field(default=None, exclude=True)
+    stream_depths: tuple[int, ...] = Field(default=(), exclude=True)
     stream_intervals: tuple[str, ...] = Field(default=(), exclude=True)
     stream_views: tuple[tuple[type[m.PublicWatch], int], ...] = Field(default=(), exclude=True)
 
@@ -157,10 +158,13 @@ class OrderFeatures(Features):
 
     def choices(self, model: type[m.Request], name: str) -> tuple[object, ...]:
         """Native choices for a single field. Validate the combination at execution."""
-        if model is m.WatchCandles and name == 'interval':
-            return self.stream_intervals
-        if model is m.CancelAllOrders and name == 'order_kind':
-            return self.cancel_all_kinds
+        options: dict[tuple[type[m.Request], str], tuple[object, ...]] = {
+            (m.WatchOrderBook, 'limit'): self.stream_depths,
+            (m.WatchCandles, 'interval'): self.stream_intervals,
+            (m.CancelAllOrders, 'order_kind'): self.cancel_all_kinds,
+        }
+        if (model, name) in options:
+            return options[model, name]
         if issubclass(model, m.LimitPolicy) and name == 'time_in_force':
             return self.batch_time_in_force if model.batch else self.time_in_force
         if name == 'order_type':
@@ -193,9 +197,12 @@ class OrderFeatures(Features):
             require_feature(
                 self.book_limit is None or request.limit <= self.book_limit, 'book_limit'
             )
-            require_feature(
-                not self.book_depths or request.limit in self.book_depths, 'book_depths'
+            depths = (
+                self.stream_depths
+                if isinstance(request, m.WatchOrderBook) and self.stream_depths
+                else self.book_depths
             )
+            require_feature(not depths or request.limit in depths, 'book_depths')
         elif isinstance(request, m.WatchCandles):
             require_feature(request.interval in self.stream_intervals, 'candle_interval')
         elif isinstance(request, m.GetCandles):
