@@ -68,3 +68,41 @@ def test_invalid_product_stops_before_ws(monkeypatch: pytest.MonkeyPatch, catalo
     ws.install(monkeypatch)
     assert run(fx.prefix('okx') + 'market watch-ticker --symbol BTC-USDT', '') != 0
     assert not ws.opened
+
+
+def test_spot_trades_preserve_native_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    api.reply(fx.okx(ETH))
+    ws = Script()
+    ws.install(monkeypatch)
+    arg = {'channel': 'trades', 'instId': 'ETH-BTC'}
+    trade = {
+        'instId': 'ETH-BTC',
+        'tradeId': '123',
+        'px': '0.03',
+        'sz': '2.5',
+        'side': 'buy',
+        'count': '3',
+        'ts': '1789300000000',
+    }
+    ws.push(
+        ACK | {'arg': arg},
+        {'arg': arg, 'data': [trade, trade, trade | {'tradeId': '124'}]},
+    )
+
+    async def check() -> None:
+        async with create_exchange('okx', product='spot') as ex:
+            stream = ex.market.watch_trades(symbol='ETH-BTC', follow=True)
+            first = await anext(stream)
+            assert (first['quantityUnit'], first['baseUnit'], first['quoteUnit']) == (
+                'base',
+                'ETH',
+                'BTC',
+            )
+            tick = one(rows(first['data']))
+            assert (tick['tradeId'], tick['quantity'], tick['count']) == ('123', '2.5', 3)
+            assert one(rows((await anext(stream))['data']))['tradeId'] == '124'
+            assert (await ws.request())['args'] == [arg]
+            await stream.aclose()
+
+    asyncio.run(check())
