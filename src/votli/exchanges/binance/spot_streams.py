@@ -12,6 +12,8 @@ from votli.core.rest import invalid, row, text, unique
 from votli.core.streams import Ack, Gap, Message, Ready
 from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.binance import client as api
+from votli.products.market.prints import RecentIds
+from votli.products.spot import records
 
 
 if TYPE_CHECKING:
@@ -258,3 +260,76 @@ class Orders:
             else []
         )
         return pending + history, len(history) >= 1000
+
+
+def trade_id(value: object) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError('Invalid Binance spot trade ID')
+    return value
+
+
+class Fills:
+    kind = 'fill'
+    page_size = 1000
+
+    def __init__(self, symbol: str):
+        self.symbol = symbol
+        self.topic = 'executionReport:' + symbol
+        self.scope: Row = {'instId': symbol}
+        self.seen = RecentIds()
+        self.last: int | None = None
+
+    def update(self, raw: Row) -> Row | None:
+        identifier = trade_id(raw.get('id'))
+        item = records.my_trade(raw, self.symbol)
+        item['fillTime'] = epoch_ms(raw.get('time'))
+        if self.seen.duplicate(item):
+            return None
+        self.last = max(identifier, self.last or 0)
+        return item
+
+    def accept(self, data: Row) -> Row | None:
+        if data.get('x') != 'TRADE':
+            return None
+        if data.get('S') not in ('BUY', 'SELL') or positive(data.get('l')) > number(data.get('z')):
+            raise ValueError('Invalid execution report')
+        return self.update(
+            {
+                'orderId': data.get('i'),
+                'id': data.get('t'),
+                'price': data.get('L'),
+                'qty': data.get('l'),
+                'quoteQty': data.get('Y'),
+                'isBuyer': data['S'] == 'BUY',
+                'time': data.get('T'),
+                'commission': data.get('n'),
+                'commissionAsset': data.get('N'),
+            }
+        )
+
+    async def snapshot(self, auth: api.BinanceAuth, recovery: bool) -> tuple[list[Row], bool]:
+        # The cursor is inclusive. Replay the last known ID so REST and WS can overlap.
+        start = self.last if recovery else None
+        result: list[Row] = []
+        for _ in range(20):
+            cursor = {} if start is None else {'from_id': start}
+            page = api.rows(
+                await api.get(
+                    api.SPOT_FILLS, auth, symbol=self.symbol, limit=self.page_size, **cursor
+                ),
+                self.symbol,
+            )
+            ids = [trade_id(item.get('id')) for item in page]
+            if (
+                len(ids) > self.page_size
+                or ids != sorted(set(ids))
+                or (ids and start is not None and ids[0] < start)
+            ):
+                raise ValueError('Invalid myTrades cursor')
+            result.extend(page)
+            if len(page) < self.page_size:
+                return result, False
+            if start is None:
+                break
+            start = ids[-1] + 1
+        return result, True

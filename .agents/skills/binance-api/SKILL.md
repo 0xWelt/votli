@@ -39,6 +39,8 @@ Read [USDⓈ-M ratios](https://developers.binance.com/en/docs/catalog/core-tradi
 
 ## Cash spot
 
+Only `TRADE` reports actual fills. Match trade ID `t` and last quantity `l` against [myTrades](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#account-trade-list-user_data). Ignore prevented matches and cumulative size for this purpose.
+
 Use the [signed user stream](https://developers.binance.com/en/docs/catalog/core-trading-spot-trading/api/ws-api/user-data-stream) with the native event and symbol filters. Different filters require separate connections. Match `subscriptionId` before reading [execution reports](https://github.com/binance/binance-spot-api-docs/blob/master/user-data-stream.md#order-update). Recover gaps against open and recent orders by exchange order ID.
 
 Use `--venue binance --product spot` for the spot REST API. Verify `quoteOrderQtyMarketAllowed` before proposing a quote-sized market order. Reconcile using spot order IDs. [Trading](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints) · [Filters](https://developers.binance.com/docs/binance-spot-api-docs/filters)
