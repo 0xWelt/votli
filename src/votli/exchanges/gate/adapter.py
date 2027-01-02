@@ -1,10 +1,11 @@
 """Native Gate USDT perpetual adapter."""
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.events import emit
-from votli.exchanges.gate import dated_history, market, read
+from votli.exchanges.gate import dated_history, market, read, streams
 from votli.exchanges.gate.cancel import NativeCancel
 from votli.exchanges.gate.client import NETWORK, Client, client_id
 from votli.exchanges.gate.close import NativeClose
@@ -21,13 +22,15 @@ from votli.products.market.candles import Grid
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
     from votli.core.values import Row
 
 
 class Gate(Contract):
     candle_grid = Grid()
     name = 'gate'
-    network_scope = NETWORK
+    network_scope = replace(NETWORK, streams=(streams.PUBLIC,))
     inverse = False
     settings = NativeSettings
     closing = NativeClose
@@ -36,6 +39,7 @@ class Gate(Contract):
     amend_batch = GateOrders
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
+        stream_symbol_limit=32,
         long_short_samples=tuple(market.RATIO_FIELDS),
         long_short_periods=('5m', '1m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d'),
         long_short_limit=2000,
@@ -62,6 +66,7 @@ class Gate(Contract):
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
+                m.WatchTrades,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -137,6 +142,12 @@ class Gate(Contract):
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchTrades):
+            return streams.trades(self.pool.feed(streams.PUBLIC), request)
+        return super()._stream(request)
+
     normalize_symbol = staticmethod(market.normalize)
     validate_client_id = staticmethod(client_id)
     _instrument = staticmethod(market.instrument)

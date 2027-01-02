@@ -5,6 +5,8 @@ description: Use for Gate v4 cash spot and perpetual orders, market rules, autho
 
 # Gate
 
+For [USDT futures trades](https://www.gate.com/docs/developers/futures/ws/en/#trades-notification), request decimal size on the socket. The sign of `size` gives the taker direction. Preserve fractional contracts and use the trade timestamp `create_time_ms`.
+
 The [option account book](https://www.gate.com/docs/developers/apiv4/en/options/) has no contract filter or guaranteed unique ID. Preserve repeated entries, fractional seconds and structured contract references. Omit free-form remarks. Distinguish POINT from USDT. Offset pages can shift during account activity.
 
 ## Cash spot
