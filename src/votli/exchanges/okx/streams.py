@@ -233,9 +233,24 @@ async def reference(feed: Feed, req: m.WatchMarkPrice | m.WatchIndexPrice) -> As
                 yield event | {'type': 'index_price' if index else 'mark_price'}
 
 
-async def funding(feed: Feed, req: m.WatchFundingRate) -> AsyncGenerator[Row]:
+def funding_update(item: Row) -> Row:
+    rate = current_funding(item)
+    rate['timestamp'] = epoch_ms(item.get('ts'))
+    if 'settState' in item:
+        state = text(item['settState'])
+        if state not in ('processing', 'settled'):
+            raise ValueError('Unexpected settlement state')
+        rate['settlementState'] = state
+    return rate
+
+
+async def statistics(
+    feed: Feed, req: m.WatchFundingRate | m.WatchOpenInterest
+) -> AsyncGenerator[Row]:
+    interest = isinstance(req, m.WatchOpenInterest)
+    channel = 'open-interest' if interest else 'funding-rate'
     latest: dict[str, Row] = {}
-    async with feed.listen(topics('funding-rate', req)) as queue:
+    async with feed.listen(topics(channel, req)) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):
@@ -247,20 +262,24 @@ async def funding(feed: Feed, req: m.WatchFundingRate) -> AsyncGenerator[Row]:
             symbol = msg.topic.split(':')[1]
             for item in rows(msg.data.get('data')):
                 if item.get('instType') != 'SWAP' or item.get('instId') != symbol:
-                    raise ValueError('Unexpected OKX funding scope')
-                rate = current_funding(item)
-                stamp = epoch_ms(item.get('ts'))
-                rate['timestamp'] = stamp
-                if 'settState' in item:
-                    state = text(item['settState'])
-                    if state not in ('processing', 'settled'):
-                        raise ValueError('Unexpected settlement state')
-                    rate['settlementState'] = state
+                    raise ValueError('Unexpected OKX perpetual statistic')
+                data = market.open_interest(symbol, item) if interest else funding_update(item)
+                stamp = epoch_ms(data.get('timestamp'))
+                fields = {key: v for key, v in data.items() if key != 'receivedAt'}
                 previous = latest.get(symbol)
-                if previous and (rate == previous or stamp < epoch_ms(previous['timestamp'])):
+                if previous and (fields == previous or stamp < epoch_ms(previous['timestamp'])):
                     continue
-                latest[symbol] = rate.copy()
-                yield report(m.GetFundingRate(symbol=symbol), [rate]) | {'type': 'funding_rate'}
+                latest[symbol] = fields
+                if interest:
+                    yield {
+                        'type': 'open_interest',
+                        'instId': symbol,
+                        'baseUnit': symbol.partition('-')[0],
+                        'quoteUnit': 'USDT',
+                        'data': [data],
+                    }
+                else:
+                    yield report(m.GetFundingRate(symbol=symbol), [data]) | {'type': 'funding_rate'}
 
 
 def public_stream(feed: Feed, req: m.PublicWatch) -> AsyncGenerator[Row]:
@@ -268,8 +287,8 @@ def public_stream(feed: Feed, req: m.PublicWatch) -> AsyncGenerator[Row]:
         return trades(feed, req)
     if isinstance(req, (m.WatchMarkPrice, m.WatchIndexPrice)):
         return reference(feed, req)
-    if isinstance(req, m.WatchFundingRate):
-        return funding(feed, req)
+    if isinstance(req, (m.WatchFundingRate, m.WatchOpenInterest)):
+        return statistics(feed, req)
     if isinstance(req, m.WatchTicker):
         return ticker(feed, req)
     if isinstance(req, m.WatchOrderBook):

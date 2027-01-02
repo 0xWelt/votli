@@ -171,6 +171,10 @@ class WatchCandles(PublicWatch):
     interval: str = '1h'
 
 
+class WatchOpenInterest(PublicWatch):
+    pass
+
+
 class WatchOrderBook(PublicWatch):
     limit: int = Field(default=5, ge=1)
 

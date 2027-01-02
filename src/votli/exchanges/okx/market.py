@@ -116,6 +116,10 @@ async def interest(symbol: str) -> Row:
     item = api.one(
         await api.get(api.OPEN_INTEREST, instType=instrument_type(symbol), instId=symbol)
     )
+    return open_interest(symbol, item)
+
+
+def open_interest(symbol: str, item: Row) -> Row:
     if item.get('instType') != instrument_type(symbol):
         raise ValueError('Unexpected OKX open interest scope')
     return observation(
