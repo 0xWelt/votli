@@ -5,6 +5,8 @@ description: Use for Gate v4 cash spot and perpetual orders, market rules, autho
 
 # Gate
 
+For [contract statistics](https://www.gate.com/docs/developers/futures/ws/en/#contract-stats-notification), `timestamp` is the native five-minute statistic time. `pushedAt` is the separate notification time.
+
 For [candlesticks](https://www.gate.com/docs/developers/futures/ws/en/#candlesticks-notification), subscribe by interval and one contract. `v` is in contracts. Only the venue's `w` flag confirms a closed bar. Preserve the native seven-day window.
 
 Use [V2 depth](https://www.gate.com/docs/developers/futures/ws/en/#order-book-v2-update-notification) snapshots and the `U` to `u` update range. Check the watch and single-read depth limits separately. Discard a book with a missing range.

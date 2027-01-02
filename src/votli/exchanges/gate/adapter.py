@@ -40,10 +40,11 @@ class Gate(Contract):
     trailing = NativeTrailing
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
-        single_symbol_streams=frozenset({m.WatchCandles}),
+        single_symbol_streams=frozenset({m.WatchCandles, m.WatchOpenInterest}),
         stream_intervals=streams.INTERVALS,
         stream_depths=streams.DEPTHS,
         stream_views=(
+            (m.WatchOpenInterest, 300_000),
             (m.WatchOrderBook, 1500),
             (m.WatchMarkPrice, 2500),
             (m.WatchIndexPrice, 2500),
@@ -78,6 +79,7 @@ class Gate(Contract):
                 m.WatchTrades,
                 m.WatchOrderBook,
                 m.WatchCandles,
+                m.WatchOpenInterest,
                 m.WatchTicker,
                 m.WatchMarkPrice,
                 m.WatchIndexPrice,
@@ -167,6 +169,8 @@ class Gate(Contract):
             return streams.books(self.pool.feed(streams.PUBLIC), request)
         if self.pool is not None and isinstance(request, m.WatchCandles):
             return streams.candles(self.pool.feed(streams.PUBLIC), request)
+        if self.pool is not None and isinstance(request, m.WatchOpenInterest):
+            return streams.interest(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)
 
     normalize_symbol = staticmethod(market.normalize)

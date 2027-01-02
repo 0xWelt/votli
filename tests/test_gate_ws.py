@@ -248,3 +248,51 @@ def test_gate_candles_preserve_optional_finality(monkeypatch: pytest.MonkeyPatch
 def test_bad_gate_candle_confirmation() -> None:
     with pytest.raises(ValueError, match='confirmation'):
         streams.bar(BAR | {'w': 'true'})
+
+
+STAT: Row = {
+    'time': 1789300000,
+    'contract': ETH,
+    'open_interest': '70.3',
+    'open_interest_usd': 400.25,
+}
+
+
+def test_gate_interest_uses_stats_timestamp(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+
+    async def check() -> None:
+        async with create_exchange('gate') as ex:
+            # Live pushes can carry one object. The documented examples also use a list.
+            stamp = int(time.time())
+            stale = STAT | {'time': stamp - 330}
+            fresh = STAT | {'time': stamp, 'open_interest': '71.4'}
+            ws.push(
+                ack('contract_stats', ETH, '5m'),
+                packet('contract_stats', stale) | {'time_ms': stamp * 1000},
+                packet('contract_stats', [stale, fresh]) | {'time_ms': stamp * 1000},
+            )
+            stream = ex.market.watch_open_interest(symbol=ETH, follow=True)
+            report = await anext(stream)
+            first = one(rows(report['data']))
+            assert (first['openInterest'], first['interval'], first['timestamp']) == (
+                '70.3',
+                '5m',
+                (stamp - 330) * 1000,
+            )
+            assert first['quoteValue'] == '400.25'
+            assert report['pushedAt'] == stamp * 1000
+            assert (await ws.request())['payload'] == [ETH, '5m']
+            assert ex.pool is not None
+            assert not ex.pool.views.status(ex.pool)[0]['reusable']
+            assert one(rows((await anext(stream))['data']))['openInterest'] == '71.4'
+            assert (await ex.market.get_open_interest(symbol=ETH)).final['transport'] == 'ws'
+            await stream.aclose()
+
+    asyncio.run(check())
+
+
+def test_gate_reject_other_stats_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ack('contract_stats', ETH, '1m'), packet('contract_stats', [STAT]))
+    assert run(fx.PREFIX + 'market watch-open-interest' + fx.SUFFIX, '--duration 2') == Exit.FAILED

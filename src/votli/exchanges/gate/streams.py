@@ -2,6 +2,7 @@
 
 import json
 import time
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 TRADES = 'futures.trades'
 BOOK = 'futures.obu'
 CANDLES = 'futures.candlesticks'
+STATS = 'futures.contract_stats'
 INTERVALS = ('10s', '1m', '5m', '15m', '30m', '1h', '4h', '8h', '1d', '7d')
 DEPTHS = (50, 400)
 TICKERS = 'futures.tickers'
@@ -53,6 +55,8 @@ class Public:
         if channel == CANDLES:
             interval, symbol = one_topic(payload).split('_', 1)
             payload = [interval, symbol]
+        elif channel == STATS:
+            payload = [one_topic(payload), '5m']
         return {
             'id': int(key),
             'time': int(time.time()),
@@ -62,13 +66,15 @@ class Public:
         }
 
     def decode(self, raw: str) -> Ack | tuple[Message, ...] | None:
-        frame = row(json.loads(raw, object_pairs_hook=unique, parse_constant=invalid))
+        frame = row(
+            json.loads(raw, object_pairs_hook=unique, parse_constant=invalid, parse_float=Decimal)
+        )
         if frame.get('error'):
             raise RejectedError('Gate subscription failed')
         channel = text(frame.get('channel'))
         if channel == 'futures.pong':
             return None
-        if channel not in (TRADES, TICKERS, BOOK, CANDLES):
+        if channel not in (TRADES, TICKERS, BOOK, CANDLES, STATS):
             raise RejectedError('Unknown Gate channel')
         op = frame.get('event')
         if op in ('subscribe', 'unsubscribe'):
@@ -76,13 +82,9 @@ class Public:
             key = frame.get('id')
             if type(key) is not int or not isinstance(payload, list) or not payload:
                 raise RejectedError('Invalid Gate acknowledgement')
-            if channel == CANDLES:
-                if len(payload) != 2:
-                    raise RejectedError('Expected Gate candle parameters')
-                payload = [text(payload[0]) + '_' + text(payload[1])]
             return Ack(
                 str(key),
-                topics=tuple(channel + ':' + text(s) for s in payload),
+                topics=confirmed(channel, payload),
                 accepted=row(frame.get('result')).get('status') == 'success',
                 subscribed=op == 'subscribe',
             )
@@ -92,13 +94,15 @@ class Public:
         if op != 'update':
             raise RejectedError('Unexpected Gate event')
         stamp = epoch_ms(frame.get('time_ms'))
+        result = frame.get('result')
+        items = [row(result)] if channel == STATS and isinstance(result, dict) else rows(result)
         return tuple(
             Message(
                 channel + ':' + text(item.get('n' if channel == CANDLES else 'contract')),
                 {'item': item, 'ts': stamp},
                 buffer_until_ready=True,
             )
-            for item in rows(frame.get('result'))
+            for item in items
         )
 
     async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
@@ -106,6 +110,18 @@ class Public:
 
 
 PUBLIC = Public()
+
+
+def confirmed(channel: str, payload: list[object]) -> tuple[str, ...]:
+    if channel == CANDLES:
+        if len(payload) != 2:
+            raise RejectedError('Expected Gate candle parameters')
+        return (channel + ':' + text(payload[0]) + '_' + text(payload[1]),)
+    if channel == STATS:
+        if len(payload) != 2 or payload[1] != '5m':
+            raise RejectedError('Expected Gate 5m statistics')
+        return (channel + ':' + text(payload[0]),)
+    return tuple(channel + ':' + text(s) for s in payload)
 
 
 def one_topic(payload: list[str]) -> str:
@@ -300,3 +316,35 @@ async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
                     'quoteUnit': 'USDT',
                     'data': [current],
                 }
+
+
+async def interest(feed: Feed, req: m.WatchOpenInterest) -> AsyncGenerator[Row]:
+    (symbol,) = req.symbols
+    await market.instrument(symbol)
+    last: Row | None = None
+    async with feed.listen(STATS + ':' + symbol) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                last = None
+                yield msg.for_symbols(req.symbols)
+                continue
+            item = row(msg.data['item'])
+            if item.get('interval', '5m') != '5m':
+                raise ValueError('Unexpected Gate stats interval')
+            result = market.interest_sample(symbol, item)
+            stamp = epoch_ms(result['timestamp'])
+            sample = {k: v for k, v in result.items() if k != 'receivedAt'}
+            if last and (stamp < epoch_ms(last['timestamp']) or sample == last):
+                continue
+            last = sample
+            yield {
+                'type': 'open_interest',
+                'instId': symbol,
+                'baseUnit': symbol.removesuffix('_USDT'),
+                'quoteUnit': 'USDT',
+                'pushedAt': msg.data['ts'],
+                'data': [result],
+            }
