@@ -454,6 +454,7 @@ class OKX(Contract):
             (m.WatchOrderBook, 1500),
             (m.WatchMarkPrice, 12_000),
             (m.WatchIndexPrice, 65_000),
+            (m.WatchFundingRate, 95_000),
         ),
         wait_for_orders=True,
         private_session=frozenset(
@@ -500,6 +501,7 @@ class OKX(Contract):
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
                 m.WatchTrades,
+                m.WatchFundingRate,
                 m.WatchIndexPrice,
                 m.WatchMarkPrice,
                 m.WatchTicker,
@@ -605,14 +607,8 @@ class OKX(Contract):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and (tracker := private.tracker_for(request)):
             return private.observe(self.pool, tracker)
-        if isinstance(request, m.WatchTrades) and self.pool is not None:
-            return streams.trades(self.pool.feed(streams.PUBLIC), request)
-        if isinstance(request, (m.WatchMarkPrice, m.WatchIndexPrice)) and self.pool is not None:
-            return streams.reference(self.pool.feed(streams.PUBLIC), request)
-        if isinstance(request, m.WatchTicker) and self.pool is not None:
-            return streams.ticker(self.pool.feed(streams.PUBLIC), request)
-        if isinstance(request, m.WatchOrderBook) and self.pool is not None:
-            return streams.book(self.pool.feed(streams.PUBLIC), request)
+        if self.pool is not None and isinstance(request, m.PublicWatch):
+            return streams.public_stream(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)
 
     @classmethod

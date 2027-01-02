@@ -26,6 +26,7 @@ IDLE_SECONDS = 30.0
 MAX_WARM = 8
 type Snapshot = m.PublicWatch
 SOURCES: dict[type[m.Request], type[m.PublicWatch]] = {
+    m.GetFundingRate: m.WatchFundingRate,
     m.GetMarkPrice: m.WatchMarkPrice,
     m.GetIndexPrice: m.WatchIndexPrice,
     m.GetTicker: m.WatchTicker,
@@ -38,7 +39,13 @@ def version(pool: Pool) -> tuple[int, ...]:
 
 
 def fresh(event: Row, max_age_ms: int) -> bool:
-    if event.get('type') == 'ticker':
+    now = time.time_ns() // 1_000_000
+    if event.get('type') == 'funding_rate':
+        rate = one(rows(event.get('data')))
+        timestamp = rate.get('timestamp')
+        if rate.get('kind') != 'current' or epoch_ms(rate.get('nextFundingTime')) <= now:
+            return False
+    elif event.get('type') == 'ticker':
         quote = one(rows(event.get('data')))
         timestamp = quote.get('ts', quote.get('closeTime'))
     elif event.get('type') in ('mark_price', 'index_price'):
@@ -47,7 +54,7 @@ def fresh(event: Row, max_age_ms: int) -> bool:
         timestamp = event.get('timestamp')
     else:
         return False
-    return -1500 <= time.time_ns() // 1_000_000 - epoch_ms(timestamp) <= max_age_ms
+    return -1500 <= now - epoch_ms(timestamp) <= max_age_ms
 
 
 @dataclass(eq=False)

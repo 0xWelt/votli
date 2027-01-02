@@ -163,6 +163,10 @@ class WatchIndexPrice(PublicWatch):
     pass
 
 
+class WatchFundingRate(PublicWatch):
+    pass
+
+
 class WatchOrderBook(PublicWatch):
     limit: int = Field(default=5, ge=1)
 
