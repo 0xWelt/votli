@@ -133,7 +133,13 @@ def test_wait_does_not_turn_partial_into_a_fill(
     }
     update = execution(source, '123', state='partially_filled', accFillSz='1')
     replay.order_updates = [{'arg': ARG, 'data': [update]}]
-    wire.http.getresponse.side_effect = [reply(PRODUCT), wire.config, reply(ACCEPT), reply(update)]
+    wire.http.getresponse.side_effect = [
+        reply(PRODUCT),
+        wire.config,
+        reply(ACCEPT),
+        reply(update),
+        reply(update),
+    ]
 
     async def check() -> None:
         async with OKX() as ex:
@@ -172,3 +178,37 @@ def test_preflight_still_rejects_bad_price(
     assert json.loads(capsys.readouterr().out)['status'] == 'not_sent'
     assert not replay.posts
     assert replay.orders.closed == replay.business.closed == 1
+
+
+@pytest.mark.parametrize('mode', ['missing-order', 'missing-strategy', 'failed', 'pending'])
+def test_early_readback_with_no_strategy_push(
+    mode: str, monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    replay = Replay(monkeypatch, wire)
+    replay.confirm()
+    fill = execution({**FILLED}, '123')
+    if mode == 'failed':
+        fill['attachAlgoOrds'] = [{'failCode': '51008'}]
+    if mode != 'missing-order':
+        replay.order_updates = [{'arg': ARG, 'data': [fill]}]
+    responses = [
+        reply(PRODUCT),
+        reply({'posMode': 'long_short_mode', 'acctLv': '2'}),
+        reply({'instId': ID, 'ts': str(time.time_ns() // 1_000_000), 'last': '101'}),
+        reply(ACCEPT),
+    ]
+    if mode == 'missing-order':
+        responses.append(reply(fill))
+    if mode == 'pending':
+        responses.append(reply())
+    if mode != 'failed':
+        responses.extend([reply(FIRST), reply(SECOND), reply(STOP)])
+    wire.http.getresponse.side_effect = responses
+    assert run(SPLIT, WAIT) == (Exit.UNKNOWN if mode == 'failed' else 0)
+    result = json.loads(capsys.readouterr().out)
+    assert len(replay.posts) == 1
+    assert wire.http.request.call_count == len(responses)
+    assert result['executionSource'] == ('rest' if mode == 'missing-order' else 'ws')
+    assert result['waitEnd'] == {'failed': 'updates', 'pending': 'timeout'}.get(mode, 'readback')
+    assert result['protectionStatus'] == ('failed' if mode == 'failed' else 'live')
+    assert all(c.args[0] == 'GET' for c in wire.http.request.call_args_list[4:])

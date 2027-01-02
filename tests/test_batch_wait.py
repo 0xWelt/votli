@@ -136,7 +136,7 @@ def test_timeout_keeps_partial_and_filled(
             ],
         }
     ]
-    wire.http.getresponse.side_effect = [reply(PRODUCT), wire.config, reply(A, B), reply()]
+    wire.http.getresponse.side_effect = [reply(PRODUCT), wire.config, reply(A, B), reply(), reply()]
     assert run(BATCH, WAIT) == Exit.UNKNOWN
     first, second = json.loads(capsys.readouterr().out)['results']
     assert first['status'] == 'accepted'
@@ -289,3 +289,56 @@ def test_other_order_cannot_confirm_fill(
     assert first['status'] == 'unknown'
     assert second['status'] == 'accepted'
     assert len(replay.posts) == 1
+
+
+def test_only_missing_leg_is_looked_up_early(
+    monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    replay = Replay(monkeypatch, wire)
+    replay.confirm()
+    replay.order_updates = [{'arg': ARG, 'data': [execution(FIRST, '101')]}]
+    wire.http.getresponse.side_effect = [
+        reply(PRODUCT),
+        wire.config,
+        reply(B, A),
+        reply(execution(SECOND, '102')),
+    ]
+    assert run(BATCH, WAIT) == 0
+    first, second = json.loads(capsys.readouterr().out)['results']
+    assert (first['executionSource'], first['waitEnd']) == ('ws', 'updates')
+    assert (second['executionSource'], second['waitEnd']) == ('rest', 'readback')
+    assert len(replay.posts) == 1
+    assert wire.http.request.call_count == 4
+    assert wire.http.request.call_args.args[:2] == (
+        'GET',
+        api.ORDER + '?instId=' + ID + '&ordId=102',
+    )
+
+
+def test_early_proof_is_not_reused_after_sibling_timeout(
+    monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    replay = Replay(monkeypatch, wire)
+    replay.confirm()
+    replay.order_updates = [{'arg': ARG, 'data': [execution(FIRST, '101')]}]
+    # Independent deadlines may expire in either order. Return the proof only once.
+    strategies = iter([reply(PROOF), reply()])
+    responses = {
+        api.INSTRUMENTS: reply(PRODUCT),
+        api.CONFIG: wire.config,
+        api.BATCH: reply(A, B),
+        api.ORDER: reply(),
+    }
+
+    def read() -> object:
+        path = wire.http.request.call_args.args[1].split('?')[0]
+        return next(strategies) if path == api.ALGO else responses[path]
+
+    wire.http.getresponse.side_effect = read
+    assert run(PROTECTED, WAIT) == Exit.UNKNOWN
+    first, second = json.loads(capsys.readouterr().out)['results']
+    assert first['status'] == second['status'] == 'unknown'
+    assert first['protectionStatus'] == 'unverified'
+    assert first['waitEnd'] == 'timeout'
+    assert len(replay.posts) == 1
+    assert sum('algoClOrdId=' in r.args[1] for r in wire.http.request.call_args_list) == 2
