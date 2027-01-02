@@ -431,6 +431,7 @@ class OKX(Contract):
                 m.WatchTicker,
                 m.WatchOrderBook,
                 m.WatchOrders,
+                m.WatchFills,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -526,7 +527,9 @@ class OKX(Contract):
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if isinstance(request, m.WatchOrders) and self.pool is not None:
-            return private.orders(self.pool, request)
+            return private.observe(self.pool, private.Orders(request.symbol))
+        if isinstance(request, m.WatchFills) and self.pool is not None:
+            return private.observe(self.pool, private.Fills(request.symbol))
         if isinstance(request, m.WatchTrades) and self.pool is not None:
             return streams.trades(self.pool.feed(streams.PUBLIC), request)
         if isinstance(request, m.WatchTicker) and self.pool is not None:
