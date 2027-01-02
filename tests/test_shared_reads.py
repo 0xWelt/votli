@@ -23,12 +23,24 @@ from tests.helpers import FAKES, ID, reply, run
 
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from votli.core.exchange import Exchange
 
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='Local Unix sockets')
 READ = 'trade get-order --symbol ANTUSDT --order-id 91'
 ORDER = m.GetOrder(symbol=ID, order_id='91')
+
+
+@pytest.fixture(scope='module', autouse=True)
+def check_terminal_teardown() -> Generator[None]:
+    # Check after the function-scoped monkeypatches have unwound, even if
+    # another xdist worker runs the subsequent account tests.
+    selected, descriptors = profiles.selected, presence.descriptors
+    yield
+    assert profiles.selected is selected
+    assert presence.descriptors is descriptors
 
 
 def test_private_reads_recheck_terminal_and_identity(
@@ -38,7 +50,7 @@ def test_private_reads_recheck_terminal_and_identity(
 
     async def exercise() -> None:
         async with local_service(monkeypatch):
-            with local_terminal(monkeypatch):
+            with local_terminal(monkeypatch), monkeypatch.context() as patch:
                 for _ in range(2):
                     assert await asyncio.to_thread(run, READ, '') == 0
                     result = json.loads(capsys.readouterr().out)
@@ -47,9 +59,9 @@ def test_private_reads_recheck_terminal_and_identity(
                 private = shared.encode(OKX(), 'trade', ORDER, 'auto')
                 assert private
                 assert all(v.encode() not in private for v in FAKES)
-                monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+                patch.setattr(sys.stdin, 'isatty', lambda: False)
                 never = Mock(side_effect=AssertionError('before credential lookup'))
-                monkeypatch.setattr(profiles, 'selected', never)
+                patch.setattr(profiles, 'selected', never)
                 assert await asyncio.to_thread(run, READ, '') == 1
                 never.assert_not_called()
 
@@ -108,12 +120,16 @@ def test_profile_change_during_handoff(
 def test_ipc_rejects_non_terminal_descriptors(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
     async def exercise() -> None:
         async with local_service(monkeypatch):
-            with local_terminal(monkeypatch) as terminal, socket.socket() as invalid:
-                monkeypatch.setattr(
+            with (
+                local_terminal(monkeypatch) as terminal,
+                socket.socket() as invalid,
+                monkeypatch.context() as patch,
+            ):
+                patch.setattr(
                     presence, 'descriptors', lambda: [terminal, terminal, invalid.fileno()]
                 )
                 selected = Mock(return_value=FAKES)
-                monkeypatch.setattr(profiles, 'selected', selected)
+                patch.setattr(profiles, 'selected', selected)
                 with pytest.raises(ValueError, match='terminal descriptors'):
                     await asyncio.to_thread(shared.query, OKX(), 'trade', ORDER, 'auto')
                 selected.assert_called_once_with('okx')
@@ -123,8 +139,8 @@ def test_ipc_rejects_non_terminal_descriptors(monkeypatch: pytest.MonkeyPatch, w
 
 
 def test_no_private_daemon_for_unsaved_account(monkeypatch: pytest.MonkeyPatch) -> None:
-    with local_terminal(monkeypatch):
-        monkeypatch.delenv('VOTLI_DAEMON')
-        monkeypatch.setattr(profiles, 'selected', lambda _venue: None)
-        monkeypatch.setattr(ipc, 'open_service', Mock(side_effect=AssertionError))
+    with local_terminal(monkeypatch), monkeypatch.context() as patch:
+        patch.delenv('VOTLI_DAEMON')
+        patch.setattr(profiles, 'selected', lambda _venue: None)
+        patch.setattr(ipc, 'open_service', Mock(side_effect=AssertionError))
         assert shared.query(OKX(), 'trade', ORDER, 'auto') is None
