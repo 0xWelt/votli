@@ -185,7 +185,9 @@ def test_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run(BALANCE, '') != 0
     api.login()
     assert run(OPEN, '') != 0
+    assert not api.calls
     login()
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert run(FILLS, '') != 0
-    assert not api.calls
+    api.reply({'fills': [FILL]})
+    assert run(FILLS, '') == 0
+    assert api.calls[0][2]['KALSHI-ACCESS-SIGNATURE']

@@ -151,7 +151,7 @@ def test_invalid_order(wire: Mock, field: str, bad: str) -> None:
     wire.credentials.assert_not_called()
 
 
-def test_no_terminal(wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unattended_submit_requires_profile(wire: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
     assert run() == 1
     wire.credentials.assert_not_called()

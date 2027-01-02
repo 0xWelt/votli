@@ -1,12 +1,14 @@
 import asyncio
 import io
 import json
+import os
 import sys
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
 
+from votli import cli
 from votli.auth import profiles
 from votli.core import transport
 from votli.exchanges.okx import client as api
@@ -35,8 +37,12 @@ TARGET: Row = {
 ACK = {'clOrdId': 'Unique01', 'ordId': '11', 'sCode': '0'}
 
 
+@pytest.mark.parametrize('source', [Console, io.StringIO])
 def test_submit_then_lookup_and_preview(
-    monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
+    source: type[io.StringIO],
+    monkeypatch: pytest.MonkeyPatch,
+    wire: Mock,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     replay = Replay(monkeypatch, wire)
     replay.confirm()
@@ -45,7 +51,7 @@ def test_submit_then_lookup_and_preview(
     wire.http.getresponse.side_effect = [reply(PRODUCT), wire.config, reply(ACK), reply(fill)]
     packets = [('a', SUBMIT), ('b', READ), ('a', SUBMIT), ('c', SUBMIT), ('d', PLACE)]
     lines = [json.dumps({'id': key, 'argv': cmd.split()}) for key, cmd in packets]
-    monkeypatch.setattr(sys, 'stdin', Console('\n'.join(lines)))
+    monkeypatch.setattr(sys, 'stdin', source('\n'.join(lines)))
     assert run('session --jsonl', '') == 0
     output = capsys.readouterr()
     transcript = [json.loads(s) for s in output.out.splitlines()]
@@ -135,15 +141,46 @@ def test_no_unrelated_actions(
     wire.connect.assert_not_called()
 
 
-def test_no_piped_submission(
+def test_real_pipe_uses_saved_profile_and_keeps_preview_separate(
+    monkeypatch: pytest.MonkeyPatch, wire: Mock
+) -> None:
+    profiles.save('okx', lambda: ('pipe-key', 'pipe-secret', 'pipe-passphrase'))
+    line = json.dumps(
+        {'id': 'first', 'argv': [*PLACE.split(), '--submit', '--client-id', 'Unique01']}
+    )
+    wire.http.getresponse.side_effect = [reply(PRODUCT), wire.config, reply(ACK)]
+    stdout, stderr = io.StringIO(), io.StringIO()
+    read, write = os.pipe()
+    with os.fdopen(read, encoding='utf8') as source, monkeypatch.context() as patch:
+        with os.fdopen(write, 'w', encoding='utf8') as sender:
+            sender.write(line + '\n' + line)
+        patch.setattr(sys, 'stdin', source)
+        patch.setattr(sys, 'stdout', stdout)
+        patch.setattr(sys, 'stderr', stderr)
+        patch.setattr(sys, 'argv', ['vt', 'session', '--jsonl'])
+        assert cli.main() == 0
+    sent, repeated = map(json.loads, stdout.getvalue().splitlines())
+    assert sent['id'] == repeated['id'] == 'first'
+    assert sent['result']['status'] == 'accepted'
+    assert sent['result']['events'] == [json.loads(stderr.getvalue())]
+    assert not repeated['result']['ok']
+    assert 'pipe-' not in stdout.getvalue() + stderr.getvalue()
+    posts = [r for r in wire.http.request.call_args_list if r.args[0] == 'POST']
+    assert len(posts) == 1
+    assert posts[0].kwargs['headers']['OK-ACCESS-KEY'] == 'pipe-key'
+    wire.credentials.assert_not_called()
+
+
+def test_piped_submission_requires_saved_profile(
     monkeypatch: pytest.MonkeyPatch, wire: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    selected = Mock()
+    selected = Mock(return_value=None)
     monkeypatch.setattr(profiles, 'selected', selected)
     monkeypatch.setattr(sys, 'stdin', io.StringIO(SUBMIT))
     assert run('session', '') == 0
     assert json.loads(capsys.readouterr().out)['status'] == 'not_sent'
-    selected.assert_not_called()
+    selected.assert_called_once_with('okx')
+    wire.credentials.assert_not_called()
     wire.connect.assert_not_called()
 
 

@@ -73,11 +73,16 @@ def test_private_rejected_before_profile(
     monkeypatch.setattr(sys, 'stdin', Console(json.dumps(packets)))
     assert run('session --jsonl', '') == 0
     assert not json.loads(capsys.readouterr().out)['result']['ok']
-    monkeypatch.setattr(sys, 'stdin', io.StringIO(READ))
-    assert run('session', '') == 0
-    assert not json.loads(capsys.readouterr().out)['ok']
     selected.assert_not_called()
     wire.connect.assert_not_called()
+
+    selected.return_value = FAKES
+    wire.http.getresponse.return_value = reply(FILLED)
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(READ))
+    assert run('session', '') == 0
+    assert json.loads(capsys.readouterr().out)['data'][0]['ordId'] == '91'
+    wire.credentials.assert_not_called()
+    assert wire.http.request.call_count == 1
 
 
 def test_session_capabilities(capsys: pytest.CaptureFixture[str], wire: Mock) -> None:

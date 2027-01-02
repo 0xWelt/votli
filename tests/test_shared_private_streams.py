@@ -1,4 +1,4 @@
-"""Account sockets may be kept briefly. Each IPC caller still proves local presence."""
+"""Account sockets may be kept briefly. Each IPC call still has its own identity and lifetime."""
 
 import asyncio
 import json
@@ -16,8 +16,7 @@ from votli.core.rest import one, rows
 from votli.core.streams import Feed
 
 from tests.fixtures import kalshi, spot
-from tests.fixtures.local_service import local_service
-from tests.fixtures.local_terminal import local_terminal
+from tests.fixtures.local_service import local_service, private_client
 from tests.fixtures.private_streams import ARG, FILLED, LOGIN
 from tests.fixtures.streams import Script
 from tests.helpers import FAKES, ID, reply, run
@@ -56,7 +55,7 @@ def test_okx_reuses_login_without_reusing_order_events(
     async def exercise() -> None:
         async with local_service(monkeypatch):
             for oid in ('91', '92'):
-                with local_terminal(monkeypatch):
+                with private_client(monkeypatch):
                     events = [
                         event
                         async for event in shared.watch(
@@ -91,7 +90,7 @@ def test_inactive_private_pool_expires_during_public_use(
 
     async def exercise() -> None:
         async with local_service(monkeypatch, idle=1):
-            with local_terminal(monkeypatch):
+            with private_client(monkeypatch):
                 watch = shared.watch(OKX(), 'trade', m.WatchOrders(symbol=ID, follow=True), 'auto')
                 ws.push(LOGIN, {'id': '1', 'event': 'subscribe', 'arg': ARG})
                 async with aclosing(watch):
@@ -128,7 +127,7 @@ def test_binance_spot_signed_subscription(monkeypatch: pytest.MonkeyPatch) -> No
 
     async def exercise() -> None:
         async with local_service(monkeypatch):
-            with local_terminal(monkeypatch, saved=True):
+            with private_client(monkeypatch, saved=True):
                 watch = shared.watch(
                     create_exchange('binance', product='spot'),
                     'trade',
@@ -164,7 +163,7 @@ def test_kalshi_authenticated_market_route(
 
     async def exercise() -> None:
         async with local_service(monkeypatch):
-            with local_terminal(monkeypatch, saved=True):
+            with private_client(monkeypatch, saved=True):
                 ws.push(
                     {'id': 1, 'type': 'subscribed', 'msg': {'channel': 'ticker', 'sid': 7}},
                     {'type': 'ticker', 'sid': 7, 'msg': quote},

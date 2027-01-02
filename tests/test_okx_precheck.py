@@ -118,9 +118,15 @@ def test_modes_and_public_check(
         == 3
     )
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert run(LONG, '--precheck') == 1
-    assert len(api.calls) == 1
-    assert 'prechecked' not in capsys.readouterr().out
+    capsys.readouterr()
+    api.reply(page(PRODUCT), page(CONFIG), page(METRICS))
+    assert run(LONG, '--precheck') == 0
+    estimate = json.loads(capsys.readouterr().out)
+    assert estimate['status'] == 'prechecked'
+    assert estimate['submitted'] is False
+    assert [method for method, *_ in api.calls] == ['GET', 'GET', 'GET', 'POST']
+    assert api.calls[-1][1].endswith('/order-precheck')
+    assert api.calls[-1][2]['OK-ACCESS-SIGN']
 
 
 @pytest.mark.parametrize('level', ['1', '2', '4', None])

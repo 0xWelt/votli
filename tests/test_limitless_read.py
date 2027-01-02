@@ -169,13 +169,15 @@ def test_wrong_record(api: Wire, change: Row) -> None:
     assert run(LOOKUP + ' --order-id ' + OID, '') != 0
 
 
-def test_refuse(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unattended_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     api = connect(monkeypatch)
     assert run(PERM, '') != 0
+    assert not api.calls
     login(api)
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert run(OPEN, '') != 0
-    assert not api.calls
+    api.reply(DATA, PROFILE, [OPEN_ORDER])
+    assert run(OPEN, '') == 0
+    verify(api)
 
 
 ARCHIVE = PREFIX + 'trade get-order-history' + KEY

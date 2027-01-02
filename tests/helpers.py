@@ -52,7 +52,7 @@ def reply(*rows: Mapping[str, object], code: str = '0') -> Mock:
 def run(command: str = LONG, mode: str = '--submit') -> int:
     with pytest.MonkeyPatch.context() as patch:
         for stream in (sys.stdout, sys.stderr):
-            patch.setattr(stream, 'isatty', lambda: True)
+            patch.setattr(stream, 'isatty', sys.stdin.isatty)
         patch.setattr(sys, 'argv', ['vt', *command.split(), *mode.split()])
         return cli.main()
 

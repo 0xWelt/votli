@@ -4,9 +4,9 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import RejectedError
+from votli.core.events import require_caller
 from votli.core.rest import fields, invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, number
@@ -29,11 +29,11 @@ PATH = '/trade-api/ws/v2'
 ENDPOINT = 'wss://external-api-ws.kalshi.com' + PATH
 
 
-def terminal() -> None:
+def check_caller() -> None:
     try:
-        require_terminal()
+        require_caller()
     except ValueError:
-        raise RejectedError('Kalshi requires an interactive terminal') from None
+        raise RejectedError('Private session unavailable') from None
 
 
 @dataclass(frozen=True, repr=False, eq=False)
@@ -49,7 +49,7 @@ class Identity:
         )
 
     async def __call__(self, _socket: aiohttp.ClientWebSocketResponse) -> None:
-        terminal()
+        check_caller()
 
 
 def identifier(value: object) -> int:
@@ -74,7 +74,7 @@ class Channel:
     @property
     def headers(self) -> dict[str, str]:
         # Feed requests fresh headers immediately before each handshake.
-        terminal()
+        check_caller()
         return self.auth.sign('GET', PATH, '', b'')
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row:

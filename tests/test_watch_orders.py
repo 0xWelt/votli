@@ -108,7 +108,7 @@ def test_orders_cli_and_reconnect(
     assert final['received'] == 1
 
 
-def test_not_interactive_or_no_saved_account(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
+def test_watch_requires_saved_account(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
     ws = install(monkeypatch)
     monkeypatch.setattr(profiles, 'selected', lambda _: None)
     cmd = 'trade watch-orders --symbol ' + ID

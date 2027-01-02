@@ -339,7 +339,7 @@ def test_elapsed_limit(
     submit(exchange, capsys, LIMIT, 1, sent=False)
 
 
-def test_no_terminal(
+def test_unattended_submit_requires_profile(
     exchange: Exchange,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,

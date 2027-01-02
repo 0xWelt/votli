@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING, Protocol
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import RejectedError
+from votli.core.events import require_caller
 from votli.core.rest import invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message, Ready
 from votli.core.values import epoch_ms, number, positive
@@ -42,7 +42,7 @@ class Login:
 
     async def __call__(self, socket: aiohttp.ClientWebSocketResponse) -> None:
         try:
-            require_terminal()
+            require_caller()
             timestamp = str(int(time.time()))
             signature = self.auth.sign((timestamp + 'GET/users/self/verify').encode())
             payload = {

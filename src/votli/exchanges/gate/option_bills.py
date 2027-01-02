@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import Field, model_validator
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.rest import decimal_string, rows, text
 from votli.core.values import number
@@ -89,7 +88,6 @@ def record(req: GetBills, item: Row) -> Row:
 
 
 async def fetch(req: GetBills) -> Row:
-    require_terminal()
     query: Row = {'offset': req.offset, 'limit': req.limit}
     if req.from_ts is not None:
         query['from'] = req.from_ts

@@ -138,7 +138,7 @@ def test_bad_brackets(monkeypatch: pytest.MonkeyPatch, patch: dict[str, object])
     assert run('--venue binance ' + COMMAND + 'BTCUSDT', '') == 1
 
 
-def test_interactive_only(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unattended_brackets_require_saved_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     api = public(monkeypatch, 'binance')
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
     assert run('--venue binance ' + COMMAND + 'BTCUSDT', '') != 0

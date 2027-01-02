@@ -92,10 +92,11 @@ def test_malformed(api: Wire) -> None:
         assert call(api, item | {'ts': '0'}) == 1
 
 
-def test_private_gate(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_saved_profile_without_terminal(api: Wire, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
-    assert call(api) == 1
-    assert not api.calls
+    assert call(api) == 0
+    assert len(api.calls) == 1
+    assert api.calls[0][2][PATHS[api.venue][1]]
 
 
 def test_other_book(monkeypatch: pytest.MonkeyPatch) -> None:

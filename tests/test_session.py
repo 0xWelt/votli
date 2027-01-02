@@ -10,7 +10,7 @@ from votli.core import transport
 from votli.core.exchange import Exchange
 
 from tests.fixtures.streams import Script
-from tests.helpers import ID, LONG, reply, run
+from tests.helpers import ID, LONG, PRODUCT, reply, run
 
 
 if TYPE_CHECKING:
@@ -69,16 +69,22 @@ def test_session_scope(
         'trade place-order "bad',
         preview + ' --submit',
         preview + ' --precheck',
-        preview + ' --check',
     ]
-    monkeypatch.setattr(sys, 'stdin', io.StringIO('\n'.join([*invalid, preview])))
+    wire.http.getresponse.return_value = reply(PRODUCT)
+    monkeypatch.setattr(
+        sys, 'stdin', io.StringIO('\n'.join([*invalid, preview, preview + ' --check']))
+    )
     assert run('--venue okx --product usdt_perpetual session', '') == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert len(rows) == len(invalid) + 1
-    assert all(not r['ok'] for r in rows[:-1])
-    assert rows[-1]['status'] == 'preview'
+    assert len(rows) == len(invalid) + 2
+    assert all(not r['ok'] for r in rows[:-2])
+    assert rows[-2]['status'] == rows[-1]['status'] == 'preview'
+    assert not rows[-2]['productChecked']
+    assert rows[-1]['productChecked']
     wire.credentials.assert_not_called()
-    wire.connect.assert_not_called()
+    assert wire.http.request.call_count == 1
+    assert wire.http.request.call_args.args[0] == 'GET'
+    assert 'OK-ACCESS-KEY' not in wire.http.request.call_args.kwargs['headers']
 
 
 def test_session_json_lines(

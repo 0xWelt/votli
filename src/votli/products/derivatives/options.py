@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, ClassVar, Literal, TypedDict, Unpack
 
 from pydantic import Field
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
@@ -323,7 +322,6 @@ class Options[AccountT: account.Account = Account](Derivative[AccountT]):
 
     async def _dispatch(self, request: m.Request) -> int:
         if isinstance(request, GetGreeks):
-            require_terminal()
             emit(
                 venue=self.name,
                 action=request.operation,

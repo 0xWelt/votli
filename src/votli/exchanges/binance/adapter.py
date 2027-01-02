@@ -5,7 +5,6 @@ import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.events import emit
@@ -116,14 +115,12 @@ async def trade(args: dm.WriteRequest, *, product: str = 'usdt_perpetual') -> in
         emit(**intent.preview(args, items, terms))
         return 0
     try:
-        require_terminal()
         terms = await market.check(args.symbol, args.action, items)
         emit(**intent.preview(args, items, terms))
         auth = api.credentials('Binance 实盘')
         prepared, endpoint, params = await preflight.prepare(auth, args, items, terms)
         if product == 'usdt_futures':
             active(terms.get('deliveryDate'))
-        require_terminal()
     except UnsupportedError:
         raise
     except ValueError, KeyboardInterrupt, EOFError, OSError, asyncio.CancelledError:

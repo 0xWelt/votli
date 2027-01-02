@@ -5,7 +5,6 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from votli.auth.terminal import require_terminal
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.rest import row
@@ -83,8 +82,6 @@ class Conditional[T: dm.PositionedWrite](ABC):
         venue = exchange.name
         req = self.req
         plan = self.preview(venue)
-        if req.submit:
-            require_terminal()
         if req.submit or req.check:
             plan['referencePrice'] = await self.check()
         emit(**plan)
@@ -94,7 +91,6 @@ class Conditional[T: dm.PositionedWrite](ABC):
             await self.prepare()
             # Recheck price and specifications immediately before the single write.
             await self.check()
-            require_terminal()
             if self.expires_at is not None:
                 active(self.expires_at)
         except (

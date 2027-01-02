@@ -4,7 +4,6 @@ import asyncio
 from shlex import quote
 from typing import TYPE_CHECKING
 
-from votli.auth.terminal import require_terminal
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.rest import one, text
@@ -91,8 +90,6 @@ def report(
 
 
 async def cancel(venue: Spot, req: s.CancelAlgoOrder) -> int:
-    if req.submit:
-        require_terminal()
     if req.submit or req.check:
         (await venue.instrument(req.symbol)).require_order_rules()
     plan: Row = {
@@ -112,7 +109,6 @@ async def cancel(venue: Spot, req: s.CancelAlgoOrder) -> int:
     emit(**plan, status='preview')
     if not req.submit:
         return 0
-    require_terminal()
     try:
         ack = await venue.cancel_algo(req, item)
     except asyncio.CancelledError:

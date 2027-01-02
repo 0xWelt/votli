@@ -11,12 +11,16 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from votli.auth.terminal import hidden_input, require_terminal
+from votli.auth.terminal import hidden_input, interactive
+from votli.core import models as m
 from votli.core import transport
+from votli.core.events import require_caller
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
+
+    from votli.core.exchange import Exchange
 
 
 LIMIT = 16 * 1024
@@ -160,25 +164,53 @@ def identity(venue: str, values: tuple[str, ...]) -> bytes:
 
 
 def saved_identity(venue: str) -> bytes | None:
-    require_terminal()
+    require_caller()
     values = selected(venue)
     return identity(venue, values) if values is not None else None
 
 
+def bind_profile(pool: transport.Pool, profile: bytes | None) -> None:
+    if profile is None:
+        raise ValueError('A saved profile is required in a session')
+    if pool.profile_id is not None and pool.profile_id != profile:
+        raise ValueError('Profile changed. Start a new session')
+    pool.profile_id = profile
+
+
+def bind_unattended(venue: Exchange, request: m.Request) -> None:
+    """Pin a saved identity after local validation, before any private operation's preflight."""
+    pool = venue.pool
+    assert pool is not None
+    account = pool.network.account
+    if account is None or pool.profile_id is not None:
+        return
+    if isinstance(request, m.Write):
+        if not request.submit and not (isinstance(request, m.Precheck) and request.precheck):
+            return
+    else:
+        module = next(
+            group
+            for group, actions in venue.operations.items()
+            if type(request) in actions.values()
+        )
+        if venue.capabilities.public(module, type(request)):
+            return
+    if not interactive():
+        profile = saved_identity(account)
+        if profile is None:
+            raise ValueError(f'Run vt --venue {account} login first')
+        bind_profile(pool, profile)
+
+
 def credential(venue: str, *, label: str | None = None) -> tuple[str, ...]:
     """Only explicit interactive flows can request an unsaved credential."""
-    require_terminal()
+    require_caller()
     values = selected(venue)
-    if pool := transport.foreground_pool():
-        if values is None:
-            raise ValueError('A saved profile is required in a session')
-        profile = identity(venue, values)
-        if pool.profile_id is not None and pool.profile_id != profile:
-            raise ValueError('Profile changed. Start a new session')
-        pool.profile_id = profile
+    if pool := transport.profile_pool():
+        bind_profile(pool, identity(venue, values) if values is not None else None)
     if values is not None:
         return values
-    if label is None:
+    if label is None or not interactive():
         raise ValueError(f'Run vt --venue {venue} login first')
     return prompt(venue, label)
 

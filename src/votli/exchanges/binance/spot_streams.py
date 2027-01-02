@@ -7,9 +7,9 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import RejectedError
+from votli.core.events import require_caller
 from votli.core.rest import invalid, one, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message, Ready
 from votli.core.values import epoch_ms, number, positive
@@ -41,7 +41,7 @@ class Identity:
     async def __call__(self, _socket: aiohttp.ClientWebSocketResponse) -> None:
         # Authentication happens in the signed subscription, including on reconnect.
         try:
-            require_terminal()
+            require_caller()
         except ValueError:
             raise RejectedError('Private session unavailable') from None
 
@@ -67,7 +67,7 @@ class Channel:
                 'id': key,
                 'params': {'subscriptionId': self.subscription},
             }
-        require_terminal()
+        require_caller()
         self.subscription = None
         stamp = time.time_ns() // 1_000_000
         selected = {'e': [self.event]}

@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 from uuid import uuid4
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit
@@ -335,12 +334,10 @@ class Orders[T: dm.WriteRequest | dm.AmendBatchOrders | dm.PlaceBatchAlgoOrders 
             emit(**self.preview(await self.check() if self.req.check else {}))
             return 0
         try:
-            require_terminal()
             emit(**self.preview(await self.check()))
             await self.prepare()
             if self.expires_at is not None:
                 active(self.expires_at)
-            require_terminal()
         except (
             ValueError,
             RejectedError,

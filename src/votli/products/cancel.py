@@ -5,7 +5,6 @@ from abc import ABC, abstractmethod
 from shlex import quote as shell_quote
 from typing import TYPE_CHECKING
 
-from votli.auth.terminal import require_terminal
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.products.market.expiry import active
@@ -65,13 +64,11 @@ async def cancel_all(venue: Derivative | Spot, req: m.CancelAllOrders) -> int:
     if not req.submit:
         emit(**plan, status='preview')
         return 0
-    require_terminal()
     api = venue.cancellation(req)
     before = await api.snapshot()
     if not before['count']:
         emit(**plan, status='unchanged', before=before, scopeEmpty=True)
         return 0
-    require_terminal()
     if (deadline := getattr(spec, 'expires_at', None)) is not None:
         active(deadline)
     emit(**plan, status='preview', before=before)

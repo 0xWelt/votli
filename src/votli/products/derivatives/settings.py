@@ -3,7 +3,6 @@
 import asyncio
 from typing import TYPE_CHECKING, ClassVar
 
-from votli.auth.terminal import require_terminal
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, number, positive
@@ -99,7 +98,6 @@ async def change(
     write: Callable[[Row], Awaitable[Ack]],
 ) -> int:
     """Check scope before the only write, then verify with a fresh read. Never retry."""
-    require_terminal()
     current = await read()
     desired = target(current)
     if current == desired:
@@ -109,7 +107,6 @@ async def change(
     result = Ack()
     after = None
     try:
-        require_terminal()
         result = await write(desired)
         if result.status == 'accepted':
             after = await read()
@@ -148,7 +145,6 @@ async def operate(venue: Derivative, req: dm.GetLeverage | dm.SetLeverage) -> in
         'scope': adapter.scope,
     }
     if isinstance(req, dm.GetLeverage):
-        require_terminal()
         current = await adapter().leverage(req.symbol, req.margin_mode)
         if current['marginMode'] != req.margin_mode:
             raise ValueError('Requested margin mode is not active')
@@ -170,7 +166,6 @@ async def operate(venue: Derivative, req: dm.GetLeverage | dm.SetLeverage) -> in
     if not req.submit:
         emit(**plan, status='preview', productChecked=req.check)
         return 0
-    require_terminal()
     api = adapter()
 
     def update(current: Row) -> Row:
@@ -219,7 +214,6 @@ async def margin_setting(venue: Derivative, req: dm.GetMarginMode | dm.SetMargin
         'symbol': symbol or None,
     }
     if isinstance(req, dm.GetMarginMode):
-        require_terminal()
         emit(**plan, data=[await venue.settings().margin_info(symbol)])
         return 0
     plan.update(
@@ -233,7 +227,6 @@ async def margin_setting(venue: Derivative, req: dm.GetMarginMode | dm.SetMargin
     if not req.submit:
         emit(**plan, status='preview', productChecked=bool(symbol and req.check))
         return 0
-    require_terminal()
     api = venue.settings()
     return await change(
         plan,
@@ -259,7 +252,6 @@ async def position_setting(venue: Derivative, req: dm.GetPositionMode | dm.SetPo
     if caps.position_mode_reference:
         plan['lookupSymbol'] = symbol
     if isinstance(req, dm.GetPositionMode):
-        require_terminal()
         emit(**plan, data=[await venue.settings().position_info(symbol)])
         return 0
     warning = 'Changing position mode affects the entire stated scope. Never cancel orders or close positions to permit a switch.'
@@ -277,7 +269,6 @@ async def position_setting(venue: Derivative, req: dm.GetPositionMode | dm.SetPo
     if not req.submit:
         emit(**plan, status='preview', productChecked=bool(symbol and req.check))
         return 0
-    require_terminal()
     api = venue.settings()
     return await change(
         plan,
@@ -314,7 +305,6 @@ async def adjust_isolated(venue: Derivative, req: dm.AdjustIsolatedMargin) -> in
     if not req.submit:
         emit(**plan, status='preview')
         return 0
-    require_terminal()
     api = venue.settings()
 
     def target(current: Row) -> Row:

@@ -7,12 +7,12 @@ import sys
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager, suppress
 from typing import TYPE_CHECKING
 
-from votli.cli import handoff, ipc, presence
+from votli.cli import handoff, ipc
 from votli.cli.accounts import Accounts
 from votli.cli.shared import Call, Failure
 from votli.core import models as m
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
-from votli.core.events import caller_terminal
+from votli.core.events import caller_connected
 from votli.core.routing import IDLE_SECONDS
 
 
@@ -79,8 +79,11 @@ class Service:
         try:
             call = Call.model_validate_json(data)
             adapter, request = call.resolve()
-            present = await presence.confirm(reader, writer) if call.profile is not None else None
-            with caller_terminal.set(present):
+
+            def connected() -> bool:
+                return not reader.at_eof() and not writer.is_closing()
+
+            with caller_connected.set(connected if call.profile is not None else None):
                 async with self.exchange(adapter, call.profile) as venue:
                     with venue.using_transport(call.mode):
                         if isinstance(request, m.Watch):

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 
 from pydantic import Field
 
-from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.capabilities import OrderFeatures, require_feature
 from votli.core.errors import RejectedError, UnsupportedError
@@ -213,7 +212,6 @@ class Strategy(ABC):
         raise UnsupportedError('Strategy listing unavailable')
 
     async def run(self, req: GetStrategy | GetStrategies) -> int:
-        require_terminal()
         if isinstance(req, GetStrategies):
             items, cursor = await self.candidates(req)
             if len({r['strategyId'] for r in items}) != len(items) or any(
@@ -276,8 +274,6 @@ async def cancel(venue: Derivative | Spot, api: Managed, req: CancelStrategy) ->
         'lookup': f'{trade_prefix(api.venue, api.product)} get-strategy --symbol {quote(req.symbol)} --strategy-id {quote(sid)}',
         'productChecked': req.submit or req.check,
     }
-    if req.submit:
-        require_terminal()
     deadline = None
     if req.submit or req.check:
         spec = await venue.market.get_instrument(req.symbol)
@@ -292,7 +288,6 @@ async def cancel(venue: Derivative | Spot, api: Managed, req: CancelStrategy) ->
         raise ValueError('Strategy changed during preflight')
     if deadline is not None:
         active(deadline)
-    require_terminal()
     emit(**plan, status='preview', before=before)
     ack: Row = {}
     after: Row | None = None

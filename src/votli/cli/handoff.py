@@ -7,7 +7,6 @@ import secrets
 from typing import TYPE_CHECKING
 
 from votli.auth import profiles
-from votli.auth.terminal import require_terminal
 from votli.cli import ipc
 from votli.core.events import confirm_handoff
 from votli.core.rest import row
@@ -50,7 +49,6 @@ async def submit(
             await writer.drain()
             if await reader.readline() != nonce:
                 raise ValueError('Order handoff interrupted')
-        require_terminal()
         if venue.pool is None or profiles.saved_identity(venue.name) != venue.pool.profile_id:
             raise ValueError('Account changed during preflight')
         confirmed = True
@@ -83,7 +81,6 @@ def receive(packet: bytes, reader: BinaryIO, sock: socket.socket, response: Resp
         else:
             if released or not response.events or not re.fullmatch(rb'>[0-9a-f]{32}\n', packet):
                 raise ValueError('Unexpected handoff')
-            require_terminal()
             # From here on, interruption is ambiguous even if sendall itself fails.
             response.result.clear()
             released = True

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import aiohttp
 
 from votli.core.errors import RejectedError
-from votli.core.events import caller_terminal
+from votli.core.events import caller_connected
 
 
 if TYPE_CHECKING:
@@ -100,7 +100,7 @@ class Queue(asyncio.Queue[Update]):
 
     def __init__(self, maxsize: int = 0, topics: tuple[str, ...] = ()):
         super().__init__(maxsize)
-        self.caller = caller_terminal.get()
+        self.caller = caller_connected.get()
         self.topics = topics
         self.pending = set(topics) if len(topics) > 1 else set()
         self.buffer: list[Message] = []
@@ -233,7 +233,7 @@ class Feed:
             # event sink, receipts, or context-local dispatch guard.
             context = Context() if self.login else None
             if context is not None and queue.caller is not None:
-                context.run(caller_terminal.set, self._has_caller)
+                context.run(caller_connected.set, self._has_caller)
             self.task = asyncio.create_task(self._run(), context=context)
         try:
             yield queue

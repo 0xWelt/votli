@@ -6,7 +6,7 @@ Run a standalone `vt --venue VENUE --product PRODUCT market COMMAND` for a singl
 
 Standalone public watches share the same service. For example, a running `vt market watch-ticker --symbol BTC-USDT-SWAP --follow` can supply a fresh quote to `vt --transport auto market get-ticker --symbol BTC-USDT-SWAP` in another terminal. Each watcher has its own bounds. Closing one client ends its subscription without stopping other clients.
 
-Standalone account and order lookups and authenticated watches can also share connections. Public calls use the public pool. A private call needs `interactiveSession`, a saved profile and a terminal on all three standard streams for that invocation. Check the active account before each request. Active callers cannot switch accounts. A new profile gets a separate pool after the last active caller leaves. Private pools expire after 30 seconds of inactivity even if public watches are running. File exports run directly.
+Standalone account and order lookups and authenticated watches can also share connections. Public calls use the public pool. For private connection reuse, check `interactiveSession` and use a saved profile. The flag describes session support. Redirected streams work too. Check the active account before each request. Active callers cannot switch accounts. A new profile gets a separate pool after the last active caller leaves. Private pools expire after 30 seconds of inactivity even if public watches are running. File exports run directly.
 
 For an approved single order or native batch supporting both `interactiveSession` and `wait`, use the existing `--submit --wait` with default routing. Independent commands can reuse the private connections. A live preview must reach that client and the required subscriptions and checks must succeed before submission. The handoff is automatic and scoped to this command. It does not authorize another order. Keep each separately authorized order on its own invocation and [verify its receipt](receipts.md) before the next. On an ambiguous handoff, use the client identifiers in `events` to reconcile. Never replay the order.
 
@@ -24,7 +24,7 @@ Standalone calls sharing the local service and commands in a foreground session 
 
 Start `vt --venue VENUE --product PRODUCT session` once. Keep that process open and send one command per line, starting with the module. Use shell-style quoting for spaces. No shell expansion or command execution occurs. Read one complete JSON line per command and check its `exitCode` and `status` before proceeding. A bad command does not terminate the session. Use `exit` or close stdin to release connections.
 
-Use public reads and offline previews. For a private read, watch or live order, check `interactiveSession` in command capabilities. Obtain specific permission and use one request at a time. All three standard streams must be interactive. A session uses a configured profile and refuses a change of identity. Never supply credentials in a session command. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's permission.
+Use public reads and offline previews. For a private read, watch or live order, check `interactiveSession` in command capabilities. Obtain specific permission and use one request at a time. A session accepts piped input, uses a saved profile and refuses a change of identity. Never supply credentials in a session command. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's permission.
 
 Example input for an OKX USDT perpetual session:
 
@@ -36,11 +36,11 @@ exit
 
 Send `session-status` on its own line (JSON Lines `{"id":"health","argv":["session-status"]}`) or use `exchange.session_status()` inside an open Python context. This local check never opens a connection or extends its lifetime. Inspect connection state, successful reconnects, subscription confirmations and `lastUpdateAgeMs` since receipt. A quiet channel can be healthy. Use `views[].reusable` to check whether a matching snapshot can use WS. The CLI also returns active `watchIds` for `unwatch`.
 
-## Interactive execution
+## Order execution
 
 Use a separate line per order or native batch. Only submit a specifically approved plan with an explicit `--submit` on that request. Recheck the live preview on stderr and read the final JSON before sending the next command. When supported, add `--wait` for [execution and protection checks](receipts.md). An active matching watch shares its subscription with the wait. After the last waiter leaves, the session unsubscribes and can keep the connection idle for up to 30 seconds. Each new wait checks subscription readiness again. Closing the session releases the socket. Subsequent orders default to preview again.
 
-Keep a unique request ID for every JSON Lines submission and a new client order ID when supplied. A repeated submission ID is rejected within the session. Reconcile every unknown or partial result by its original identifiers. Do not create a new ID to bypass this check. Piped input cannot access private data or submit orders.
+Keep a unique request ID for every JSON Lines submission and a new client order ID when supplied. A repeated submission ID is rejected within the session. Reconcile every unknown or partial result by its original identifiers. Do not create a new ID to bypass this check. Piped commands can submit live orders. Send only trusted, individually authorized commands and verify each result before sending the next. Keep stdout and stderr separate.
 
 ## Structured input
 
