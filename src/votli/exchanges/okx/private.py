@@ -18,7 +18,6 @@ from votli.exchanges.okx import client as api
 from votli.exchanges.okx.order import instrument
 from votli.exchanges.okx.private_account import Balance, Positions
 from votli.exchanges.okx.streams import Public
-from votli.products.derivatives import models as dm
 from votli.products.market.prints import RecentIds
 from votli.products.receipts import order_id
 
@@ -122,8 +121,13 @@ class Cash(Private):
     spot = True
 
 
+class CashBusiness(Business):
+    spot = True
+
+
 PRIVATE = Private()
 CASH = Cash()
+CASH_BUSINESS = CashBusiness()
 BUSINESS = Business()
 TERMINAL = ('filled', 'canceled', 'mmp_canceled')
 
@@ -276,7 +280,8 @@ class Orders:
 class AlgoOrders:
     kind = 'algo_order'
     channel = 'orders-algo'
-    groups = ('conditional,oco', 'trigger')
+    groups: tuple[str, ...] = ('conditional,oco', 'trigger')
+    spot = False
 
     def __init__(self, symbol: str):
         self.symbol = symbol
@@ -286,28 +291,41 @@ class AlgoOrders:
         combined: list[Row] = []
         full = False
         for group in self.groups:
-            pending, truncated = await snapshot_pages(api.ALGOS, self.symbol, auth, ordType=group)
+            pending, truncated = await snapshot_pages(
+                api.ALGOS, self.symbol, auth, spot=self.spot, ordType=group
+            )
             combined.extend(checked_page(pending, group, ('live', 'pause', 'partially_effective')))
             full |= truncated
             if recovery:
                 for state in order_history.STATES:
                     history, truncated = await snapshot_pages(
-                        api.ALGO_HISTORY, self.symbol, auth, state=state, ordType=group
+                        api.ALGO_HISTORY,
+                        self.symbol,
+                        auth,
+                        spot=self.spot,
+                        state=state,
+                        ordType=group,
                     )
                     allowed = (state, 'partially_failed') if state == 'order_failed' else (state,)
                     combined.extend(checked_page(history, group, allowed))
                     full |= truncated
         return combined, full
 
-    def accept(self, raw: Row) -> Row | None:
+    def parse(self, raw: Row) -> Row | None:
         if (
             not queries.matches(raw, self.symbol)
             or raw.get('instType') != 'SWAP'
             or raw.get('ordType') not in ('oco', 'conditional', 'trigger')
-            or raw.get('state') not in algos.ENUMS['state']
         ):
             raise ValueError('Unexpected strategy update')
-        data = order_history.strategy(raw, self.symbol)
+        return order_history.strategy(raw, self.symbol)
+
+    def accept(self, raw: Row) -> Row | None:
+        data = self.parse(raw)
+        if data is None:
+            return None
+        if data.get('state') not in algos.ENUMS['state']:
+            raise ValueError('Unexpected strategy state')
         key = text(data['algoId'])
         updated = epoch_ms(data.get('uTime'))
         previous = self.latest.get(key)
@@ -459,7 +477,7 @@ def tracker_for(request: m.Watch) -> Tracker | None:
         return Orders(request.symbol)
     if isinstance(request, m.WatchFills):
         return Fills(request.symbol)
-    if isinstance(request, dm.WatchAlgoOrders):
+    if isinstance(request, m.WatchAlgoOrders):
         return AlgoOrders(request.symbol)
     if isinstance(request, m.WatchPositions):
         return Positions(request.symbol)

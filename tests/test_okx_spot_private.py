@@ -179,3 +179,83 @@ def test_missing_fill_recovers_native_only(
         'instType': ['SPOT'],
         'limit': ['100'],
     }
+
+
+ALGO = ARG | {'channel': 'orders-algo'}
+OCO: Row = {
+    'algoId': '55',
+    'instId': PAIR,
+    'instType': 'SPOT',
+    'tdMode': 'cash',
+    'ordType': 'oco',
+    'side': 'sell',
+    'sz': '2',
+    'state': 'live',
+    'uTime': '1780000000000',
+    'tpTriggerPx': '0.04',
+    'slTriggerPx': '0.02',
+    'tpOrdPx': '-1',
+    'slOrdPx': '-1',
+}
+FIRED = OCO | {
+    'state': 'effective',
+    'uTime': '1780000000010',
+    'ordId': '98',
+    'ordIdList': ['98'],
+    'subAlgoIdList': ['12'],
+}
+
+
+def test_cash_algo_channel(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rest = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    rest.reply(fx.okx(OCO))
+    ws = install(monkeypatch)
+    ws.push(
+        LOGIN,
+        ACK | {'arg': ALGO},
+        {'arg': ALGO, 'data': [OCO, OCO | {'ordType': 'trigger'}, FIRED]},
+    )
+    cmd = fx.prefix('okx') + 'trade watch-algo-orders --symbol ' + PAIR
+    assert run(cmd, '--duration 2') == 0
+    baseline, event, final = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
+    assert baseline['data'][0]['quantityUnit'] == 'base'
+    assert rest.params() == {
+        'instId': [PAIR],
+        'instType': ['SPOT'],
+        'limit': ['100'],
+        'ordType': ['conditional,oco'],
+    }
+    assert ws.opened == ['wss://ws.okx.com/ws/v5/business']
+    assert ws.sent.get_nowait()['op'] == 'login'
+    assert ws.sent.get_nowait()['args'] == [ALGO]
+    item = event['data'][0]
+    assert item['state'] == 'effective'
+    assert item['ordIdList'] == ['98']
+    assert item['subAlgoIdList'] == ['12']
+    assert len(item['orderLookups']) == 1
+    lookup = item['orderLookups'][0]
+    assert '--product spot' in lookup
+    assert '--order-id 98' in lookup
+    assert PAIR in lookup
+    assert final['received'] == 1
+
+
+@pytest.mark.parametrize(
+    ('key', 'value'), [('instId', 'BTC-USDT'), ('tdMode', 'cross'), ('ordId', '123')]
+)
+def test_reject_unrelated_cash_algo(monkeypatch: pytest.MonkeyPatch, key: str, value: str) -> None:
+    rest = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    rest.reply(fx.okx())
+    ws = install(monkeypatch)
+    ws.push(LOGIN, ACK | {'arg': ALGO}, {'arg': ALGO, 'data': [FIRED | {key: value}]})
+
+    async def check() -> None:
+        async with create_exchange('okx', product='spot') as ex:
+            events = ex.trade.watch_algo_orders(symbol=PAIR)
+            assert (await anext(events))['type'] == 'snapshot'
+            with pytest.raises(ValueError, match=r'cash strategy|child order'):
+                await anext(events)
+
+    asyncio.run(check())

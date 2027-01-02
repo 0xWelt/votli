@@ -93,7 +93,10 @@ def child_ids(raw: Row, key: str) -> list[str]:
 
 
 def strategy(raw: Row, symbol: str) -> Row:
-    result = algos.summary(raw)
+    return with_children(raw, algos.summary(raw), symbol, product_name(symbol))
+
+
+def with_children(raw: Row, result: Row, symbol: str, product: str) -> Row:
     children = child_ids(raw, 'ordIdList')
     if raw.get('ordId') not in ('', None):
         latest = order_id(text(raw['ordId']))
@@ -106,7 +109,7 @@ def strategy(raw: Row, symbol: str) -> Row:
     result.update(
         ordIdList=children,
         subAlgoIdList=child_ids(raw, 'subAlgoIdList'),
-        orderLookups=order_history.lookups('okx', symbol, children, product=product_name(symbol)),
+        orderLookups=order_history.lookups('okx', symbol, children, product=product),
     )
     return result
 
