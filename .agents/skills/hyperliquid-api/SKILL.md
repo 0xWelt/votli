@@ -35,3 +35,6 @@ The [HIP-4 guide](https://www.quicknode.com/guides/hyperliquid/trade-hip-4-predi
 
 
 Use [HyperCore subscriptions](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions) with the exact spot or perpetual coin. The first trades frame can include older prints. Deduplicate by block time, coin and tid. Keep the native side and omit participant addresses.
+
+
+The activeAssetCtx subscription returns activeSpotAssetCtx on spot. Keep oraclePx distinct from an index. The native context has no exchange timestamp or next settlement time. Use it for streaming only.
