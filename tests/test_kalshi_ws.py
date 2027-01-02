@@ -1,0 +1,179 @@
+"""Kalshi Predictions. Only disposable fixture keys and intercepted WebSockets."""
+
+import asyncio
+import base64
+import json
+import sys
+from typing import TYPE_CHECKING
+
+import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+from votli import create_exchange
+from votli.core.events import Exit
+from votli.core.rest import row
+
+from tests.fixtures import kalshi as fx
+from tests.fixtures.streams import Script
+from tests.helpers import run
+
+
+if TYPE_CHECKING:
+    from votli.core.values import Row
+
+SECOND = 'KXEXAMPLE-27JAN01-T64.5'
+CMD = fx.PREFIX + 'market watch-ticker' + fx.KEY
+TS = 1789300000000
+TICK: Row = {
+    'market_ticker': fx.SYMBOL,
+    'market_id': 'fake-market',
+    'price_dollars': '0.5300',
+    'yes_bid_dollars': '0.5100',
+    'yes_ask_dollars': '0.5400',
+    'volume_fp': '315.00',
+    'open_interest_fp': '22.75',
+    'yes_bid_size_fp': '30.00',
+    'yes_ask_size_fp': '10.00',
+    'last_trade_size_fp': '2.00',
+    'ts_ms': TS,
+    'other': 'sensitive',
+}
+
+
+def ack(name: str = 'ticker', sid: int = 7) -> Row:
+    return {'id': 1, 'type': 'subscribed', 'msg': {'channel': name, 'sid': sid}}
+
+
+def event(data: Row, kind: str = 'ticker', sid: int = 7) -> Row:
+    return {'type': kind, 'sid': sid, 'msg': data}
+
+
+def socket(monkeypatch: pytest.MonkeyPatch) -> Script:
+    ws = Script()
+    ws.install(monkeypatch)
+    return ws
+
+
+@pytest.mark.parametrize('use_rsa', [True, False])
+def test_signed_request(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, use_rsa: bool
+) -> None:
+    key = fx.login(use_rsa=use_rsa)
+    ws = socket(monkeypatch)
+    ws.push(ack(), event(TICK), event(TICK), event(TICK | {'market_ticker': SECOND}))
+    assert run(CMD, '--symbol ' + SECOND + ' --duration 3 --max-events 2') == 0
+    out = capsys.readouterr().out
+    assert 'sensitive' not in out
+    assert 'fake-id' not in out
+    first, second, final = [json.loads(s) for s in out.splitlines()]
+    assert first['instId'] == fx.SYMBOL
+    assert second['instId'] == SECOND
+    assert 'no_bid_dollars' not in first['data'][0]
+    assert first['data'][0]['yes_ask_dollars'] == '0.5400'
+    assert final['received'] == 2
+    assert ws.opened == ['wss://external-api-ws.kalshi.com/trade-api/ws/v2']
+    assert ws.sent.get_nowait() == {
+        'id': 1,
+        'cmd': 'subscribe',
+        'params': {'channels': ['ticker'], 'market_tickers': [fx.SYMBOL, SECOND]},
+    }
+    headers = row(ws.headers[0])
+    assert headers['KALSHI-ACCESS-KEY'] == 'fake-id'
+    material = (str(headers['KALSHI-ACCESS-TIMESTAMP']) + 'GET/trade-api/ws/v2').encode()
+    sig = base64.b64decode(str(headers['KALSHI-ACCESS-SIGNATURE']))
+    if isinstance(key, rsa.RSAPublicKey):
+        key.verify(
+            sig,
+            material,
+            padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32),
+            hashes.SHA256(),
+        )
+    else:
+        key.verify(sig, material)
+
+
+def test_confirmed_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    for io in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(io, 'isatty', lambda: True)
+    fx.login()
+    ws = socket(monkeypatch)
+
+    async def check() -> None:
+        async with create_exchange('kalshi', product='prediction') as ex:
+            ticker = ex.market.watch_ticker(symbol=fx.SYMBOL, follow=True)
+            ws.push(ack(), event(TICK))
+            await anext(ticker)
+            await ws.request()
+            interest = ex.market.watch_open_interest(symbol=fx.SYMBOL, follow=True)
+            ws.push(event(TICK | {'ts_ms': TS + 1}))
+            quote = await asyncio.wait_for(anext(interest), 2)
+            assert quote['data'] == [{'openInterest': '22.75', 'timestamp': TS + 1}]
+            assert ws.sent.empty()
+            assert fx.SYMBOL not in json.dumps(ex.session_status())
+            fx.login()
+            other = ex.market.watch_ticker(symbol=SECOND, follow=True)
+            with pytest.raises(ValueError, match='identity'):
+                await anext(other)
+            await interest.aclose()
+            await ticker.aclose()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    'frames',
+    [
+        [ack('trade')],
+        [{'type': 'error', 'msg': {'code': 9}}],
+        [ack(), event(TICK, sid=8)],
+        [ack(), event(TICK | {'market_ticker': SECOND})],
+        [ack(), event(TICK | {'yes_ask_dollars': '1.5'})],
+    ],
+)
+def test_reject_inconsistent(monkeypatch: pytest.MonkeyPatch, frames: list[Row]) -> None:
+    fx.login()
+    ws = socket(monkeypatch)
+    ws.push(*frames)
+    assert run(CMD, '--duration 2') == Exit.FAILED
+
+
+def test_credential_boundary(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = socket(monkeypatch)
+    assert run(fx.PREFIX + 'capabilities', '') == 0
+    ops = json.loads(capsys.readouterr().out)['venues']['kalshi']['commands']['market']
+    assert ops['watch-ticker']['access'] == 'private_read'
+    assert ops['get-ticker']['access'] == 'public_read'
+    assert run(fx.PREFIX + '--transport ws market get-ticker', fx.KEY) == Exit.UNSUPPORTED
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    assert run(CMD, '--duration 1') == Exit.FAILED
+    assert not ws.opened
+
+
+def test_resign_on_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    for io in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(io, 'isatty', lambda: True)
+    fx.login()
+    ws = socket(monkeypatch)
+
+    async def check() -> None:
+        async with create_exchange('kalshi', product='prediction') as ex:
+            stream = ex.market.watch_ticker(symbol=fx.SYMBOL, follow=True)
+            ws.push(ack(), event(TICK))
+            await anext(stream)
+            await ws.request()
+            ws.push(ConnectionError())
+            assert (await asyncio.wait_for(anext(stream), 2))['type'] == 'gap'
+            assert (await ws.request())['cmd'] == 'subscribe'
+            ws.push(ack(sid=8), event(TICK, sid=8))
+            assert (await asyncio.wait_for(anext(stream), 2))['instId'] == fx.SYMBOL
+            assert len(ws.headers) == 2
+            assert (
+                row(ws.headers[0])['KALSHI-ACCESS-SIGNATURE']
+                != row(ws.headers[1])['KALSHI-ACCESS-SIGNATURE']
+            )
+            await stream.aclose()
+
+    asyncio.run(check())
