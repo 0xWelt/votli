@@ -51,7 +51,7 @@ class Exchange(ABC):
 
     async def __aexit__(self, *_exc: object) -> None:
         if self.pool is not None:
-            await self.pool.session.close()
+            await self.pool.close()
             self.pool = None
 
     def scope(self) -> Token[transport.Pool]:
