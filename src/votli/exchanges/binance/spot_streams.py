@@ -3,15 +3,18 @@
 import hmac
 import json
 import time
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from votli.auth.terminal import require_terminal
+from votli.core import models as m
 from votli.core.errors import RejectedError
-from votli.core.rest import invalid, row, text, unique
+from votli.core.rest import invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message, Ready
 from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.binance import client as api
+from votli.exchanges.binance import spot_lists
 from votli.products.market.prints import RecentIds
 from votli.products.spot import records
 
@@ -147,6 +150,16 @@ class Tracker(Protocol):
     async def snapshot(
         self, auth: api.BinanceAuth, recovery: bool, /
     ) -> tuple[list[Row], bool]: ...
+
+
+def tracker_for(request: m.Watch, normalize: Callable[[Row, str], Row]) -> Tracker | None:
+    if isinstance(request, m.WatchOrders):
+        return Orders(request.symbol, normalize)
+    if isinstance(request, m.WatchFills):
+        return Fills(request.symbol)
+    if isinstance(request, m.WatchAlgoOrders):
+        return Lists(request.symbol)
+    return None
 
 
 async def observe(pool: Pool, tracker: Tracker) -> AsyncGenerator[Row]:
@@ -333,3 +346,61 @@ class Fills:
                 break
             start = ids[-1] + 1
         return result, True
+
+
+class Lists:
+    kind = 'algo_order'
+
+    def __init__(self, symbol: str):
+        self.symbol = symbol
+        self.topic = 'listStatus:' + symbol
+        self.scope: Row = {'instId': symbol}
+        self.latest: dict[str, Row] = {}
+
+    def update(self, raw: Row) -> Row | None:
+        key = text(raw['algoId'])
+        previous = self.latest.get(key)
+        if previous and (
+            previous == raw
+            or previous['state'] != 'live'
+            or epoch_ms(raw['transactionTime']) < epoch_ms(previous['transactionTime'])
+        ):
+            return None
+        self.latest.pop(key, None)
+        if len(self.latest) >= 4096:
+            self.latest.pop(next(iter(self.latest)))
+        self.latest[key] = deepcopy(raw)
+        return raw
+
+    def accept(self, data: Row) -> Row | None:
+        if data.get('s') != self.symbol:
+            raise ValueError('Unexpected list symbol')
+        item = spot_lists.record(
+            {
+                'symbol': data.get('s'),
+                'orderListId': data.get('g'),
+                'contingencyType': data.get('c'),
+                'listStatusType': data.get('l'),
+                'listOrderStatus': data.get('L'),
+                'listClientOrderId': data.get('C'),
+                'transactionTime': data.get('T'),
+                'orders': [
+                    {'symbol': r.get('s'), 'orderId': r.get('i'), 'clientOrderId': r.get('c')}
+                    for r in rows(data.get('O'))
+                ],
+            }
+        )
+        return self.update(item)
+
+    async def snapshot(self, auth: api.BinanceAuth, recovery: bool) -> tuple[list[Row], bool]:
+        active = spot_lists.for_symbol(
+            api.rows(await api.get(api.SPOT_OPEN_LISTS, auth)), self.symbol
+        )
+        if any(item['state'] != 'live' for item in active):
+            raise ValueError('Unexpected inactive order list')
+        if not recovery:
+            return active, False
+        page = api.rows(await api.get(api.SPOT_LIST_HISTORY, auth, limit=1000))
+        if len(page) > 1000:
+            raise ValueError('Oversized list snapshot')
+        return active + spot_lists.for_symbol(page, self.symbol), len(page) == 1000
