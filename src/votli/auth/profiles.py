@@ -155,6 +155,16 @@ def prompt(venue: str, label: str) -> tuple[str, ...]:
     return hidden_input(label, keys)
 
 
+def identity(venue: str, values: tuple[str, ...]) -> bytes:
+    return hashlib.sha256(json.dumps((venue, values)).encode()).digest()
+
+
+def saved_identity(venue: str) -> bytes | None:
+    require_terminal()
+    values = selected(venue)
+    return identity(venue, values) if values is not None else None
+
+
 def credential(venue: str, *, label: str | None = None) -> tuple[str, ...]:
     """Only explicit interactive flows can request an unsaved credential."""
     require_terminal()
@@ -162,10 +172,10 @@ def credential(venue: str, *, label: str | None = None) -> tuple[str, ...]:
     if pool := transport.foreground_pool():
         if values is None:
             raise ValueError('A saved profile is required in a session')
-        identity = hashlib.sha256(json.dumps((venue, values)).encode()).digest()
-        if pool.profile_id is not None and pool.profile_id != identity:
+        profile = identity(venue, values)
+        if pool.profile_id is not None and pool.profile_id != profile:
             raise ValueError('Profile changed. Start a new session')
-        pool.profile_id = identity
+        pool.profile_id = profile
     if values is not None:
         return values
     if label is None:
