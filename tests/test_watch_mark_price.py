@@ -88,7 +88,7 @@ def test_forced_native_mark(
     data = json.loads(capsys.readouterr().out)
     assert data['transport'] == 'ws'
     assert data['data'][0]['source'] == 'mark'
-    assert run('--venue bybit market watch-mark-price --symbol BTCUSDT', '') == 3
+    assert run('--venue mexc market watch-mark-price --symbol BTC_USDT', '') == 3
     assert len(socket.opened) == 1
     commands = row(row(describe(OKX)['commands'])['market'])
     assert row(commands['get-mark-price'])['maxAgeMs'] == 12_000

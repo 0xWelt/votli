@@ -49,6 +49,13 @@ class Bybit(Contract):
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
+        stream_views=(
+            (m.WatchTicker, 1500),
+            (m.WatchMarkPrice, 1500),
+            (m.WatchIndexPrice, 1500),
+            (m.WatchFundingRate, 1500),
+            (m.WatchOpenInterest, 1500),
+        ),
         twap=strategy.twap,
         iceberg_max_children=strategy.iceberg_max_children,
         strategy=BybitStrategy.support,
@@ -81,6 +88,11 @@ class Bybit(Contract):
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
                 m.WatchTrades,
+                m.WatchTicker,
+                m.WatchMarkPrice,
+                m.WatchIndexPrice,
+                m.WatchFundingRate,
+                m.WatchOpenInterest,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -177,6 +189,8 @@ class Bybit(Contract):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and isinstance(request, m.WatchTrades):
             return streams.trades(self.pool.feed(streams.LINEAR), request)
+        if self.pool is not None and isinstance(request, streams.Ticker):
+            return streams.tickers(self.pool.feed(streams.LINEAR), request)
         return super()._stream(request)
 
     @classmethod

@@ -1,6 +1,7 @@
 """Native V5 public packets only."""
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from votli import create_exchange
 from votli.core.events import Exit
 from votli.core.rest import one, rows
+from votli.exchanges.bybit import streams
 
 from tests.fixtures import bybit as fx
 from tests.fixtures.streams import Script
@@ -90,3 +92,79 @@ def test_trade_rejects_other_product(monkeypatch: pytest.MonkeyPatch) -> None:
     ws = setup(monkeypatch, fx.PRODUCT | {'contractType': 'LinearFutures'})
     assert run(fx.PREFIX + 'market watch-trades --symbol ' + BTC, '') == Exit.UNSUPPORTED
     assert not ws.opened
+
+
+TICK: Row = {
+    'symbol': BTC,
+    'markPrice': '12',
+    'lastPrice': '11',
+    'indexPrice': '13',
+    'bid1Price': '10',
+    'ask1Price': '12',
+    'fundingRate': '-0.01',
+    'openInterest': '43',
+    'singleOpenInterest': '19',
+    'openInterestValue': '520',
+    'singleOpenInterestValue': '230',
+}
+
+
+def test_shared_ticker_snapshot_and_delta(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch, *[fx.PRODUCT] * 5)
+
+    async def check() -> None:
+        async with create_exchange('bybit') as ex:
+            stamp = time.time_ns() // 1_000_000
+            tick = TICK | {'nextFundingTime': str(stamp + 50_000)}
+            ws.push(packet('tickers', BTC, tick) | {'cs': 1, 'ts': stamp}, ACK)
+            streams_ = (
+                ex.market.watch_ticker(symbol=BTC, follow=True),
+                ex.market.watch_mark_price(symbol=BTC, follow=True),
+                ex.market.watch_index_price(symbol=BTC, follow=True),
+                ex.market.watch_funding_rate(symbol=BTC, follow=True),
+                ex.market.watch_open_interest(symbol=BTC, follow=True),
+            )
+            quote, mark, index, rate, oi = [one(rows((await anext(s))['data'])) for s in streams_]
+            assert quote['lastPrice'] == '11'
+            assert (mark['price'], index['price'], rate['rate']) == ('12', '13', '-0.01')
+            assert (oi['scope'], oi['openInterest'], oi['singleSideOpenInterest']) == (
+                'both_sides',
+                '43',
+                '19',
+            )
+            assert (await ws.request())['args'] == ['tickers.BTCUSDT']
+            assert ws.sent.empty()
+            ws.push(
+                packet('tickers', BTC, {'symbol': BTC, 'markPrice': '14'})
+                | {'type': 'delta', 'cs': 98, 'ts': stamp + 5}
+            )
+            assert one(rows((await anext(streams_[0]))['data']))['lastPrice'] == '11'
+            assert one(rows((await anext(streams_[1]))['data']))['price'] == '14'
+            view = (await ex.market.get_mark_price(symbol=BTC)).final
+            assert view['transport'] == 'ws'
+            assert one(rows(view['data']))['price'] == '14'
+            for stream in streams_:
+                await stream.aclose()
+
+    asyncio.run(check())
+    assert len(ws.opened) == 1
+
+
+def test_delta_needs_matching_snapshot() -> None:
+    first = packet('tickers', BTC, TICK) | {'cs': 10}
+    delta = first | {'type': 'delta', 'cs': 11}
+    with pytest.raises(ValueError, match='snapshot'):
+        streams.merge_ticker(None, delta)
+    actual = streams.merge_ticker(None, first)
+    with pytest.raises(ValueError, match='Out of order'):
+        streams.merge_ticker(actual, delta | {'cs': 9})
+    with pytest.raises(ValueError, match='scope'):
+        streams.merge_ticker(actual, delta | {'data': {'symbol': ETH}})
+
+
+def test_ticker_no_synthetic_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ACK, packet('tickers', BTC, {'symbol': BTC, 'lastPrice': '12'}) | {'cs': 10})
+    assert (
+        run(fx.PREFIX + 'market watch-index-price --symbol ' + BTC, '--duration 2') == Exit.FAILED
+    )

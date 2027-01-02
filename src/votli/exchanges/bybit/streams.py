@@ -9,6 +9,8 @@ from votli.core.rest import invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms
 from votli.exchanges.bybit import market
+from votli.products.market.funding import entry, report
+from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
 
 
@@ -59,6 +61,9 @@ class Linear:
 
 
 LINEAR = Linear()
+Ticker = (
+    m.WatchTicker | m.WatchIndexPrice | m.WatchMarkPrice | m.WatchFundingRate | m.WatchOpenInterest
+)
 
 
 async def topics(symbols: tuple[str, ...], channel: str) -> dict[str, str]:
@@ -98,3 +103,67 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
                     tick['blockTrade'] = item['BT']
                 if not seen[symbol].duplicate(tick):
                     yield {'type': 'trade', 'instId': symbol, 'data': [tick]}
+
+
+def merge_ticker(previous: Row | None, frame: Row) -> Row | None:
+    data = row(frame.get('data'))
+    seq = frame.get('cs')
+    stamp = epoch_ms(frame.get('ts'))
+    if (
+        type(seq) is not int
+        or seq < 0
+        or frame.get('topic') != 'tickers.' + text(data.get('symbol'))
+    ):
+        raise ValueError('Unexpected ticker scope or sequence')
+    if frame.get('type') == 'delta' and previous is not None:
+        # cs is a cross sequence, not a consecutive per-symbol update ID.
+        prior = previous['cs']
+        if type(prior) is not int or seq < prior or stamp < epoch_ms(previous['ts']):
+            raise ValueError('Out of order ticker delta')
+        data = row(previous['data']) | data
+    elif frame.get('type') != 'snapshot':
+        raise ValueError('Expected ticker snapshot')
+    current: Row = {'ts': stamp, 'cs': seq, 'data': data}
+    return None if previous == current else current
+
+
+def ticker_event(request: Ticker, symbol: str, state: Row) -> Row:
+    item = row(state['data'])
+    ts = epoch_ms(state['ts'])
+    if isinstance(request, m.WatchTicker):
+        return {'type': 'ticker', 'instId': symbol, 'data': [market.quote(item) | {'ts': ts}]}
+    if isinstance(request, m.WatchOpenInterest):
+        return {
+            'type': 'open_interest',
+            'instId': symbol,
+            'baseUnit': symbol.removesuffix('USDT'),
+            'quoteUnit': 'USDT',
+            'data': [market.linear_interest(symbol, item, ts)],
+        }
+    if isinstance(request, m.WatchFundingRate):
+        rate = entry(
+            item.get('fundingRate'), item.get('nextFundingTime'), 'fundingRate', kind='current'
+        )
+        return report(m.GetFundingRate(symbol=symbol), [rate | {'timestamp': ts}]) | {
+            'type': 'funding_rate'
+        }
+    if isinstance(request, m.WatchMarkPrice):
+        return reference_price(m.GetMarkPrice(symbol=symbol), item.get('markPrice'), ts) | {
+            'type': 'mark_price'
+        }
+    return reference_price(m.GetIndexPrice(symbol=symbol), item.get('indexPrice'), ts) | {
+        'type': 'index_price'
+    }
+
+
+async def tickers(feed: Feed, req: Ticker) -> AsyncGenerator[Row]:
+    targets = await topics(req.symbols, 'tickers')
+    async with feed.listen(tuple(targets), fold=merge_ticker) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols)
+                continue
+            yield ticker_event(req, targets[msg.topic], msg.data)
