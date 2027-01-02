@@ -1,12 +1,13 @@
 """Native Bybit perpetual products."""
 
+from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
 from votli.core import models as m
 from votli.core.events import emit
 from votli.core.rest import identifier
-from votli.exchanges.bybit import market, read
+from votli.exchanges.bybit import market, read, streams
 from votli.exchanges.bybit.cancel import NativeCancel
 from votli.exchanges.bybit.client import NETWORK, Client
 from votli.exchanges.bybit.close import NativeClose
@@ -31,13 +32,15 @@ from votli.products.strategies import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
     from votli.core.values import Row
 
 
 class Bybit(Contract):
     name = 'bybit'
     strategy = BybitStrategy
-    network_scope = NETWORK
+    network_scope = replace(NETWORK, streams=(streams.LINEAR,))
     quote_currency = 'USDT'
     dated = False
     settings = NativeSettings
@@ -45,6 +48,7 @@ class Bybit(Contract):
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        stream_symbol_limit=32,
         twap=strategy.twap,
         iceberg_max_children=strategy.iceberg_max_children,
         strategy=BybitStrategy.support,
@@ -76,6 +80,7 @@ class Bybit(Contract):
                 m.GetFundingRate,
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
+                m.WatchTrades,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -168,6 +173,11 @@ class Bybit(Contract):
     _trades = staticmethod(market.trades)
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchTrades):
+            return streams.trades(self.pool.feed(streams.LINEAR), request)
+        return super()._stream(request)
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:
