@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from votli.core import transport
 from votli.core.errors import RejectedError
+from votli.core.events import caller_terminal
 from votli.core.rest import rows, text
 from votli.core.streams import Gap, Ready
 from votli.core.values import Row, epoch_ms, number, positive
@@ -225,6 +226,9 @@ class Monitor:
         self.guard()
 
     def guard(self) -> None:
+        present = caller_terminal.get()
+        if present is not None and not present():
+            raise NotReadyError('Submitting client disconnected')
         try:
             self._check_sources()
         except ValueError:

@@ -8,6 +8,8 @@ Standalone public watches share the same service. For example, a running `vt mar
 
 Standalone account and order lookups and authenticated watches can also share connections. Public calls use the public pool. A private call needs `interactiveSession`, a saved profile and a terminal on all three standard streams for that invocation. Check the active account before each request. Active callers cannot switch accounts. A new profile gets a separate pool after the last active caller leaves. Private pools expire after 30 seconds of inactivity even if public watches are running. File exports run directly.
 
+For an approved single order or native batch supporting both `interactiveSession` and `wait`, use the existing `--submit --wait` with default routing. Independent commands can reuse the private connections. A live preview must reach that client and the required subscriptions and checks must succeed before submission. The handoff is automatic and scoped to this command. It does not authorize another order. Keep each separately authorized order on its own invocation and [verify its receipt](receipts.md) before the next. On an ambiguous handoff, use the client identifiers in `events` to reconcile. Never replay the order.
+
 Set `VOTLI_DAEMON=0` to run directly. If local IPC is unavailable, the CLI can run directly before forwarding. It never repeats a forwarded operation on connection loss. Help, capability discovery and offline previews do not start the service.
 
 ## Routing

@@ -1,4 +1,4 @@
-"""Idle-expiring local exchange pools for standalone CLI reads."""
+"""Idle-expiring local exchange pools for standalone CLI requests."""
 
 import asyncio
 import json
@@ -7,7 +7,7 @@ import sys
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager, suppress
 from typing import TYPE_CHECKING
 
-from votli.cli import ipc, presence
+from votli.cli import handoff, ipc, presence
 from votli.cli.accounts import Accounts
 from votli.cli.shared import Call, Failure
 from votli.core import models as m
@@ -85,7 +85,10 @@ class Service:
                     with venue.using_transport(call.mode):
                         if isinstance(request, m.Watch):
                             return await relay(venue, request, reader, writer)
-                        result = await venue.execute(request)
+                        if isinstance(request, m.Write):
+                            result = await handoff.submit(venue, request, reader, writer)
+                        else:
+                            result = await venue.execute(request)
             return result.model_dump_json().encode()
         except UnsupportedError as exc:
             error = Failure(kind='unsupported', message=str(exc), capability=exc.capability)

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
 
 class Exit(IntEnum):
@@ -32,6 +32,11 @@ def receipt_exit(status: object) -> Exit:
 
 # A local delegate may only act while its current caller is connected.
 caller_terminal: ContextVar[Callable[[], bool] | None] = ContextVar('caller_terminal', default=None)
+
+# An independent CLI may hand off a single order only after receiving its live preview.
+confirm_handoff: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
+    'confirm_handoff', default=None
+)
 
 capture: ContextVar[Callable[[dict[str, object]], None]] = ContextVar('capture')
 
