@@ -8,6 +8,7 @@ from votli import PRODUCTS, REGISTRY
 from votli.cli.protocol import DEFAULT_VENUE
 from votli.core import models as m
 from votli.core.events import emit
+from votli.core.routing import SOURCES
 
 
 if TYPE_CHECKING:
@@ -34,6 +35,9 @@ def describe(adapter: type[Exchange]) -> Row:
             metadata['execution'] = caps.execution(model)
         if supported and model is not None and issubclass(model, m.Watch):
             metadata['stream'] = True
+            metadata['transports'] = ['ws']
+        elif supported and model in SOURCES and caps.supports(SOURCES[model]):
+            metadata['transports'] = ['rest', 'ws']
         commands.setdefault(module, {})[name.replace('_', '-')] = metadata
 
     fields = {to_camel(k): v for k, v in caps.describe().items()}

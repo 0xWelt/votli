@@ -1,5 +1,11 @@
 # Foreground sessions
 
+## Routing
+
+Use `--transport auto` (default), `rest` or `ws` before the module or before `session`. A per-command choice only affects that command. In Python use `with exchange.using_transport("ws"):` around calls. Check `transports` on the command in capabilities for WS support.
+
+In auto mode, an equivalent active quote or book watch can serve an existing read. The symbol, product, depth and exchange session must match. The update and exchange timestamp must be within 1.5 seconds. A gap, stop or stale view restores the REST read. Check the returned `transport`. A forced WS read waits up to eight seconds for a synchronized view if needed. Some streams require public REST instrument checks or initial depth snapshots. A forced route never substitutes another operation. A recent-trade query still needs its history endpoint.
+
 Start `vt --venue VENUE --product PRODUCT session` once. Keep that process open and send one command per line, starting with the module. Use shell-style quoting for spaces. No shell expansion or command execution occurs. Read one complete JSON line per command and check its `exitCode` and `status` before proceeding. A bad command does not terminate the session. Use `exit` or close stdin to release connections.
 
 Use public reads and offline previews only. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's result or permission.

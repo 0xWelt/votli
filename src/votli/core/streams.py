@@ -77,6 +77,7 @@ class Feed:
         self.task: asyncio.Task[None] | None = None
         self.closed = False
         self._next_connect = 0.0
+        self.revision = 0
 
     @asynccontextmanager
     async def listen(self, topic: str, *, fold: Fold | None = None) -> AsyncGenerator[Queue]:
@@ -121,6 +122,7 @@ class Feed:
         await self._stop()
 
     def _invalidate(self, error: Gap | RejectedError) -> None:
+        self.revision += 1
         self.latest.clear()
         for group in self.subscribers.values():
             for queue in group:
@@ -132,6 +134,7 @@ class Feed:
                 view = fold(self.latest.get(event.topic), event.data)
             except ValueError:
                 self.latest.pop(event.topic, None)
+                self.revision += 1
                 for queue in self.subscribers.get(event.topic, ()):
                     reset(queue, Gap('resync'))
                 return False
@@ -141,6 +144,7 @@ class Feed:
             event = Message(event.topic, view)
         for queue in self.subscribers.get(event.topic, ()):
             if queue.full():
+                self.revision += 1
                 reset(queue, Gap('overflow'))
             else:
                 queue.put_nowait(deepcopy(event))
@@ -267,6 +271,7 @@ class Connection:
             for task in done:
                 task.result()
         finally:
+            self.feed.revision += 1
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

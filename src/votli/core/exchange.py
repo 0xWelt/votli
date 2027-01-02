@@ -3,6 +3,7 @@
 import asyncio
 from abc import ABC, abstractmethod
 from contextlib import aclosing
+from contextvars import ContextVar
 from copy import deepcopy
 from decimal import localcontext
 from inspect import signature
@@ -37,6 +38,13 @@ class Exchange(ABC):
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
         self.sink = sink
         self.pool: transport.Pool | None = None
+        self._mode: ContextVar[str] = ContextVar('transport_mode', default='auto')
+
+    def using_transport(self, mode: str) -> Token[str]:
+        """Override routing for the current task, including nested watch requests."""
+        if mode not in ('auto', 'rest', 'ws'):
+            raise InvalidRequestError('Expected auto, rest or ws')
+        return self._mode.set(mode)
 
     @classmethod
     def network(cls) -> transport.Network:
@@ -78,6 +86,8 @@ class Exchange(ABC):
     async def watch(self, request: m.Watch) -> AsyncGenerator[Row]:
         """Apply validation and time bounds without retaining an event history."""
         self.capabilities.require(type(request))
+        if self._mode.get() == 'rest':
+            raise UnsupportedError('Watch operations require WS', capability='transport')
         if not isinstance(request, m.Watch):
             raise InvalidRequestError('Expected a stream request')
         try:
@@ -94,34 +104,48 @@ class Exchange(ABC):
             raise RuntimeError('Open the exchange with async with')
         clock = asyncio.get_running_loop().time
         deadline = None if duration is None else clock() + duration
+        with pool.views.track(checked) as view:
+            async with aclosing(self._stream(checked)) as source:
+                async for event in self._updates(source, checked, maximum, deadline, pool):
+                    view.update(pool, event)
+                    yield event
+
+    async def _updates(
+        self,
+        source: AsyncGenerator[Row],
+        checked: m.Watch,
+        maximum: int | None,
+        deadline: float | None,
+        pool: transport.Pool,
+    ) -> AsyncGenerator[Row]:
+        clock = asyncio.get_running_loop().time
         count = 0
-        async with aclosing(self._stream(checked)) as source:
-            while self.pool is pool and (maximum is None or count < maximum):
-                if deadline is not None and clock() >= deadline:
+        while self.pool is pool and (maximum is None or count < maximum):
+            if deadline is not None and clock() >= deadline:
+                return
+            timeout = asyncio.timeout_at(deadline)
+            try:
+                with self.scope(), localcontext(prec=80):
+                    async with timeout:
+                        row = await anext(source)
+            except StopAsyncIteration:
+                return
+            except TimeoutError:
+                if timeout.expired():
                     return
-                timeout = asyncio.timeout_at(deadline)
-                try:
-                    with self.scope(), localcontext(prec=80):
-                        async with timeout:
-                            row = await anext(source)
-                except StopAsyncIteration:
-                    return
-                except TimeoutError:
-                    if timeout.expired():
-                        return
-                    raise
-                if row.get('type') != 'gap':
-                    count += 1
-                yield self._event(
-                    checked,
-                    row
-                    | {
-                        'action': checked.operation,
-                        'venue': self.name,
-                        'product': self.product,
-                        'transport': 'ws',
-                    },
-                )
+                raise
+            if row.get('type') != 'gap':
+                count += 1
+            yield self._event(
+                checked,
+                row
+                | {
+                    'action': checked.operation,
+                    'venue': self.name,
+                    'product': self.product,
+                    'transport': 'ws',
+                },
+            )
 
     async def execute(self, request: m.Request) -> m.Result:
         self.capabilities.require(type(request))
@@ -161,7 +185,13 @@ class Exchange(ABC):
                 self.sink(deepcopy(event))
 
         with self.scope(), capture.set(record), localcontext(prec=80):
-            code = await self._dispatch(request)
+            assert self.pool is not None
+            snapshot = await self.pool.views.lookup(self, self.pool, request, self._mode.get())
+            if snapshot is not None:
+                record(snapshot)
+                code = 0
+            else:
+                code = await self._dispatch(request)
         return m.Result(venue=self.name, action=request.operation, code=code, events=tuple(events))
 
 

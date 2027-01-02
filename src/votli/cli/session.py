@@ -8,7 +8,7 @@ import sys
 from contextlib import aclosing
 from typing import TYPE_CHECKING
 
-from votli.cli import identify_operation
+from votli.cli import global_options, identify_operation
 from votli.cli.arguments import arguments
 from votli.cli.lines import lines
 from votli.cli.protocol import Response, fail
@@ -78,7 +78,10 @@ def commands(venue: Exchange, line: str, *, jsonl: bool) -> list[Command]:
         if key in seen or len(argv) < 2:
             fail()
         seen.add(key)
-        module, verb = argv[:2]
+        _, args = global_options(argv)
+        if len(args) < 2:
+            fail()
+        module, verb = args[:2]
         model = venue.operations.get(module, {}).get(verb.replace('-', '_'))
         if (
             model is None
@@ -186,6 +189,21 @@ class Subscriptions:
 async def execute_line(
     venue: Exchange, argv: list[str], key: str | None, watches: Subscriptions
 ) -> Row | None:
+    try:
+        options, args = global_options(argv)
+        if options.keys() - {'--transport'}:
+            fail()
+    except InvalidRequestError:
+        return Response(venue=venue.name, product=venue.product).payload(Exit.INVALID_ARGUMENTS)
+    if mode := options.get('--transport'):
+        with venue.using_transport(mode):
+            return await dispatch(venue, args, key, watches)
+    return await dispatch(venue, args, key, watches)
+
+
+async def dispatch(
+    venue: Exchange, argv: list[str], key: str | None, watches: Subscriptions
+) -> Row | None:
     response = Response(venue=venue.name, product=venue.product)
     try:
         if len(argv) == 2 and argv[0] == 'unwatch':
@@ -198,6 +216,8 @@ async def execute_line(
         result = await venue.execute(request)
         for event in result.events:
             response.record(event)
+        if isinstance(request, (m.GetTicker, m.GetOrderBook)):
+            response.result.setdefault('transport', 'rest')
     except UnsupportedError as exc:
         response.capability = exc.capability or response.action
         response.result.update(

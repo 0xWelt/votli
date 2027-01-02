@@ -1,0 +1,170 @@
+import asyncio
+import io
+import json
+import sys
+import time
+from typing import TYPE_CHECKING
+
+import pytest
+
+from votli import OKX
+from votli.core import models as m
+from votli.core.errors import UnsupportedError
+
+from tests.fixtures.streams import Script
+from tests.helpers import ID, reply, run
+
+
+if TYPE_CHECKING:
+    from unittest.mock import Mock
+
+
+ARG = {'channel': 'tickers', 'instId': ID}
+ACK = {'event': 'subscribe', 'arg': ARG, 'id': '1'}
+
+
+def tick(age: int = 0) -> dict[str, object]:
+    return {
+        'arg': ARG,
+        'data': [
+            {
+                'instId': ID,
+                'instType': 'SWAP',
+                'last': '12',
+                'bidPx': '11',
+                'askPx': '13',
+                'ts': str(time.time_ns() // 1_000_000 - age),
+            }
+        ],
+    }
+
+
+def test_auto_view_scope(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
+    socket = Script()
+    socket.install(monkeypatch)
+    wire.http.getresponse.return_value = reply({'instId': ID, 'last': '14', 'ts': '1789000000000'})
+
+    async def read() -> None:
+        async with OKX() as same, OKX() as other:
+            updates = same.market.watch_ticker(symbol=ID, follow=True)
+            socket.push(ACK, tick())
+            current = await anext(updates)
+            current['data'] = []
+            result = await same.market.get_ticker(symbol='ANTUSDT')
+            assert result.final['transport'] == 'ws'
+            assert result.final['action'] == 'get_ticker'
+            assert result.final['data']
+            wire.connect.assert_not_called()
+            with same.using_transport('rest'):
+                rest = await same.market.get_ticker(symbol=ID)
+                assert rest.final['data'] != result.final['data']
+            assert (await same.market.get_ticker(symbol=ID)).final == result.final
+            assert (await other.market.get_ticker(symbol=ID)).final == rest.final
+            socket.push(OSError('disconnect'))
+            assert (await anext(updates))['type'] == 'gap'
+            assert (await same.market.get_ticker(symbol=ID)).final == rest.final
+            await updates.aclose()
+        assert wire.http.request.call_count == 3
+
+    asyncio.run(read())
+
+
+def test_stale_and_forced(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
+    socket = Script()
+    socket.install(monkeypatch)
+    wire.http.getresponse.return_value = reply({'instId': ID, 'last': '14'})
+
+    async def check() -> None:
+        async with OKX() as market:
+            socket.push(ACK, tick(5000))
+            updates = market.market.watch_ticker(symbol=ID, follow=True)
+            await anext(updates)
+            result = await market.market.get_ticker(symbol=ID)
+            assert result.final['data'] == [{'last': '14'}]
+            with (
+                market.using_transport('ws'),
+                pytest.raises(UnsupportedError, match='No equivalent'),
+            ):
+                await market.market.get_recent_trades(symbol=ID)
+            await updates.aclose()
+            assert (await market.market.get_ticker(symbol=ID)).final == result.final
+        assert wire.http.request.call_count == 2
+
+    asyncio.run(check())
+
+
+def test_cli_overrides(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    ws = Script()
+    ws.install(monkeypatch)
+    ws.push(ACK, tick())
+    cmd = 'market get-ticker --symbol ' + ID
+    assert run('--transport ws ' + cmd, '') == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['transport'] == 'ws'
+    assert result['action'] == 'get_ticker'
+    assert result['data'][0]['last'] == '12'
+    assert run('--transport rest market watch-trades --symbol ' + ID, '') == 3
+    assert run('--transport ws trade get-open-orders --symbol ' + ID, '') == 3
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as error:
+        run('--transport invalid ' + cmd, '')
+    assert error.value.code == 2
+    capsys.readouterr()
+    assert len(ws.opened) == 1
+    wire.connect.assert_not_called()
+    wire.credentials.assert_not_called()
+
+
+def test_session_mode_does_not_leak(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    ws = Script()
+    ws.install(monkeypatch)
+    wire.http.getresponse.return_value = reply({'instId': ID, 'last': '14'})
+    args = ['market', 'get-ticker', '--symbol', ID]
+    packets = [{'id': 'a', 'argv': ['--transport', 'rest', *args]}, {'id': 'b', 'argv': args}]
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps(packets)))
+    ws.push(ACK, tick())
+    assert run('--transport ws session --jsonl', '') == 0
+    a, b = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
+    assert (a['result']['transport'], b['result']['transport']) == ('rest', 'ws')
+    assert wire.http.request.call_count == 1
+
+
+def test_depth_must_match(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
+    socket = Script()
+    socket.install(monkeypatch)
+    book_arg = {'channel': 'books', 'instId': ID}
+
+    async def check() -> None:
+        async with OKX() as ex:
+            socket.push(
+                ACK | {'arg': book_arg},
+                {
+                    'arg': book_arg,
+                    'action': 'snapshot',
+                    'data': [
+                        {
+                            'seqId': 3,
+                            'prevSeqId': -1,
+                            'asks': [['10', '2']],
+                            'bids': [['9', '1']],
+                            'ts': str(time.time_ns() // 1_000_000),
+                        }
+                    ],
+                },
+            )
+            updates = ex.market.watch_order_book(symbol=ID, limit=1, follow=True)
+            await anext(updates)
+            assert (await ex.market.get_order_book(symbol=ID, limit=1)).final['sequence'] == '3'
+            assert ex.pool is not None
+            assert (
+                await ex.pool.views.lookup(ex, ex.pool, m.GetOrderBook(symbol=ID, limit=5), 'auto')
+                is None
+            )
+            await updates.aclose()
+
+    asyncio.run(check())
+    wire.connect.assert_not_called()
