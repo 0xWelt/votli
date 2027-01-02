@@ -177,3 +177,60 @@ def test_resign_on_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
             await stream.aclose()
 
     asyncio.run(check())
+
+
+PRINT: Row = {
+    'market_ticker': fx.SYMBOL,
+    'yes_price_dollars': '0.4600',
+    'no_price_dollars': '0.5400',
+    'count_fp': '3.75',
+    'trade_id': 'example-1',
+    'taker_side': 'no',
+    'taker_outcome_side': 'no',
+    'taker_book_side': 'ask',
+    'is_block_trade': True,
+    'ts_ms': TS,
+}
+TRADE_CMD = fx.PREFIX + 'market watch-trades' + fx.KEY
+
+
+def trade(seq: int, **opts: object) -> Row:
+    return event(PRINT | opts, 'trade') | {'seq': seq}
+
+
+def test_global_sequence_and_per_market_ids(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fx.login()
+    ws = socket(monkeypatch)
+    ws.push(
+        ack('trade'),
+        trade(3),
+        trade(4, market_ticker=SECOND),
+        trade(5),
+        trade(7, trade_id='example-2'),
+    )
+    assert run(TRADE_CMD, '--symbol ' + SECOND + ' --duration 2 --max-events 3') == Exit.UNKNOWN
+    a, b, gap, c, end = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
+    assert ws.sent.get_nowait()['params']['channels'] == ['trade']
+    assert b['instId'] == SECOND
+    assert a['quantityUnit'] == 'contract'
+    assert a['data'][0]['count_fp'] == '3.75'
+    assert a['data'][0]['no_price_dollars'] == '0.5400'
+    assert a['data'][0]['taker_book_side'] == 'ask'
+    assert a['data'][0]['is_block_trade'] is True
+    assert gap['reason'] == 'sequence'
+    assert gap['instIds'] == [fx.SYMBOL, SECOND]
+    assert c['sequence'] == '7'
+    assert (end['gaps'], end['received']) == (1, 3)
+
+
+@pytest.mark.parametrize(
+    'change',
+    [{'taker_side': 'yes'}, {'count_fp': '0'}, {'no_price_dollars': '1.1'}, {'is_block_trade': 0}],
+)
+def test_invalid_trade(monkeypatch: pytest.MonkeyPatch, change: Row) -> None:
+    fx.login()
+    ws = socket(monkeypatch)
+    ws.push(ack('trade'), trade(1, **change))
+    assert run(TRADE_CMD, '--duration 2') == Exit.FAILED

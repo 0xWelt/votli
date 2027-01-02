@@ -79,6 +79,7 @@ class Market(Module['Kalshi']):
     get_candles = Operation(candles.GetCandles)
     get_trading_schedule = Operation(schedule.GetTradingSchedule)
     get_recent_trades = Operation(market.GetRecentTrades)
+    watch_trades = Subscription(m.WatchTrades)
     get_resolution = Operation(market.GetResolution)
 
 
@@ -130,6 +131,8 @@ class Kalshi(prediction.Prediction):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and isinstance(request, (m.WatchTicker, m.WatchOpenInterest)):
             return streams.tickers(self.pool, request)
+        if self.pool is not None and isinstance(request, m.WatchTrades):
+            return streams.trades(self.pool, request)
         return super()._stream(request)
 
     async def _prepare(self, req: m.Write) -> Row:
