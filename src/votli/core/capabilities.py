@@ -23,6 +23,15 @@ class Features(m.Model):
 
     stream_symbol_limit: int = Field(default=1, ge=1, exclude=True)
 
+    stream_views: tuple[tuple[type[m.PublicWatch], int], ...] = Field(default=(), exclude=True)
+
+    def max_age_ms(self, model: type[m.Request]) -> int | None:
+        if self.supports(model):
+            for watch, limit in self.stream_views:
+                if watch is model:
+                    return limit
+        return None
+
     def interactive(self, model: type[m.Request]) -> bool:
         return self.supports(model) and (
             issubclass(model, m.Watch) or model in self.private_session

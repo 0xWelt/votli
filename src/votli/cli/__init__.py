@@ -157,6 +157,7 @@ def dispatch(response: Response) -> int:
 
     from votli.cli.arguments import arguments
     from votli.core import models as m
+    from votli.core.routing import SOURCES
 
     args = arguments(name, product, argv)
     if isinstance(args, SimpleNamespace) and args.action == 'session':
@@ -181,7 +182,7 @@ def dispatch(response: Response) -> int:
             response.write = isinstance(args, m.Write)
             response.submitting = isinstance(args, m.Write) and args.submit
             code = asyncio.run(invoke(venue, args))
-            if response.transport and isinstance(args, (m.GetTicker, m.GetOrderBook)):
+            if response.transport and type(args) in SOURCES:
                 response.result.setdefault('transport', 'rest')
     else:
         response.action = f'skill.{args.operation}' if args.action == 'skill' else args.action

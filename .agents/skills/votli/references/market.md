@@ -10,6 +10,8 @@ Use `market watch-order-book` for a synchronized book. Set `--limit` for depth p
 
 Use `market watch-ticker` for the latest trade price and best bid and ask. The quote uses the same price fields as `market get-ticker`. Check the exchange timestamp before use. Silent markets may produce no new quote. Public streams can share a connection within the same exchange session.
 
+Use `market watch-mark-price` for the venue's mark. Check `source`, `price` and `timestamp` before use. Keep the mark separate from the last trade.
+
 Look up `market watch-trades` in capabilities. It uses a native public WebSocket and retains the venue's trade aggregation and native size. Each line is an update, a gap or a final result with counts. In a JSON Lines session, consume every `event` for the request ID until its `result`. Treat gaps and silent timeouts as incomplete. Reconcile gaps separately. An aggregate can represent multiple matches.
 
 Set `--max-events` and/or `--duration` in seconds. The first bound reached stops the watch. With no flags the default is one update within 30 seconds. Use `--follow` alone for continuous monitoring. Use a standalone command or an individual session request, outside concurrent read groups.

@@ -106,6 +106,7 @@ class GroupAck(Ack):
 class Features(TypedDict, total=False):
     streams: tuple[type[m.Watch], ...]
     stream_symbol_limit: int
+    stream_views: tuple[tuple[type[m.PublicWatch], int], ...]
     iceberg_max_children: int
     twap: strategies.Twap
     strategy: strategies.Support
@@ -163,6 +164,7 @@ def supported(
     amend = features.get('amend')
     attached = 'attached' in features
     return s.Capabilities(
+        stream_views=features.get('stream_views', ()),
         stream_symbol_limit=features.get('stream_symbol_limit', 1),
         operations=frozenset(
             {

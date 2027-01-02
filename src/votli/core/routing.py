@@ -22,11 +22,11 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-MAX_AGE_MS = 1500
 IDLE_SECONDS = 30.0
 MAX_WARM = 8
-type Snapshot = m.WatchTicker | m.WatchOrderBook
-SOURCES: dict[type[m.Request], type[m.Watch]] = {
+type Snapshot = m.PublicWatch
+SOURCES: dict[type[m.Request], type[m.PublicWatch]] = {
+    m.GetMarkPrice: m.WatchMarkPrice,
     m.GetTicker: m.WatchTicker,
     m.GetOrderBook: m.WatchOrderBook,
 }
@@ -36,26 +36,29 @@ def version(pool: Pool) -> tuple[int, ...]:
     return tuple(feed.revision for feed in pool.feeds.values())
 
 
-def fresh(event: Row) -> bool:
+def fresh(event: Row, max_age_ms: int) -> bool:
     if event.get('type') == 'ticker':
         quote = one(rows(event.get('data')))
         timestamp = quote.get('ts', quote.get('closeTime'))
+    elif event.get('type') == 'mark_price':
+        timestamp = one(rows(event.get('data'))).get('timestamp')
     elif event.get('type') == 'book':
         timestamp = event.get('timestamp')
     else:
         return False
-    return abs(time.time_ns() // 1_000_000 - epoch_ms(timestamp)) <= MAX_AGE_MS
+    return -1500 <= time.time_ns() // 1_000_000 - epoch_ms(timestamp) <= max_age_ms
 
 
 @dataclass(eq=False)
 class View:
     topic: m.Watch
+    max_age_ms: int | None
     value: Row | None = None
     received: float = 0.0
     state: tuple[int, ...] = ()
 
     def update(self, pool: Pool, data: Row) -> None:
-        if not isinstance(self.topic, (m.WatchTicker, m.WatchOrderBook)):
+        if self.max_age_ms is None:
             return
         self.value = None if data.get('type') == 'gap' else deepcopy(data)
         self.state = version(pool)
@@ -63,7 +66,7 @@ class View:
 
     def covers(self, request: Snapshot) -> bool:
         return (
-            isinstance(self.topic, (m.WatchTicker, m.WatchOrderBook))
+            isinstance(self.topic, m.PublicWatch)
             and type(self.topic) is type(request)
             and self.topic.symbol == request.symbol
             and (
@@ -77,8 +80,9 @@ class View:
             self.covers(request)
             and self.state == version(pool)
             and self.value is not None
-            and time.monotonic() - self.received <= MAX_AGE_MS / 1000
-            and fresh(self.value)
+            and self.max_age_ms is not None
+            and time.monotonic() - self.received <= self.max_age_ms / 1000
+            and fresh(self.value, self.max_age_ms)
         )
 
 
@@ -130,7 +134,7 @@ class Views:
         result: list[Row] = []
         for view in self.active:
             topic = view.topic
-            if not isinstance(topic, (m.WatchTicker, m.WatchOrderBook)):
+            if not isinstance(topic, m.PublicWatch) or view.max_age_ms is None:
                 continue
             result.append(
                 {
@@ -184,11 +188,12 @@ class Views:
         return latest.value if latest else None
 
     @contextmanager
-    def track(self, request: m.Watch) -> Generator[list[View]]:
-        views = [View(request)]
+    def track(self, request: m.Watch, max_age_ms: int | None) -> Generator[list[View]]:
+        views = [View(request, max_age_ms)]
         if isinstance(request, m.PublicWatch) and isinstance(request.symbol, tuple):
             views = [
-                View(request.model_copy(update={'symbol': symbol})) for symbol in request.symbols
+                View(request.model_copy(update={'symbol': symbol}), max_age_ms)
+                for symbol in request.symbols
             ]
         self.active.update(views)
         try:
@@ -200,15 +205,16 @@ class Views:
         if mode == 'rest':
             return None
         source = SOURCES.get(type(req))
-        if source is None or not venue.capabilities.supports(source):
+        age = venue.capabilities.max_age_ms(source) if source else None
+        if source is None or age is None:
             if mode == 'ws':
                 raise UnsupportedError('No equivalent WS operation', capability='transport')
             return None
         watch: Snapshot
         if isinstance(req, m.GetOrderBook):
             watch = m.WatchOrderBook(symbol=req.symbol, limit=req.limit, follow=True)
-        elif isinstance(req, m.GetTicker):
-            watch = m.WatchTicker(symbol=req.symbol, follow=True)
+        elif isinstance(req, m.Symbol):
+            watch = source(symbol=req.symbol, follow=True)
         else:
             raise TypeError('Invalid snapshot binding')
         entry = self.reserve(venue, watch, mode)
@@ -224,19 +230,19 @@ class Views:
                     if current := self.current(pool, watch):
                         return project(current, req)
             raise ValueError('No synchronized WS snapshot')
-        return await first_snapshot(venue, watch, req)
+        return await first_snapshot(venue, watch, req, age)
 
 
-async def first_snapshot(venue: Exchange, watch: Snapshot, req: m.Request) -> Row:
+async def first_snapshot(venue: Exchange, watch: Snapshot, req: m.Request, max_age_ms: int) -> Row:
     candidate = None
     bounded = watch.model_copy(update={'follow': False, 'duration': 8})
     async with aclosing(venue.watch(bounded)) as events:
         async for event in events:
             if event.get('type') == 'gap':
                 break
-            if fresh(event):
+            if fresh(event, max_age_ms):
                 candidate = event
                 break
-    if candidate is not None and fresh(candidate):
+    if candidate is not None and fresh(candidate, max_age_ms):
         return project(candidate, req)
     raise ValueError('No synchronized WS snapshot')
