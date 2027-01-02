@@ -9,7 +9,7 @@ from votli.core.errors import RejectedError
 from votli.core.rest import rows, text
 from votli.core.streams import Gap, Ready
 from votli.core.values import Row, epoch_ms, number, positive
-from votli.exchanges.okx import algos, private, queries
+from votli.exchanges.okx import algos, private, queries, split
 from votli.products.receipts import order_id
 
 
@@ -117,7 +117,7 @@ class Leg:
             leg['attachAlgoClOrdId'] in self.signals for leg in self.attachments
         )
 
-    async def verify(self, auth: api.Auth) -> None:
+    async def verify(self, auth: api.Auth, terms: Row) -> None:
         symbol = text(self.item['instId'])
         if self.execution is None or self.execution['state'] not in private.TERMINAL:
             by = (
@@ -130,25 +130,35 @@ class Leg:
         if order is None or order['state'] != 'filled':
             return
         if self.attachments:
-            await self.protections(auth, order)
+            await self.protections(auth, order, terms)
         if self.result['acknowledgementStatus'] == 'accepted':
             self.result['status'] = 'accepted'
 
-    async def protections(self, auth: api.Auth, order: Row) -> None:
+    async def protections(self, auth: api.Auth, order: Row, terms: Row) -> None:
         if order.get('failCode') not in (None, '0') or any(
             r.get('failCode') not in (None, '0') for r in rows(order.get('attachAlgoOrds', []))
         ):
             self.result['protectionStatus'] = 'failed'
             raise ValueError('Exchange reported an attachment failure')
         matched: list[Row] = []
+        self.result['protections'] = matched
         for leg in self.attachments:
             key = text(leg['attachAlgoClOrdId'])
             actual = await algos.detail(text(self.item['instId']), auth, algoClOrdId=key)
             if key in self.signals and self.signals[key] != actual['algoId']:
                 raise ValueError('Strategy ID changed')
-            verify_fixed(self.item, leg, actual)
+            if 'tpTriggerRatio' in leg or 'slTriggerRatio' in leg:
+                split.verify_leg(
+                    self.item, leg, actual, split.reported_price(order.get('avgPx')), terms
+                )
+            else:
+                verify_fixed(self.item, leg, actual)
             matched.append(actual)
-        self.result.update(protectionStatus='live', protections=matched)
+        prices = [split.reported_price(r['tpTriggerPx']) for r in matched if 'tpTriggerPx' in r]
+        if len(set(prices)) == len(prices) and len({r['algoId'] for r in matched}) == len(matched):
+            self.result['protectionStatus'] = 'live'
+        else:
+            raise ValueError('Ambiguous protection legs')
 
 
 class Monitor:
@@ -224,7 +234,7 @@ class Monitor:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def finish(self, auth: api.Auth, results: list[Row], seconds: int) -> None:
+    async def finish(self, auth: api.Auth, results: list[Row], seconds: int, terms: Row) -> None:
         legs: dict[str, Leg] = {}
         for result in results:
             result['acknowledgementStatus'] = result['status']
@@ -248,6 +258,6 @@ class Monitor:
         for leg in legs.values():
             leg.result['waitEnd'] = reason
             try:
-                await leg.verify(auth)
+                await leg.verify(auth, terms)
             except ValueError, RejectedError, OSError:
                 pass

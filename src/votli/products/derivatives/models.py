@@ -261,7 +261,9 @@ LimitPriceMatch = Literal[
 ]
 
 
-class PlaceOrder(Single, m.Precheck, m.ClientReference, m.LimitPolicy, m.FixedProtection):
+class PlaceOrder(
+    Single, m.Precheck, m.ClientReference, m.LimitPolicy, m.FixedProtection, m.WaitForOrders
+):
     protect_full_position: bool = False
     price_match: LimitPriceMatch | None = None
     self_trade_prevention: SelfTradePrevention | None = None
