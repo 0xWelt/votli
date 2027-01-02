@@ -10,7 +10,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, number, positive
 from votli.exchanges.binance import client as api
-from votli.exchanges.binance import market, precheck, spot_lists, streams
+from votli.exchanges.binance import market, precheck, spot_lists, spot_streams, streams
 from votli.exchanges.binance.fees import fees
 from votli.exchanges.binance.fields import STATES, client_id
 from votli.products.market.candles import arrays
@@ -43,12 +43,14 @@ def reject(response: api.Reply, body: Row) -> Ack:
 
 class BinanceSpot(Spot):
     name = 'binance'
-    network_scope = replace(api.SPOT_NETWORK, streams=(streams.SPOT,))
+    network_scope = replace(
+        api.SPOT_NETWORK, streams=(streams.SPOT,), scoped_streams=(spot_streams.USER,)
+    )
     _fees = staticmethod(fees)
     capabilities = supported(
         stream_symbol_limit=32,
         stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
-        streams=(m.WatchTrades, m.WatchTicker, m.WatchOrderBook),
+        streams=(m.WatchTrades, m.WatchTicker, m.WatchOrderBook, m.WatchOrders),
         display='icebergQty',
         display_post_only=True,
         display_attached=True,
@@ -83,6 +85,8 @@ class BinanceSpot(Spot):
     auth: BinanceAuth
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if isinstance(request, m.WatchOrders) and self.pool is not None:
+            return spot_streams.observe(self.pool, spot_streams.Orders(request.symbol, normalize))
         if isinstance(request, m.WatchTrades) and self.pool is not None:
             return streams.trades(self.pool.feed(streams.SPOT), self, request)
         if isinstance(request, m.WatchTicker) and self.pool is not None:
