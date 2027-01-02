@@ -99,6 +99,8 @@ class Exchange(ABC):
             raise UnsupportedError('Watch operations require WS', capability='transport')
         if not isinstance(request, m.Watch):
             raise InvalidRequestError('Expected a stream request')
+        if isinstance(request, m.WatchOrderBook) and 'limit' not in request.model_fields_set:
+            request = request.model_copy(update={'limit': self.capabilities.watch_depth})
         try:
             checked = self._validate_request(type(request).model_validate(request))
             if not isinstance(checked, m.Watch):
@@ -296,5 +298,14 @@ class Subscription[**P]:
                     yield event
 
         subscribe.__name__ = self.name
-        vars(subscribe)['__signature__'] = signature(self.model)
+        sig = signature(self.model)
+        if self.model is m.WatchOrderBook:
+            depth = module._exchange.capabilities.watch_depth
+            sig = sig.replace(
+                parameters=[
+                    p.replace(default=depth) if p.name == 'limit' else p
+                    for p in sig.parameters.values()
+                ]
+            )
+        vars(subscribe)['__signature__'] = sig
         return subscribe

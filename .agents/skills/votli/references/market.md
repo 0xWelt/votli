@@ -6,7 +6,7 @@ Some incremental books require an initial public REST snapshot. Allow time for s
 
 Read the unit on each public trade. When an event includes `baseUnit` and `quoteUnit`, quantity is in the base asset and price is quoted per base unit. Keep the native symbol and product with the trade ID.
 
-Use `market watch-order-book` for a synchronized book. Set `--limit` for depth per side. Discard the old view on a gap. Wait for a new synchronized update before using either side. Check `timestamp`, `sequence` and warnings. Sequence numbers and resets follow venue rules.
+Use `market watch-order-book` for a synchronized book. Set `--limit` for depth per side. For fixed-depth feeds, consult `wsDepths` and `defaultDepth`. Discard the old view on a gap. Wait for a new synchronized update before using either side. Check `timestamp`, `sequence` and warnings. Sequence numbers and resets follow venue rules.
 
 Use `market watch-ticker` for native ticker updates. Only rely on bid and ask fields when provided. Check the `transports` of `market get-ticker` before assuming that a watch can serve a snapshot. Check the exchange timestamp before use. Silent markets may produce no new quote. Public streams can share a connection within the same exchange session.
 

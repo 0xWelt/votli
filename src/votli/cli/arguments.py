@@ -51,7 +51,7 @@ COMMANDS = {
     'watch_candles': '订阅原生实时 K 线，保留交易所收盘标记',
     'watch_open_interest': '订阅原生未平仓量，保留交易所报告的数量和单位',
     'watch_liquidations': '订阅交易所原生强平事件，推送不代表完整统计',
-    'watch_order_book': '订阅连续盘口，--limit 指定每侧档数，默认 5 档',
+    'watch_order_book': '订阅连续盘口，--limit 指定每侧原生档数',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',
     'close_position': '按指定持仓方向原生市价全平，不指定数量',
     'cancel_all_orders': '按指定产品代码及订单类别原生全撤，可能包括保护单',
@@ -497,6 +497,8 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
             continue
         required = field.is_required() or caps.required(model, name)
         default = ... if required else field.default
+        if model is m.WatchOrderBook and name == 'limit':
+            default = caps.watch_depth
         annotation: Any = field.annotation
         if name == 'unit' and isinstance(caps, DerivativeCapabilities):
             annotation = (

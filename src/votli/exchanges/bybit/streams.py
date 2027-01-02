@@ -7,8 +7,9 @@ from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.rest import invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
-from votli.core.values import epoch_ms
+from votli.core.values import epoch_ms, positive
 from votli.exchanges.bybit import market
+from votli.products.market.book import merge_levels, snapshot
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
@@ -61,6 +62,7 @@ class Linear:
 
 
 LINEAR = Linear()
+DEPTHS = (1, 50, 200, 1000)
 Ticker = (
     m.WatchTicker | m.WatchIndexPrice | m.WatchMarkPrice | m.WatchFundingRate | m.WatchOpenInterest
 )
@@ -167,3 +169,55 @@ async def tickers(feed: Feed, req: Ticker) -> AsyncGenerator[Row]:
                 yield msg.for_symbols(req.symbols)
                 continue
             yield ticker_event(req, targets[msg.topic], msg.data)
+
+
+def depth(previous: Row | None, frame: Row) -> Row:
+    channel, _, key = text(frame.get('topic')).partition('.')
+    limit, _, symbol = key.partition('.')
+    size = int(limit)
+    data = row(frame.get('data'))
+    seq = data.get('u')
+    if (
+        channel != 'orderbook'
+        or size not in DEPTHS
+        or data.get('s') != symbol
+        or type(seq) is not int
+        or seq < 1
+    ):
+        raise ValueError('Invalid orderbook update')
+    if frame.get('type') == 'snapshot':
+        previous = {}
+    elif (
+        frame.get('type') != 'delta'
+        or size == 1
+        or not previous
+        or previous.get('sequence') != seq - 1
+    ):
+        raise ValueError('Missing Bybit snapshot or update')
+    bids = merge_levels(previous.get('bids', []), data.get('b'), size, bid=True)
+    asks = merge_levels(previous.get('asks', []), data.get('a'), size, bid=False)
+    if not bids or not asks or positive(bids[0][0]) >= positive(asks[0][0]):
+        raise ValueError('Invalid Bybit book')
+    return {'bids': bids, 'asks': asks, 'sequence': seq, 'timestamp': epoch_ms(frame.get('ts'))}
+
+
+async def books(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
+    targets = await topics(req.symbols, 'orderbook.' + str(req.limit))
+    async with feed.listen(tuple(targets), fold=depth) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = targets[msg.topic]
+            view = m.GetOrderBook(symbol=symbol, limit=req.limit)
+            data = msg.data
+            yield snapshot(
+                view, data['bids'], data['asks'], data['timestamp'], data['sequence']
+            ) | {
+                'type': 'book',
+                'baseUnit': symbol.removesuffix('USDT'),
+                'quoteUnit': 'USDT',
+            }

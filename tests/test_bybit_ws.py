@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from inspect import signature
 from typing import TYPE_CHECKING
 
 import pytest
@@ -168,3 +169,44 @@ def test_ticker_no_synthetic_index(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (
         run(fx.PREFIX + 'market watch-index-price --symbol ' + BTC, '--duration 2') == Exit.FAILED
     )
+
+
+BOOK: Row = {'s': BTC, 'b': [['12', '1']], 'a': [['13', '2']], 'u': 10, 'seq': 301}
+
+
+def test_bybit_book_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch, fx.PRODUCT, fx.PRODUCT)
+    first = packet('orderbook.1', BTC, BOOK)
+    cmd = fx.PREFIX + 'market watch-order-book --symbol ' + BTC
+    assert run(cmd, '--limit 5') == Exit.UNSUPPORTED
+    assert not ws.opened
+    ws.push(ACK, first)
+    assert run(cmd, '--duration 2') == 0
+    assert ws.sent.get_nowait()['args'] == ['orderbook.1.BTCUSDT']
+
+    async def check() -> None:
+        async with create_exchange('bybit') as ex:
+            ws.push(ACK, first | {'ts': time.time_ns() // 1_000_000})
+            assert signature(ex.market.watch_order_book).parameters['limit'].default == 1
+            live = ex.market.watch_order_book(symbol=BTC, follow=True)
+            assert (await anext(live))['limit'] == 1
+            assert (await ex.market.get_order_book(symbol=BTC, limit=1)).final['transport'] == 'ws'
+            await live.aclose()
+
+    asyncio.run(check())
+
+
+def test_bybit_delta_uses_native_update_id() -> None:
+    first = packet('orderbook.50', BTC, BOOK)
+    book = streams.depth(None, first)
+    change = BOOK | {'u': 11, 'seq': 307, 'b': [['12', '0'], ['11', '3']], 'a': []}
+    delta = first | {'type': 'delta', 'data': change}
+    changed = streams.depth(book, delta)
+    assert changed['bids'] == [['11', '3']]
+    assert changed['asks'] == [['13', '2']]
+    after_reset = streams.depth(changed, first | {'data': BOOK | {'u': 1}})
+    assert after_reset['bids'] == [['12', '1']]
+    with pytest.raises(ValueError, match='Missing'):
+        streams.depth(after_reset, delta)
+    with pytest.raises(ValueError, match='Invalid orderbook'):
+        streams.depth(book, delta | {'data': change | {'s': ETH}})
