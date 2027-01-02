@@ -87,3 +87,28 @@ def test_session_capabilities(capsys: pytest.CaptureFixture[str], wire: Mock) ->
         trade = entry['commands']['trade']
         assert bool(trade['get-order'].get('interactiveSession')) == (name == 'okx')
     wire.connect.assert_not_called()
+
+
+def test_session_status_does_not_expose_private_data(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    ws = install(monkeypatch)
+    ws.push(LOGIN, ACK)
+    wire.http.getresponse.return_value = reply()
+    output = session(
+        monkeypatch,
+        capsys,
+        [
+            'trade watch-orders --symbol ANTUSDT --follow',
+            'session-status',
+            'unwatch watch-1',
+        ],
+    )
+    health = next(item for item in output if item.get('action') == 'session_status')
+    assert ID not in str(health)
+    assert 'wss:' not in str(health)
+    assert 'ordId' not in str(health)
+    assert health['views'] == []
+    feed = health['connections'][0]
+    assert feed['private']
+    assert feed['subscriptions'][0]['topic'] == 'orders'

@@ -96,3 +96,35 @@ def test_pipe_input_keeps_loop_alive(monkeypatch: pytest.MonkeyPatch) -> None:
                 await anext(stream)
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize('jsonl', [False, True])
+def test_local_session_status(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wire: Mock, *, jsonl: bool
+) -> None:
+    socket = Script()
+    socket.install(monkeypatch)
+    args = [
+        ['session-status'],
+        ['market', 'watch-trades', '--symbol', ID, '--follow'],
+        ['session-status'],
+        ['unwatch', '1' if jsonl else 'watch-1'],
+        ['session-status'],
+        ['session-status', 'extra'],
+    ]
+    commands = [
+        json.dumps({'id': str(index), 'argv': tokens}) if jsonl else ' '.join(tokens)
+        for index, tokens in enumerate(args)
+    ]
+    monkeypatch.setattr(sys, 'stdin', io.StringIO('\n'.join(commands)))
+    assert run('session', '--jsonl' if jsonl else '') == 0
+    frames = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
+    results = [r.get('result', r) for r in frames]
+    before, during, after = [r for r in results if r.get('action') == 'session_status']
+    assert before['connections'] == []
+    assert during['watchIds'] == ['1' if jsonl else 'watch-1']
+    assert after['watchIds'] == []
+    assert results[-1]['status'] == 'invalid_arguments'
+    assert len(socket.opened) == 1
+    wire.credentials.assert_not_called()
+    wire.connect.assert_not_called()

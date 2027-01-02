@@ -64,6 +64,15 @@ class Exchange(ABC):
             await self.pool.close()
             self.pool = None
 
+    def session_status(self) -> Row:
+        """Inspect the current pool without starting or renewing a subscription."""
+        if self.pool is None:
+            raise RuntimeError('Open the exchange with async with')
+        return {
+            'connections': [feed.status() for feed in self.pool.feeds.values()],
+            'views': self.pool.views.status(self.pool),
+        }
+
     def scope(self) -> Token[transport.Pool]:
         if self.pool is None:
             raise RuntimeError('Open the exchange with async with')
