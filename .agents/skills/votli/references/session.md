@@ -51,7 +51,7 @@ Stop one subscription with `unwatch ID`. This ends the local watch only. EOF sto
 
 Use the original read-only lookup in the same session to check a receipt. Keep the venue, product, symbol and order ID fixed. These snapshots use REST independently of any active watch.
 
-Use `trade watch-orders` with an exact symbol. The `snapshot` event reports pending orders from REST after subscription confirmation. Only updates count toward `--max-events`. After a `gap`, a recovery snapshot contains changes from a bounded check of open and recent completed orders. Check `possiblyTruncated`. Never infer a fill or cancellation from absence. Recheck specific order IDs independently. Attached parameters alone cannot prove protection.
+Use `trade watch-orders` with an exact symbol. The `snapshot` event reports pending orders from REST after subscription confirmation. Only updates count toward `--max-events`. After a `gap`, a recovery snapshot contains changes from a bounded check of open and recent completed orders. Recovery follows native cursors for orders, strategies and fills. Check `possiblyTruncated` for a page limit or a stalled cursor. Even a complete snapshot only covers the venue's retention window. Never infer a fill or cancellation from absence. Recheck specific order IDs independently. Attached parameters alone cannot prove protection.
 
 Use `trade watch-fills` to follow personal executions. Deduplicate by instrument and trade ID and order by `fillTime`. Each fill uses its own size and fee. Never sum cumulative order quantities. Recovery snapshots can contain newly discovered fills. Reconcile gaps and truncated pages against fill history.
 

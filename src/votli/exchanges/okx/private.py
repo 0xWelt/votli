@@ -4,6 +4,7 @@ import json
 import time
 from copy import deepcopy
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TYPE_CHECKING, Protocol
 
 from votli.auth.terminal import require_terminal
@@ -151,6 +152,50 @@ class Tracker(Protocol):
     def accept(self, raw: Row) -> Row | None: ...
 
 
+# Bound each native list independently so a busy family never hides another one.
+MAX_PAGES = 20
+MAX_ROWS = MAX_PAGES * order_history.PAGE
+
+
+async def snapshot_pages(
+    path: str, symbol: str, auth: api.Auth, *, paginate: bool = True, **params: str
+) -> tuple[list[Row], bool]:
+    cursor = {
+        api.PENDING: 'ordId',
+        api.ORDER_HISTORY: 'ordId',
+        api.ALGOS: 'algoId',
+        api.ALGO_HISTORY: 'algoId',
+        api.FILLS: 'billId',
+    }[path]
+    result: list[Row] = []
+    for _ in range(MAX_PAGES):
+        page = await queries.scoped(
+            path, symbol, auth, instType='SWAP', limit=str(order_history.PAGE), **params
+        )
+        if len(page) > order_history.PAGE:
+            raise ValueError('Oversized OKX snapshot')
+        if not page:
+            return result, False
+        full = len(page) == order_history.PAGE
+        if 'after' in params or (paginate and full):
+            try:
+                identifiers = [int(order_id(text(r.get(cursor)))) for r in page]
+            except ValueError:
+                # Keep a first page without a usable cursor, never append an unverified continuation.
+                return result or page, True
+            if ('after' in params and max(identifiers) >= int(params['after'])) or any(
+                older >= newer for newer, older in pairwise(identifiers)
+            ):
+                return result or page, True
+            params['after'] = str(identifiers[-1])
+        result.extend(page)
+        if not full:
+            return result, False
+        if not paginate:
+            break
+    return result, True
+
+
 class Orders:
     """Keep a bounded watermark per exchange order, never by reusable client ID."""
 
@@ -173,7 +218,7 @@ class Orders:
         ):
             return None
         self.latest.pop(key, None)
-        if len(self.latest) >= 2048:
+        if len(self.latest) >= 2 * MAX_ROWS:
             self.latest.pop(next(iter(self.latest)))
         self.latest[key] = deepcopy(data)
         return data
@@ -181,17 +226,16 @@ class Orders:
     baseline = accept
 
     async def page(self, auth: api.Auth, recovery: bool) -> tuple[list[Row], bool]:
-        symbol = self.symbol
-        params = {'instType': 'SWAP', 'limit': '100'}
-        pending = await queries.scoped(api.PENDING, symbol, auth, **params)
-        history = (
-            await queries.scoped(api.ORDER_HISTORY, symbol, auth, **params) if recovery else []
-        )
+        pending, full = await snapshot_pages(api.PENDING, self.symbol, auth)
+        history: list[Row] = []
+        if recovery:
+            history, truncated = await snapshot_pages(api.ORDER_HISTORY, self.symbol, auth)
+            full |= truncated
         if any(r.get('state') in TERMINAL for r in pending) or any(
             r.get('state') not in TERMINAL for r in history
         ):
             raise ValueError('Unexpected snapshot state')
-        return pending + history, max(len(pending), len(history)) >= 100
+        return pending + history, full
 
 
 class AlgoOrders:
@@ -207,18 +251,17 @@ class AlgoOrders:
         combined: list[Row] = []
         full = False
         for group in self.groups:
-            params = {'instType': 'SWAP', 'ordType': group, 'limit': '100'}
-            pending = await queries.scoped(api.ALGOS, self.symbol, auth, **params)
+            pending, truncated = await snapshot_pages(api.ALGOS, self.symbol, auth, ordType=group)
             combined.extend(checked_page(pending, group, ('live', 'pause', 'partially_effective')))
-            full |= len(pending) >= 100
+            full |= truncated
             if recovery:
                 for state in order_history.STATES:
-                    history = await queries.scoped(
-                        api.ALGO_HISTORY, self.symbol, auth, state=state, **params
+                    history, truncated = await snapshot_pages(
+                        api.ALGO_HISTORY, self.symbol, auth, state=state, ordType=group
                     )
                     allowed = (state, 'partially_failed') if state == 'order_failed' else (state,)
                     combined.extend(checked_page(history, group, allowed))
-                    full |= len(history) >= 100
+                    full |= truncated
         return combined, full
 
     def accept(self, raw: Row) -> Row | None:
@@ -240,7 +283,7 @@ class AlgoOrders:
         ):
             return None
         self.latest.pop(key, None)
-        if len(self.latest) >= 2048:
+        if len(self.latest) >= len(self.groups) * (1 + len(order_history.STATES)) * MAX_ROWS:
             self.latest.pop(next(iter(self.latest)))
         self.latest[key] = deepcopy(data)
         return data
@@ -258,14 +301,16 @@ class IncompleteFillError(Exception):
     """An execution is reported without enough evidence for a per-trade result."""
 
 
-async def fill_page(auth: api.Auth, symbol: str, oid: str | None = None) -> tuple[list[Row], bool]:
-    params = {'instType': 'SWAP', 'limit': '100'}
+async def fill_page(
+    auth: api.Auth, symbol: str, oid: str | None = None, *, recovery: bool = True
+) -> tuple[list[Row], bool]:
+    params: dict[str, str] = {}
     if oid is not None:
         params['ordId'] = oid
-    page = await queries.scoped(api.FILLS, symbol, auth, **params)
+    page, truncated = await snapshot_pages(api.FILLS, symbol, auth, paginate=recovery, **params)
     if oid is not None and any(r.get('ordId') != oid for r in page):
         raise ValueError('Unexpected fill order')
-    return sorted(page, key=lambda r: epoch_ms(r.get('fillTime'))), len(page) >= 100
+    return sorted(page, key=lambda r: epoch_ms(r.get('fillTime'))), truncated
 
 
 class Fills:
@@ -278,8 +323,8 @@ class Fills:
         self.totals: dict[str, str] = {}
         self.missing: dict[str, str] = {}
 
-    async def page(self, auth: api.Auth, _recovery: bool) -> tuple[list[Row], bool]:
-        return await fill_page(auth, self.symbol)
+    async def page(self, auth: api.Auth, recovery: bool) -> tuple[list[Row], bool]:
+        return await fill_page(auth, self.symbol, recovery=recovery)
 
     def accept(self, raw: Row) -> Row | None:
         order = ordinary(raw, self.symbol)
