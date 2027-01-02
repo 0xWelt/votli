@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from votli.core import transport
 from votli.core.exchange import Exchange
 
+from tests.fixtures.streams import Script
 from tests.helpers import ID, LONG, reply, run
 
 
@@ -32,6 +33,7 @@ def test_session_reuses_only_pool(
         return pool
 
     monkeypatch.setattr(transport, 'Pool', open_pool)
+    Script().install(monkeypatch)
     command = f'market get-ticker --symbol "{ID}"'
     wire.http.getresponse.side_effect = [
         reply({'instId': ID, 'last': price, 'ts': '1789000000000'}) for price in ('101', '102')
@@ -144,6 +146,7 @@ def test_concurrent_public_group(
 
     wire.http.getresponse.return_value = reply({'instId': ID, 'last': '100', 'ts': '1789000000000'})
     monkeypatch.setattr(Exchange, 'execute', overlap)
+    Script().install(monkeypatch)
     assert run('session --jsonl', '') == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(r['id'], r['result']['ok']) for r in rows] == [(None, False)] * len(invalid) + [

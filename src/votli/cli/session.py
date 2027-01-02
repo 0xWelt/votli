@@ -234,6 +234,8 @@ async def dispatch(
 async def session(venue: Exchange, *, jsonl: bool) -> int:
     watches = Subscriptions(venue)
     async with venue, aclosing(watches), aclosing(lines()) as source:
+        assert venue.pool is not None
+        venue.pool.views.keep_warm = True
         async for raw in source:
             line = raw.strip()
             if not jsonl and line == 'exit':
