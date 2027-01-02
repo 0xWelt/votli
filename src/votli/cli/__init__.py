@@ -164,7 +164,12 @@ def dispatch(response: Response) -> int:
 
         venue = adapter_for(name, product)()
         with venue.using_transport(response.transport or 'auto'):
-            return asyncio.run(session(venue, jsonl=args.jsonl))
+            try:
+                return asyncio.run(session(venue, jsonl=args.jsonl))
+            except asyncio.CancelledError, KeyboardInterrupt:
+                # A submission already emitted its correlated receipt. Avoid
+                # appending a separate, unframed invocation result to JSON Lines.
+                return Exit.INTERRUPTED
     if isinstance(args, m.Request):
         venue = adapter_for(name, product)(sink=response.record)
         with venue.using_transport(response.transport or 'auto'):

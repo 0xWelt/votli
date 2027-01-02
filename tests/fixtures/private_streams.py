@@ -1,5 +1,6 @@
 """Synthetic OKX user channels. No files outside the isolated test directory."""
 
+import io
 import sys
 from typing import TYPE_CHECKING
 
@@ -32,6 +33,11 @@ LIVE = {
 }
 PARTIAL = LIVE | {'accFillSz': '1', 'state': 'partially_filled', 'uTime': '1780000000010'}
 FILLED = LIVE | {'accFillSz': '3', 'state': 'filled', 'uTime': '1780000000020'}
+
+
+class Console(io.StringIO):
+    def isatty(self) -> bool:
+        return True
 
 
 def install(monkeypatch: pytest.MonkeyPatch) -> Script:

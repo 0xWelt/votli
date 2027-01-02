@@ -451,6 +451,8 @@ class OKX(Contract):
         wait_for_orders=True,
         private_session=frozenset(
             {
+                dm.PlaceOrder,
+                dm.PlaceBatchOrders,
                 m.GetOrder,
                 m.GetOpenOrders,
                 m.GetFills,

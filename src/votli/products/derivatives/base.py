@@ -399,7 +399,11 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
             event['protectionScope'] = (
                 'position' if isinstance(request, dm.PlaceAlgoOrder) else 'attached'
             )
-            event['protectionVerified'] = False
+            event['protectionVerified'] = (
+                isinstance(request, m.WaitForOrders)
+                and request.wait
+                and event.get('protectionStatus') == 'live'
+            )
         if isinstance(request, m.LimitPolicy):
             if request.post_only:
                 event['postOnly'] = True

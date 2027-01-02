@@ -110,6 +110,8 @@ def test_fixed_label_and_acknowledgement(
     assert run(LONG + ' --client-id ' + cid, WAIT) == 0
     result = json.loads(capsys.readouterr().out)
     assert result['protectionStatus'] == 'live'
+    assert result['protectionVerified'] is True
+    assert result['events'][0]['protectionVerified'] is False
     assert result['events'][0]['order']['attachAlgoOrds'][0]['attachAlgoClOrdId'] == key
     assert replay.orders_sent()[0]['clOrdId'] == cid
     assert wire.http.request.call_args_list[2].args[:2] == ('POST', api.ORDER)

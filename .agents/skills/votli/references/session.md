@@ -10,7 +10,7 @@ A foreground session automatically starts a shared public watch on a second matc
 
 Start `vt --venue VENUE --product PRODUCT session` once. Keep that process open and send one command per line, starting with the module. Use shell-style quoting for spaces. No shell expansion or command execution occurs. Read one complete JSON line per command and check its `exitCode` and `status` before proceeding. A bad command does not terminate the session. Use `exit` or close stdin to release connections.
 
-Use public reads and offline previews. For a private read or watch, check `interactiveSession` in command capabilities. Obtain specific permission and use one request at a time. All three standard streams must be interactive. A session uses a configured profile and refuses a change of identity. Never supply credentials in a session command. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's permission.
+Use public reads and offline previews. For a private read, watch or live order, check `interactiveSession` in command capabilities. Obtain specific permission and use one request at a time. All three standard streams must be interactive. A session uses a configured profile and refuses a change of identity. Never supply credentials in a session command. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's permission.
 
 Example input for an OKX USDT perpetual session:
 
@@ -19,6 +19,12 @@ market get-ticker --symbol BTC-USDT-SWAP
 market get-order-book --symbol BTC-USDT-SWAP --limit 5
 exit
 ```
+
+## Interactive execution
+
+Use a separate line per order or native batch. Only submit a specifically approved plan with an explicit `--submit` on that request. Recheck the live preview on stderr and read the final JSON before sending the next command. When supported, add `--wait` for [execution and protection checks](receipts.md). An active matching watch shares its subscription with the wait. Subsequent commands default to preview again.
+
+Keep a unique request ID for every JSON Lines submission and a new client order ID when supplied. A repeated submission ID is rejected within the session. Reconcile every unknown or partial result by its original identifiers. Do not create a new ID to bypass this check. Piped input cannot access private data or submit orders.
 
 ## Structured input
 
