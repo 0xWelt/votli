@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING
 from pydantic.alias_generators import to_camel
 
 from votli import PRODUCTS, REGISTRY
+from votli.cli.details import transport_fields
 from votli.cli.protocol import DEFAULT_VENUE
 from votli.core import models as m
 from votli.core.events import emit
-from votli.core.routing import SOURCES
 
 
 if TYPE_CHECKING:
@@ -33,28 +33,10 @@ def describe(adapter: type[Exchange]) -> Row:
         }
         if model is not None and not caps.public(module, model) and caps.interactive(model):
             metadata['interactiveSession'] = True
-        if supported and model is not None and issubclass(model, m.Write):
-            metadata['execution'] = caps.execution(model)
-            if issubclass(model, m.WaitForOrders) and caps.visible(model, 'wait'):
-                metadata['wait'] = {'submit': 'rest', 'updates': 'ws', 'timeoutSeconds': 30}
-        if supported and model is not None and issubclass(model, m.Watch):
-            metadata['stream'] = True
-            if caps.symbol_list(model):
-                metadata['maxSymbols'] = caps.max_symbols(model)
-            if model is m.WatchLiquidations:
-                metadata['nativeScope'] = caps.liquidation_scope
-            if model is m.WatchCandles:
-                metadata['intervals'] = list(caps.stream_intervals)
-            metadata['transports'] = ['ws']
-        elif supported and model in SOURCES and (age := caps.max_age_ms(SOURCES[model])):
-            metadata['transports'] = ['rest', 'ws']
-            metadata['maxAgeMs'] = age
-        if supported and model in (m.GetOrderBook, m.WatchOrderBook) and caps.stream_depths:
-            metadata['wsDepths'] = list(
-                caps.stream_depths if model is m.WatchOrderBook else caps.snapshot_depths
-            )
-            if model is m.WatchOrderBook:
-                metadata['defaultDepth'] = caps.watch_depth
+        if supported and model is not None:
+            if issubclass(model, m.Write):
+                metadata['execution'] = caps.execution(model)
+            metadata.update(transport_fields(caps, model))
         commands.setdefault(module, {})[name.replace('_', '-')] = metadata
 
     fields = {to_camel(k): v for k, v in caps.describe().items()}

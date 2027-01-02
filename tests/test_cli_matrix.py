@@ -86,6 +86,8 @@ def test_command_matrix(product: str, venue: str, capsys: pytest.CaptureFixture[
                 assert command_meta is None or not command_meta['supported']
                 continue
             assert command_meta['supported']
+            transports = command_meta.get('transports', ['rest'])
+            assert '--transport auto|' + '|'.join(transports) + '。' in route.help
             assert command_meta['access'] == (
                 'write'
                 if issubclass(model, m.Write)

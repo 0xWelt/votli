@@ -9,6 +9,7 @@ import typer
 from typer.main import get_command
 
 from votli import ALL_VENUES
+from votli.cli import details
 from votli.cli.protocol import LOCAL_ACTIONS, fail
 from votli.core import models as m
 from votli.products.derivatives import models as dm
@@ -20,6 +21,7 @@ from votli.registry import PRODUCT_NAMES, adapter_for
 
 if TYPE_CHECKING:
     from votli.core.capabilities import Features
+    from votli.core.values import Row
 
 
 type OrderOptions = DerivativeCapabilities | s.Capabilities
@@ -65,7 +67,7 @@ COMMANDS = {
     'set_leverage': '设置杠杆，默认仅预览，核对保证金模式和影响方向',
     'get_funding_rate': '最新原生资金费率和下一结算时间',
     'get_funding_rate_history': '最近的资金费率结算记录，按时间升序',
-    'get_candles': '原生 K 线，按 UTC 开始时间升序，查询周期和上限见 capabilities',
+    'get_candles': '原生 K 线，按 UTC 开始时间升序',
     'get_mark_price': '查询交易所原生标记价',
     'get_index_price': '查询交易所原生指数价',
     'skill': '管理 Votli 用户级 Agent Skill',
@@ -134,7 +136,7 @@ HELP = {
     'check': '仅核验公开规格和行情',
     'precheck': '明确请求交易所签名预检，不提交委托。与 --check 和 --submit 互斥',
     'asset': '选择账户资产，如 BTC',
-    'unit': '原生数量单位，详见 vt capabilities',
+    'unit': '原生数量单位',
     'side': 'buy 买入，sell 卖出',
     'order_kind': '必选。按交易标的全撤普通单、策略单、独立触发单、止盈止损或所有类型，以 cancelAllKinds 为准',
     'order_type': 'limit 需指定 --price，market 不带价格',
@@ -224,9 +226,19 @@ def amend_description(caps: DerivativeCapabilities) -> str:
     return label
 
 
-def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
+def command_help(action: str, model: type[m.Request], caps: Features, fields: Row) -> str:
     if not caps.supports(model):
         return '不支持此操作'
+    label = (
+        description(action, model, caps)
+        if isinstance(caps, (DerivativeCapabilities, s.Capabilities))
+        else model.__doc__ or COMMANDS.get(action)
+    )
+    sections = (label, details.batch_help(action, fields), details.transport_help(caps, model))
+    return '\n\n'.join(filter(None, sections))
+
+
+def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
     if isinstance(caps, s.Capabilities):
         if action == 'amend_order' and caps.amend_replaces_order:
             return '交易所原生撤单换单，原单可能已撤而新单失败，需核对两单'
@@ -246,11 +258,9 @@ def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
             'amend_order': '仅支持降低独立限价单总数量，保留排队优先级'
             if caps.amend_reduction_only
             else '修改普通现货限价单，数量是含成交部分的新总量',
-            'cancel_order': f'按订单号撤销普通现货单，最多 {caps.cancel_limit} 笔'
-            if caps.cancel_limit is not None
-            else '按订单号撤销普通现货单，未公布数量上限',
-            'place_batch_orders': f'批量现货限价单，2 至 {caps.batch_limit} 笔',
-            'amend_batch_orders': f'批量修改现货限价单，2 至 {caps.amend_batch_limit} 笔',
+            'cancel_order': '按订单号撤销普通现货单',
+            'place_batch_orders': '批量现货限价单',
+            'amend_batch_orders': '批量修改现货限价单',
         }.get(action, COMMANDS[action])
     if action == 'get_bills' and 'offset' in model.model_fields:
         return '查询整户期权账单，按偏移量翻页，时间使用 Unix 秒'
@@ -267,20 +277,8 @@ def description(action: str, model: type[m.Request], caps: OrderOptions) -> str:
         label = amend_description(caps)
     elif model is dm.GetMaxOrderSize and caps.max_size_scope == 'order_price_type':
         label = '按报价类型查询单笔开仓和平仓上限'
-    elif model is dm.PlaceBatchOrders:
-        label += (
-            '，至少 2 笔，交易所未公布上限'
-            if caps.batch_limit is None
-            else f'，2 至 {caps.batch_limit} 笔'
-        )
-        if caps.batch_account:
-            label += f'，仅限 {caps.batch_account} 账户'
-    elif model is dm.CancelOrder:
-        label += (
-            f'，至多 {caps.cancel_limit} 笔'
-            if caps.cancel_limit is not None
-            else '，未公布数量上限'
-        )
+    elif model is dm.PlaceBatchOrders and caps.batch_account:
+        label += f'，仅限 {caps.batch_account} 账户'
     return label
 
 
@@ -378,15 +376,9 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
         (s.CancelAlgoOrder, 'algo_type'): '现货策略类型，须与原委托一致',
         (s.AmendOrder, 'quantity'): '新总量，含已成交部分',
         (s.AmendOrder, 'unit'): '修改数量须指定 base',
-        (
-            s.PlaceOrder,
-            'unit',
-        ): '现货数量单位，限价单用 base，市价单见 vt --product spot capabilities',
     }.get((model, name), hint)
     if name == 'order' and model in (dm.AmendBatchOrders, s.AmendBatchOrders):
-        return f'ID PRICE TOTAL，最多 {caps.amend_batch_limit} 笔。' + (
-            '保留原值用 -' if caps.partial_amend else '价格和总量均必填'
-        )
+        return 'ID PRICE TOTAL。' + ('保留原值用 -' if caps.partial_amend else '价格和总量均必填')
     if (
         name == 'order'
         and model in (dm.PlaceBatchOrders, s.PlaceBatchOrders)
@@ -426,7 +418,7 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
         }.get(name, hint)
     if name == 'order' and model is dm.PlaceBatchAlgoOrders:
         suffix = ' [LIMIT]' if caps.position_limit_protection else ''
-        hint = f'tp|sl TRIGGER QUANTITY{suffix}，2 至 {caps.algo_batch_limit} 笔'
+        hint = f'tp|sl TRIGGER QUANTITY{suffix}'
     return hint
 
 
@@ -453,8 +445,16 @@ def parse_options(model: type[m.Request], caps: Features, values: dict[str, obje
     return model.model_validate(values)
 
 
-def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Features) -> None:
-
+def register(
+    app: typer.Typer,
+    action: str,
+    model: type[m.Request],
+    *,
+    caps: Features,
+    fields: Row | None = None,
+) -> None:
+    if fields is None:
+        fields = caps.describe()
     multiple = caps.symbol_list(model)
 
     def parse(**values: object) -> m.Request:
@@ -487,11 +487,14 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
         annotation: Any = (
             str | None if model is m.WatchLiquidations and name == 'symbol' else field.annotation
         )
+        detail = details.option_help(action, model, name, caps, fields)
         if not isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
             binding = typer.Option(
                 default,
                 '--' + name.replace('_', '-'),
-                help=field.description or (HELP.get(name) if name in ('check', 'submit') else None),
+                help=detail
+                or field.description
+                or (HELP.get(name) if name in ('check', 'submit') else None),
                 hidden=not caps.visible(model, name),
             )
             params.append(
@@ -520,7 +523,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
             annotation = list[str]
         elif '--' + name.replace('_', '-') in MULTI or annotation in (m.Amount, m.Amount | None):
             annotation = str
-        hint = field_help(model, name, caps)
+        hint = detail or field_help(model, name, caps)
         allowed = caps.choices(model, name)
         # Still parse unsupported inputs so callers get a structured capability error.
         binding = typer.Option(
@@ -536,12 +539,7 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
         )
     # Expose only this operation's fields to Typer, never arbitrary **kwargs.
     vars(parse)['__signature__'] = Signature(params)
-    if isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
-        label = description(action, model, caps)
-    elif caps.supports(model):
-        label = model.__doc__ or COMMANDS.get(action)
-    else:
-        label = '不支持此操作'
+    label = command_help(action, model, caps, fields)
     app.command(action.replace('_', '-'), help=label, hidden=not caps.supports(model))(parse)
 
 
@@ -556,10 +554,11 @@ def command(venue: str | None, product: str = 'usdt_perpetual') -> Any:
     )
     if venue is not None:
         adapter = adapter_for(venue, product)
+        fields = adapter.capabilities.describe()
         for name, group in adapter.operations.items():
             commands = typer.Typer(add_completion=False, rich_markup_mode=None)
             for action, model in group.items():
-                register(commands, action, model, caps=adapter.capabilities)
+                register(commands, action, model, caps=adapter.capabilities, fields=fields)
             app.add_typer(
                 commands,
                 name=name,
