@@ -4,14 +4,24 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
-from votli.core.exchange import Module, Operation, Registry
+from votli.core.exchange import Module, Operation, Registry, Subscription
 from votli.core.transport import Network
-from votli.exchanges.kalshi import batch, candles, client, market, queue, read, schedule, trade
+from votli.exchanges.kalshi import (
+    batch,
+    candles,
+    client,
+    market,
+    queue,
+    read,
+    schedule,
+    streams,
+    trade,
+)
 from votli.products import prediction
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncGenerator, Callable
 
     from votli.core.values import Row
     from votli.products.native import Send
@@ -63,6 +73,8 @@ class Market(Module['Kalshi']):
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
+    watch_ticker = Subscription(m.WatchTicker)
+    watch_open_interest = Subscription(m.WatchOpenInterest)
     get_open_interest = Operation(m.GetOpenInterest)
     get_candles = Operation(candles.GetCandles)
     get_trading_schedule = Operation(schedule.GetTradingSchedule)
@@ -97,10 +109,16 @@ class Trade(Module):
 
 class Kalshi(prediction.Prediction):
     name = 'kalshi'
-    network_scope = Network(frozenset({client.HOST, trade.HOST}), account=name)
+    network_scope = Network(
+        frozenset({client.HOST, trade.HOST}), account=name, scoped_streams=(streams.MARKET,)
+    )
     operations = OPERATIONS
     capabilities = Features(
-        operations=frozenset(v for group in OPERATIONS.values() for v in group.values())
+        operations=frozenset(v for group in OPERATIONS.values() for v in group.values()),
+        public_reads=frozenset(
+            v for v in OPERATIONS['market'].values() if not issubclass(v, m.Watch)
+        ),
+        stream_symbol_limit=32,
     )
 
     def __init__(self, *, sink: Callable[[Row], None] | None = None):
@@ -108,6 +126,11 @@ class Kalshi(prediction.Prediction):
         self.market = Market(self)
         self.account = Account(self)
         self.trade = Trade(self)
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, (m.WatchTicker, m.WatchOpenInterest)):
+            return streams.tickers(self.pool, request)
+        return super()._stream(request)
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, trade.CancelOrder) and req.order_ids:
