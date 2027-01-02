@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.rest import invalid, row, rows, text, unique
-from votli.core.streams import Gap, Initial, Message
-from votli.core.values import epoch_ms, positive
+from votli.core.streams import Gap, Initial, Message, Transient
+from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.polymarket import market
 from votli.exchanges.polymarket.client import asset_id, condition
 from votli.products.market.book import merge_levels, snapshot
@@ -28,6 +28,12 @@ class WatchOrderBook(m.WatchOrderBook):
     outcome: str
 
 
+class WatchTrades(m.WatchTrades):
+    """Receive last_trade_price for an exact outcome. No historical or personal fills."""
+
+    outcome: str
+
+
 def topic(message: Row, asset: object) -> str:
     return condition(message.get('market')) + ':' + asset_id(asset)
 
@@ -36,6 +42,8 @@ def messages(event: Row) -> list[Message]:
     kind = text(event.get('event_type'))
     if kind == 'book':
         return [Initial(topic(event, event.get('asset_id')), event)]
+    if kind == 'last_trade_price':
+        return [Transient(topic(event, event.get('asset_id')), event)]
     if kind == 'price_change':
         return [
             Message(
@@ -151,6 +159,8 @@ async def books(feed: Feed, req: WatchOrderBook) -> AsyncGenerator[Row]:
             if isinstance(msg, Gap):
                 yield msg.for_symbols(req.symbols) | {'outcome': req.outcome}
                 continue
+            if isinstance(msg, Transient):
+                continue
             view = msg.data
             if view['version'] != spec.version:
                 raise RejectedError('Unexpected outcome book version')
@@ -167,3 +177,47 @@ async def books(feed: Feed, req: WatchOrderBook) -> AsyncGenerator[Row]:
                 'epoch': view['epoch'],
                 'quantityUnit': 'share',
             }
+
+
+def trade(data: Row) -> Row:
+    side = data.get('side')
+    if side not in ('BUY', 'SELL') or number(data.get('price')) > 1:
+        raise RejectedError('Invalid outcome trade')
+    positive(data.get('size'))
+    tx = data.get('transaction_hash')
+    return {
+        'side': side,
+        'price': data['price'],
+        'quantity': data['size'],
+        'timestamp': epoch_ms(data.get('timestamp')),
+        'transactionHash': text(tx) if tx not in (None, '') else None,
+        'tradeId': None,
+    }
+
+
+async def trades(feed: Feed, req: WatchTrades) -> AsyncGenerator[Row]:
+    (symbol,) = req.symbols
+    spec = await resolve(symbol, req.outcome)
+    async with feed.listen(spec.condition_id + ':' + req.outcome, fold=update) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols) | {'outcome': req.outcome}
+                continue
+            if not isinstance(msg, Transient):
+                if msg.data['version'] != spec.version:
+                    raise RejectedError('Unexpected outcome book version')
+                continue
+            if msg.data.get('event_type') == 'last_trade_price':
+                yield {
+                    'type': 'trade',
+                    'instId': symbol,
+                    'outcome': req.outcome,
+                    'conditionId': spec.condition_id,
+                    'version': spec.version,
+                    'quantityUnit': 'share',
+                    'nativeEvent': 'last_trade_price',
+                    'data': [trade(msg.data)],
+                }

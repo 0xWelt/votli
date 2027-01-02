@@ -39,6 +39,10 @@ class Message:
     buffer_until_ready: bool = False
 
 
+class Transient(Message):
+    """An event sharing a channel with snapshots. Never retain or replay it."""
+
+
 class Initial(Message):
     """A native public snapshot that confirms its own subscription."""
 
@@ -270,7 +274,7 @@ class Feed:
             reset(queue, error)
 
     def publish(self, event: Message) -> bool:
-        if fold := self.folds.get(event.topic):
+        if not isinstance(event, Transient) and (fold := self.folds.get(event.topic)):
             try:
                 view = fold(self.latest.get(event.topic), event.data)
             except ValueError:

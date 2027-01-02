@@ -150,3 +150,82 @@ def test_dynamic_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
         assert ws.closed == 1
 
     asyncio.run(check())
+
+
+TRADE: Row = {
+    'event_type': 'last_trade_price',
+    'market': fx.CONDITION,
+    'asset_id': fx.ASSET,
+    'side': 'BUY',
+    'size': '3.002',
+    'price': '0.58',
+    'fee_rate_bps': '0',
+    'timestamp': BOOK['timestamp'],
+    'transaction_hash': '',
+}
+TRADE_CMD = fx.MARKET + 'watch-trades' + fx.KEY + fx.OUTCOME
+
+
+def test_trades_are_not_a_book_or_a_receipt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = setup(monkeypatch)
+    tx = '0x' + '11' * 32
+    ws.push(
+        TRADE | {'price': '0.21'},
+        [BOOK],
+        TRADE | {'asset_id': '42'},
+        TRADE,
+        TRADE | {'transaction_hash': tx},
+    )
+    assert run(TRADE_CMD, '--duration 2 --max-events 2') == 0
+    first, second, final = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert first['outcome'] == fx.ASSET
+    assert first['nativeEvent'] == 'last_trade_price'
+    assert first['quantityUnit'] == 'share'
+    assert first['data'] == [
+        {
+            'price': '0.58',
+            'quantity': '3.002',
+            'side': 'BUY',
+            'timestamp': int(str(BOOK['timestamp'])),
+            'transactionHash': None,
+            'tradeId': None,
+        }
+    ]
+    assert second['data'][0]['transactionHash'] == tx
+    assert final['received'] == 2
+
+
+def test_trade_and_book_share_one_market(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch, fx.RECORD, fx.RECORD, fx.RECORD)
+
+    async def check() -> None:
+        async with create_exchange('polymarket', product='prediction') as ex:
+            trades = ex.market.watch_trades(symbol='27', outcome=fx.ASSET, follow=True)
+            ws.push([BOOK], TRADE)
+            assert (await anext(trades))['type'] == 'trade'
+            await ws.request()
+            book = ex.market.watch_order_book(symbol='27', outcome=fx.ASSET, follow=True)
+            assert (await asyncio.wait_for(anext(book), 2))['sequence'] == '7'
+            again = ex.market.watch_trades(symbol='27', outcome=fx.ASSET, follow=True)
+            next_trade = asyncio.create_task(anext(again))
+            await asyncio.sleep(0)
+            ws.push(TRADE | {'price': '0.3'}, change(8))
+            assert (await asyncio.wait_for(next_trade, 2))['data'] == [
+                {
+                    'side': 'BUY',
+                    'price': '0.3',
+                    'quantity': '3.002',
+                    'timestamp': int(str(BOOK['timestamp'])),
+                    'transactionHash': None,
+                    'tradeId': None,
+                }
+            ]
+            assert (await asyncio.wait_for(anext(book), 2))['sequence'] == '8'
+            assert ws.sent.empty()
+            await again.aclose()
+            await trades.aclose()
+            await book.aclose()
+
+    asyncio.run(check())
