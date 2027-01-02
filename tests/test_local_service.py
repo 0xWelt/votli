@@ -108,7 +108,9 @@ def test_service_rejects_out_of_scope_requests(module: str, action: str, wire: M
                 params='{}',
                 mode='auto',
             )
-            assert (await service.execute(packet.model_dump_json().encode())).startswith(b'!')
+            assert (
+                await service.execute(packet.model_dump_json().encode(), Mock(), Mock())
+            ).startswith(b'!')
             assert not service.venues
 
     asyncio.run(exercise())

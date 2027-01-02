@@ -177,7 +177,7 @@ def dispatch(response: Response) -> int:
             if isinstance(args, m.Watch):
                 from votli.cli.session import stream
 
-                return asyncio.run(stream(venue, args))
+                return asyncio.run(stream(venue, argv[0], args, response.transport or 'auto'))
             response.action = args.operation
             response.write = isinstance(args, m.Write)
             response.submitting = isinstance(args, m.Write) and args.submit

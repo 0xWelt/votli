@@ -4,6 +4,8 @@
 
 Run a standalone `vt --venue VENUE --product PRODUCT market COMMAND` for a single public query. Separate invocations of the same installation and user can share an HTTP pool per venue and product over a private local Unix socket. The first query starts a local process on demand. It exits after 30 seconds without clients. No setup or background command is required.
 
+Standalone public watches share the same service. For example, a running `vt market watch-ticker --symbol BTC-USDT-SWAP --follow` can supply a fresh quote to `vt --transport auto market get-ticker --symbol BTC-USDT-SWAP` in another terminal. Each watcher has its own bounds. Closing one client ends its subscription without stopping other clients.
+
 Set `VOTLI_DAEMON=0` to run directly. If local IPC is unavailable, the CLI can run directly before forwarding. It never repeats a forwarded operation on connection loss. Help, capability discovery and offline previews do not start the service.
 
 ## Routing

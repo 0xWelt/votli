@@ -22,6 +22,8 @@ from votli.core.transport import POOL_LIMIT
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
     from votli.core.exchange import Exchange
     from votli.core.values import Row
 
@@ -105,9 +107,9 @@ def output_line(data: Row) -> None:
     sys.stdout.flush()
 
 
-async def consume(venue: Exchange, request: m.Watch, response: Response, key: str | None) -> Row:
+async def consume(source: AsyncGenerator[Row], response: Response, key: str | None) -> Row:
     count = gaps = 0
-    async with aclosing(venue.watch(request)) as stream:
+    async with aclosing(source) as stream:
         async for event in stream:
             if event.get('type') == 'gap':
                 gaps += 1
@@ -119,11 +121,12 @@ async def consume(venue: Exchange, request: m.Watch, response: Response, key: st
     return response.payload(Exit.OK if count and not gaps else Exit.UNKNOWN)
 
 
-async def stream(venue: Exchange, request: m.Watch) -> int:
+async def stream(venue: Exchange, module: str, request: m.Watch, mode: str) -> int:
+    from votli.cli.shared import watch
+
     response = Response(venue=venue.name, product=venue.product, action=request.operation)
     try:
-        async with venue:
-            payload = await consume(venue, request, response, None)
+        payload = await consume(watch(venue, module, request, mode), response, None)
     except InvalidRequestError as exc:
         payload = response.payload(Exit.INVALID_ARGUMENTS, str(exc))
     except UnsupportedError as exc:
@@ -167,7 +170,7 @@ class SessionState:
 
     async def follow(self, key: str, request: m.Watch, response: Response) -> None:
         try:
-            payload = await consume(self.venue, request, response, key)
+            payload = await consume(self.venue.watch(request), response, key)
         except asyncio.CancelledError:
             response.result['status'] = 'stopped'
             payload = response.payload(Exit.OK)
@@ -184,7 +187,7 @@ class SessionState:
 
     async def run(self, key: str | None, request: m.Watch, response: Response) -> Row | None:
         if not request.follow:
-            return await consume(self.venue, request, response, key)
+            return await consume(self.venue.watch(request), response, key)
         request.bounds()
         if key is None:
             self.sequence += 1
