@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from contextvars import Context
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import aiohttp
 
@@ -49,6 +49,10 @@ class Login(Protocol):
 class Gap:
     reason: str
 
+    def for_symbols(self, symbols: tuple[str, ...]) -> Row:
+        scope = {'instId': symbols[0]} if len(symbols) == 1 else {'instIds': list(symbols)}
+        return {'type': 'gap', 'reason': self.reason, **scope}
+
 
 class ProtocolAdapter(Protocol):
     endpoint: str
@@ -61,6 +65,11 @@ class ProtocolAdapter(Protocol):
     async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None: ...
 
 
+@runtime_checkable
+class BatchAdapter(Protocol):
+    def control_many(self, key: str, topics: tuple[str, ...], *, subscribe: bool) -> Row: ...
+
+
 type Update = Message | Gap | RejectedError
 type Fold = Callable[[Row | None, Row], Row | None]
 
@@ -71,13 +80,32 @@ class Queue(asyncio.Queue[Update]):
     generation: int = 0
     notify: bool = False
 
+    def __init__(self, maxsize: int = 0, topics: tuple[str, ...] = ()):
+        super().__init__(maxsize)
+        self.topics = topics
+        self.pending = set(topics) if len(topics) > 1 else set()
+        self.buffer: list[Message] = []
+
+    def deliver(self, event: Message) -> None:
+        # Some exchanges acknowledge each member separately. No partial group is ready.
+        if self.pending:
+            self.buffer.append(event)
+        else:
+            self.put_nowait(event)
+
     def ready(self, topic: str) -> None:
+        self.pending.discard(topic)
+        if not self.pending:
+            for event in self.buffer:
+                self.put_nowait(event)
+            self.buffer.clear()
         if self.notify:
             self.put_nowait(Ready(topic, {}))
 
 
 def reset(queue: Queue, event: Gap | RejectedError) -> None:
     queue.generation += 1
+    queue.buffer.clear()
     while not queue.empty():
         queue.get_nowait()
     queue.put_nowait(event)
@@ -145,22 +173,33 @@ class Feed:
 
     @asynccontextmanager
     async def listen(
-        self, topic: str, *, fold: Fold | None = None, notify: bool = False, keep_open: bool = False
+        self,
+        topic: str | tuple[str, ...],
+        *,
+        fold: Fold | None = None,
+        notify: bool = False,
+        keep_open: bool = False,
     ) -> AsyncGenerator[Queue]:
         await self._resume()
-        if self.closed or not topic:
+        topics = (topic,) if isinstance(topic, str) else topic
+        if self.closed or not topics or not all(topics) or len(set(topics)) != len(topics):
             raise ValueError('Stream unavailable')
-        if topic in self.subscribers and self.folds.get(topic) is not fold:
+        if len(topics) > 1 and (
+            notify or self.login is not None or not isinstance(self.adapter, BatchAdapter)
+        ):
+            raise ValueError('No native group subscription')
+        if any(t in self.subscribers and self.folds.get(t) is not fold for t in topics):
             raise ValueError('Conflicting channel decoder')
-        if fold is not None:
-            self.folds[topic] = fold
-        queue = Queue(maxsize=128)
+        queue = Queue(maxsize=128, topics=topics)
         queue.notify = notify
-        if topic in self.confirmed:
-            queue.ready(topic)
-        if topic in self.latest:
-            queue.put_nowait(Message(topic, deepcopy(self.latest[topic])))
-        self.subscribers[topic].add(queue)
+        for name in topics:
+            if fold is not None:
+                self.folds[name] = fold
+            if name in self.confirmed:
+                queue.ready(name)
+            if name in self.latest:
+                queue.deliver(Message(name, deepcopy(self.latest[name])))
+            self.subscribers[name].add(queue)
         self.changed.set()
         if self.task is None:
             # An idle authenticated reader must not retain the submitting command's
@@ -169,7 +208,8 @@ class Feed:
         try:
             yield queue
         finally:
-            await self._leave(topic, queue, keep_open=keep_open)
+            for name in topics:
+                await self._leave(name, queue, keep_open=keep_open)
 
     async def _leave(self, topic: str, queue: Queue, *, keep_open: bool) -> None:
         group = self.subscribers.get(topic)
@@ -211,9 +251,10 @@ class Feed:
         self.confirmed.clear()
         self.latest.clear()
         self.received.clear()
-        for group in self.subscribers.values():
-            for queue in group:
-                reset(queue, error)
+        for queue in {q for group in self.subscribers.values() for q in group}:
+            if len(queue.topics) > 1:
+                queue.pending = set(queue.topics)
+            reset(queue, error)
 
     def publish(self, event: Message) -> bool:
         if fold := self.folds.get(event.topic):
@@ -233,12 +274,12 @@ class Feed:
             event = Message(event.topic, view)
         self.received[event.topic] = time.monotonic()
         for queue in self.subscribers.get(event.topic, ()):
-            if queue.full():
+            if queue.qsize() + len(queue.buffer) >= queue.maxsize:
                 self.revision += 1
                 reset(queue, Gap('overflow'))
                 queue.ready(event.topic)
             else:
-                queue.put_nowait(deepcopy(event))
+                queue.deliver(deepcopy(event))
         return True
 
     async def _run(self) -> None:
@@ -284,6 +325,13 @@ class Feed:
             self.received.clear()
 
 
+@dataclass
+class Pending:
+    topics: set[str]
+    subscribe: bool
+    deadline: float
+
+
 class Connection:
     """Reset all wire acknowledgements and timers when the socket changes."""
 
@@ -292,8 +340,28 @@ class Connection:
         self.socket = socket
         self.active: set[str] = set()
         self.resync: set[str] = set()
-        self.pending: dict[str, tuple[str, bool, float]] = {}
+        self.pending: dict[str, Pending] = {}
+        self.groups: dict[str, tuple[str, ...]] = {}
         self.timer = asyncio.Event()
+
+    def batch(self, topic: str, remaining: set[str], *, subscribe: bool) -> tuple[str, ...]:
+        if subscribe:
+            candidates = max((q.topics for q in self.feed.subscribers[topic]), key=len)
+            selected = tuple(
+                t
+                for t in candidates
+                if t in remaining and t not in self.resync and t not in self.active
+            )
+            for name in selected:
+                self.groups[name] = selected
+            return selected
+        return tuple(
+            name
+            for name in self.groups.get(topic, (topic,))
+            if name in remaining
+            and name in self.active
+            and (name not in self.feed.subscribers or name in self.resync)
+        )
 
     async def writer(self) -> None:
         sent: deque[float] = deque()
@@ -304,9 +372,12 @@ class Connection:
         while True:
             await self.feed.changed.wait()
             self.feed.changed.clear()
-            waiting = {item[0] for item in self.pending.values()}
+            waiting = {name for item in self.pending.values() for name in item.topics}
             wanted = self.feed.subscribers.keys() - self.resync
-            for topic in sorted((self.active ^ wanted) - waiting):
+            remaining = (self.active ^ wanted) - waiting
+            for topic in sorted(remaining):
+                if topic not in remaining:
+                    continue
                 if len(sent) >= adapter.control_limit:
                     await asyncio.sleep(max(0, sent.popleft() + adapter.control_window - clock()))
                 subscribe = topic in self.feed.subscribers and topic not in self.resync
@@ -314,23 +385,40 @@ class Connection:
                     continue
                 sequence += 1
                 key = str(sequence)
-                self.pending[key] = (topic, subscribe, clock() + 10)
+                topics = self.batch(topic, remaining, subscribe=subscribe)
+                remaining.difference_update(topics)
+                self.pending[key] = Pending(set(topics), subscribe, clock() + 10)
                 if not subscribe:
-                    self.feed.confirmed.discard(topic)
+                    self.feed.confirmed.difference_update(topics)
                 self.timer.set()
                 sent.append(clock())
-                await self.socket.send_json(adapter.control(key, topic, subscribe=subscribe))
+                if len(topics) > 1:
+                    assert isinstance(adapter, BatchAdapter)
+                    frame = adapter.control_many(key, topics, subscribe=subscribe)
+                else:
+                    frame = adapter.control(key, topic, subscribe=subscribe)
+                await self.socket.send_json(frame)
 
     def confirm(self, event: Ack) -> None:
         if event.key not in self.pending:
             raise ValueError('Unknown subscription acknowledgement')
-        topic, subscribe, _ = self.pending.pop(event.key)
-        self.timer.set()
-        if event.topic is not None and event.topic != topic:
+        pending = self.pending[event.key]
+        if event.topic is not None and event.topic not in pending.topics:
             raise ValueError('Unexpected acknowledgement channel')
-        if event.subscribed is not None and event.subscribed != subscribe:
+        if event.subscribed is not None and event.subscribed != pending.subscribe:
             raise ValueError('Unexpected acknowledgement operation')
+        targets = {event.topic} if event.topic is not None else pending.topics.copy()
+        for topic in targets:
+            self.confirm_one(event, topic, subscribe=pending.subscribe)
+        pending.topics.difference_update(targets)
+        if not pending.topics:
+            del self.pending[event.key]
+        self.timer.set()
+        self.feed.changed.set()
+
+    def confirm_one(self, event: Ack, topic: str, *, subscribe: bool) -> None:
         if not event.accepted and subscribe:
+            self.groups.pop(topic, None)
             for queue in self.feed.subscribers.pop(topic, set()):
                 reset(queue, RejectedError('Subscription rejected'))
             return
@@ -342,9 +430,9 @@ class Connection:
             for queue in self.feed.subscribers.get(topic, ()):
                 queue.ready(topic)
         else:
+            self.groups.pop(topic, None)
             self.active.discard(topic)
             self.resync.discard(topic)
-        self.feed.changed.set()
 
     async def reader(self) -> None:
         pong = False
@@ -374,7 +462,7 @@ class Connection:
     async def deadlines(self) -> None:
         while True:
             self.timer.clear()
-            deadline = min((t for _, _, t in self.pending.values()), default=None)
+            deadline = min((p.deadline for p in self.pending.values()), default=None)
             async with asyncio.timeout_at(deadline):
                 await self.timer.wait()
 

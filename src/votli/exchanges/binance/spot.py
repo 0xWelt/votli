@@ -46,6 +46,7 @@ class BinanceSpot(Spot):
     network_scope = replace(api.SPOT_NETWORK, streams=(streams.SPOT,))
     _fees = staticmethod(fees)
     capabilities = supported(
+        stream_symbol_limit=32,
         streams=(m.WatchTrades, m.WatchTicker, m.WatchOrderBook),
         display='icebergQty',
         display_post_only=True,

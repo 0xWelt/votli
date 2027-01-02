@@ -105,6 +105,7 @@ class GroupAck(Ack):
 
 class Features(TypedDict, total=False):
     streams: tuple[type[m.Watch], ...]
+    stream_symbol_limit: int
     iceberg_max_children: int
     twap: strategies.Twap
     strategy: strategies.Support
@@ -162,6 +163,7 @@ def supported(
     amend = features.get('amend')
     attached = 'attached' in features
     return s.Capabilities(
+        stream_symbol_limit=features.get('stream_symbol_limit', 1),
         operations=frozenset(
             {
                 m.GetInstrument,
@@ -795,6 +797,11 @@ class Spot(Exchange, BookReads):
         return receipt_exit(ack.status)
 
     def _validate_request(self, request: m.Request) -> m.Request:
+        if isinstance(request, m.PublicWatch):
+            symbols = tuple(self.normalize(symbol) for symbol in request.symbols)
+            request = request.model_copy(
+                update={'symbol': symbols[0] if len(symbols) == 1 else symbols}
+            )
         self.validate(request)
         self.capabilities.check(request)
         return request

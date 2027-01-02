@@ -103,6 +103,12 @@ class Exchange(ABC):
             checked = self._validate_request(type(request).model_validate(request))
             if not isinstance(checked, m.Watch):
                 raise InvalidRequestError('Expected a stream request')
+            if isinstance(checked, m.PublicWatch):
+                require_feature(
+                    len(checked.symbols) <= self.capabilities.stream_symbol_limit, 'multi_symbol'
+                )
+                if not checked.symbols or len(set(checked.symbols)) != len(checked.symbols):
+                    raise InvalidRequestError('Expected distinct subscription symbols')
             maximum, duration = checked.bounds()
         except UnsupportedError:
             raise
@@ -113,10 +119,19 @@ class Exchange(ABC):
             raise RuntimeError('Open the exchange with async with')
         clock = asyncio.get_running_loop().time
         deadline = None if duration is None else clock() + duration
-        with pool.views.track(checked) as view:
+        with pool.views.track(checked) as views:
             async with aclosing(self._stream(checked)) as source:
                 async for event in self._updates(source, checked, maximum, deadline, pool):
-                    view.update(pool, event)
+                    for view in views:
+                        if (
+                            len(views) == 1
+                            or event.get('type') == 'gap'
+                            or (
+                                isinstance(view.topic, m.PublicWatch)
+                                and view.topic.symbol == event.get('instId')
+                            )
+                        ):
+                            view.update(pool, event)
                     yield event
 
     async def _updates(

@@ -121,7 +121,17 @@ class Watch(Request):
         return (self.max_events if self.duration else self.max_events or 1), self.duration or 30
 
 
-class WatchTrades(Watch, Symbol):
+class PublicWatch(Watch):
+    """One native subscription with independent state for each instrument."""
+
+    symbol: str | tuple[str, ...]
+
+    @property
+    def symbols(self) -> tuple[str, ...]:
+        return (self.symbol,) if isinstance(self.symbol, str) else self.symbol
+
+
+class WatchTrades(PublicWatch):
     pass
 
 
@@ -141,11 +151,11 @@ class WatchBalance(Watch):
     pass
 
 
-class WatchTicker(Watch, Symbol):
+class WatchTicker(PublicWatch):
     pass
 
 
-class WatchOrderBook(Watch, Symbol):
+class WatchOrderBook(PublicWatch):
     limit: int = Field(default=5, ge=1)
 
 

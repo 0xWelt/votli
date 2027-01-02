@@ -412,7 +412,12 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
 
     def _validate_request(self, request: m.Request) -> m.Request:
         self.validate(request)
-        if isinstance(request, m.Symbol):
+        if isinstance(request, m.PublicWatch):
+            symbols = tuple(self.normalize_symbol(symbol) for symbol in request.symbols)
+            request = request.model_copy(
+                update={'symbol': symbols[0] if len(symbols) == 1 else symbols}
+            )
+        elif isinstance(request, m.Symbol):
             request = request.model_copy(update={'symbol': self.normalize_symbol(request.symbol)})
         self.capabilities.check(request)
         if (

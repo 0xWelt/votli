@@ -39,6 +39,8 @@ def describe(adapter: type[Exchange]) -> Row:
                 metadata['wait'] = {'submit': 'rest', 'updates': 'ws', 'timeoutSeconds': 30}
         if supported and model is not None and issubclass(model, m.Watch):
             metadata['stream'] = True
+            if issubclass(model, m.PublicWatch):
+                metadata['maxSymbols'] = caps.stream_symbol_limit
             metadata['transports'] = ['ws']
         elif supported and model in SOURCES and caps.supports(SOURCES[model]):
             metadata['transports'] = ['rest', 'ws']
