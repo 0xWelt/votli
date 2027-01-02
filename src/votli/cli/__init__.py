@@ -127,7 +127,7 @@ def local(args: SimpleNamespace, response: Response) -> int:
     if args.action == 'capabilities':
         from votli.cli.capabilities import capabilities
 
-        capabilities(response.venue, response.product)
+        capabilities(response.venue, response.product, module=args.module, operation=args.operation)
     elif args.action == 'skill':
         from votli.cli.skill import manage
 

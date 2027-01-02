@@ -6,7 +6,7 @@ from pydantic.alias_generators import to_camel
 
 from votli import PRODUCTS, REGISTRY
 from votli.cli.details import transport_fields
-from votli.cli.protocol import DEFAULT_VENUE
+from votli.cli.protocol import DEFAULT_VENUE, fail
 from votli.core import models as m
 from votli.core.events import emit
 
@@ -16,34 +16,51 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
-def describe(adapter: type[Exchange]) -> Row:
+def describe(
+    adapter: type[Exchange], *, module: str | None = None, operation: str | None = None
+) -> Row:
     caps = adapter.capabilities
     commands: dict[str, dict[str, Row]] = {}
     for name, action in REGISTRY.actions.items():
         if name not in REGISTRY.catalogs[adapter.product]:
             continue
-        module = action.module
-        model = adapter.operations.get(module, {}).get(name)
-        access = 'public_read' if caps.public(module, model) else 'private_read'
+        if module is not None and action.module != module:
+            continue
+        verb = name.replace('_', '-')
+        if operation is not None and verb != operation:
+            continue
+        model = adapter.operations.get(action.module, {}).get(name)
+        public = caps.public(action.module, model)
+        access = 'public_read' if public else 'private_read'
         supported = model is not None and caps.supports(model)
         metadata: Row = {
             'action': name,
             'access': 'write' if action.write else access,
             'supported': supported,
         }
-        if model is not None and not caps.public(module, model) and caps.interactive(model):
+        if model is not None and not public and caps.interactive(model):
             metadata['interactiveSession'] = True
         if supported and model is not None:
             if issubclass(model, m.Write):
                 metadata['execution'] = caps.execution(model)
             metadata.update(transport_fields(caps, model))
-        commands.setdefault(module, {})[name.replace('_', '-')] = metadata
+        commands.setdefault(action.module, {})[verb] = metadata
 
+    if module is not None:
+        return {'commands': commands}
     fields = {to_camel(k): v for k, v in caps.describe().items()}
     return fields | {'commands': commands}
 
 
-def capabilities(venue: str | None, product: str = 'usdt_perpetual') -> None:
+def capabilities(
+    venue: str | None,
+    product: str = 'usdt_perpetual',
+    *,
+    module: str | None = None,
+    operation: str | None = None,
+) -> None:
+    if operation is not None and (module is None or REGISTRY.action(module, operation) is None):
+        fail('Expected a command in the selected module, e.g. trade place-order')
     emit(
         action='capabilities',
         scope='adapter',
@@ -52,7 +69,8 @@ def capabilities(venue: str | None, product: str = 'usdt_perpetual') -> None:
         accountChecked=False,
         instrumentChecked=False,
         venues={
-            name: describe(adapter) | {'products': REGISTRY.routes(name)}
+            name: describe(adapter, module=module, operation=operation)
+            | ({'products': REGISTRY.routes(name)} if module is None else {})
             for name, adapter in PRODUCTS[product].items()
             if venue is None or name == venue
         },
