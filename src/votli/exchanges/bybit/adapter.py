@@ -50,6 +50,7 @@ class Bybit(Contract):
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
         stream_depths=streams.DEPTHS,
+        liquidation_scope='symbol',
         stream_intervals=tuple(streams.INTERVALS),
         stream_views=(
             (m.WatchOrderBook, 1500),
@@ -93,6 +94,7 @@ class Bybit(Contract):
                 m.WatchTrades,
                 m.WatchOrderBook,
                 m.WatchCandles,
+                m.WatchLiquidations,
                 m.WatchTicker,
                 m.WatchMarkPrice,
                 m.WatchIndexPrice,
@@ -200,6 +202,12 @@ class Bybit(Contract):
             return streams.books(self.pool.feed(streams.LINEAR), request)
         if self.pool is not None and isinstance(request, m.WatchCandles):
             return streams.candles(self.pool.feed(streams.LINEAR), request)
+        if (
+            self.pool is not None
+            and isinstance(request, m.WatchLiquidations)
+            and request.symbol is not None
+        ):
+            return streams.liquidations(self.pool.feed(streams.LINEAR), request.symbol)
         return super()._stream(request)
 
     @classmethod

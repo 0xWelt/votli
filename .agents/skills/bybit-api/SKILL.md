@@ -5,6 +5,8 @@ description: Use for Bybit V5 cash spot and USDT perpetual orders, market rules,
 
 # Bybit V5
 
+[All liquidation](https://bybit-exchange.github.io/docs/v5/websocket/public/all-liquidation) requires a symbol. `S` describes the liquidated position (`Buy` means long). `p` is the bankruptcy price.
+
 For [klines](https://bybit-exchange.github.io/docs/v5/websocket/public/kline), only `confirm=true` marks a closed bar. The `M` interval is calendar monthly.
 
 For [linear depth](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook), use the native update ID `u`. A snapshot replaces the entire book. The cross sequence `seq` may skip values.

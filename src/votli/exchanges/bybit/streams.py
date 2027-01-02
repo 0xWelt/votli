@@ -272,3 +272,43 @@ async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
                         'baseUnit': symbol.removesuffix('USDT'),
                         'data': [current],
                     }
+
+
+def liquidation(item: Row, symbol: str) -> Row:
+    side = item.get('S')
+    if item.get('s') != symbol or side not in ('Buy', 'Sell'):
+        raise ValueError('Unexpected Bybit liquidation')
+    positive(item.get('v'))
+    positive(item.get('p'))
+    return {
+        'positionSide': 'long' if side == 'Buy' else 'short',
+        'nativePositionSide': side,
+        'price': item['p'],
+        'priceSource': 'p',
+        'priceType': 'bankruptcy',
+        'quantity': item['v'],
+        'timestamp': epoch_ms(item.get('T')),
+    }
+
+
+async def liquidations(feed: Feed, symbol: str) -> AsyncGenerator[Row]:
+    await market.instrument(symbol)
+    async with feed.listen('allLiquidation.' + symbol) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols((symbol,)) | {'nativeScope': 'symbol'}
+                continue
+            items = rows(msg.data.get('data'))
+            if msg.data.get('type') != 'snapshot' or not items:
+                raise ValueError('Invalid liquidation frame')
+            yield {
+                'type': 'liquidation',
+                'nativeScope': 'symbol',
+                'instId': symbol,
+                'timestamp': epoch_ms(msg.data.get('ts')),
+                'sampled': False,
+                'data': [liquidation(item, symbol) for item in items],
+            }
