@@ -19,3 +19,5 @@ Use `session --jsonl` for an agent. Send a JSON object with exactly two keys. Us
 ```json
 {"id":"quote-1","argv":["market","get-ticker","--symbol","BTC-USDT-SWAP"]}
 ```
+
+For independent public reads only, send one JSON array of up to eight such objects on a single line. Use distinct IDs within the group. The existing venue limits still apply. Results arrive in input order, one line per request, before processing the next input line. Invalid framing, duplicate IDs, private operations or writes reject the whole group with a null ID. Individual argument or API errors appear under the affected ID. Keep dependent operations on separate lines.

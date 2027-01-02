@@ -1,5 +1,6 @@
 """Run independent CLI requests on a single foreground exchange session."""
 
+import asyncio
 import json
 import re
 import shlex
@@ -12,6 +13,7 @@ from votli.cli.protocol import Response, fail
 from votli.core import models as m
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
 from votli.core.events import Exit
+from votli.core.transport import POOL_LIMIT
 
 
 if TYPE_CHECKING:
@@ -51,10 +53,7 @@ def unique_fields(pairs: list[tuple[str, object]]) -> Row:
     return values
 
 
-def tokens(line: str, *, jsonl: bool) -> tuple[str | None, list[str]]:
-    if not jsonl:
-        return None, shlex.split(line)
-    packet = json.loads(line, object_pairs_hook=unique_fields)
+def tokens(packet: object) -> tuple[str, list[str]]:
     if not isinstance(packet, dict) or packet.keys() != {'id', 'argv'}:
         fail()
     key, argv = packet['id'], packet['argv']
@@ -63,6 +62,32 @@ def tokens(line: str, *, jsonl: bool) -> tuple[str | None, list[str]]:
     if not isinstance(argv, list) or not all(isinstance(a, str) and a.isprintable() for a in argv):
         fail()
     return key, argv
+
+
+type Command = tuple[str | None, list[str]]
+
+
+def commands(venue: Exchange, line: str, *, jsonl: bool) -> list[Command]:
+    if not jsonl:
+        return [(None, shlex.split(line))]
+    packet = json.loads(line, object_pairs_hook=unique_fields)
+    if not isinstance(packet, list):
+        return [tokens(packet)]
+    if not 1 <= len(packet) <= POOL_LIMIT:
+        fail()
+    group: list[Command] = []
+    seen: set[str] = set()
+    for entry in packet:
+        key, argv = tokens(entry)
+        if key in seen or len(argv) < 2:
+            fail()
+        seen.add(key)
+        module, verb = argv[:2]
+        model = venue.operations.get(module, {}).get(verb.replace('-', '_'))
+        if model is None or not venue.capabilities.public(module, model):
+            fail()
+        group.append((key, argv))
+    return group
 
 
 async def execute_line(venue: Exchange, argv: list[str]) -> Row:
@@ -94,16 +119,17 @@ async def session(venue: Exchange, *, jsonl: bool) -> int:
             if not line:
                 continue
             try:
-                key, argv = tokens(line, jsonl=jsonl)
+                group = commands(venue, line, jsonl=jsonl)
             except ValueError, RecursionError:
-                key = None
-                payload = Response(venue=venue.name, product=venue.product).payload(
+                error = Response(venue=venue.name, product=venue.product).payload(
                     Exit.INVALID_ARGUMENTS, 'Invalid session input'
                 )
+                outputs = [(None, error)]
             else:
-                payload = await execute_line(venue, argv)
-            if jsonl:
-                payload = {'id': key, 'result': payload}
-            sys.stdout.write(json.dumps(payload, allow_nan=False) + '\n')
+                results = await asyncio.gather(*(execute_line(venue, args) for _, args in group))
+                outputs = [(key, row) for (key, _), row in zip(group, results, strict=True)]
+            for key, row in outputs:
+                payload = {'id': key, 'result': row} if jsonl else row
+                sys.stdout.write(json.dumps(payload, allow_nan=False) + '\n')
             sys.stdout.flush()
     return 0
