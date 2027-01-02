@@ -85,9 +85,13 @@ def connect(sock: socket.socket, path: Path) -> None:
         os.close(root)
 
 
+def enabled() -> bool:
+    return os.name == 'posix' and os.environ.get('VOTLI_DAEMON') != '0'
+
+
 def open_service() -> socket.socket | None:
     """Only this handshake, before sending the request, permits a direct fallback."""
-    if os.name != 'posix' or os.environ.get('VOTLI_DAEMON') == '0':
+    if not enabled():
         return None
     try:
         path = endpoint()

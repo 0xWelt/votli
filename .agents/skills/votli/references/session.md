@@ -6,6 +6,8 @@ Run a standalone `vt --venue VENUE --product PRODUCT market COMMAND` for a singl
 
 Standalone public watches share the same service. For example, a running `vt market watch-ticker --symbol BTC-USDT-SWAP --follow` can supply a fresh quote to `vt --transport auto market get-ticker --symbol BTC-USDT-SWAP` in another terminal. Each watcher has its own bounds. Closing one client ends its subscription without stopping other clients.
 
+Standalone account and order lookups can also share connections. Public calls use the public pool. A private lookup needs `interactiveSession`, a saved profile and a terminal on all three standard streams for that invocation. Check the active account before each request. A changed profile cannot use the previous pool. File exports run directly.
+
 Set `VOTLI_DAEMON=0` to run directly. If local IPC is unavailable, the CLI can run directly before forwarding. It never repeats a forwarded operation on connection loss. Help, capability discovery and offline previews do not start the service.
 
 ## Routing

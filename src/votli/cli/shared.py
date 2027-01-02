@@ -5,7 +5,8 @@ import json
 from contextlib import aclosing, suppress
 from typing import TYPE_CHECKING, Literal
 
-from votli.cli import ipc
+from votli.auth import profiles
+from votli.cli import ipc, presence
 from votli.core import models as m
 from votli.core.errors import InvalidRequestError, UnsupportedError
 from votli.core.rest import row
@@ -21,12 +22,11 @@ if TYPE_CHECKING:
 
 def eligible(adapter: type[Exchange], module: str, model: type[m.Request]) -> bool:
     caps = adapter.capabilities
-    return (
-        module == 'market'
-        and not issubclass(model, m.Write)
-        and caps.supports(model)
-        and caps.public(module, model)
-    )
+    if issubclass(model, m.Write) or not caps.supports(model):
+        return False
+    if caps.public(module, model):
+        return True
+    return model in caps.private_session and not issubclass(model, m.Watch)
 
 
 class Call(m.Model):
@@ -36,13 +36,19 @@ class Call(m.Model):
     action: str
     params: str
     mode: str
+    profile: str | None = None
 
     def resolve(self) -> tuple[type[Exchange], m.Request]:
         adapter = adapter_for(self.venue, self.product)
         model = adapter.operations.get(self.module, {}).get(self.action)
         if not model or not eligible(adapter, self.module, model):
-            raise ValueError('Not a shared market request')
-        return adapter, model.model_validate_json(self.params)
+            raise ValueError('Not a shared read')
+        if adapter.capabilities.public(self.module, model) != (self.profile is None):
+            raise ValueError('Wrong access scope')
+        request = model.model_validate_json(self.params)
+        if getattr(request, 'export_dir', None) is not None:
+            raise ValueError('Exports must run in the caller')
+        return adapter, request
 
 
 class Failure(m.Model):
@@ -61,7 +67,18 @@ class Failure(m.Model):
 def encode(venue: Exchange, module: str, request: m.Request, mode: str) -> bytes | None:
     if not eligible(type(venue), module, type(request)):
         return None
+    if getattr(request, 'export_dir', None) is not None:
+        return None
+    profile = None
+    if not venue.capabilities.public(module, type(request)):
+        if not ipc.enabled():
+            return None
+        identity = profiles.saved_identity(venue.name)
+        if identity is None:
+            return None
+        profile = identity.hex()
     call = Call(
+        profile=profile,
         venue=venue.name,
         product=venue.product,
         module=module,
@@ -90,6 +107,9 @@ def query(venue: Exchange, module: str, request: m.Request, mode: str) -> m.Resu
     with sock, sock.makefile('rb') as reader:
         sock.sendall(data)
         packet = reader.readline(ipc.MAX_REPLY + 1)
+        if packet == presence.CHALLENGE and not venue.capabilities.public(module, type(request)):
+            presence.prove(sock)
+            packet = reader.readline(ipc.MAX_REPLY + 1)
     check(packet)
     result = m.Result.model_validate_json(packet)
     if (result.venue, result.action) != (venue.name, request.operation):

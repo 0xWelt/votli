@@ -3,10 +3,26 @@
 import getpass
 import sys
 import warnings
+from contextvars import ContextVar
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+# A delegated request must prove its own terminal, independently of the daemon's stdio.
+caller_terminal: ContextVar[Callable[[], bool] | None] = ContextVar('caller_terminal', default=None)
 
 
 def require_terminal() -> None:
-    if not (sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()):
+    caller = caller_terminal.get()
+    present = (
+        caller()
+        if caller is not None
+        else sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()
+    )
+    if not present:
         raise ValueError('需要本机交互终端')
 
 
