@@ -8,6 +8,7 @@ from votli.core.rest import row, text
 from votli.core.streams import Gap, Message
 from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.binance import market, streams
+from votli.products.market.book import snapshot
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
@@ -27,6 +28,11 @@ class Combined(streams.Public):
         return Message(text(data.get('stream')), row(data.get('data')), buffer_until_ready=True)
 
 
+class PublicDepth(Combined):
+    endpoint = 'wss://fstream.binance.com/public/stream'
+
+
+DEPTH = PublicDepth()
 MARKET = Combined()
 type Reference = m.WatchMarkPrice | m.WatchIndexPrice | m.WatchFundingRate
 
@@ -187,3 +193,41 @@ async def ticker(feed: Feed, req: m.WatchTicker) -> AsyncGenerator[Row]:
                 'baseUnit': symbol[:-4],
                 'quoteUnit': 'USDT',
             }
+
+
+async def book(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
+    await contracts(req.symbols)
+    channels = {s.lower() + f'@depth{req.limit}@100ms': s for s in req.symbols}
+    latest: dict[str, int] = {}
+    async with feed.listen(tuple(channels)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = channels[msg.topic]
+            frame = msg.data
+            stamp = validate(frame, symbol, 'depthUpdate')
+            last = streams.update_id(frame.get('u'))
+            if streams.update_id(frame.get('U')) > last:
+                raise ValueError('Reversed update range')
+            if last <= latest.get(symbol, -1):
+                continue
+            data = snapshot(
+                m.GetOrderBook(symbol=symbol, limit=req.limit),
+                frame.get('b'),
+                frame.get('a'),
+                stamp,
+                last,
+            )
+            if 'warning' in data:
+                raise ValueError('Unusable partial book')
+            prior = streams.update_id(frame.get('pu'))
+            if symbol in latest and prior != latest[symbol]:
+                yield {'type': 'gap', 'reason': 'sequence', 'instId': symbol}
+            # Partial depth streams supply complete top levels on every frame.
+            latest[symbol] = last
+            yield data | {'type': 'book', 'baseUnit': symbol[:-4], 'quoteUnit': 'USDT'}

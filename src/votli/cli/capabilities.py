@@ -49,6 +49,8 @@ def describe(adapter: type[Exchange]) -> Row:
         elif supported and model in SOURCES and (age := caps.max_age_ms(SOURCES[model])):
             metadata['transports'] = ['rest', 'ws']
             metadata['maxAgeMs'] = age
+        if supported and model in (m.GetOrderBook, m.WatchOrderBook) and caps.stream_depths:
+            metadata['wsDepths'] = list(caps.stream_depths)
         commands.setdefault(module, {})[name.replace('_', '-')] = metadata
 
     fields = {to_camel(k): v for k, v in caps.describe().items()}

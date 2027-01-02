@@ -148,13 +148,15 @@ async def trade(args: dm.WriteRequest, *, product: str = 'usdt_perpetual') -> in
 class Binance(Contract):
     name = 'binance'
     strategy = BinanceStrategy
-    network_scope = replace(api.CONTRACT_NETWORK, streams=(ws.MARKET,))
+    network_scope = replace(api.CONTRACT_NETWORK, streams=(ws.MARKET, ws.DEPTH))
     settings = NativeSettings
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
+        stream_depths=(5, 10, 20),
         stream_views=(
+            (m.WatchOrderBook, 1500),
             (m.WatchMarkPrice, 2500),
             (m.WatchIndexPrice, 2500),
             (m.WatchFundingRate, 2500),
@@ -194,6 +196,7 @@ class Binance(Contract):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                m.WatchOrderBook,
                 m.WatchTicker,
                 m.WatchTrades,
                 m.WatchMarkPrice,
@@ -287,6 +290,8 @@ class Binance(Contract):
     settlement = 'USDT'
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchOrderBook):
+            return ws.book(self.pool.feed(ws.DEPTH), request)
         if self.pool is not None and isinstance(request, m.WatchTicker):
             return ws.ticker(self.pool.feed(ws.MARKET), request)
         if self.pool is not None and isinstance(request, m.WatchTrades):

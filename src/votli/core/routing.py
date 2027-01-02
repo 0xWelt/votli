@@ -218,6 +218,12 @@ class Views:
             return None
         source = SOURCES.get(type(req))
         age = venue.capabilities.max_age_ms(source) if source else None
+        if (
+            isinstance(req, m.GetOrderBook)
+            and (depths := venue.capabilities.stream_depths)
+            and req.limit not in depths
+        ):
+            age = None
         if source is None or age is None:
             if mode == 'ws':
                 raise UnsupportedError('No equivalent WS operation', capability='transport')
