@@ -522,8 +522,12 @@ def command(venue: str | None, product: str = 'usdt_perpetual') -> Any:
         return SimpleNamespace(action='logout')
 
     @app.command(help='复用同一交易所和产品的连接，逐行执行公开查询或离线预览，exit 退出')
-    def session() -> SimpleNamespace:
-        return SimpleNamespace(action='session')
+    def session(
+        jsonl: bool = typer.Option(
+            False, '--jsonl', help='每行输入含 id 和 argv 的 JSON 对象，输出携带相同 id'
+        ),
+    ) -> SimpleNamespace:
+        return SimpleNamespace(action='session', jsonl=jsonl)
 
     @app.command(help=COMMANDS['capabilities'])
     def capabilities() -> SimpleNamespace:

@@ -11,3 +11,11 @@ market get-ticker --symbol BTC-USDT-SWAP
 market get-order-book --symbol BTC-USDT-SWAP --limit 5
 exit
 ```
+
+## Structured input
+
+Use `session --jsonl` for an agent. Send a JSON object with exactly two keys. Use a distinct `id` of 1 to 64 ASCII letters, digits or `._:-` characters. Supply `argv` as a list of strings, one per token. Close input to finish. Match the returned `id` even on command errors. Read the complete command response under `result`. Malformed envelopes return a null ID. Keep session IDs separate from client and exchange order IDs.
+
+```json
+{"id":"quote-1","argv":["market","get-ticker","--symbol","BTC-USDT-SWAP"]}
+```

@@ -73,3 +73,36 @@ def test_session_scope(
     assert rows[-1]['status'] == 'preview'
     wire.credentials.assert_not_called()
     wire.connect.assert_not_called()
+
+
+def test_session_json_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    invalid = [
+        'exit',
+        'null',
+        '{}',
+        '[1]',
+        '{"id":"1","id":"2","argv":[]}',
+        '{"id":"bad id","argv":[]}',
+        '{"id":"a","argv":[1]}',
+        '{"id":"a","argv":"login"}',
+        '{"id":"a","argv":[],"submit":true}',
+        '{"id":true,"argv":[]}',
+        '{"id":"a","argv":["\\n"]}',
+    ]
+    commands = {
+        'bad': ['market', 'get-ticker'],
+        'blocked': ['trade', 'get-open-orders'],
+        'q.1': ['market', 'get-ticker', '--symbol', ID],
+    }
+    wire.http.getresponse.return_value = reply({'instId': ID, 'last': '101', 'ts': '1789000000000'})
+    lines = invalid + [json.dumps({'id': key, 'argv': args}) for key, args in commands.items()]
+    monkeypatch.setattr(sys, 'stdin', io.StringIO('\n'.join(lines)))
+    assert run('session --jsonl', '') == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r['id'] for r in rows] == [None] * len(invalid) + list(commands)
+    assert all(not r['result']['ok'] for r in rows[:-1])
+    assert rows[-1]['result']['data'][0]['last'] == '101'
+    wire.http.request.assert_called_once()
+    wire.credentials.assert_not_called()

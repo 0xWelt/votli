@@ -1,6 +1,7 @@
 """Run independent CLI requests on a single foreground exchange session."""
 
 import json
+import re
 import shlex
 import sys
 from typing import TYPE_CHECKING
@@ -43,13 +44,30 @@ def parse(venue: Exchange, argv: list[str], response: Response) -> m.Request:
     return request
 
 
-async def execute_line(venue: Exchange, line: str) -> Row:
+def unique_fields(pairs: list[tuple[str, object]]) -> Row:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        fail('Duplicate field')
+    return values
+
+
+def tokens(line: str, *, jsonl: bool) -> tuple[str | None, list[str]]:
+    if not jsonl:
+        return None, shlex.split(line)
+    packet = json.loads(line, object_pairs_hook=unique_fields)
+    if not isinstance(packet, dict) or packet.keys() != {'id', 'argv'}:
+        fail()
+    key, argv = packet['id'], packet['argv']
+    if not isinstance(key, str) or not re.fullmatch(r'[a-zA-Z0-9._:-]{1,64}', key):
+        fail()
+    if not isinstance(argv, list) or not all(isinstance(a, str) and a.isprintable() for a in argv):
+        fail()
+    return key, argv
+
+
+async def execute_line(venue: Exchange, argv: list[str]) -> Row:
     response = Response(venue=venue.name, product=venue.product)
     try:
-        try:
-            argv = shlex.split(line)
-        except ValueError:
-            fail('Invalid quoting')
         request = parse(venue, argv, response)
         result = await venue.execute(request)
         for event in result.events:
@@ -67,14 +85,25 @@ async def execute_line(venue: Exchange, line: str) -> Row:
     return response.payload(result.code)
 
 
-async def session(venue: Exchange) -> int:
+async def session(venue: Exchange, *, jsonl: bool) -> int:
     async with venue:
         for raw in sys.stdin:
             line = raw.strip()
-            if line == 'exit':
+            if not jsonl and line == 'exit':
                 break
-            if line:
-                payload = await execute_line(venue, line)
-                sys.stdout.write(json.dumps(payload, allow_nan=False) + '\n')
-                sys.stdout.flush()
+            if not line:
+                continue
+            try:
+                key, argv = tokens(line, jsonl=jsonl)
+            except ValueError, RecursionError:
+                key = None
+                payload = Response(venue=venue.name, product=venue.product).payload(
+                    Exit.INVALID_ARGUMENTS, 'Invalid session input'
+                )
+            else:
+                payload = await execute_line(venue, argv)
+            if jsonl:
+                payload = {'id': key, 'result': payload}
+            sys.stdout.write(json.dumps(payload, allow_nan=False) + '\n')
+            sys.stdout.flush()
     return 0

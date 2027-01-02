@@ -158,7 +158,7 @@ def dispatch(response: Response) -> int:
     if isinstance(args, SimpleNamespace) and args.action == 'session':
         from votli.cli.session import session
 
-        return asyncio.run(session(adapter_for(name, product)()))
+        return asyncio.run(session(adapter_for(name, product)(), jsonl=args.jsonl))
     if isinstance(args, m.Request):
         venue = adapter_for(name, product)(sink=response.record)
         response.action = args.operation
