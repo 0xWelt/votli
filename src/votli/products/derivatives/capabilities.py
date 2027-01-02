@@ -122,8 +122,8 @@ class DerivativeCapabilities(StrategyFeatures):
         if not super().visible(model, name):
             return False
         flags: dict[tuple[type[m.Request], str], bool] = {
-            (dm.PlaceBatchOrders, 'wait'): self.wait_for_orders and self.supports(m.WatchOrders),
-            (dm.PlaceBatchOrders, 'timeout'): self.wait_for_orders and self.supports(m.WatchOrders),
+            (model, 'wait'): self.wait_for_orders and self.supports(m.WatchOrders),
+            (model, 'timeout'): self.wait_for_orders and self.supports(m.WatchOrders),
             (dm.GetPositionTiers, 'margin_mode'): self.tier_margin_mode,
             (m.GetOrderHistory, 'start_time'): bool(self.order_history_window_days),
             (m.GetFillHistory, 'start_time'): bool(self.fill_history_window_days),

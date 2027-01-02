@@ -189,16 +189,16 @@ def identified(args: dm.WriteRequest, terms: Row, seed: str) -> list[Row]:
     if isinstance(args, dm.PlaceOrder) and args.client_id is not None:
         # Attached IDs have a 29-character prefix budget. Include the full caller ID
         # in the derivation so similarly prefixed parent orders keep distinct legs.
-        (item,) = identify(targets, uuid5(NAMESPACE_OID, args.client_id).hex)
-        return [item | {'clOrdId': args.client_id}]
+        seed = uuid5(NAMESPACE_OID, args.client_id).hex
     items = identify(targets, seed)
     if isinstance(args, m.WaitForOrders) and args.wait:
         order_wait.identify_protection(items)
+    if isinstance(args, dm.PlaceOrder) and args.client_id is not None:
+        items[0]['clOrdId'] = args.client_id
     return items
 
 
-async def preflight(args: dm.WriteRequest, items: list[Row], terms: Row) -> okx.Auth:
-    auth = okx.credentials('实盘')
+async def preflight(args: dm.WriteRequest, items: list[Row], terms: Row, auth: okx.Auth) -> None:
     symbol = args.symbol
     fresh = await queries.product(symbol, args.action)
     if any(fresh.get(k) != v for k, v in terms.items()):
@@ -246,7 +246,6 @@ async def preflight(args: dm.WriteRequest, items: list[Row], terms: Row) -> okx.
         isinstance(args, dm.PlaceOrder) and args.action == 'open' and (args.order_type == 'market')
     ):
         (await check_market_open(args, config, items[0], fresh))
-    return auth
 
 
 async def check_market_open(args: dm.PlaceOrder, config: Row, item: Row, terms: Row) -> None:
@@ -324,12 +323,16 @@ async def submit(args: dm.WriteRequest, items: list[Row], terms: Row) -> int:
     async with AsyncExitStack() as stack:
         monitor = None
         try:
-            auth = await preflight(args, items, terms)
-            if instrument_type(args.symbol) == 'FUTURES':
-                active(terms.get('expTime'))
+            auth = okx.credentials('实盘')
             if isinstance(args, m.WaitForOrders) and args.wait:
                 monitor = order_wait.Monitor(items)
                 await monitor.arm(stack, auth, args.symbol)
+            # Check prices and position limits after any socket handshake.
+            await preflight(args, items, terms, auth)
+            if instrument_type(args.symbol) == 'FUTURES':
+                active(terms.get('expTime'))
+            if monitor is not None:
+                monitor.guard()
         except (
             RejectedError,
             ValueError,
@@ -371,7 +374,7 @@ async def dispatch(
     okx.mask_unrelated(receipt, items)
     if monitor is not None and isinstance(args, m.WaitForOrders):
         try:
-            await monitor.finish(auth, rows, args.timeout or 30)
+            await monitor.finish(auth, rows, args.timeout or 30, terms)
         except asyncio.CancelledError:
             report(args, rows, receipt)
             raise
@@ -438,7 +441,7 @@ class OKX(Contract):
         okx.NETWORK,
         streams=(streams.PUBLIC,),
         private_streams=(private.PRIVATE, private.BUSINESS),
-        path_intervals=((okx.ALGOS, 0.11), (okx.ALGO_HISTORY, 0.11)),
+        path_intervals=((okx.ALGOS, 0.11), (okx.ALGO_HISTORY, 0.11), (okx.ALGO, 0.11)),
     )
     settings = NativeSettings
     closing = NativeClose
