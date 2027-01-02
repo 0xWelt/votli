@@ -50,11 +50,12 @@ class OKXSpot(Spot):
     name = 'okx'
     strategy = OKXStrategy
     order_retention_days = 7
-    network_scope = replace(api.NETWORK, streams=(streams.PUBLIC,))
+    network_scope = replace(api.NETWORK, streams=(streams.PUBLIC, streams.CANDLES))
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
-        streams=(m.WatchTicker, m.WatchTrades, m.WatchOrderBook),
+        streams=(m.WatchTicker, m.WatchTrades, m.WatchOrderBook, m.WatchCandles),
+        stream_intervals=tuple(streams.INTERVALS),
         stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
         stream_symbol_limit=32,
         strategy=OKXStrategy.support,
@@ -103,15 +104,19 @@ class OKXSpot(Spot):
 
     async def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is None or not isinstance(
-            request, (m.WatchTicker, m.WatchTrades, m.WatchOrderBook)
+            request, (m.WatchTicker, m.WatchTrades, m.WatchOrderBook, m.WatchCandles)
         ):
             raise UnsupportedError(request.operation)
         pairs = await self.stream_pairs(request.symbols)
-        feed = self.pool.feed(streams.PUBLIC)
+        feed = self.pool.feed(
+            streams.CANDLES if isinstance(request, m.WatchCandles) else streams.PUBLIC
+        )
         if isinstance(request, m.WatchTicker):
             source = streams.ticker(feed, request, spot=True)
         elif isinstance(request, m.WatchOrderBook):
             source = streams.book(feed, request)
+        elif isinstance(request, m.WatchCandles):
+            source = streams.candles(feed, request)
         else:
             source = streams.trades(feed, request)
         async with aclosing(source) as events:
@@ -122,6 +127,8 @@ class OKXSpot(Spot):
                 pair = pairs[text(event['instId'])]
                 if isinstance(request, m.WatchTicker):
                     yield event | {'base': pair.base, 'quote': pair.quote}
+                elif isinstance(request, m.WatchCandles):
+                    yield event | {'baseUnit': pair.base, 'quoteUnit': pair.quote}
                 else:
                     yield event | {
                         'quantityUnit': 'base',
