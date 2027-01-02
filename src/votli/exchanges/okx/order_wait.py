@@ -20,6 +20,10 @@ if TYPE_CHECKING:
     from votli.exchanges.okx import client as api
 
 
+# Allow buffered exchange pushes to arrive before an exact, read-only lookup.
+PUSH_GRACE = 0.3
+
+
 class NotReadyError(RejectedError):
     """The subscription was lost before the write reached the transport."""
 
@@ -93,28 +97,61 @@ class Leg:
         if order['state'] == 'filled':
             positive(order.get('avgPx'))
         if prior and (
-            prior['state'] in private.TERMINAL
+            (
+                prior['state'] in private.TERMINAL
+                and not (
+                    self.filled and order['state'] == 'filled' and self.failed_attachment(order)
+                )
+            )
             or epoch_ms(order['uTime']) < epoch_ms(prior['uTime'])
             or number(order['accFillSz']) < number(prior['accFillSz'])
         ):
             return
+        if self.failed_attachment(order):
+            self.invalidate_readback()
         self.execution = order
         self.result.update(ordId=order['ordId'], execution=order, executionSource=source)
+
+    def invalidate_readback(self) -> None:
+        if self.result.get('protectionStatus') == 'live':
+            self.result.pop('waitEnd', None)
+            self.result.update(status='unknown', protectionStatus='unverified')
 
     def signal(self, raw: Row) -> None:
         if not queries.matches(raw, text(self.item['instId'])):
             raise ValueError('Unexpected strategy contract')
         label = text(raw.get('algoClOrdId'))
         oid = order_id(text(raw.get('algoId')))
+        # Another batch leg may still be outstanding when this strategy changes.
+        self.invalidate_readback()
         if self.signals.setdefault(label, oid) != oid:
             raise ValueError('Conflicting strategy identities')
+
+    @property
+    def filled(self) -> bool:
+        return self.execution is not None and self.execution['state'] == 'filled'
+
+    def failed_attachment(self, order: Row) -> bool:
+        return bool(
+            self.attachments
+            and (
+                order.get('failCode') not in (None, '0')
+                or any(
+                    r.get('failCode') not in (None, '0')
+                    for r in rows(order.get('attachAlgoOrds', []))
+                )
+            )
+        )
 
     def complete(self) -> bool:
         order = self.execution
         if not order or order['state'] not in private.TERMINAL:
             return False
-        return order['state'] != 'filled' or all(
-            leg['attachAlgoClOrdId'] in self.signals for leg in self.attachments
+        return (
+            order['state'] != 'filled'
+            or self.failed_attachment(order)
+            or self.result.get('protectionStatus') == 'live'
+            or all(leg['attachAlgoClOrdId'] in self.signals for leg in self.attachments)
         )
 
     async def verify(self, auth: api.Auth, terms: Row) -> None:
@@ -135,9 +172,7 @@ class Leg:
             self.result['status'] = 'accepted'
 
     async def protections(self, auth: api.Auth, order: Row, terms: Row) -> None:
-        if order.get('failCode') not in (None, '0') or any(
-            r.get('failCode') not in (None, '0') for r in rows(order.get('attachAlgoOrds', []))
-        ):
+        if self.failed_attachment(order):
             self.result['protectionStatus'] = 'failed'
             raise ValueError('Exchange reported an attachment failure')
         matched: list[Row] = []
@@ -219,11 +254,24 @@ class Monitor:
             elif leg := legs.get(str(raw.get('clOrdId'))):
                 leg.observe(raw, source='ws')
 
-    async def collect(self, legs: dict[str, Leg]) -> None:
+    async def collect(self, legs: dict[str, Leg], auth: api.Auth, terms: Row) -> None:
+        # One early lookup per leg. A later fill can independently need a strategy lookup.
+        attempted: set[tuple[str, bool]] = set()
+        clock = asyncio.get_running_loop().time
+        due: dict[tuple[str, bool], float] = {}
         tasks = {asyncio.create_task(q.get()): q for _, q in self.sources.values()}
         try:
             while not all(leg.complete() for leg in legs.values()):
-                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                pending = {
+                    (key, leg.filled) for key, leg in legs.items() if not leg.complete()
+                } - attempted
+                now = clock()
+                for phase in pending:
+                    due.setdefault(phase, now + PUSH_GRACE)
+                delay = min(due[p] for p in pending) - now if pending else None
+                done, _ = await asyncio.wait(
+                    tasks, timeout=delay, return_when=asyncio.FIRST_COMPLETED
+                )
                 for task in done:
                     queue = tasks.pop(task)
                     msg = task.result()
@@ -231,6 +279,22 @@ class Monitor:
                         raise ValueError('Interrupted order stream')
                     self.update(msg, legs)
                     tasks[asyncio.create_task(queue.get())] = queue
+                # Do not let unrelated stream traffic postpone the grace deadline.
+                for key, leg in legs.items():
+                    phase = (key, leg.filled)
+                    if phase not in pending or leg.complete() or clock() < due[phase]:
+                        continue
+                    attempted.add(phase)
+                    try:
+                        await leg.verify(auth, terms)
+                    except ValueError, RejectedError, OSError:
+                        # A strategy may still be pending. Keep listening until the deadline.
+                        pass
+                    if leg.filled:
+                        attempted.add((key, True))
+                    if leg.complete():
+                        leg.result['waitEnd'] = 'readback'
+
         finally:
             for task in tasks:
                 task.cancel()
@@ -251,13 +315,17 @@ class Monitor:
             return
         try:
             async with asyncio.timeout(seconds):
-                await self.collect(legs)
+                await self.collect(legs, auth, terms)
             reason = 'updates'
         except TimeoutError:
             reason = 'timeout'
         except ValueError, RejectedError, OSError:
             reason = 'interrupted'
         for leg in legs.values():
+            if reason != 'updates':
+                leg.invalidate_readback()
+            if leg.result.get('waitEnd') == 'readback':
+                continue
             leg.result['waitEnd'] = reason
             try:
                 await leg.verify(auth, terms)

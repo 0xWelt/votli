@@ -6,7 +6,7 @@ Inspect `schemaVersion`, `ok`, `status`, `exitCode` and per-order `results`. Mat
 
 ## Decide what to do next
 
-When the command advertises `wait`, use `--submit --wait` only for a separately authorized plan. Use the default transport. The CLI confirms private subscriptions before sending the native REST request once. It then waits up to 30 seconds for updates. Set `--timeout` between 1 and 300 seconds to change that wait. Preflight, submission and read-only checks take additional time.
+When the command advertises `wait`, use `--submit --wait` only for a separately authorized plan. Use the default transport. The CLI confirms private subscriptions before sending the native REST request once. It then waits up to 30 seconds for updates. Set `--timeout` between 1 and 300 seconds to change that wait. If an update is missing, an early read-only check uses the original identifiers. `waitEnd` is `readback` when this check resolves the leg. An inconclusive check leaves the subscription active until another update or the deadline. Preflight, submission and final checks can take additional time.
 
 For a single order, inspect the top level. For a batch, inspect each element of `results`. For percentage protection, match each live strategy to its attachment and the actual average fill price. A partial fill cannot establish full protection.
 
