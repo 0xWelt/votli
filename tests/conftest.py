@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 def checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     # Never let the tests open the developer's project credentials.
     monkeypatch.setenv('HOME', str(tmp_path.resolve()))
+    # Never forward a test's mocked exchange calls to an unmocked process.
+    monkeypatch.setenv('VOTLI_DAEMON', '0')
     root = tmp_path.resolve() / 'checkout'
     root.mkdir(mode=0o700)
     monkeypatch.chdir(root)

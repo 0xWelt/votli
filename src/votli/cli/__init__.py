@@ -181,7 +181,15 @@ def dispatch(response: Response) -> int:
             response.action = args.operation
             response.write = isinstance(args, m.Write)
             response.submitting = isinstance(args, m.Write) and args.submit
-            code = asyncio.run(invoke(venue, args))
+            from votli.cli.shared import query
+
+            shared = query(venue, argv[0], args, response.transport or 'auto')
+            if shared is None:
+                code = asyncio.run(invoke(venue, args))
+            else:
+                for event in shared.events:
+                    response.record(event)
+                code = shared.code
             if response.transport and type(args) in SOURCES:
                 response.result.setdefault('transport', 'rest')
     else:
