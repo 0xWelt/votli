@@ -11,6 +11,7 @@ from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.gate import market
 from votli.exchanges.gate.client import DECIMAL
+from votli.products.market.book import merge_levels, snapshot
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
@@ -26,6 +27,8 @@ if TYPE_CHECKING:
 
 
 TRADES = 'futures.trades'
+BOOK = 'futures.obu'
+DEPTHS = (50, 400)
 TICKERS = 'futures.tickers'
 Ticker = m.WatchTicker | m.WatchIndexPrice | m.WatchMarkPrice | m.WatchFundingRate
 
@@ -59,7 +62,7 @@ class Public:
         channel = text(frame.get('channel'))
         if channel == 'futures.pong':
             return None
-        if channel not in (TRADES, TICKERS):
+        if channel not in (TRADES, TICKERS, BOOK):
             raise RejectedError('Unknown Gate channel')
         op = frame.get('event')
         if op in ('subscribe', 'unsubscribe'):
@@ -73,6 +76,9 @@ class Public:
                 accepted=row(frame.get('result')).get('status') == 'success',
                 subscribed=op == 'subscribe',
             )
+        if channel == BOOK and op in (None, 'update'):
+            item = row(frame.get('result'))
+            return (Message(BOOK + ':' + text(item.get('s')), item, buffer_until_ready=True),)
         if op != 'update':
             raise RejectedError('Unexpected Gate event')
         stamp = epoch_ms(frame.get('time_ms'))
@@ -179,3 +185,60 @@ async def tickers(feed: Feed, req: Ticker) -> AsyncGenerator[Row]:
                 continue
             latest[symbol] = (stamp, item)
             yield ticker_event(req, symbol, item, stamp)
+
+
+def depth(previous: Row | None, item: Row) -> Row | None:
+    prefix, symbol, level = text(item.get('s')).split('.')
+    limit = int(level)
+    market.normalize(symbol)
+    end = item.get('u')
+    full = item.get('full', False)
+    if (
+        prefix != 'ob'
+        or limit not in DEPTHS
+        or type(end) is not int
+        or end < 0
+        or type(full) is not bool
+    ):
+        raise ValueError('Invalid Gate book')
+    if full:
+        previous = {}
+    else:
+        start = item.get('U')
+        if not previous or type(start) is not int or not 0 <= start <= end:
+            raise ValueError('Missing Gate snapshot or update range')
+        prior = previous['sequence']
+        assert isinstance(prior, int)
+        if end <= prior:
+            return None
+        if start > prior + 1:
+            raise ValueError('Missing Gate updates')
+    bids = merge_levels(previous.get('bids', []), item.get('b', []), limit, bid=True)
+    asks = merge_levels(previous.get('asks', []), item.get('a', []), limit, bid=False)
+    if not bids or not asks or positive(bids[0][0]) >= positive(asks[0][0]):
+        raise ValueError('Invalid Gate depth levels')
+    return {'bids': bids, 'asks': asks, 'timestamp': epoch_ms(item.get('t')), 'sequence': end}
+
+
+async def books(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
+    for symbol in req.symbols:
+        await market.instrument(symbol)
+    mapping = {f'{BOOK}:ob.{s}.{req.limit}': s for s in req.symbols}
+    async with feed.listen(tuple(mapping), fold=depth) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = mapping[msg.topic]
+            data = msg.data
+            view = m.GetOrderBook(symbol=symbol, limit=req.limit)
+            yield snapshot(
+                view, data['bids'], data['asks'], data['timestamp'], data['sequence']
+            ) | {
+                'type': 'book',
+                'baseUnit': symbol.removesuffix('_USDT'),
+                'quoteUnit': 'USDT',
+            }

@@ -29,6 +29,10 @@ class Features(m.Model):
     stream_views: tuple[tuple[type[m.PublicWatch], int], ...] = Field(default=(), exclude=True)
 
     @property
+    def snapshot_depths(self) -> tuple[int, ...]:
+        return self.stream_depths
+
+    @property
     def watch_depth(self) -> int:
         return (
             self.stream_depths[0]
@@ -185,6 +189,22 @@ class OrderFeatures(Features):
             return self.attached_trigger_types
         return ()
 
+    @property
+    def snapshot_depths(self) -> tuple[int, ...]:
+        return tuple(
+            d
+            for d in self.stream_depths
+            if (self.book_limit is None or d <= self.book_limit)
+            and (not self.book_depths or d in self.book_depths)
+        )
+
+    def check_depth(self, request: m.GetOrderBook | m.WatchOrderBook) -> None:
+        if isinstance(request, m.WatchOrderBook) and self.stream_depths:
+            require_feature(request.limit in self.stream_depths, 'book_depths')
+            return
+        require_feature(self.book_limit is None or request.limit <= self.book_limit, 'book_limit')
+        require_feature(not self.book_depths or request.limit in self.book_depths, 'book_depths')
+
     def check(self, request: m.Request) -> None:
         self.require(type(request))
         if isinstance(request, m.WatchLiquidations):
@@ -203,15 +223,7 @@ class OrderFeatures(Features):
         elif isinstance(request, m.GetRecentTrades):
             require_feature(request.limit <= self.recent_trades_limit, 'recent_trades_limit')
         elif isinstance(request, (m.GetOrderBook, m.WatchOrderBook)):
-            require_feature(
-                self.book_limit is None or request.limit <= self.book_limit, 'book_limit'
-            )
-            depths = (
-                self.stream_depths
-                if isinstance(request, m.WatchOrderBook) and self.stream_depths
-                else self.book_depths
-            )
-            require_feature(not depths or request.limit in depths, 'book_depths')
+            self.check_depth(request)
         elif isinstance(request, m.WatchCandles):
             require_feature(request.interval in self.stream_intervals, 'candle_interval')
         elif isinstance(request, m.GetCandles):

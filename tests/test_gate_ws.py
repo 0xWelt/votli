@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli import create_exchange
+from votli.cli.capabilities import describe
 from votli.core.events import Exit
-from votli.core.rest import one, rows
+from votli.core.rest import one, row, rows
+from votli.exchanges.gate import streams
 
 from tests.fixtures import gate as fx
 from tests.fixtures.streams import Script
@@ -155,3 +157,48 @@ def test_no_funding_schedule_from_clock(monkeypatch: pytest.MonkeyPatch) -> None
     assert (
         run(fx.PREFIX + 'market watch-funding-rate' + fx.SUFFIX, '--duration 2') == Exit.UNSUPPORTED
     )
+
+
+BOOK: Row = {
+    't': TS,
+    's': 'ob.ETH_USDT.400',
+    'full': True,
+    'u': 200,
+    'b': [['11', '1.5']],
+    'a': [['12', '2']],
+}
+
+
+def test_gate_book_before_ack_and_incremental(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    topic = 'ob.ETH_USDT.400'
+    change = {'t': TS + 1, 's': topic, 'U': 201, 'u': 215, 'b': [['11', '0'], ['10', '0.1']]}
+    ws.push(packet('obu', BOOK), ack('obu', topic), packet('obu', change))
+
+    async def check() -> None:
+        async with create_exchange('gate') as ex:
+            cmds = row(row(describe(type(ex))['commands'])['market'])
+            assert row(cmds['watch-order-book'])['wsDepths'] == [50, 400]
+            assert row(cmds['get-order-book'])['wsDepths'] == [50]
+            stream = ex.market.watch_order_book(symbol=ETH, limit=400, follow=True)
+            assert (await anext(stream))['sequence'] == '200'
+            updated = await anext(stream)
+            assert updated['bids'] == [{'price': '10', 'quantity': '0.1'}]
+            assert updated['asks'] == [{'price': '12', 'quantity': '2'}]
+            assert (await ws.request())['payload'] == [topic]
+            await stream.aclose()
+
+    asyncio.run(check())
+    assert run(fx.PREFIX + 'market watch-order-book' + fx.SUFFIX, '--limit 20') == Exit.UNSUPPORTED
+    assert run(fx.PREFIX + 'market get-order-book' + fx.SUFFIX, '--limit 400') == Exit.UNSUPPORTED
+
+
+def test_obu_gap_and_reset() -> None:
+    snapshot = streams.depth(None, BOOK)
+    delta = {'t': TS + 1, 's': BOOK['s'], 'U': 202, 'u': 215, 'a': [['12', '0.7']]}
+    with pytest.raises(ValueError, match='Missing Gate updates'):
+        streams.depth(snapshot, delta)
+    reset = streams.depth(snapshot, BOOK | {'u': 1})
+    assert reset
+    assert reset['sequence'] == 1
+    assert streams.depth(snapshot, delta | {'U': 199, 'u': 200}) is None
