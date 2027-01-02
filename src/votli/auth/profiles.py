@@ -1,5 +1,6 @@
 """Private per-user configuration."""
 
+import hashlib
 import json
 import os
 import re
@@ -158,6 +159,13 @@ def credential(venue: str, *, label: str | None = None) -> tuple[str, ...]:
     """Only explicit interactive flows can request an unsaved credential."""
     require_terminal()
     values = selected(venue)
+    if pool := transport.foreground_pool():
+        if values is None:
+            raise ValueError('A saved profile is required in a session')
+        identity = hashlib.sha256(json.dumps((venue, values)).encode()).digest()
+        if pool.profile_id is not None and pool.profile_id != identity:
+            raise ValueError('Profile changed. Start a new session')
+        pool.profile_id = identity
     if values is not None:
         return values
     if label is None:

@@ -19,6 +19,12 @@ class Features(m.Model):
 
     operations: frozenset[type[m.Request]] = Field(default_factory=frozenset, exclude=True)
     public_reads: frozenset[type[m.Request]] | None = Field(default=None, exclude=True)
+    private_session: frozenset[type[m.Request]] = Field(default_factory=frozenset, exclude=True)
+
+    def interactive(self, model: type[m.Request]) -> bool:
+        return self.supports(model) and (
+            issubclass(model, m.Watch) or model in self.private_session
+        )
 
     funding_history_window: bool = Field(default=False, exclude=True)
     candle_window: bool = False

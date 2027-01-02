@@ -10,7 +10,7 @@ A foreground session automatically starts a shared public watch on a second matc
 
 Start `vt --venue VENUE --product PRODUCT session` once. Keep that process open and send one command per line, starting with the module. Use shell-style quoting for spaces. No shell expansion or command execution occurs. Read one complete JSON line per command and check its `exitCode` and `status` before proceeding. A bad command does not terminate the session. Use `exit` or close stdin to release connections.
 
-Use public reads and offline previews. Private watches require specific permission, a configured profile and an interactive terminal for all three standard streams. Never supply credentials in a session command. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's permission.
+Use public reads and offline previews. For a private read or watch, check `interactiveSession` in command capabilities. Obtain specific permission and use one request at a time. All three standard streams must be interactive. A session uses a configured profile and refuses a change of identity. Never supply credentials in a session command. Discover support and help outside the session. Start a separate process to change the venue or product. The session reuses HTTP connections and rate limits, never an earlier command's permission.
 
 Example input for an OKX USDT perpetual session:
 
@@ -42,6 +42,8 @@ Stop one subscription with `unwatch ID`. This ends the local watch only. EOF sto
 ```
 
 ## Private updates
+
+Use the original read-only lookup in the same session to check a receipt. Keep the venue, product, symbol and order ID fixed. These snapshots use REST independently of any active watch.
 
 Use `trade watch-orders` with an exact symbol. The `snapshot` event reports pending orders from REST after subscription confirmation. Only updates count toward `--max-events`. After a `gap`, a recovery snapshot contains changes from a bounded check of open and recent completed orders. Check `possiblyTruncated`. Never infer a fill or cancellation from absence. Recheck specific order IDs independently. Attached parameters alone cannot prove protection.
 

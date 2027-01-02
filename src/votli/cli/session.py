@@ -46,7 +46,7 @@ def parse(venue: Exchange, argv: list[str], response: Response) -> m.Request:
         ):
             fail('Only offline previews are allowed')
     elif not venue.capabilities.public(argv[0], type(request)):
-        if not isinstance(request, m.Watch):
+        if not venue.capabilities.interactive(type(request)):
             fail('Use a separate command for private snapshots')
         require_terminal()
     return request
@@ -238,6 +238,7 @@ async def session(venue: Exchange, *, jsonl: bool) -> int:
     watches = Subscriptions(venue)
     async with venue, aclosing(watches), aclosing(lines()) as source:
         assert venue.pool is not None
+        venue.pool.foreground = True
         venue.pool.views.keep_warm = True
         async for raw in source:
             line = raw.strip()
