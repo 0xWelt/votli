@@ -1,8 +1,10 @@
 """Exchange public prints, independent of personal trade history."""
 
 import re
+from collections import OrderedDict
 from typing import TYPE_CHECKING
 
+from votli.core.rest import text
 from votli.core.values import epoch_ms
 from votli.products.market.book import decimal_text
 
@@ -10,6 +12,22 @@ from votli.products.market.book import decimal_text
 if TYPE_CHECKING:
     from votli.core import models as m
     from votli.core.values import Row
+
+
+class RecentIds:
+    """Limit replay suppression to the last 4096 IDs of a single subscription."""
+
+    def __init__(self):
+        self.ids: OrderedDict[str, None] = OrderedDict()
+
+    def duplicate(self, item: Row) -> bool:
+        identifier = text(item['tradeId'])
+        if identifier in self.ids:
+            return True
+        self.ids[identifier] = None
+        if len(self.ids) > 4096:
+            self.ids.popitem(last=False)
+        return False
 
 
 def trade(

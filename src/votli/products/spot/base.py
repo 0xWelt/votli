@@ -12,7 +12,7 @@ from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.events import emit, receipt_exit
-from votli.core.exchange import Exchange, Module, Operation
+from votli.core.exchange import Exchange, Module, Operation, Subscription
 from votli.core.rest import identifier, one, row, rows, text
 from votli.core.values import Row, number, positive
 from votli.products import strategies
@@ -49,6 +49,7 @@ class Market(Module['Spot']):
     get_instruments = Operation(m.GetInstruments)
     get_ticker = Operation(m.GetTicker)
     get_recent_trades = Operation(m.GetRecentTrades)
+    watch_trades = Subscription(m.WatchTrades)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)
 
@@ -101,6 +102,7 @@ class GroupAck(Ack):
 
 
 class Features(TypedDict, total=False):
+    streams: tuple[type[m.Watch], ...]
     iceberg_max_children: int
     twap: strategies.Twap
     strategy: strategies.Support
@@ -164,6 +166,7 @@ def supported(
                 m.GetInstruments,
                 m.GetTicker,
                 m.GetRecentTrades,
+                *features.get('streams', ()),
                 m.GetOrderBook,
                 m.GetCandles,
                 *([m.GetFeeRates] if features.get('fees', True) else []),
