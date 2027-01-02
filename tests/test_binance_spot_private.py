@@ -419,3 +419,71 @@ def test_list_recovery_scopes_account_window(monkeypatch: pytest.MonkeyPatch) ->
 def test_foreign_list_member() -> None:
     with pytest.raises(ValueError, match='symbol mismatch'):
         user.Lists(SYMBOL).accept(STATUS | {'O': [{'s': 'ETHBTC'}]})
+
+
+ACCOUNT: Row = {
+    'accountType': 'SPOT',
+    'updateTime': 1780000000000,
+    'balances': [
+        {'asset': 'ETH', 'free': '2', 'locked': '3'},
+        {'asset': 'BTC', 'free': '99', 'locked': '8'},
+    ],
+}
+ZERO: Row = {'a': 'ETH', 'f': '0', 'l': '0'}
+BALANCE: Row = {'e': 'outboundAccountPosition', 'u': 1780000000001, 'B': [ZERO]}
+
+
+def test_cash_balance_filters_only_native_entries(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rest, ws = setup(monkeypatch)
+    rest.reply(ACCOUNT)
+    other = {'a': 'BTC', 'f': '21', 'l': '2'}
+    ws.push(ACK, frame(BALANCE | {'B': [other]}), frame(BALANCE | {'B': [other, ZERO]}))
+    assert run(fx.prefix('binance') + 'account watch-balance --asset ETH', '--duration 2') == 0
+    first, event, final = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
+    assert first['data'] == [
+        {'asset': 'ETH', 'free': '2', 'locked': '3', 'updateTime': 1780000000000}
+    ]
+    assert event['data'] == [
+        {'asset': 'ETH', 'free': '0', 'locked': '0', 'updateTime': 1780000000001}
+    ]
+    assert final['received'] == 1
+    assert ws.sent.get_nowait()['params']['filter'] == {'e': ['outboundAccountPosition']}
+    assert rest.params()['omitZeroBalances'] == ['false']
+
+
+def test_two_assets_one_account_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
+    rest, ws = setup(monkeypatch)
+    rest.reply(ACCOUNT, ACCOUNT)
+    ws.push(ACK)
+
+    async def check() -> None:
+        async with create_exchange('binance', product='spot') as ex:
+            eth = ex.account.watch_balance(asset='ETH')
+            btc = ex.account.watch_balance(asset='BTC')
+            assert (await anext(eth))['ccy'] == 'ETH'
+            assert (await anext(btc))['ccy'] == 'BTC'
+            ws.push(frame(BALANCE | {'B': [ZERO, {'a': 'BTC', 'f': '9', 'l': '5'}]}))
+            assert one(rows((await anext(eth))['data']))['free'] == '0'
+            assert one(rows((await anext(btc))['data']))['free'] == '9'
+            assert (await ws.request())['method'] == 'userDataStream.subscribe.signature'
+            assert ws.sent.empty()
+            await btc.aclose()
+            await eth.aclose()
+
+    asyncio.run(check())
+    assert ws.opened == [user.ENDPOINT]
+
+
+@pytest.mark.parametrize(
+    'bad', [BALANCE | {'B': [ZERO, ZERO]}, BALANCE | {'B': [{'a': 'ETH', 'f': '8'}]}]
+)
+def test_bad_balance(monkeypatch: pytest.MonkeyPatch, bad: Row) -> None:
+    rest, ws = setup(monkeypatch)
+    rest.reply(ACCOUNT | {'balances': []})
+    ws.push(ACK, frame(bad))
+    assert (
+        run(fx.prefix('binance') + 'account watch-balance --asset ETH', '--duration 2')
+        == Exit.FAILED
+    )

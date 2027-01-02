@@ -57,6 +57,7 @@ class BinanceSpot(Spot):
             m.WatchOrders,
             m.WatchFills,
             m.WatchAlgoOrders,
+            s.WatchBalance,
         ),
         display='icebergQty',
         display_post_only=True,
