@@ -48,3 +48,5 @@ Use `trade watch-orders` with an exact symbol. The `snapshot` event reports pend
 Use `trade watch-fills` to follow personal executions. Deduplicate by instrument and trade ID and order by `fillTime`. Each fill uses its own size and fee. Never sum cumulative order quantities. Recovery snapshots can contain newly discovered fills. Reconcile gaps and truncated pages against fill history.
 
 Use `trade watch-algo-orders` for conditional orders, OCO pairs and trigger orders. Match the strategy ID and client label. A triggered strategy can create a separate order. Verify each generated order ID and its fills independently. Check the exact strategy again before relying on a live stop. Silence cannot prove it remains active.
+
+Use `account watch-positions` for a single contract. Check position ID, margin mode and side. A signed net quantity can be negative. Missing rows in partial updates do not imply zero. Recheck positions after gaps. Position changes alone cannot establish which order filled.
