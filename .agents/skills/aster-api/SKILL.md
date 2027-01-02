@@ -35,3 +35,6 @@ Use the futures markPrice event for mark p, index i and funding r at event time 
 
 
 For 24hrTicker, C is the statistics cutoff and E is the push time. Spot REST also returns bid and ask, so use a fresh stream snapshot only for the equivalent futures read.
+
+
+Use partial depth snapshots at the requested native depth. Compare pu with the last u and use T for freshness. Spot examples use bids and asks while observed messages use b and a.
