@@ -263,3 +263,53 @@ def test_spot_ticker_watch_only(
     assert 'bidPrice' not in event
     assert ws.sent.get_nowait()['params'] == ['btcusdt@ticker']
     assert run(fx.CASH + '--transport ws market get-ticker' + fx.ASSET, '') == Exit.UNSUPPORTED
+
+
+DEPTH: Row = {
+    'e': 'depthUpdate',
+    'E': fx.TIME,
+    'T': fx.TIME - 10,
+    's': BTC,
+    'U': 4,
+    'u': 5,
+    'pu': 1,
+}
+SIDES: Row = {'b': [['2', '3']], 'a': [['4', '1']]}
+
+
+@pytest.mark.parametrize(('cash', 'limit'), [(True, 5), (False, 10), (False, 20)])
+def test_depth(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, cash: bool, limit: int
+) -> None:
+    ws = setup(monkeypatch, cash=cash)
+    sides = {'bids': SIDES['b'], 'asks': SIDES['a']} if cash else SIDES
+    topic = f'depth{limit}@100ms'
+    first = packet(topic, DEPTH | sides)
+    ws.push(ACK, first, first, packet(topic, DEPTH | SIDES | {'U': 9, 'u': 10, 'pu': 7}))
+    assert (
+        run(
+            fx.prefix(cash) + 'market watch-order-book' + fx.ASSET,
+            f'--limit {limit} --duration 2 --max-events 2',
+        )
+        == Exit.UNKNOWN
+    )
+    old, gap, latest, final = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert old['timestamp'] == fx.TIME - 10
+    assert old['pushedAt'] == fx.TIME
+    assert gap['reason'] == 'sequence'
+    assert latest['sequence'] == '10'
+    assert final['gaps'] == 1
+    assert ws.sent.get_nowait()['params'] == ['btcusdt@' + topic]
+
+
+def test_depth_reject(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch, cash=True)
+    cmd = fx.CASH + 'market watch-order-book' + fx.ASSET
+    assert run(cmd, '--limit 50') == Exit.UNSUPPORTED
+    assert (
+        run(fx.CASH + '--transport ws market get-order-book' + fx.ASSET, '--limit 50')
+        == Exit.UNSUPPORTED
+    )
+    assert not ws.opened
+    ws.push(ACK, packet('depth5@100ms', DEPTH | SIDES | {'bids': SIDES['b']}))
+    assert run(cmd, '--duration 1') == Exit.FAILED

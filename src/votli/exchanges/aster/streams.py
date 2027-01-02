@@ -8,6 +8,7 @@ from votli.core.streams import Gap
 from votli.core.values import epoch_ms
 from votli.exchanges.aster import market
 from votli.products.market import combined
+from votli.products.market.book import snapshot
 from votli.products.market.prints import RecentIds
 
 
@@ -18,7 +19,10 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 Reference = combined.Reference
+DEPTHS = (5, 10, 20)
+BOOK_VIEW = ((m.WatchOrderBook, 1500),)
 PERP_VIEWS = (
+    *BOOK_VIEW,
     (m.WatchTicker, 2000),
     (m.WatchMarkPrice, 2500),
     (m.WatchIndexPrice, 2500),
@@ -131,3 +135,56 @@ async def tickers(feed: Feed, req: m.WatchTicker, *, product: str) -> AsyncGener
                 continue
             latest[msg.topic] = tick
             yield tick | {'pushedAt': stamp}
+
+
+def top(req: m.GetOrderBook, frame: Row, last: int, *, cash: bool) -> Row:
+    # Spot documents bids/asks. Its live combined stream also uses the short keys.
+    long_keys = 'bids' in frame or 'asks' in frame
+    if long_keys and (not cash or 'a' in frame or 'b' in frame):
+        raise RejectedError('Unexpected Aster book fields')
+    book = snapshot(
+        req,
+        frame.get('bids' if long_keys else 'b'),
+        frame.get('asks' if long_keys else 'a'),
+        epoch_ms(frame.get('T')),
+        last,
+    )
+    if 'warning' in book:
+        raise RejectedError('Unusable Aster depth')
+    return book
+
+
+async def books(feed: Feed, req: m.WatchOrderBook, *, product: str) -> AsyncGenerator[Row]:
+    topics = await channels(req.symbols, product, f'depth{req.limit}@100ms')
+    latest: dict[str, int] = {}
+    async with feed.listen(tuple(topics)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            spec = topics[msg.topic]
+            frame = msg.data
+            stamp = validate(frame, spec.symbol, 'depthUpdate')
+            last = combined.update_id(frame.get('u'))
+            prior = combined.update_id(frame.get('pu'))
+            if combined.update_id(frame.get('U')) > last:
+                raise RejectedError('Reversed Aster depth sequence')
+            previous = latest.get(spec.symbol)
+            if previous is not None and last <= previous:
+                continue
+            read = m.GetOrderBook(symbol=spec.symbol, limit=req.limit)
+            book = top(read, frame, last, cash=product == 'spot')
+            if previous is not None and prior != previous:
+                yield {'type': 'gap', 'reason': 'sequence', 'instId': spec.symbol}
+            latest[spec.symbol] = last
+            yield book | {
+                'type': 'book',
+                'pushedAt': stamp,
+                'baseUnit': spec.base,
+                'quoteUnit': spec.quote,
+                'quantityUnit': spec.quantity_unit,
+            }

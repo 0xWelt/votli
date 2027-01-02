@@ -6,6 +6,7 @@ from pydantic import computed_field
 
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
+from votli.core.capabilities import require_feature
 from votli.core.exchange import Module, Operation, Registry, Subscription
 from votli.core.transport import Network
 from votli.exchanges.aster import (
@@ -106,6 +107,7 @@ class Market(Module['Aster']):
 
     get_instruments = Operation(m.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
+    watch_order_book = Subscription(m.WatchOrderBook)
     get_ticker = Operation(m.GetTicker)
     watch_ticker = Subscription(m.WatchTicker)
     get_recent_trades = Operation(m.GetRecentTrades)
@@ -151,6 +153,7 @@ MARKET = frozenset(
         m.GetInstrument,
         m.GetInstruments,
         m.GetOrderBook,
+        m.WatchOrderBook,
         m.GetTicker,
         m.WatchTicker,
         m.GetRecentTrades,
@@ -203,6 +206,7 @@ class Aster(Native):
     capabilities: MarketFeatures = Features(
         operations=PERP,
         stream_symbol_limit=32,
+        stream_depths=streams.DEPTHS,
         stream_views=streams.PERP_VIEWS,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
@@ -265,9 +269,13 @@ class Aster(Native):
                 return streams.references(feed, request, product=self.product)
             if isinstance(request, m.WatchTicker):
                 return streams.tickers(feed, request, product=self.product)
+            if isinstance(request, m.WatchOrderBook):
+                return streams.books(feed, request, product=self.product)
         return super()._stream(request)
 
     def _validate_request(self, request: m.Request) -> m.Request:
+        if isinstance(request, m.WatchOrderBook):
+            require_feature(request.limit in self.capabilities.stream_depths, 'stream_depths')
         if isinstance(request, bills.GetBills):
             request.check(cash=self.cash)
         if (
@@ -319,6 +327,7 @@ class AsterUSDC(Aster):
     capabilities = MarketFeatures(
         operations=PERP_MARKET,
         stream_symbol_limit=32,
+        stream_depths=streams.DEPTHS,
         stream_views=streams.PERP_VIEWS,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
@@ -330,7 +339,9 @@ class AsterSpot(Aster):
     network_scope = Network(frozenset({client.host(cash=True)}), streams=(streams.SPOT,))
     capabilities = Features(
         operations=CASH,
+        stream_views=streams.BOOK_VIEW,
         stream_symbol_limit=32,
+        stream_depths=streams.DEPTHS,
         cancel_limit=1,
         batch_limit=0,
         amend_batch_limit=0,
