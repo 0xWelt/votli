@@ -217,3 +217,54 @@ def test_reject_rounded_book(monkeypatch: pytest.MonkeyPatch) -> None:
     ws = setup(monkeypatch)
     ws.push(ack('l2Book', 'BTC', nSigFigs=3))
     assert run(PERP + 'market watch-order-book --symbol BTC', '--duration 1') == Exit.FAILED
+
+
+OPEN = TS // 60_000 * 60_000
+BAR: Row = {
+    't': OPEN,
+    'T': OPEN + 59_999,
+    's': 'BTC',
+    'i': '1m',
+    'o': '10',
+    'h': '12',
+    'l': '8',
+    'c': '9',
+    'v': '20.5',
+    'n': 20,
+}
+
+
+@pytest.mark.parametrize(('prefix', 'coin'), [(PERP, 'BTC'), (CASH, '@107')])
+def test_candles(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], prefix: str, coin: str
+) -> None:
+    ws = setup(monkeypatch, spot=prefix == CASH)
+    approval = ack('candle', coin, interval='1m')
+    bar = BAR | {'s': coin}
+    ws.push(
+        approval,
+        {'channel': 'candle', 'data': bar},
+        {'channel': 'candle', 'data': [bar, bar | {'c': '12', 'n': 22}]},
+    )
+    assert (
+        run(
+            prefix + 'market watch-candles',
+            f'--symbol {coin} --interval 1m --duration 2 --max-events 2',
+        )
+        == 0
+    )
+    first, last, result = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert first['data'][0]['closed'] is None
+    assert first['data'][0]['closeTime'] == OPEN + 59_999
+    assert last['data'][0]['tradeCount'] == 22
+    assert result['received'] == 2
+    assert ws.sent.get_nowait() == approval['data']
+
+
+def test_candle_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    cmd = PERP + 'market watch-candles --symbol BTC --duration 2'
+    assert run(cmd, '--interval 2m') == Exit.UNSUPPORTED
+    assert not ws.opened
+    ws.push(ack('candle', 'BTC', interval='1m'))
+    assert run(cmd, '--interval 1M') == Exit.FAILED
