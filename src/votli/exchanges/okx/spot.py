@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, one, rows, text
-from votli.core.values import Row, number, positive
+from votli.core.values import Row, epoch_ms, number, positive
 from votli.exchanges.okx import algos, market, precheck, private, queries, streams
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
@@ -56,7 +56,14 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
-        streams=(m.WatchTicker, m.WatchTrades, m.WatchOrderBook, m.WatchCandles, m.WatchOrders),
+        streams=(
+            m.WatchTicker,
+            m.WatchTrades,
+            m.WatchOrderBook,
+            m.WatchCandles,
+            m.WatchOrders,
+            m.WatchFills,
+        ),
         stream_intervals=tuple(streams.INTERVALS),
         stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
         stream_symbol_limit=32,
@@ -105,9 +112,14 @@ class OKXSpot(Spot):
         return pairs
 
     async def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if self.pool is not None and isinstance(request, m.WatchOrders):
+        if self.pool is not None and isinstance(request, (m.WatchOrders, m.WatchFills)):
+            tracker = (
+                CashOrders(request.symbol)
+                if isinstance(request, m.WatchOrders)
+                else CashFills(request.symbol)
+            )
             async with aclosing(
-                private.observe(self.pool, CashOrders(request.symbol), adapter=private.CASH)
+                private.observe(self.pool, tracker, adapter=private.CASH)
             ) as events:
                 async for event in events:
                     yield event
@@ -497,6 +509,23 @@ class CashOrders(private.Orders):
             raise ValueError('Unknown cash order terms')
         private.check_progress(data)
         return data
+
+
+class CashFills(private.Fills):
+    spot = True
+    parse_order = staticmethod(CashOrders.parse)
+
+    def parse(self, raw: Row) -> Row | None:
+        if (
+            raw.get('instType') != 'SPOT'
+            or raw.get('instId') != self.symbol
+            or raw.get('tdMode', 'cash') != 'cash'
+        ):
+            raise ValueError('Unexpected OKX spot fill')
+        data = fill(raw, self.symbol)
+        order_id(text(data['tradeId']))
+        epoch_ms(data.get('fillTime'))
+        return None if self.seen.duplicate(data) else data
 
 
 def acknowledgement(entry: Row) -> Ack:

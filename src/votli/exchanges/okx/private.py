@@ -337,13 +337,18 @@ class IncompleteFillError(Exception):
 
 
 async def fill_page(
-    auth: api.Auth, symbol: str, oid: str | None = None, *, recovery: bool = True
+    auth: api.Auth,
+    symbol: str,
+    oid: str | None = None,
+    *,
+    recovery: bool = True,
+    spot: bool = False,
 ) -> tuple[list[Row], bool]:
     params: dict[str, str] = {}
     if oid is not None:
         params['ordId'] = oid
     page, truncated = await snapshot_pages(
-        api.FILLS, symbol, auth, paginate=recovery, spot=False, **params
+        api.FILLS, symbol, auth, paginate=recovery, spot=spot, **params
     )
     if oid is not None and any(r.get('ordId') != oid for r in page):
         raise ValueError('Unexpected fill order')
@@ -353,6 +358,8 @@ async def fill_page(
 class Fills:
     kind = 'fill'
     channel = 'orders'
+    spot = False
+    parse_order = staticmethod(ordinary)
 
     def __init__(self, symbol: str):
         self.symbol = symbol
@@ -361,10 +368,10 @@ class Fills:
         self.missing: dict[str, str] = {}
 
     async def page(self, auth: api.Auth, recovery: bool) -> tuple[list[Row], bool]:
-        return await fill_page(auth, self.symbol, recovery=recovery)
+        return await fill_page(auth, self.symbol, recovery=recovery, spot=self.spot)
 
     def accept(self, raw: Row) -> Row | None:
-        order = ordinary(raw, self.symbol)
+        order = self.parse_order(raw, self.symbol)
         key = text(order['ordId'])
         total = text(order['accFillSz'])
         previous = self.totals.get(key, '0')
@@ -395,7 +402,8 @@ class Fills:
             if key not in self.totals and len(self.totals) >= 2048:
                 self.totals.pop(next(iter(self.totals)))
             self.totals[key] = format(
-                number(self.totals.get(key, '0')) + positive(data['fillSz']), 'f'
+                number(self.totals.get(key, '0')) + positive(data['sz' if self.spot else 'fillSz']),
+                'f',
             )
         return data
 
@@ -429,7 +437,9 @@ async def baseline_event(
 ) -> Row | None:
     generation = queue.generation
     if oid is not None:
-        page, full = await fill_page(auth, tracker.symbol, oid)
+        if not isinstance(tracker, Fills):
+            raise ValueError('Only fills can recover by order ID')
+        page, full = await fill_page(auth, tracker.symbol, oid, spot=tracker.spot)
     else:
         page, full = await tracker.page(auth, recovery)
     if generation != queue.generation:

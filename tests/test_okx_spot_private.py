@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli import create_exchange
+from votli.core.events import Exit
 from votli.core.rest import one, rows
 from votli.exchanges.okx import client as api
 
@@ -110,3 +111,71 @@ def test_invalid_cash_message(monkeypatch: pytest.MonkeyPatch, bad: dict[str, st
     ws.push(LOGIN, ACK, {'arg': ARG, 'data': [DONE | bad]})
     assert run(CMD, '--duration 2') == 1
     assert ws.closed == 1
+
+
+FIRST = PART | {'tradeId': '88', 'fillSz': '0.4', 'fillPx': '0.03', 'fillTime': '1780000000001'}
+LAST = DONE | {
+    'tradeId': '89',
+    'fillSz': '0.6',
+    'fillPx': '0.03',
+    'fillTime': '1780000000002',
+    'fee': '-0.01',
+    'fillFee': '-0.006',
+    'fillFeeCcy': 'ETH',
+}
+
+
+def test_same_cash_order_channel(monkeypatch: pytest.MonkeyPatch) -> None:
+    rest = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    rest.reply(fx.okx(), fx.okx(FIRST))
+    ws = install(monkeypatch)
+    ws.push(LOGIN, ACK)
+
+    async def check() -> None:
+        async with create_exchange('okx', product='spot') as ex:
+            orders = ex.trade.watch_orders(symbol=PAIR)
+            fills = ex.trade.watch_fills(symbol=PAIR)
+            assert (await anext(orders))['type'] == 'snapshot'
+            assert one(rows((await anext(fills))['data']))['tradeId'] == '88'
+            assert (await ws.request())['op'] == 'login'
+            assert (await ws.request())['args'] == [ARG]
+            assert ws.sent.empty()
+            ws.push({'arg': ARG, 'data': [FIRST, FIRST, LAST]})
+            await orders.aclose()
+            event = await anext(fills)
+            item = one(rows(event['data']))
+            assert event['type'] == 'fill'
+            assert (item['tradeId'], item['sz'], item['quantityUnit']) == ('89', '0.6', 'base')
+            assert (item['fee'], item['feeCcy']) == ('-0.006', 'ETH')
+            await fills.aclose()
+
+    asyncio.run(check())
+    assert ws.closed == 1
+
+
+def test_missing_fill_recovers_native_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rest = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    rest.reply(fx.okx(), fx.okx(FIRST))
+    ws = install(monkeypatch)
+    ws.push(LOGIN, ACK, {'arg': ARG, 'data': [LAST]})
+    assert (
+        run(fx.prefix('okx') + 'trade watch-fills --symbol ' + PAIR, '--duration 2 --max-events 1')
+        == Exit.UNKNOWN
+    )
+    _, gap, recovered, event, final = [
+        json.loads(line) for line in capsys.readouterr().out.splitlines()
+    ]
+    assert gap['reason'] == 'incomplete_fill'
+    assert recovered['data'][0]['tradeId'] == '88'
+    assert event['data'][0]['tradeId'] == '89'
+    assert final['gaps'] == 1
+    assert final['error']['nextAction'] == 'inspect_read'
+    assert api.FILLS in rest.calls[-1][1]
+    assert rest.params() == {
+        'instId': [PAIR],
+        'ordId': ['45'],
+        'instType': ['SPOT'],
+        'limit': ['100'],
+    }
