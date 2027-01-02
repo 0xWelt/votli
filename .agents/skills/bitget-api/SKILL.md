@@ -3,7 +3,11 @@ name: bitget-api
 description: Use for Bitget Classic cash spot and USDT perpetual orders, market rules, authorized account queries and receipt checks.
 ---
 
-# Bitget Classic V2
+# Bitget
+
+The public [V3 liquidation channel](https://www.bitget.com/legacy-docs/uta/websocket/public/Liquidation-Channel) covers Classic and unified accounts. Per symbol and position side it reports only the largest liquidation each second. `amount` is quote currency. Do not treat it as a base quantity or a total.
+
+## Classic V2
 
 [Candle updates](https://www.bitget.com/zh-CN/docs/classic/websocket/contract/public/Candlesticks-Channel) carry quote volume at index 6 and USDT value at index 7. No finality flag is supplied. Keep `closed` null.
 
