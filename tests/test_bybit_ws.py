@@ -256,3 +256,38 @@ def test_native_month_and_finality(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_bad_bar(bad: Row) -> None:
     with pytest.raises(ValueError, match='Invalid Bybit kline'):
         streams.bar(BAR | bad, 'M')
+
+
+LIQ: Row = {'T': TS, 's': BTC, 'S': 'Buy', 'v': '1', 'p': '80'}
+
+
+def test_liquidations_position_side_and_bankruptcy(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    assert run(fx.PREFIX + 'market watch-liquidations', '') == Exit.UNSUPPORTED
+    assert not ws.opened
+    ws.push(ACK, packet('allLiquidation', BTC, [LIQ, LIQ | {'S': 'Sell'}]))
+
+    async def check() -> None:
+        async with create_exchange('bybit') as ex:
+            feed = ex.market.watch_liquidations(symbol=BTC)
+            event = await anext(feed)
+            assert event['nativeScope'] == 'symbol'
+            first, second = rows(event['data'])
+            assert first['positionSide'] == 'long'
+            assert second['positionSide'] == 'short'
+            assert first['priceType'] == 'bankruptcy'
+            assert first['price'] == '80'
+            assert 'side' not in first
+            assert (await ws.request())['args'] == ['allLiquidation.BTCUSDT']
+            await feed.aclose()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize('bad', [{'S': 'buy'}, {'s': ETH}, {'v': '0'}, {'p': '0'}])
+def test_bad_liquidation(monkeypatch: pytest.MonkeyPatch, bad: Row) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ACK, packet('allLiquidation', BTC, [LIQ, LIQ | bad]))
+    assert (
+        run(fx.PREFIX + 'market watch-liquidations --symbol ' + BTC, '--duration 2') == Exit.FAILED
+    )
