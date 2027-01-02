@@ -50,7 +50,9 @@ def describe(adapter: type[Exchange]) -> Row:
             metadata['transports'] = ['rest', 'ws']
             metadata['maxAgeMs'] = age
         if supported and model in (m.GetOrderBook, m.WatchOrderBook) and caps.stream_depths:
-            metadata['wsDepths'] = list(caps.stream_depths)
+            metadata['wsDepths'] = list(
+                caps.stream_depths if model is m.WatchOrderBook else caps.snapshot_depths
+            )
             if model is m.WatchOrderBook:
                 metadata['defaultDepth'] = caps.watch_depth
         commands.setdefault(module, {})[name.replace('_', '-')] = metadata
