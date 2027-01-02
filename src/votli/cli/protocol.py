@@ -71,6 +71,13 @@ class Response:
         }
 
     def finish(self, code: int, message: str | None = None) -> int:
+        payload = self.payload(code, message)
+        output(payload)
+        result = payload['exitCode']
+        assert isinstance(result, int)
+        return result
+
+    def payload(self, code: int, message: str | None = None) -> Row:
         status = self.result.get('status')
         # Cancellation can arrive after an adapter recorded a receipt. Never lose it.
         if self.submitting and status in ('accepted', 'rejected', 'partial', 'unknown'):
@@ -106,18 +113,14 @@ class Response:
                 error.update(self._unknown())
             if outcome == Exit.UNSUPPORTED and self.capability:
                 error['capability'] = self.capability
-        output(
-            self.result
-            | {
-                **({'product': self.product} if self.product != 'usdt_perpetual' else {}),
-                'schemaVersion': 1,
-                'ok': outcome == Exit.OK,
-                'venue': self.result.get('venue', self.venue),
-                'action': self.result.get('action', self.action),
-                'status': status,
-                'exitCode': int(outcome),
-                'error': error,
-                'events': self.events,
-            }
-        )
-        return int(outcome)
+        return self.result | {
+            **({'product': self.product} if self.product != 'usdt_perpetual' else {}),
+            'schemaVersion': 1,
+            'ok': outcome == Exit.OK,
+            'venue': self.result.get('venue', self.venue),
+            'action': self.result.get('action', self.action),
+            'status': status,
+            'exitCode': int(outcome),
+            'error': error,
+            'events': self.events,
+        }

@@ -3,6 +3,7 @@
 import asyncio
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from votli import ALL_VENUES, __version__
@@ -13,8 +14,6 @@ from votli.registry import PRODUCT_NAMES, adapter_for, catalog, routes, venues_f
 
 
 if TYPE_CHECKING:
-    from types import SimpleNamespace
-
     from votli.core import models as m
     from votli.core.exchange import Exchange
 
@@ -141,33 +140,42 @@ def local(args: SimpleNamespace, response: Response) -> int:
     return 0
 
 
+def dispatch(response: Response) -> int:
+    name, product, argv = select(sys.argv[1:], response)
+    if argv == ['--version']:
+        sys.stdout.write(f'Votli {__version__}\n')
+        raise SystemExit(0)
+    if argv == ['--skill-path']:
+        response.venue = None
+        response.action = 'skill_path'
+        sys.stdout.write(str(skill_path()) + '\n')
+        return 0
+
+    from votli.cli.arguments import arguments
+    from votli.core import models as m
+
+    args = arguments(name, product, argv)
+    if isinstance(args, SimpleNamespace) and args.action == 'session':
+        from votli.cli.session import session
+
+        return asyncio.run(session(adapter_for(name, product)()))
+    if isinstance(args, m.Request):
+        venue = adapter_for(name, product)(sink=response.record)
+        response.action = args.operation
+        response.write = isinstance(args, m.Write)
+        response.submitting = isinstance(args, m.Write) and args.submit
+        code = asyncio.run(invoke(venue, args))
+    else:
+        response.action = f'skill.{args.operation}' if args.action == 'skill' else args.action
+        with capture.set(response.record):
+            code = local(args, response)
+    return response.finish(code)
+
+
 def main() -> int:
     response = Response()
     try:
-        name, product, argv = select(sys.argv[1:], response)
-        if argv == ['--version']:
-            sys.stdout.write(f'Votli {__version__}\n')
-            raise SystemExit(0)
-        if argv == ['--skill-path']:
-            response.venue = None
-            response.action = 'skill_path'
-            sys.stdout.write(str(skill_path()) + '\n')
-            return 0
-
-        from votli.cli.arguments import arguments
-        from votli.core import models as m
-
-        args = arguments(name, product, argv)
-        if isinstance(args, m.Request):
-            venue = adapter_for(name, product)(sink=response.record)
-            response.action = args.operation
-            response.write = isinstance(args, m.Write)
-            response.submitting = isinstance(args, m.Write) and args.submit
-            code = asyncio.run(invoke(venue, args))
-        else:
-            response.action = f'skill.{args.operation}' if args.action == 'skill' else args.action
-            with capture.set(response.record):
-                code = local(args, response)
+        return dispatch(response)
     except InvalidRequestError as exc:
         raise SystemExit(response.finish(Exit.INVALID_ARGUMENTS, str(exc))) from None
     except UnsupportedError as exc:
@@ -185,4 +193,3 @@ def main() -> int:
         return response.finish(Exit.FAILED, '无法完成操作，请核对终端记录。')
     except (ValueError, RejectedError) as exc:
         return response.finish(Exit.FAILED, str(exc))
-    return response.finish(code)

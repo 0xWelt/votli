@@ -521,6 +521,10 @@ def command(venue: str | None, product: str = 'usdt_perpetual') -> Any:
     def logout() -> SimpleNamespace:
         return SimpleNamespace(action='logout')
 
+    @app.command(help='复用同一交易所和产品的连接，逐行执行公开查询或离线预览，exit 退出')
+    def session() -> SimpleNamespace:
+        return SimpleNamespace(action='session')
+
     @app.command(help=COMMANDS['capabilities'])
     def capabilities() -> SimpleNamespace:
         return SimpleNamespace(action='capabilities')
