@@ -11,7 +11,7 @@ from votli.core.values import epoch_ms, number, positive
 from votli.exchanges.binance import market
 from votli.products.market import combined
 from votli.products.market.book import snapshot
-from votli.products.market.candles import advance, candle, month_number, month_start, width_ms
+from votli.products.market.candles import advance
 from votli.products.market.prints import RecentIds
 
 
@@ -185,17 +185,7 @@ async def book(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
 
 def native_bar(data: Row, symbol: str, interval: str) -> Row:
     stamp = validate(data, symbol, 'kline')
-    item = row(data.get('k'))
-    if item.get('s') != symbol or item.get('i') != interval or type(item.get('x')) is not bool:
-        raise ValueError('Unexpected Binance candle')
-    start = epoch_ms(item.get('t'))
-    if interval == '1M' and start != month_start(month_number(start)):
-        raise ValueError('Invalid UTC month boundary')
-    end = month_start(month_number(start) + 1) if interval == '1M' else start + width_ms(interval)
-    if epoch_ms(item.get('T')) != end - 1 or stamp < start:
-        raise ValueError('Unexpected Binance candle window')
-    result = candle([item.get(k) for k in ('t', 'o', 'h', 'l', 'c', 'v', 'q')])
-    return result | {'closed': item['x']}
+    return combined.kline(data, symbol, interval, stamp)
 
 
 async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
