@@ -10,8 +10,9 @@ from votli.core.errors import RejectedError
 from votli.core.rest import fields, invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, number
-from votli.exchanges.kalshi import client
+from votli.exchanges.kalshi import client, market
 from votli.exchanges.kalshi.auth import Session
+from votli.products.market.prints import RecentIds
 
 
 if TYPE_CHECKING:
@@ -122,6 +123,8 @@ class Channel:
         payload = row(frame.get('msg'))
         if kind != self.name or payload.get('market_ticker') not in self.symbols:
             raise RejectedError('Unexpected Kalshi market update')
+        if kind == 'trade':
+            return Message(self.topic, payload | {'sequence': identifier(frame.get('seq'))})
         return Message(self.topic, payload)
 
 
@@ -191,3 +194,49 @@ async def tickers(pool: Pool, req: m.WatchTicker | m.WatchOpenInterest) -> Async
                 'quantityUnit': 'contract',
                 'priceUnit': 'USD',
             }
+
+
+def execution(data: Row, symbol: str) -> Row:
+    if (
+        data.get('taker_side') != data.get('taker_outcome_side')
+        or type(data.get('is_block_trade')) is not bool
+    ):
+        raise RejectedError('Inconsistent Kalshi trade')
+    if any(number(data.get(k)) > 1 for k in ('yes_price_dollars', 'no_price_dollars')):
+        raise RejectedError('Invalid Kalshi trade price')
+    return market.trade(data | {'ticker': symbol}, symbol) | {
+        'timestamp': epoch_ms(data.get('ts_ms'))
+    }
+
+
+async def trades(pool: Pool, req: m.WatchTrades) -> AsyncGenerator[Row]:
+    feed, topic = subscription(pool, 'trade', req.symbols)
+    seen = {s: RecentIds() for s in req.symbols}
+    last = None
+    async with feed.listen(topic) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                last = None
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = text(msg.data.get('market_ticker'))
+            seq = identifier(msg.data.get('sequence'))
+            if last is not None:
+                if seq <= last:
+                    continue
+                if seq != last + 1:
+                    yield Gap('sequence').for_symbols(req.symbols)
+            last = seq
+            item = execution(msg.data, symbol)
+            if not seen[symbol].duplicate(item):
+                yield {
+                    'type': 'trade',
+                    'instId': symbol,
+                    'data': [item],
+                    'priceUnit': 'USD',
+                    'quantityUnit': 'contract',
+                    'sequence': str(seq),
+                }
