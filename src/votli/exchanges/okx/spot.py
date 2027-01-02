@@ -1,12 +1,15 @@
 """OKX cash spot. Always send the requested target currency on market orders."""
 
 from asyncio import sleep
+from contextlib import aclosing
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.errors import UnsupportedError
 from votli.core.rest import fields, one, rows, text
 from votli.core.values import Row, number, positive
-from votli.exchanges.okx import algos, market, precheck, queries
+from votli.exchanges.okx import algos, market, precheck, queries, streams
 from votli.exchanges.okx import client as api
 from votli.exchanges.okx.fees import fees
 from votli.exchanges.okx.strategy import OKXStrategy
@@ -15,6 +18,10 @@ from votli.products.receipts import Ack, OrderRef, client_id, order_id
 from votli.products.spot import models as s
 from votli.products.spot import records
 from votli.products.spot.base import Spot, supported
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
 
 STATES = {
@@ -43,10 +50,13 @@ class OKXSpot(Spot):
     name = 'okx'
     strategy = OKXStrategy
     order_retention_days = 7
-    network_scope = api.NETWORK
+    network_scope = replace(api.NETWORK, streams=(streams.PUBLIC,))
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
+        streams=(m.WatchTicker,),
+        stream_views=((m.WatchTicker, 1500),),
+        stream_symbol_limit=32,
         strategy=OKXStrategy.support,
         permissions='key_wide',
         order_precheck='margin_change',
@@ -77,6 +87,32 @@ class OKXSpot(Spot):
     )
     validate_client = staticmethod(client_id)
     auth: api.Auth
+
+    async def stream_pairs(self, symbols: tuple[str, ...]) -> dict[str, s.Instrument]:
+        data = await self.catalog(symbols[0] if len(symbols) == 1 else None)
+        pairs: dict[str, s.Instrument] = {}
+        for entry in data:
+            if entry.get('instId') in symbols:
+                spec = self.parse(entry)
+                if spec.symbol in pairs:
+                    raise ValueError('Duplicate OKX pair')
+                pairs[spec.symbol] = spec
+        if pairs.keys() != set(symbols):
+            raise UnsupportedError('Missing OKX spot pair')
+        return pairs
+
+    async def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is None or not isinstance(request, m.WatchTicker):
+            raise UnsupportedError(request.operation)
+        pairs = await self.stream_pairs(request.symbols)
+        feed = self.pool.feed(streams.PUBLIC)
+        async with aclosing(streams.ticker(feed, request, spot=True)) as events:
+            async for event in events:
+                if event['type'] == 'gap':
+                    yield event
+                    continue
+                pair = pairs[text(event['instId'])]
+                yield event | {'base': pair.base, 'quote': pair.quote}
 
     async def permissions(self) -> Row:
         config = api.one(await api.get(api.CONFIG, self.auth))
