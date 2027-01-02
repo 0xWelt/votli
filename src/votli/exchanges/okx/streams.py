@@ -5,13 +5,14 @@ import re
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
-from votli.core.errors import RejectedError
+from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.rest import invalid, one, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
-from votli.exchanges.okx.market import index_id
+from votli.exchanges.okx.market import current_funding, index_id
 from votli.exchanges.okx.queries import summary
 from votli.products.market.book import merge_levels, snapshot
+from votli.products.market.funding import report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
 
@@ -211,3 +212,47 @@ async def reference(feed: Feed, req: m.WatchMarkPrice | m.WatchIndexPrice) -> As
                     continue
                 latest[symbol] = (stamp, value)
                 yield event | {'type': 'index_price' if index else 'mark_price'}
+
+
+async def funding(feed: Feed, req: m.WatchFundingRate) -> AsyncGenerator[Row]:
+    latest: dict[str, Row] = {}
+    async with feed.listen(topics('funding-rate', req)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = msg.topic.split(':')[1]
+            for item in rows(msg.data.get('data')):
+                if item.get('instType') != 'SWAP' or item.get('instId') != symbol:
+                    raise ValueError('Unexpected OKX funding scope')
+                rate = current_funding(item)
+                stamp = epoch_ms(item.get('ts'))
+                rate['timestamp'] = stamp
+                if 'settState' in item:
+                    state = text(item['settState'])
+                    if state not in ('processing', 'settled'):
+                        raise ValueError('Unexpected settlement state')
+                    rate['settlementState'] = state
+                previous = latest.get(symbol)
+                if previous and (rate == previous or stamp < epoch_ms(previous['timestamp'])):
+                    continue
+                latest[symbol] = rate.copy()
+                yield report(m.GetFundingRate(symbol=symbol), [rate]) | {'type': 'funding_rate'}
+
+
+def public_stream(feed: Feed, req: m.PublicWatch) -> AsyncGenerator[Row]:
+    if isinstance(req, m.WatchTrades):
+        return trades(feed, req)
+    if isinstance(req, (m.WatchMarkPrice, m.WatchIndexPrice)):
+        return reference(feed, req)
+    if isinstance(req, m.WatchFundingRate):
+        return funding(feed, req)
+    if isinstance(req, m.WatchTicker):
+        return ticker(feed, req)
+    if isinstance(req, m.WatchOrderBook):
+        return book(feed, req)
+    raise UnsupportedError(req.operation)

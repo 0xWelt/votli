@@ -65,6 +65,11 @@ async def candles(req: m.GetCandles) -> list[Row]:
     return arrays(data.get('data'), quote_at=7, confirm=True)
 
 
+def current_funding(item: Row) -> Row:
+    # fundingTime belongs to fundingRate. The wire's nextFundingTime is one period later.
+    return entry(item.get('fundingRate'), item.get('fundingTime'), 'fundingRate', kind='current')
+
+
 async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
     symbol = req.symbol
     if isinstance(req, m.GetFundingRate):
@@ -79,10 +84,7 @@ async def funding(req: m.GetFundingRate | m.GetFundingRateHistory) -> list[Row]:
     if any(i.get('instId') != symbol or i.get('instType') != 'SWAP' for i in data):
         raise ValueError('Unexpected OKX funding contract')
     if isinstance(req, m.GetFundingRate):
-        return [
-            entry(i.get('fundingRate'), i.get('fundingTime'), 'fundingRate', kind='current')
-            for i in data
-        ]
+        return [current_funding(item) for item in data]
     return [entry(i.get('realizedRate'), i.get('fundingTime'), 'realizedRate') for i in data]
 
 
