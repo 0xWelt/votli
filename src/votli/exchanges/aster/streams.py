@@ -1,0 +1,65 @@
+"""Aster V3 public streams. Validate the catalog before subscribing."""
+
+from typing import TYPE_CHECKING
+
+from votli.core.errors import RejectedError, UnsupportedError
+from votli.core.streams import Gap
+from votli.core.values import epoch_ms
+from votli.exchanges.aster import market
+from votli.products.market import combined
+from votli.products.market.prints import RecentIds
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
+    from votli.core import models as m
+    from votli.core.streams import Feed
+    from votli.core.values import Row
+
+FUTURES = combined.Combined('wss://fstream.asterdex.com/stream')
+
+
+async def channels(
+    symbols: tuple[str, ...], product: str, channel: str
+) -> dict[str, market.Instrument]:
+    entries, _, _ = await market.universe(product=product)
+    catalog = {item['symbol']: item for item in entries}
+    result = {}
+    for symbol in symbols:
+        topic = market.token(symbol).lower() + '@' + channel
+        if symbol not in catalog or topic in result:
+            raise UnsupportedError('Unknown or ambiguous Aster instrument', capability='symbol')
+        result[topic] = market.parse(catalog[symbol], product=product)
+    return result
+
+
+def validate(data: Row, symbol: str, event: str) -> int:
+    if data.get('e') != event or data.get('s') != symbol:
+        raise RejectedError('Wrong Aster stream event or symbol')
+    return epoch_ms(data.get('E'))
+
+
+async def trades(feed: Feed, req: m.WatchTrades, *, product: str) -> AsyncGenerator[Row]:
+    topics = await channels(req.symbols, product, 'aggTrade')
+    seen = {topic: RecentIds() for topic in topics}
+    async with feed.listen(tuple(topics)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols)
+                continue
+            spec = topics[msg.topic]
+            validate(msg.data, spec.symbol, 'aggTrade')
+            item = combined.aggregate(spec.symbol, msg.data)
+            if not seen[msg.topic].duplicate(item):
+                yield {
+                    'type': 'trade',
+                    'instId': spec.symbol,
+                    'baseUnit': spec.base,
+                    'quoteUnit': spec.quote,
+                    'quantityUnit': spec.quantity_unit,
+                    'data': [item],
+                }

@@ -6,7 +6,7 @@ from pydantic import computed_field
 
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
-from votli.core.exchange import Module, Operation, Registry
+from votli.core.exchange import Module, Operation, Registry, Subscription
 from votli.core.transport import Network
 from votli.exchanges.aster import (
     amend,
@@ -17,6 +17,7 @@ from votli.exchanges.aster import (
     history,
     market,
     read,
+    streams,
     trade,
     trigger,
 )
@@ -26,7 +27,7 @@ from votli.products.native import Native, Send
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncGenerator, Callable
 
     from votli.core.values import Row
 
@@ -107,6 +108,7 @@ class Market(Module['Aster']):
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
     get_recent_trades = Operation(m.GetRecentTrades)
+    watch_trades = Subscription(m.WatchTrades)
     get_candles = Operation(m.GetCandles)
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
@@ -151,6 +153,7 @@ MARKET = frozenset(
     }
 )
 PERP_MARKET = MARKET | {
+    m.WatchTrades,
     m.GetFundingRate,
     m.GetFundingRateHistory,
     m.GetMarkPrice,
@@ -186,11 +189,12 @@ PERP = (
 
 class Aster(Native):
     name = 'aster'
-    network_scope = Network(frozenset({client.host(cash=False)}))
+    network_scope = Network(frozenset({client.host(cash=False)}), streams=(streams.FUTURES,))
     product = 'usdt_perpetual'
     operations = OPERATIONS
     capabilities: MarketFeatures = Features(
         operations=PERP,
+        stream_symbol_limit=32,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
         trigger_direction='explicit',
@@ -243,6 +247,11 @@ class Aster(Native):
             return trade.authorize(req, plan, cash=self.cash)
         return await super()._authorize(req, plan)
 
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchTrades):
+            return streams.trades(self.pool.feed(streams.FUTURES), request, product=self.product)
+        return super()._stream(request)
+
     def _validate_request(self, request: m.Request) -> m.Request:
         if isinstance(request, bills.GetBills):
             request.check(cash=self.cash)
@@ -294,6 +303,7 @@ class AsterUSDC(Aster):
     product = 'usdc_perpetual'
     capabilities = MarketFeatures(
         operations=PERP_MARKET,
+        stream_symbol_limit=32,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
     )

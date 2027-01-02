@@ -7,18 +7,17 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.errors import RejectedError
-from votli.core.rest import invalid, row, text, unique
-from votli.core.streams import Ack, Gap, Message
+from votli.core.rest import text
+from votli.core.streams import Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.binance import client as api
 from votli.products.market.book import merge_levels, snapshot
+from votli.products.market.combined import Combined, update_id
 from votli.products.market.prints import RecentIds, trade
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
-
-    import aiohttp
 
     from votli.core.streams import Feed
     from votli.core.values import Row
@@ -26,35 +25,7 @@ if TYPE_CHECKING:
     from votli.products.spot.models import Instrument
 
 
-class Public:
-    endpoint = 'wss://stream.binance.com:443/ws'
-    control_limit = 3
-    control_window = 1.0
-
-    def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
-        return self.control_many(key, (topic,), subscribe=subscribe)
-
-    def control_many(self, key: str, topics: tuple[str, ...], *, subscribe: bool) -> Row:
-        return {
-            'id': int(key),
-            'method': 'SUBSCRIBE' if subscribe else 'UNSUBSCRIBE',
-            'params': list(topics),
-        }
-
-    def decode(self, raw: str) -> Ack | Message | None:
-        data = row(json.loads(raw, object_pairs_hook=unique, parse_constant=invalid))
-        if 'id' in data:
-            key = data['id']
-            if type(key) is not int:
-                raise ValueError('Unrecognized Binance request ID')
-            if key == 0 and isinstance(data.get('result'), list):
-                return None
-            return Ack(
-                str(key),
-                accepted='code' not in data and 'result' in data and data['result'] is None,
-            )
-        return self.push(data)
-
+class Public(Combined):
     def push(self, data: Row) -> Message:
         channel = {'trade': 'trade', '24hrTicker': 'ticker', 'depthUpdate': 'depth@100ms'}.get(
             text(data.get('e'))
@@ -63,18 +34,8 @@ class Public:
             raise ValueError('Unexpected Binance event')
         return Message(text(data.get('s')).lower() + '@' + channel, data)
 
-    async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
-        # aiohttp handles protocol PING/PONG. Probe idle subscriptions separately.
-        await socket.send_json({'method': 'LIST_SUBSCRIPTIONS', 'id': 0})
 
-
-SPOT = Public()
-
-
-def update_id(value: object) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError('Invalid Binance sequence or trade ID')
-    return value
+SPOT = Public('wss://stream.binance.com:443/ws')
 
 
 @dataclass
