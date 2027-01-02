@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from votli.core.streams import Feed
     from votli.core.values import Row
 
+Reference = combined.Reference
+PERP_VIEWS = ((m.WatchMarkPrice, 2500), (m.WatchIndexPrice, 2500), (m.WatchFundingRate, 2500))
 SPOT = combined.Combined('wss://sstream.asterdex.com/stream')
 FUTURES = combined.Combined('wss://fstream.asterdex.com/stream')
 
@@ -69,3 +71,23 @@ async def trades(feed: Feed, req: m.WatchTrades, *, product: str) -> AsyncGenera
                     'quantityUnit': spec.quantity_unit,
                     'data': [item],
                 }
+
+
+async def references(feed: Feed, req: Reference, *, product: str) -> AsyncGenerator[Row]:
+    topics = await channels(req.symbols, product, 'markPrice@1s')
+    latest: dict[str, int] = {}
+    async with feed.listen(tuple(topics)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            spec = topics[msg.topic]
+            stamp = validate(msg.data, spec.symbol, 'markPriceUpdate')
+            if stamp <= latest.get(msg.topic, 0):
+                continue
+            latest[msg.topic] = stamp
+            yield combined.reference(req, spec.symbol, msg.data, stamp)

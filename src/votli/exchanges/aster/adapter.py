@@ -113,6 +113,9 @@ class Market(Module['Aster']):
     get_funding_rate = Operation(m.GetFundingRate)
     get_funding_rate_history = Operation(m.GetFundingRateHistory)
     get_mark_price = Operation(m.GetMarkPrice)
+    watch_mark_price = Subscription(m.WatchMarkPrice)
+    watch_index_price = Subscription(m.WatchIndexPrice)
+    watch_funding_rate = Subscription(m.WatchFundingRate)
     get_index_price = Operation(m.GetIndexPrice)
 
 
@@ -154,6 +157,9 @@ MARKET = frozenset(
     }
 )
 PERP_MARKET = MARKET | {
+    m.WatchMarkPrice,
+    m.WatchIndexPrice,
+    m.WatchFundingRate,
     m.GetFundingRate,
     m.GetFundingRateHistory,
     m.GetMarkPrice,
@@ -195,6 +201,7 @@ class Aster(Native):
     capabilities: MarketFeatures = Features(
         operations=PERP,
         stream_symbol_limit=32,
+        stream_views=streams.PERP_VIEWS,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
         trigger_direction='explicit',
@@ -251,6 +258,10 @@ class Aster(Native):
         if self.pool is not None and isinstance(request, m.WatchTrades):
             feed = self.pool.feed(streams.SPOT if self.cash else streams.FUTURES)
             return streams.trades(feed, request, product=self.product)
+        if self.pool is not None and isinstance(request, streams.Reference):
+            return streams.references(
+                self.pool.feed(streams.FUTURES), request, product=self.product
+            )
         return super()._stream(request)
 
     def _validate_request(self, request: m.Request) -> m.Request:
@@ -305,6 +316,7 @@ class AsterUSDC(Aster):
     capabilities = MarketFeatures(
         operations=PERP_MARKET,
         stream_symbol_limit=32,
+        stream_views=streams.PERP_VIEWS,
         funding_history_window=True,
         funding_history_limit=market.FUNDING_LIMIT,
     )

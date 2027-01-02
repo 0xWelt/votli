@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 from votli.core import models as m
 from votli.core.rest import invalid, row, text, unique
 from votli.core.streams import Ack, Message
+from votli.products.market.funding import entry, report
+from votli.products.market.prices import reference_price
 from votli.products.market.prints import trade
 
 
@@ -94,3 +96,19 @@ def parse_trade(req: m.GetRecentTrades, item: Row) -> Row:
         'sell' if maker else 'buy',
         item.get('T'),
     )
+
+
+Reference = m.WatchMarkPrice | m.WatchIndexPrice | m.WatchFundingRate
+
+
+def reference(req: Reference, symbol: str, item: Row, stamp: int) -> Row:
+    if isinstance(req, m.WatchFundingRate):
+        rate = entry(item.get('r'), item.get('T'), 'r', kind='latest') | {'timestamp': stamp}
+        return report(m.GetFundingRate(symbol=symbol), [rate]) | {'type': 'funding_rate'}
+    if isinstance(req, m.WatchIndexPrice):
+        return reference_price(m.GetIndexPrice(symbol=symbol), item.get('i'), stamp) | {
+            'type': 'index_price'
+        }
+    return reference_price(m.GetMarkPrice(symbol=symbol), item.get('p'), stamp) | {
+        'type': 'mark_price'
+    }
