@@ -7,8 +7,9 @@ from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.rest import invalid, one, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
-from votli.core.values import epoch_ms
+from votli.core.values import epoch_ms, positive
 from votli.exchanges.bitget import market
+from votli.products.market.book import merge_levels, snapshot
 from votli.products.market.funding import entry, report
 from votli.products.market.interest import observation
 from votli.products.market.prices import reference_price
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
 
 PRODUCT = 'USDT-FUTURES'
+DEPTHS = {5: 'books5', 1: 'books1', 15: 'books15', 50: 'books', 100: 'books'}
 Ticker = (
     m.WatchTicker | m.WatchMarkPrice | m.WatchIndexPrice | m.WatchOpenInterest | m.WatchFundingRate
 )
@@ -167,3 +169,66 @@ async def tickers(feed: Feed, req: Ticker) -> AsyncGenerator[Row]:
                 continue
             latest[symbol] = (stamp, item)
             yield ticker_event(req, symbol, item, stamp)
+
+
+def sequence(value: object) -> int:
+    raw = str(value)
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 20:
+        raise ValueError('Invalid Bitget sequence')
+    return int(raw)
+
+
+def depth(previous: Row | None, frame: Row) -> Row | None:
+    channel = text(row(frame.get('arg')).get('channel'))
+    data = one(rows(frame.get('data')))
+    current = sequence(data.get('seq'))
+    prior = sequence(data.get('pseq'))
+    if channel != 'books':
+        if channel not in DEPTHS.values() or frame.get('action') != 'snapshot' or prior:
+            raise ValueError('Expected complete Bitget snapshot')
+        if previous is not None and sequence(previous['sequence']) >= current:
+            return None
+    if frame.get('action') == 'snapshot':
+        previous = {}
+    elif (
+        not previous
+        or frame.get('action') != 'update'
+        or not prior
+        or prior != previous.get('sequence')
+        or current <= prior
+    ):
+        raise ValueError('Missing Bitget depth update')
+    # Retain all source levels across deltas, even for a shorter display limit.
+    limit = 500 if channel == 'books' else int(channel.removeprefix('books'))
+    bids = merge_levels(previous.get('bids', []), data.get('bids'), limit, bid=True)
+    asks = merge_levels(previous.get('asks', []), data.get('asks'), limit, bid=False)
+    if not bids or not asks or positive(bids[0][0]) >= positive(asks[0][0]):
+        raise ValueError('Incomplete or crossed Bitget book')
+    return {'bids': bids, 'asks': asks, 'sequence': current, 'timestamp': epoch_ms(data.get('ts'))}
+
+
+async def books(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
+    channel = DEPTHS[req.limit]
+    mapping = await topics(req.symbols, channel)
+    async with feed.listen(tuple(mapping), fold=depth) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = mapping[msg.topic]
+            view = m.GetOrderBook(symbol=symbol, limit=req.limit)
+            data = msg.data
+            bids, asks = data['bids'], data['asks']
+            assert isinstance(bids, list)
+            assert isinstance(asks, list)
+            yield snapshot(
+                view, bids[: req.limit], asks[: req.limit], data['timestamp'], data['sequence']
+            ) | {
+                'type': 'book',
+                'nativeChannel': channel,
+                'baseUnit': symbol.removesuffix('USDT'),
+                'quoteUnit': 'USDT',
+            }
