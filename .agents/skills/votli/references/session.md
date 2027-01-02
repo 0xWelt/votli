@@ -20,6 +20,8 @@ market get-order-book --symbol BTC-USDT-SWAP --limit 5
 exit
 ```
 
+Send `session-status` on its own line (JSON Lines `{"id":"health","argv":["session-status"]}`) or use `exchange.session_status()` inside an open Python context. This local check never opens a connection or extends its lifetime. Inspect connection state, successful reconnects, subscription confirmations and `lastUpdateAgeMs` since receipt. A quiet channel can be healthy. Use `views[].reusable` to check whether a matching snapshot can use WS. The CLI also returns active `watchIds` for `unwatch`.
+
 ## Interactive execution
 
 Use a separate line per order or native batch. Only submit a specifically approved plan with an explicit `--submit` on that request. Recheck the live preview on stderr and read the final JSON before sending the next command. When supported, add `--wait` for [execution and protection checks](receipts.md). An active matching watch shares its subscription with the wait. After the last waiter leaves, the session unsubscribes and can keep the connection idle for up to 30 seconds. Each new wait checks subscription readiness again. Closing the session releases the socket. Subsequent orders default to preview again.

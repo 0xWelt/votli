@@ -537,7 +537,9 @@ def command(venue: str | None, product: str = 'usdt_perpetual') -> Any:
     def logout() -> SimpleNamespace:
         return SimpleNamespace(action='logout')
 
-    @app.command(help='复用连接。--follow 持续订阅，unwatch ID 结束单个订阅，exit 退出会话')
+    @app.command(
+        help='复用连接。session-status 查看连接和数据时效，--follow 持续订阅，unwatch ID 结束单个订阅，exit 退出会话'
+    )
     def session(
         jsonl: bool = typer.Option(
             False,

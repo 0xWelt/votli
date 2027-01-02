@@ -213,6 +213,10 @@ class SessionState:
 async def execute_line(
     venue: Exchange, argv: list[str], key: str | None, state: SessionState
 ) -> Row | None:
+    if argv == ['session-status']:
+        response = Response(venue=venue.name, product=venue.product, action='session_status')
+        response.result = venue.session_status() | {'watchIds': sorted(state.active)}
+        return response.payload(Exit.OK)
     try:
         options, args = global_options(argv)
         if options.keys() - {'--transport'}:

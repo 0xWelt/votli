@@ -125,6 +125,26 @@ class Views:
         await asyncio.gather(*tasks, return_exceptions=True)
         self.recent.clear()
 
+    def status(self, pool: Pool) -> list[Row]:
+        """Use the same eligibility check as actual automatic snapshot reads."""
+        result: list[Row] = []
+        for view in self.active:
+            topic = view.topic
+            if not isinstance(topic, (m.WatchTicker, m.WatchOrderBook)):
+                continue
+            result.append(
+                {
+                    'action': topic.operation,
+                    'instId': topic.symbol,
+                    **({'limit': topic.limit} if isinstance(topic, m.WatchOrderBook) else {}),
+                    'warm': topic in self.warm,
+                    'reusable': view.matches(pool, topic),
+                }
+            )
+        return sorted(
+            result, key=lambda r: (str(r['action']), str(r['instId']), str(r.get('limit')))
+        )
+
     def reserve(self, venue: Exchange, watch: Snapshot, mode: str) -> Warm | None:
         if not self.keep_warm:
             return None

@@ -1,6 +1,7 @@
 """One reader per socket. Only subscriptions may be replayed after a disconnect."""
 
 import asyncio
+import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from contextvars import Context
@@ -101,6 +102,36 @@ class Feed:
         self._next_connect = 0.0
         self._idle: asyncio.TimerHandle | None = None
         self.revision = 0
+        self.connected = False
+        self.reconnecting = False
+        self.reconnects = 0
+        self.received: dict[str, float] = {}
+
+    def status(self) -> Row:
+        """Report local activity without serializing endpoints, logins or message data."""
+        now = time.monotonic()
+        if self.connected:
+            state = 'connected' if self.subscribers else 'idle'
+        elif self.task is not None and not self.task.done():
+            state = 'reconnecting' if self.reconnecting else 'connecting'
+        else:
+            state = 'closed'
+        return {
+            'state': state,
+            'private': self.login is not None,
+            'reconnects': self.reconnects,
+            'subscriptions': [
+                {
+                    'topic': topic if self.login is None else topic.partition(':')[0],
+                    'listeners': len(group),
+                    'confirmed': topic in self.confirmed,
+                    'lastUpdateAgeMs': int((now - self.received[topic]) * 1000)
+                    if topic in self.received and topic in self.confirmed
+                    else None,
+                }
+                for topic, group in sorted(self.subscribers.items())
+            ],
+        }
 
     async def _resume(self) -> None:
         if self._idle is not None:
@@ -147,6 +178,7 @@ class Feed:
             if not group:
                 del self.subscribers[topic]
         if topic not in self.subscribers:
+            self.received.pop(topic, None)
             self.latest.pop(topic, None)
             self.folds.pop(topic, None)
             self.changed.set()
@@ -178,6 +210,7 @@ class Feed:
         self.revision += 1
         self.confirmed.clear()
         self.latest.clear()
+        self.received.clear()
         for group in self.subscribers.values():
             for queue in group:
                 reset(queue, error)
@@ -187,6 +220,8 @@ class Feed:
             try:
                 view = fold(self.latest.get(event.topic), event.data)
             except ValueError:
+                self.received.pop(event.topic, None)
+                self.confirmed.discard(event.topic)
                 self.latest.pop(event.topic, None)
                 self.revision += 1
                 for queue in self.subscribers.get(event.topic, ()):
@@ -196,6 +231,7 @@ class Feed:
                 return True
             self.latest[event.topic] = view
             event = Message(event.topic, view)
+        self.received[event.topic] = time.monotonic()
         for queue in self.subscribers.get(event.topic, ()):
             if queue.full():
                 self.revision += 1
@@ -220,7 +256,14 @@ class Feed:
                     ) as socket:
                         if self.login is not None:
                             await self.login(socket)
-                        await Connection(self, socket).run()
+                        if self.reconnecting:
+                            self.reconnects += 1
+                        self.reconnecting = False
+                        self.connected = True
+                        try:
+                            await Connection(self, socket).run()
+                        finally:
+                            self.connected = False
                 except aiohttp.WSServerHandshakeError as exc:
                     if 400 <= exc.status < 500 and exc.status != 429:
                         raise RejectedError('WebSocket handshake refused') from None
@@ -229,12 +272,16 @@ class Feed:
                 self._invalidate(Gap('disconnected'))
                 if not self.subscribers:
                     return
+                self.reconnecting = True
                 delay = 0.5 if clock() - start >= 30 else min(16, delay * 2)
                 await asyncio.sleep(delay)
         except Exception:
             self._invalidate(RejectedError('Subscription failed'))
             self.subscribers.clear()
             self.task = None
+        finally:
+            self.reconnecting = False
+            self.received.clear()
 
 
 class Connection:

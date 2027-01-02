@@ -230,3 +230,53 @@ def test_sequential_forced_ws_session(
     )
     wire.connect.assert_not_called()
     wire.credentials.assert_not_called()
+
+
+def test_session_status_reconnect(monkeypatch: pytest.MonkeyPatch, wire: Mock) -> None:
+    sock = Script()
+    sock.install(monkeypatch)
+
+    async def check() -> None:
+        async with OKX() as ex:
+            assert ex.session_status() == {'views': [], 'connections': []}
+            watch = ex.market.watch_ticker(symbol=ID, follow=True)
+            sock.push(ACK, tick(5000))
+            await anext(watch)
+            first = ex.session_status()
+            connections = first['connections']
+            views = first['views']
+            assert isinstance(connections, list)
+            assert isinstance(views, list)
+            assert connections[0]['state'] == 'connected'
+            assert connections[0]['reconnects'] == 0
+            assert connections[0]['subscriptions'][0]['confirmed']
+            assert connections[0]['subscriptions'][0]['lastUpdateAgeMs'] >= 0
+            assert not views[0]['reusable']
+            sock.push(OSError('disconnect'))
+            assert (await anext(watch))['type'] == 'gap'
+            offline = ex.session_status()['connections']
+            assert isinstance(offline, list)
+            assert offline[0]['state'] == 'reconnecting'
+            sub = offline[0]['subscriptions'][0]
+            assert not sub['confirmed']
+            assert sub['lastUpdateAgeMs'] is None
+            await sock.request()
+            await sock.request()
+            sock.push(ACK, tick())
+            await anext(watch)
+            status = ex.session_status()
+            restored = status['connections']
+            assert isinstance(restored, list)
+            assert restored[0]['reconnects'] == 1
+            assert status['views'] == [
+                {'action': 'watch_ticker', 'instId': ID, 'warm': False, 'reusable': True}
+            ]
+            await watch.aclose()
+            assert ex.session_status()['views'] == []
+            assert 'closed' in str(ex.session_status()['connections'])
+        with pytest.raises(RuntimeError, match='async with'):
+            ex.session_status()
+
+    asyncio.run(check())
+    wire.connect.assert_not_called()
+    wire.credentials.assert_not_called()
