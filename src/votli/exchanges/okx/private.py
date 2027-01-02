@@ -4,17 +4,19 @@ import json
 import time
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from votli.auth.terminal import require_terminal
+from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.rest import invalid, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message, Ready
 from votli.core.values import epoch_ms, number, positive
+from votli.exchanges.okx import algos, order_history, queries
 from votli.exchanges.okx import client as api
-from votli.exchanges.okx import queries
 from votli.exchanges.okx.order import instrument
 from votli.exchanges.okx.streams import Public
+from votli.products.derivatives import models as dm
 from votli.products.market.prints import RecentIds
 from votli.products.receipts import order_id
 
@@ -86,7 +88,12 @@ class Private(Public):
         return Message(topic, frame)
 
 
+class Business(Private):
+    endpoint = 'wss://ws.okx.com/ws/v5/business'
+
+
 PRIVATE = Private()
+BUSINESS = Business()
 TERMINAL = ('filled', 'canceled', 'mmp_canceled')
 
 
@@ -116,10 +123,21 @@ def ordinary(raw: Row, symbol: str) -> Row:
     return order
 
 
+class Tracker(Protocol):
+    symbol: str
+    channel: str
+    kind: str
+
+    async def page(self, auth: api.Auth, recovery: bool, /) -> tuple[list[Row], bool]: ...
+    def baseline(self, raw: Row) -> Row | None: ...
+    def accept(self, raw: Row) -> Row | None: ...
+
+
 class Orders:
     """Keep a bounded watermark per exchange order, never by reusable client ID."""
 
     kind = 'order'
+    channel = 'orders'
 
     def __init__(self, symbol: str):
         self.symbol = symbol
@@ -144,16 +162,78 @@ class Orders:
 
     baseline = accept
 
+    async def page(self, auth: api.Auth, recovery: bool) -> tuple[list[Row], bool]:
+        symbol = self.symbol
+        params = {'instType': 'SWAP', 'limit': '100'}
+        pending = await queries.scoped(api.PENDING, symbol, auth, **params)
+        history = (
+            await queries.scoped(api.ORDER_HISTORY, symbol, auth, **params) if recovery else []
+        )
+        if any(r.get('state') in TERMINAL for r in pending) or any(
+            r.get('state') not in TERMINAL for r in history
+        ):
+            raise ValueError('Unexpected snapshot state')
+        return pending + history, max(len(pending), len(history)) >= 100
 
-async def order_page(auth: api.Auth, symbol: str, *, recovery: bool) -> tuple[list[Row], bool]:
-    params = {'instType': 'SWAP', 'limit': '100'}
-    pending = await queries.scoped(api.PENDING, symbol, auth, **params)
-    history = await queries.scoped(api.ORDER_HISTORY, symbol, auth, **params) if recovery else []
-    if any(r.get('state') in TERMINAL for r in pending) or any(
-        r.get('state') not in TERMINAL for r in history
-    ):
-        raise ValueError('Unexpected snapshot state')
-    return pending + history, max(len(pending), len(history)) >= 100
+
+class AlgoOrders:
+    kind = 'algo_order'
+    channel = 'orders-algo'
+    groups = ('conditional,oco', 'trigger')
+
+    def __init__(self, symbol: str):
+        self.symbol = symbol
+        self.latest: dict[str, Row] = {}
+
+    async def page(self, auth: api.Auth, recovery: bool) -> tuple[list[Row], bool]:
+        combined: list[Row] = []
+        full = False
+        for group in self.groups:
+            params = {'instType': 'SWAP', 'ordType': group, 'limit': '100'}
+            pending = await queries.scoped(api.ALGOS, self.symbol, auth, **params)
+            combined.extend(checked_page(pending, group, ('live', 'pause', 'partially_effective')))
+            full |= len(pending) >= 100
+            if recovery:
+                for state in order_history.STATES:
+                    history = await queries.scoped(
+                        api.ALGO_HISTORY, self.symbol, auth, state=state, **params
+                    )
+                    allowed = (state, 'partially_failed') if state == 'order_failed' else (state,)
+                    combined.extend(checked_page(history, group, allowed))
+                    full |= len(history) >= 100
+        return combined, full
+
+    def accept(self, raw: Row) -> Row | None:
+        if (
+            not queries.matches(raw, self.symbol)
+            or raw.get('instType') != 'SWAP'
+            or raw.get('ordType') not in ('oco', 'conditional', 'trigger')
+            or raw.get('state') not in algos.ENUMS['state']
+        ):
+            raise ValueError('Unexpected strategy update')
+        data = order_history.strategy(raw, self.symbol)
+        key = text(data['algoId'])
+        updated = epoch_ms(data.get('uTime'))
+        previous = self.latest.get(key)
+        if previous and (
+            previous == data
+            or previous['state'] in order_history.STATES
+            or updated < epoch_ms(previous['uTime'])
+        ):
+            return None
+        self.latest.pop(key, None)
+        if len(self.latest) >= 2048:
+            self.latest.pop(next(iter(self.latest)))
+        self.latest[key] = deepcopy(data)
+        return data
+
+    baseline = accept
+
+
+def checked_page(page: list[Row], group: str, states: tuple[str, ...]) -> list[Row]:
+    if any(r.get('ordType') not in group.split(',') or r.get('state') not in states for r in page):
+        raise ValueError('Unexpected strategy snapshot')
+    return page
 
 
 class IncompleteFillError(Exception):
@@ -172,12 +252,16 @@ async def fill_page(auth: api.Auth, symbol: str, oid: str | None = None) -> tupl
 
 class Fills:
     kind = 'fill'
+    channel = 'orders'
 
     def __init__(self, symbol: str):
         self.symbol = symbol
         self.seen = RecentIds()
         self.totals: dict[str, str] = {}
         self.missing: dict[str, str] = {}
+
+    async def page(self, auth: api.Auth, _recovery: bool) -> tuple[list[Row], bool]:
+        return await fill_page(auth, self.symbol)
 
     def accept(self, raw: Row) -> Row | None:
         order = ordinary(raw, self.symbol)
@@ -232,7 +316,7 @@ class Fills:
 
 
 async def baseline_event(
-    tracker: Orders | Fills,
+    tracker: Tracker,
     auth: api.Auth,
     queue: Queue,
     *,
@@ -240,10 +324,10 @@ async def baseline_event(
     oid: str | None = None,
 ) -> Row | None:
     generation = queue.generation
-    if isinstance(tracker, Fills):
+    if oid is not None:
         page, full = await fill_page(auth, tracker.symbol, oid)
     else:
-        page, full = await order_page(auth, tracker.symbol, recovery=recovery)
+        page, full = await tracker.page(auth, recovery)
     if generation != queue.generation:
         return None
     return {
@@ -256,12 +340,23 @@ async def baseline_event(
     }
 
 
-async def observe(pool: Pool, tracker: Orders | Fills) -> AsyncGenerator[Row]:
+def tracker_for(request: m.Watch) -> Tracker | None:
+    if isinstance(request, m.WatchOrders):
+        return Orders(request.symbol)
+    if isinstance(request, m.WatchFills):
+        return Fills(request.symbol)
+    if isinstance(request, dm.WatchAlgoOrders):
+        return AlgoOrders(request.symbol)
+    return None
+
+
+async def observe(pool: Pool, tracker: Tracker) -> AsyncGenerator[Row]:
     symbol = tracker.symbol
     auth = api.credentials()
-    feed = pool.feed(PRIVATE, login=Login(auth))
+    adapter = BUSINESS if tracker.channel == 'orders-algo' else PRIVATE
+    feed = pool.feed(adapter, login=Login(auth))
     recovery = False
-    async with feed.listen('orders:' + symbol, notify=True) as queue:
+    async with feed.listen(tracker.channel + ':' + symbol, notify=True) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):

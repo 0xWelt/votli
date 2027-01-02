@@ -390,7 +390,10 @@ class OKX(Contract):
     name = 'okx'
     strategy = OKXStrategy
     network_scope = replace(
-        okx.NETWORK, streams=(streams.PUBLIC,), private_streams=(private.PRIVATE,)
+        okx.NETWORK,
+        streams=(streams.PUBLIC,),
+        private_streams=(private.PRIVATE, private.BUSINESS),
+        path_intervals=((okx.ALGOS, 0.11), (okx.ALGO_HISTORY, 0.11)),
     )
     settings = NativeSettings
     closing = NativeClose
@@ -432,6 +435,7 @@ class OKX(Contract):
                 m.WatchOrderBook,
                 m.WatchOrders,
                 m.WatchFills,
+                dm.WatchAlgoOrders,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -526,10 +530,8 @@ class OKX(Contract):
     _write = staticmethod(trade)
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if isinstance(request, m.WatchOrders) and self.pool is not None:
-            return private.observe(self.pool, private.Orders(request.symbol))
-        if isinstance(request, m.WatchFills) and self.pool is not None:
-            return private.observe(self.pool, private.Fills(request.symbol))
+        if self.pool is not None and (tracker := private.tracker_for(request)):
+            return private.observe(self.pool, tracker)
         if isinstance(request, m.WatchTrades) and self.pool is not None:
             return streams.trades(self.pool.feed(streams.PUBLIC), request)
         if isinstance(request, m.WatchTicker) and self.pool is not None:
