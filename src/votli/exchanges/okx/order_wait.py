@@ -180,7 +180,9 @@ class Monitor:
             for channel, endpoint in channels.items():
                 topic = channel + ':' + symbol
                 feed = pool.feed(endpoint, login=private.Login(auth))
-                queue = await stack.enter_async_context(feed.listen(topic, notify=True))
+                queue = await stack.enter_async_context(
+                    feed.listen(topic, notify=True, keep_open=pool.foreground)
+                )
                 self.sources[topic] = (feed, queue)
             for _, queue in self.sources.values():
                 if not isinstance(await queue.get(), Ready):

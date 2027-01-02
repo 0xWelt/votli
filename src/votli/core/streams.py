@@ -3,6 +3,7 @@
 import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from contextvars import Context
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -18,11 +19,15 @@ if TYPE_CHECKING:
     from votli.core.values import Row
 
 
+IDLE_SECONDS = 30.0
+
+
 @dataclass(frozen=True)
 class Ack:
     key: str
     topic: str | None = None
     accepted: bool = True
+    subscribed: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -94,12 +99,24 @@ class Feed:
         self.task: asyncio.Task[None] | None = None
         self.closed = False
         self._next_connect = 0.0
+        self._idle: asyncio.TimerHandle | None = None
         self.revision = 0
+
+    async def _resume(self) -> None:
+        if self._idle is not None:
+            self._idle.cancel()
+            self._idle = None
+        task = self.task
+        if task is not None and (task.cancelling() or task.done()):
+            await asyncio.gather(task, return_exceptions=True)
+            if self.task is task:
+                self.task = None
 
     @asynccontextmanager
     async def listen(
-        self, topic: str, *, fold: Fold | None = None, notify: bool = False
+        self, topic: str, *, fold: Fold | None = None, notify: bool = False, keep_open: bool = False
     ) -> AsyncGenerator[Queue]:
+        await self._resume()
         if self.closed or not topic:
             raise ValueError('Stream unavailable')
         if topic in self.subscribers and self.folds.get(topic) is not fold:
@@ -115,23 +132,36 @@ class Feed:
         self.subscribers[topic].add(queue)
         self.changed.set()
         if self.task is None:
-            self.task = asyncio.create_task(self._run())
+            # An idle authenticated reader must not retain the submitting command's
+            # event sink, receipts, or context-local dispatch guard.
+            self.task = asyncio.create_task(self._run(), context=Context() if self.login else None)
         try:
             yield queue
         finally:
-            group = self.subscribers.get(topic)
-            if group and queue in group:
-                group.remove(queue)
-                if not group:
-                    del self.subscribers[topic]
-            if topic not in self.subscribers:
-                self.latest.pop(topic, None)
-                self.folds.pop(topic, None)
-                self.changed.set()
-            if not self.subscribers:
+            await self._leave(topic, queue, keep_open=keep_open)
+
+    async def _leave(self, topic: str, queue: Queue, *, keep_open: bool) -> None:
+        group = self.subscribers.get(topic)
+        if group and queue in group:
+            group.remove(queue)
+            if not group:
+                del self.subscribers[topic]
+        if topic not in self.subscribers:
+            self.latest.pop(topic, None)
+            self.folds.pop(topic, None)
+            self.changed.set()
+        if not self.subscribers:
+            if keep_open and self.login and self.task and topic in self.confirmed:
+                self._idle = asyncio.get_running_loop().call_later(
+                    IDLE_SECONDS, self.task.cancel, context=Context()
+                )
+            else:
                 await self._stop()
 
     async def _stop(self) -> None:
+        if self._idle is not None:
+            self._idle.cancel()
+            self._idle = None
         self.confirmed.clear()
         task, self.task = self.task, None
         if task is not None:
@@ -197,6 +227,8 @@ class Feed:
                 except aiohttp.ClientError, OSError, ValueError, TypeError:
                     pass
                 self._invalidate(Gap('disconnected'))
+                if not self.subscribers:
+                    return
                 delay = 0.5 if clock() - start >= 30 else min(16, delay * 2)
                 await asyncio.sleep(delay)
         except Exception:
@@ -249,6 +281,8 @@ class Connection:
         self.timer.set()
         if event.topic is not None and event.topic != topic:
             raise ValueError('Unexpected acknowledgement channel')
+        if event.subscribed is not None and event.subscribed != subscribe:
+            raise ValueError('Unexpected acknowledgement operation')
         if not event.accepted and subscribe:
             for queue in self.feed.subscribers.pop(topic, set()):
                 reset(queue, RejectedError('Subscription rejected'))
