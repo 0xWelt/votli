@@ -49,6 +49,7 @@ COMMANDS = {
     'watch_index_price': '订阅合约对应的原生指数价格，输出指数编号和交易所时间',
     'watch_funding_rate': '订阅当前资金费率和该期结算时间',
     'watch_candles': '订阅原生实时 K 线，保留交易所收盘标记',
+    'watch_open_interest': '订阅原生未平仓量，保留交易所报告的数量和单位',
     'watch_order_book': '订阅连续盘口，--limit 指定每侧档数，默认 5 档',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',
     'close_position': '按指定持仓方向原生市价全平，不指定数量',

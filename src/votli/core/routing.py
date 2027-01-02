@@ -27,6 +27,7 @@ MAX_WARM = 8
 type Snapshot = m.PublicWatch
 SOURCES: dict[type[m.Request], type[m.PublicWatch]] = {
     m.GetFundingRate: m.WatchFundingRate,
+    m.GetOpenInterest: m.WatchOpenInterest,
     m.GetMarkPrice: m.WatchMarkPrice,
     m.GetIndexPrice: m.WatchIndexPrice,
     m.GetTicker: m.WatchTicker,
@@ -48,7 +49,7 @@ def fresh(event: Row, max_age_ms: int) -> bool:
     elif event.get('type') == 'ticker':
         quote = one(rows(event.get('data')))
         timestamp = quote.get('ts', quote.get('closeTime'))
-    elif event.get('type') in ('mark_price', 'index_price'):
+    elif event.get('type') in ('mark_price', 'index_price', 'open_interest'):
         timestamp = one(rows(event.get('data'))).get('timestamp')
     elif event.get('type') == 'book':
         timestamp = event.get('timestamp')

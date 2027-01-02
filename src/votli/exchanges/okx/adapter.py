@@ -456,6 +456,7 @@ class OKX(Contract):
             (m.WatchMarkPrice, 12_000),
             (m.WatchIndexPrice, 65_000),
             (m.WatchFundingRate, 95_000),
+            (m.WatchOpenInterest, 5000),
         ),
         wait_for_orders=True,
         private_session=frozenset(
@@ -503,6 +504,7 @@ class OKX(Contract):
                 m.GetRecentTrades,
                 m.WatchTrades,
                 m.WatchCandles,
+                m.WatchOpenInterest,
                 m.WatchFundingRate,
                 m.WatchIndexPrice,
                 m.WatchMarkPrice,

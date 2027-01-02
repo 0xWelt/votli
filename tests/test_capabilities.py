@@ -265,6 +265,7 @@ def test_catalog(capsys: pytest.CaptureFixture[str]) -> None:
                     'watch_index_price',
                     'watch_funding_rate',
                     'watch_candles',
+                    'watch_open_interest',
                     'watch_order_book',
                     'watch_orders',
                     'watch_fills',
