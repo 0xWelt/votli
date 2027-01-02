@@ -46,7 +46,7 @@ class Pool:
 
         self.views = Views()
         self.network = network
-        self.feeds: dict[str, Feed] = {}
+        self.feeds: dict[tuple[str, bool], Feed] = {}
         self._login: Login | None = None
         self.foreground = False
         self.profile_id: bytes | None = None
@@ -84,9 +84,11 @@ class Pool:
             if not self.network.account or (self._login is not None and self._login != login):
                 raise ValueError('Private session identity changed')
             self._login = login
-        if adapter.endpoint not in self.feeds:
-            self.feeds[adapter.endpoint] = Feed(self.session, adapter, login)
-        feed = self.feeds[adapter.endpoint]
+        # A venue can serve public and authenticated channels at the same URL.
+        key = (adapter.endpoint, login is not None)
+        if key not in self.feeds:
+            self.feeds[key] = Feed(self.session, adapter, login)
+        feed = self.feeds[key]
         if feed.adapter is not adapter or feed.login != login:
             raise ValueError('Conflicting stream scope')
         return feed

@@ -439,7 +439,7 @@ class OKX(Contract):
     strategy = OKXStrategy
     network_scope = replace(
         okx.NETWORK,
-        streams=(streams.PUBLIC,),
+        streams=(streams.PUBLIC, streams.CANDLES),
         private_streams=(private.PRIVATE, private.BUSINESS),
         path_intervals=((okx.ALGOS, 0.11), (okx.ALGO_HISTORY, 0.11), (okx.ALGO, 0.11)),
     )
@@ -449,6 +449,7 @@ class OKX(Contract):
     _precheck = staticmethod(precheck.estimate)
     capabilities = DerivativeCapabilities(
         stream_symbol_limit=32,
+        stream_intervals=tuple(streams.INTERVALS),
         stream_views=(
             (m.WatchTicker, 1500),
             (m.WatchOrderBook, 1500),
@@ -501,6 +502,7 @@ class OKX(Contract):
                 m.GetFundingRateHistory,
                 m.GetRecentTrades,
                 m.WatchTrades,
+                m.WatchCandles,
                 m.WatchFundingRate,
                 m.WatchIndexPrice,
                 m.WatchMarkPrice,
@@ -607,6 +609,8 @@ class OKX(Contract):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is not None and (tracker := private.tracker_for(request)):
             return private.observe(self.pool, tracker)
+        if self.pool is not None and isinstance(request, m.WatchCandles):
+            return streams.candles(self.pool.feed(streams.CANDLES), request)
         if self.pool is not None and isinstance(request, m.PublicWatch):
             return streams.public_stream(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)

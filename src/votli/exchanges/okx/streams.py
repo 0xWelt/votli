@@ -9,9 +9,11 @@ from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.rest import invalid, one, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
+from votli.exchanges.okx import market
 from votli.exchanges.okx.market import current_funding, index_id
 from votli.exchanges.okx.queries import summary
 from votli.products.market.book import merge_levels, snapshot
+from votli.products.market.candles import arrays
 from votli.products.market.funding import report
 from votli.products.market.prices import reference_price
 from votli.products.market.prints import RecentIds, trade
@@ -63,13 +65,30 @@ class Public:
             )
         if event is not None:
             raise ValueError('Unexpected OKX frame')
-        return Message(topic, frame)
+        return Message(topic, frame, buffer_until_ready=True)
 
     async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None:
         await socket.send_str('ping')
 
 
+class Candles(Public):
+    endpoint = 'wss://ws.okx.com/ws/v5/business'
+
+
 PUBLIC = Public()
+CANDLES = Candles()
+INTERVALS = market.INTERVALS | {
+    '1s': '1s',
+    '3m': '3m',
+    '2h': '2H',
+    '6h': '6Hutc',
+    '12h': '12Hutc',
+    '2d': '2Dutc',
+    '3d': '3Dutc',
+    '5d': '5Dutc',
+    '1M': '1Mutc',
+    '3M': '3Mutc',
+}
 
 
 def depth(previous: Row | None, frame: Row) -> Row | None:
@@ -256,3 +275,35 @@ def public_stream(feed: Feed, req: m.PublicWatch) -> AsyncGenerator[Row]:
     if isinstance(req, m.WatchOrderBook):
         return book(feed, req)
     raise UnsupportedError(req.operation)
+
+
+async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
+    channel = 'candle' + INTERVALS[req.interval]
+    latest: dict[str, Row] = {}
+    async with feed.listen(topics(channel, req)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = msg.topic.split(':')[1]
+            for bar in arrays(msg.data.get('data'), quote_at=7, confirm=True):
+                stamp = epoch_ms(bar['openTime'])
+                previous = latest.get(symbol)
+                if previous and (
+                    bar == previous
+                    or stamp < epoch_ms(previous['openTime'])
+                    or (stamp == previous['openTime'] and previous['closed'] and not bar['closed'])
+                ):
+                    continue
+                latest[symbol] = bar.copy()
+                yield {
+                    'type': 'candle',
+                    'instId': symbol,
+                    'interval': req.interval,
+                    'quoteUnit': 'USDT',
+                    'data': [bar],
+                }

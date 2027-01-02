@@ -23,6 +23,7 @@ class Features(m.Model):
 
     stream_symbol_limit: int = Field(default=1, ge=1, exclude=True)
 
+    stream_intervals: tuple[str, ...] = Field(default=(), exclude=True)
     stream_views: tuple[tuple[type[m.PublicWatch], int], ...] = Field(default=(), exclude=True)
 
     def max_age_ms(self, model: type[m.Request]) -> int | None:
@@ -153,6 +154,8 @@ class OrderFeatures(Features):
 
     def choices(self, model: type[m.Request], name: str) -> tuple[object, ...]:
         """Native choices for a single field. Validate the combination at execution."""
+        if model is m.WatchCandles and name == 'interval':
+            return self.stream_intervals
         if model is m.CancelAllOrders and name == 'order_kind':
             return self.cancel_all_kinds
         if issubclass(model, m.LimitPolicy) and name == 'time_in_force':
@@ -184,6 +187,8 @@ class OrderFeatures(Features):
             require_feature(
                 not self.book_depths or request.limit in self.book_depths, 'book_depths'
             )
+        elif isinstance(request, m.WatchCandles):
+            require_feature(request.interval in self.stream_intervals, 'candle_interval')
         elif isinstance(request, m.GetCandles):
             require_feature(request.interval in self.candle_intervals, 'candle_interval')
             require_feature(request.limit <= self.candle_limit, 'candle_limit')

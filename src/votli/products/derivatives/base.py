@@ -46,6 +46,7 @@ class Market(Module['Derivative']):
     watch_mark_price = Subscription(m.WatchMarkPrice)
     watch_index_price = Subscription(m.WatchIndexPrice)
     watch_funding_rate = Subscription(m.WatchFundingRate)
+    watch_candles = Subscription(m.WatchCandles)
     watch_order_book = Subscription(m.WatchOrderBook)
     get_order_book = Operation(m.GetOrderBook)
     get_candles = Operation(m.GetCandles)

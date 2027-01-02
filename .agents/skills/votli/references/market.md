@@ -16,6 +16,8 @@ Use `market watch-index-price` with a contract symbol. Match `instId` to the req
 
 Use `market watch-funding-rate` for current rates. `nextFundingTime` is the settlement time of the displayed rate. Confirm actual past settlements with `market get-funding-rate-history`. A cached rate expires at settlement even if recently received.
 
+Use `market watch-candles` with an advertised `--interval`. Revisions of the same `openTime` update a single bar. Use the venue's `closed` flag for finality. After a gap, query historical candles separately. No watch fabricates missing bars.
+
 Look up `market watch-trades` in capabilities. It uses a native public WebSocket and retains the venue's trade aggregation and native size. Each line is an update, a gap or a final result with counts. In a JSON Lines session, consume every `event` for the request ID until its `result`. Treat gaps and silent timeouts as incomplete. Reconcile gaps separately. An aggregate can represent multiple matches.
 
 Set `--max-events` and/or `--duration` in seconds. The first bound reached stops the watch. With no flags the default is one update within 30 seconds. Use `--follow` alone for continuous monitoring. Use a standalone command or an individual session request, outside concurrent read groups.
