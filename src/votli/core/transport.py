@@ -8,6 +8,9 @@ import aiohttp
 from yarl import URL
 
 
+POOL_LIMIT = 8
+
+
 @dataclass(frozen=True, repr=False)
 class Response:
     status: int
@@ -26,7 +29,7 @@ class Pool:
     def __init__(self, network: Network):
         self.network = network
         self.session = aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(limit=8, limit_per_host=8),
+            connector=aiohttp.TCPConnector(limit=POOL_LIMIT, limit_per_host=POOL_LIMIT),
             trust_env=False,
             cookie_jar=aiohttp.DummyCookieJar(),
             timeout=aiohttp.ClientTimeout(total=10, connect=5),

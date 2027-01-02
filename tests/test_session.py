@@ -1,11 +1,13 @@
 """Foreground requests share transport but never their arguments, permissions or replies."""
 
+import asyncio
 import io
 import json
 import sys
 from typing import TYPE_CHECKING
 
 from votli.core import transport
+from votli.core.exchange import Exchange
 
 from tests.helpers import ID, LONG, reply, run
 
@@ -14,6 +16,8 @@ if TYPE_CHECKING:
     from unittest.mock import Mock
 
     import pytest
+
+    from votli.core import models as m
 
 
 def test_session_reuses_only_pool(
@@ -105,4 +109,49 @@ def test_session_json_lines(
     assert all(not r['result']['ok'] for r in rows[:-1])
     assert rows[-1]['result']['data'][0]['last'] == '101'
     wire.http.request.assert_called_once()
+    wire.credentials.assert_not_called()
+
+
+def test_concurrent_public_group(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wire: Mock
+) -> None:
+    read = {'id': 'one', 'argv': ['market', 'get-ticker', '--symbol', ID]}
+    second = read | {'id': 'two'}
+    invalid = [
+        [read, read],
+        [read, {'id': 'write', 'argv': LONG.split()}],
+        [read, {'id': 'private', 'argv': ['account', 'get-positions']}],
+        [read | {'id': str(i)} for i in range(9)],
+    ]
+    group = [read, {'id': 'bad', 'argv': ['market', 'get-ticker']}, second]
+    lines = [*invalid, group, read]
+    monkeypatch.setattr(sys, 'stdin', io.StringIO('\n'.join(json.dumps(p) for p in lines)))
+    original = Exchange.execute
+    barrier = asyncio.Event()
+    running = 0
+    counts = []
+
+    async def overlap(self: Exchange, request: m.Request) -> m.Result:
+        nonlocal running
+        running += 1
+        counts.append(running)
+        if running == 2:
+            barrier.set()
+        await asyncio.wait_for(barrier.wait(), 2)
+        result = await original(self, request)
+        running -= 1
+        return result
+
+    wire.http.getresponse.return_value = reply({'instId': ID, 'last': '100', 'ts': '1789000000000'})
+    monkeypatch.setattr(Exchange, 'execute', overlap)
+    assert run('session --jsonl', '') == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(r['id'], r['result']['ok']) for r in rows] == [(None, False)] * len(invalid) + [
+        ('one', True),
+        ('bad', False),
+        ('two', True),
+        ('one', True),
+    ]
+    assert counts == [1, 2, 1]
+    assert wire.http.request.call_count == 3
     wire.credentials.assert_not_called()
