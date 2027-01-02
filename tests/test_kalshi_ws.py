@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from votli import create_exchange
 from votli.core.events import Exit
 from votli.core.rest import row
+from votli.exchanges.kalshi import book
 
 from tests.fixtures import kalshi as fx
 from tests.fixtures.streams import Script
@@ -234,3 +235,109 @@ def test_invalid_trade(monkeypatch: pytest.MonkeyPatch, change: Row) -> None:
     ws = socket(monkeypatch)
     ws.push(ack('trade'), trade(1, **change))
     assert run(TRADE_CMD, '--duration 2') == Exit.FAILED
+
+
+BOOK_CMD = fx.PREFIX + 'market watch-order-book' + fx.KEY
+HEADER: Row = {
+    'market_ticker': fx.SYMBOL,
+    'market_id': 'a56e97aa-9fdc-4f54-bce0-a4339b614a30',
+    'clock': 17,
+}
+FULL: Row = HEADER | {
+    'yes_dollars_fp': [['0.4800', '3.50'], ['0.5100', '3.75']],
+    'no_dollars_fp': [['0.6200', '2.50'], ['0.5800', '3.00']],
+}
+DELTA: Row = HEADER | {
+    'side': 'no',
+    'price_dollars': '0.5800',
+    'delta_fp': '-1.75',
+    'clock': 22,
+    'ts_ms': TS,
+    'client_order_id': 'private-id',
+    'subaccount': 2,
+}
+
+
+def depth(seq: int, payload: Row, *, delta: bool = False, sid: int = 7) -> Row:
+    return event(payload, book.CHANNEL if delta else 'orderbook_snapshot', sid) | {'seq': seq}
+
+
+def test_yes_priced_changes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fx.login()
+    ws = socket(monkeypatch)
+    ws.push(
+        ack(book.CHANNEL),
+        depth(2, FULL),
+        depth(3, HEADER | {'market_ticker': SECOND, 'clock': 0, 'market_id': ''}),
+        depth(4, DELTA, delta=True),
+        depth(4, DELTA, delta=True),
+        depth(5, DELTA | {'delta_fp': '-1.25'}, delta=True),
+        depth(6, HEADER | {'clock': 30}),
+    )
+    assert run(BOOK_CMD, '--symbol ' + SECOND + ' --limit 1 --duration 3 --max-events 5') == 0
+    assert ws.sent.get_nowait()['params'] == {
+        'channels': ['orderbook_delta'],
+        'market_tickers': [fx.SYMBOL, SECOND],
+        'use_yes_price': True,
+    }
+    output = capsys.readouterr().out
+    assert 'private-id' not in output
+    assert 'subaccount' not in output
+    first, empty, edit, remove, final, end = [json.loads(s) for s in output.splitlines()]
+    assert first['priceBasis'] == 'YES'
+    assert first['bids'] == [{'price': '0.5100', 'quantity': '3.75'}]
+    assert first['asks'] == [{'price': '0.5800', 'quantity': '3.00'}]
+    assert first['timestamp'] is None
+    assert empty['instId'] == SECOND
+    assert empty['warning']
+    assert edit['asks'] == [{'price': '0.5800', 'quantity': '1.25'}]
+    assert edit['timestamp'] == TS
+    assert remove['asks'] == [{'price': '0.6200', 'quantity': '2.50'}]
+    assert remove['clock'] == 22
+    assert final['bids'] == []
+    assert final['asks'] == []
+    assert end['gaps'] == 0
+
+
+def test_book_gap_requires_new_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
+    for io in (sys.stdout, sys.stderr):
+        monkeypatch.setattr(io, 'isatty', lambda: True)
+    fx.login()
+    ws = socket(monkeypatch)
+
+    async def check() -> None:
+        async with create_exchange('kalshi', product='prediction') as ex:
+            stream = ex.market.watch_order_book(symbol=fx.SYMBOL, follow=True)
+            ws.push(ack(book.CHANNEL), depth(1, FULL))
+            await anext(stream)
+            await ws.request()
+            ws.push(depth(3, DELTA, delta=True))
+            assert (await asyncio.wait_for(anext(stream), 2))['type'] == 'gap'
+            assert (await ws.request()) == {'id': 2, 'cmd': 'unsubscribe', 'params': {'sids': [7]}}
+            ws.push({'type': 'unsubscribed', 'sid': 7, 'seq': 4})
+            assert (await ws.request())['cmd'] == 'subscribe'
+            ws.push(ack(book.CHANNEL, sid=9) | {'id': 3}, depth(1, HEADER, sid=9))
+            current = await asyncio.wait_for(anext(stream), 2)
+            assert current['bids'] == []
+            assert current['asks'] == []
+            await stream.aclose()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'delta_fp': '-7'},
+        {'price_dollars': '0'},
+        {'side': 'buy'},
+        {'clock': 17},
+        {'market_id': 'other'},
+    ],
+)
+def test_invalid_change(change: Row) -> None:
+    view = book.update(None, FULL | {'sequence': 1, 'type': 'orderbook_snapshot'})
+    with pytest.raises(ValueError, match=r'.+'):
+        book.update(view, DELTA | {'sequence': 2, 'type': book.CHANNEL} | change)
