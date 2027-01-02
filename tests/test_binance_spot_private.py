@@ -257,3 +257,87 @@ def test_interrupted_snapshot_does_not_advance_order(monkeypatch: pytest.MonkeyP
             await stream.aclose()
 
     asyncio.run(check())
+
+
+FILL: Row = {
+    'symbol': SYMBOL,
+    'orderId': 45,
+    'id': 70,
+    'price': '50',
+    'qty': '1',
+    'quoteQty': '50',
+    'commission': '0.01',
+    'commissionAsset': 'BNB',
+    'time': 1780000000001,
+    'isBuyer': True,
+}
+FIRST = PART | {'t': 70, 'l': '1', 'L': '50', 'Y': '50', 'n': '0.01', 'N': 'BNB'}
+SECOND = FIRST | {'t': 71, 'X': 'FILLED', 'z': '2', 'T': 1780000000002}
+
+
+def test_fills_share_execution_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+    rest, ws = setup(monkeypatch)
+    rest.reply([], [FILL])
+    ws.push(ACK)
+
+    async def check() -> None:
+        async with create_exchange('binance', product='spot') as ex:
+            orders = ex.trade.watch_orders(symbol=SYMBOL)
+            fills = ex.trade.watch_fills(symbol=SYMBOL)
+            assert (await anext(orders))['type'] == 'snapshot'
+            assert one(rows((await anext(fills))['data']))['tradeId'] == '70'
+            assert (await ws.request())['params']['filter'] == {
+                'e': ['executionReport'],
+                's': [SYMBOL],
+            }
+            assert ws.sent.empty()
+            ws.push(
+                frame(FIRST),
+                frame(SECOND | {'x': 'TRADE_PREVENTION', 't': -1}),
+                frame(CANCEL),
+                frame(SECOND),
+            )
+            await orders.aclose()
+            event = await anext(fills)
+            item = one(rows(event['data']))
+            assert (item['tradeId'], item['sz'], item['fillTime']) == ('71', '1', 1780000000002)
+            assert (item['commission'], item['commissionAsset']) == ('0.01', 'BNB')
+            await fills.aclose()
+
+    asyncio.run(check())
+    assert ws.opened == [user.ENDPOINT]
+    assert '/api/v3/myTrades?' in rest.calls[-1][1]
+
+
+def test_fills_reconnect_uses_inclusive_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(user.Fills, 'page_size', 2)
+    rest, ws = setup(monkeypatch)
+    rest.reply([FILL], [FILL, FILL | {'id': 71}], [FILL | {'id': 72}])
+    ws.push(ACK)
+
+    async def check() -> None:
+        async with create_exchange('binance', product='spot') as ex:
+            stream = ex.trade.watch_fills(symbol=SYMBOL, follow=True)
+            assert (await anext(stream))['type'] == 'snapshot'
+            ws.push(OSError(), ACK)
+            assert (await anext(stream))['type'] == 'gap'
+            event = await anext(stream)
+            assert [trade['tradeId'] for trade in rows(event['data'])] == ['71', '72']
+            assert event['possiblyTruncated'] is False
+            await stream.aclose()
+
+    asyncio.run(check())
+    assert rest.params(1)['fromId'] == ['70']
+    assert rest.params(2)['fromId'] == ['72']
+
+
+@pytest.mark.parametrize('bad', [{'l': '0'}, {'l': '3'}, {'t': -1}, {'L': '0'}, {'S': 'UNKNOWN'}])
+def test_cli_refuses_bad_fill(monkeypatch: pytest.MonkeyPatch, bad: Row) -> None:
+    rest, ws = setup(monkeypatch)
+    rest.reply([])
+    ws.push(ACK, frame(SECOND | bad))
+    assert (
+        run(fx.prefix('binance') + 'trade watch-fills --symbol ' + SYMBOL, '--duration 2')
+        == Exit.FAILED
+    )
+    assert len(rest.calls) == 1
