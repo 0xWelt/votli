@@ -5,6 +5,8 @@ description: Use for Bitget Classic cash spot and USDT perpetual orders, market 
 
 # Bitget Classic V2
 
+[Candle updates](https://www.bitget.com/zh-CN/docs/classic/websocket/contract/public/Candlesticks-Channel) carry quote volume at index 6 and USDT value at index 7. No finality flag is supplied. Keep `closed` null.
+
 Check `nativeChannel` for [depth](https://www.bitget.com/zh-CN/docs/classic/websocket/contract/public/Order-Book-Channel). The full `books` stream links updates by `pseq`. A display limit only selects the leading levels. Fixed-depth channels publish complete snapshots.
 
 On the [futures ticker](https://www.bitget.com/zh-CN/docs/classic/websocket/contract/public/Tickers-Channel), require `symbolType=1` for perpetuals. Use `holdingAmount` for open interest and `nextFundingTime` for the next settlement.
