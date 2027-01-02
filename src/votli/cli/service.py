@@ -1,13 +1,15 @@
 """Idle-expiring local exchange pools for standalone CLI reads."""
 
 import asyncio
+import json
 import socket
 import sys
-from contextlib import AsyncExitStack, suppress
+from contextlib import AsyncExitStack, aclosing, suppress
 from typing import TYPE_CHECKING
 
 from votli.cli import ipc
 from votli.cli.shared import Call, Failure
+from votli.core import models as m
 from votli.core.errors import InvalidRequestError, RejectedError, UnsupportedError
 from votli.core.routing import IDLE_SECONDS
 
@@ -16,13 +18,43 @@ if TYPE_CHECKING:
     from votli.core.exchange import Exchange
 
 
+async def forward(venue: Exchange, request: m.Watch, writer: asyncio.StreamWriter) -> None:
+    async with aclosing(venue.watch(request)) as source:
+        async for event in source:
+            packet = json.dumps(event, allow_nan=False).encode() + b'\n'
+            if len(packet) > ipc.MAX_REPLY:
+                raise ValueError('Oversized market event')
+            writer.write(packet)
+            async with asyncio.timeout(10):
+                await writer.drain()
+
+
+async def relay(
+    venue: Exchange, request: m.Watch, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> bytes:
+    # A quiet subscription still has to stop when its CLI client disappears.
+    updates = asyncio.create_task(forward(venue, request, writer))
+    disconnected = asyncio.create_task(reader.read(1))
+    try:
+        await asyncio.wait((updates, disconnected), return_when=asyncio.FIRST_COMPLETED)
+        if updates.done():
+            updates.result()
+        return b'.'
+    finally:
+        updates.cancel()
+        disconnected.cancel()
+        await asyncio.gather(updates, disconnected, return_exceptions=True)
+
+
 class Service:
     def __init__(self, stack: AsyncExitStack):
         self.stack = stack
         self.venues: dict[type[Exchange], Exchange] = {}
         self.clients = 0
 
-    async def execute(self, data: bytes) -> bytes:
+    async def execute(
+        self, data: bytes, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> bytes:
         try:
             call = Call.model_validate_json(data)
             adapter, request = call.resolve()
@@ -33,6 +65,8 @@ class Service:
                 self.venues[adapter] = opened
             venue = self.venues[adapter]
             with venue.using_transport(call.mode):
+                if isinstance(request, m.Watch):
+                    return await relay(venue, request, reader, writer)
                 result = await venue.execute(request)
             return result.model_dump_json().encode()
         except UnsupportedError as exc:
@@ -53,7 +87,7 @@ class Service:
                 data = await reader.readline()
             if not data.endswith(b'\n') or len(data) > ipc.MAX_REQUEST:
                 return
-            output = await self.execute(data)
+            output = await self.execute(data, reader, writer)
             if len(output) < ipc.MAX_REPLY:
                 writer.write(output + b'\n')
                 async with asyncio.timeout(10):
