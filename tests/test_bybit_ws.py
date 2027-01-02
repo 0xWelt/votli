@@ -210,3 +210,49 @@ def test_bybit_delta_uses_native_update_id() -> None:
         streams.depth(after_reset, delta)
     with pytest.raises(ValueError, match='Invalid orderbook'):
         streams.depth(book, delta | {'data': change | {'s': ETH}})
+
+
+BAR: Row = {
+    'start': 1798761600000,
+    'end': 1801439999999,
+    'interval': 'M',
+    'open': '12',
+    'high': '14',
+    'low': '10',
+    'close': '11',
+    'volume': '20',
+    'turnover': '212',
+    'confirm': False,
+}
+
+
+def test_native_month_and_finality(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+    ws.push(ACK, packet('kline.M', BTC, [BAR, BAR, BAR | {'confirm': True}, BAR]))
+
+    async def check() -> None:
+        async with create_exchange('bybit') as ex:
+            stream = ex.market.watch_candles(symbol=BTC, interval='1M', follow=True)
+            event = await anext(stream)
+            item = one(rows(event['data']))
+            assert (event['baseUnit'], event['quoteUnit'], event['interval']) == (
+                'BTC',
+                'USDT',
+                '1M',
+            )
+            assert (item['volume'], item['quoteVolume'], item['closed']) == ('20', '212', False)
+            assert one(rows((await anext(stream))['data']))['closed'] is True
+            assert (await ws.request())['args'] == ['kline.M.BTCUSDT']
+            await stream.aclose()
+
+    asyncio.run(check())
+    assert (
+        run(fx.PREFIX + 'market watch-candles --symbol ' + BTC, '--interval 2m') == Exit.UNSUPPORTED
+    )
+    assert len(ws.opened) == 1
+
+
+@pytest.mark.parametrize('bad', [{'interval': '1'}, {'end': 1798761600000}, {'confirm': 'true'}])
+def test_bad_bar(bad: Row) -> None:
+    with pytest.raises(ValueError, match='Invalid Bybit kline'):
+        streams.bar(BAR | bad, 'M')
