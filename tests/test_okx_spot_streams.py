@@ -4,6 +4,7 @@ import time
 import pytest
 
 from votli import create_exchange
+from votli.core.events import Exit
 from votli.core.rest import one, rows
 
 from tests.fixtures import spot as fx
@@ -106,3 +107,48 @@ def test_spot_trades_preserve_native_count(monkeypatch: pytest.MonkeyPatch) -> N
             await stream.aclose()
 
     asyncio.run(check())
+
+
+def test_spot_books_use_base_and_exact_depth(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    api.reply(fx.okx(ETH))
+    ws = Script()
+    ws.install(monkeypatch)
+    arg = {'channel': 'books', 'instId': 'ETH-BTC'}
+
+    async def check() -> None:
+        async with create_exchange('okx', product='spot') as ex:
+            first = {
+                'bids': [['0.03', '1'], ['0.02', '2']],
+                'asks': [['0.04', '3']],
+                'ts': str(time.time_ns() // 1_000_000),
+                'prevSeqId': -1,
+                'seqId': 13,
+            }
+            update = first | {'bids': [['0.03', '0']], 'asks': [], 'prevSeqId': 13, 'seqId': 15}
+            ws.push(
+                ACK | {'arg': arg},
+                {'arg': arg, 'action': 'snapshot', 'data': [first]},
+                {'arg': arg, 'action': 'update', 'data': [update]},
+            )
+            stream = ex.market.watch_order_book(symbol='ETH-BTC', limit=1, follow=True)
+            assert (await anext(stream))['bids'] == [{'price': '0.03', 'quantity': '1'}]
+            assert (await anext(stream))['sequence'] == '15'
+            view = (await ex.market.get_order_book(symbol='ETH-BTC', limit=1)).final
+            assert view['transport'] == 'ws'
+            assert (view['quantityUnit'], view['baseUnit'], view['quoteUnit']) == (
+                'base',
+                'ETH',
+                'BTC',
+            )
+            assert view['bids'] == [{'price': '0.02', 'quantity': '2'}]
+            assert (await ws.request())['args'] == [arg]
+            await stream.aclose()
+
+    asyncio.run(check())
+    assert len(api.calls) == 1
+    assert (
+        run(fx.prefix('okx') + 'market watch-order-book --symbol BTC-USDT --limit 401', '')
+        == Exit.UNSUPPORTED
+    )
+    assert len(ws.opened) == 1

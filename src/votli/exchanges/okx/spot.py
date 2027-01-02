@@ -54,8 +54,8 @@ class OKXSpot(Spot):
     separator = '-'
     _fees = staticmethod(fees)
     capabilities = supported(
-        streams=(m.WatchTicker, m.WatchTrades),
-        stream_views=((m.WatchTicker, 1500),),
+        streams=(m.WatchTicker, m.WatchTrades, m.WatchOrderBook),
+        stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
         stream_symbol_limit=32,
         strategy=OKXStrategy.support,
         permissions='key_wide',
@@ -102,15 +102,18 @@ class OKXSpot(Spot):
         return pairs
 
     async def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
-        if self.pool is None or not isinstance(request, (m.WatchTicker, m.WatchTrades)):
+        if self.pool is None or not isinstance(
+            request, (m.WatchTicker, m.WatchTrades, m.WatchOrderBook)
+        ):
             raise UnsupportedError(request.operation)
         pairs = await self.stream_pairs(request.symbols)
         feed = self.pool.feed(streams.PUBLIC)
-        source = (
-            streams.ticker(feed, request, spot=True)
-            if isinstance(request, m.WatchTicker)
-            else streams.trades(feed, request)
-        )
+        if isinstance(request, m.WatchTicker):
+            source = streams.ticker(feed, request, spot=True)
+        elif isinstance(request, m.WatchOrderBook):
+            source = streams.book(feed, request)
+        else:
+            source = streams.trades(feed, request)
         async with aclosing(source) as events:
             async for event in events:
                 if event['type'] == 'gap':

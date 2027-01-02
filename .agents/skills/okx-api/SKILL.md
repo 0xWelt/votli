@@ -45,6 +45,7 @@ Follow the [Votli workflow](../votli/SKILL.md). Confirm all terms first. Specify
 Net orders require posSide net. Confirm signed position direction and reduceOnly on closes.
 
 [Order book](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-order-book) sizes are contracts for swaps and base units for cash. A crossed book can occur during an auction.
+After a [books](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-ws-order-book-channel) sequence gap, wait for a new snapshot before using depth.
 
 [Recent trades](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-trades) report taker side, not the account side.
 Keep the native [trades](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-ws-trades-channel) aggregate and its `count`. Spot size uses the base currency.
