@@ -44,7 +44,10 @@ def fresh(event: Row, max_age_ms: int) -> bool:
     if event.get('type') == 'funding_rate':
         rate = one(rows(event.get('data')))
         timestamp = rate.get('timestamp')
-        if rate.get('kind') != 'current' or epoch_ms(rate.get('nextFundingTime')) <= now:
+        if (
+            rate.get('kind') not in ('current', 'latest')
+            or epoch_ms(rate.get('nextFundingTime')) <= now
+        ):
             return False
     elif event.get('type') == 'ticker':
         quote = one(rows(event.get('data')))

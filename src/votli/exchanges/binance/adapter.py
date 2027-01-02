@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from votli.auth.terminal import require_terminal
@@ -10,6 +11,7 @@ from votli.core.errors import UnsupportedError
 from votli.core.events import emit
 from votli.core.values import number, positive
 from votli.exchanges.binance import client as api
+from votli.exchanges.binance import futures_streams as ws
 from votli.exchanges.binance import intent, market, precheck, preflight, read, receipt
 from votli.exchanges.binance.amend import NativeAmend
 from votli.exchanges.binance.brackets import brackets
@@ -32,6 +34,8 @@ from votli.products.strategies import CancelStrategy, GetStrategy, PlaceTwapOrde
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
     from votli.core.values import Row
 
 
@@ -144,11 +148,17 @@ async def trade(args: dm.WriteRequest, *, product: str = 'usdt_perpetual') -> in
 class Binance(Contract):
     name = 'binance'
     strategy = BinanceStrategy
-    network_scope = api.CONTRACT_NETWORK
+    network_scope = replace(api.CONTRACT_NETWORK, streams=(ws.MARKET,))
     settings = NativeSettings
     cancellation = NativeCancel
     trigger = NativeTrigger
     capabilities = DerivativeCapabilities(
+        stream_symbol_limit=32,
+        stream_views=(
+            (m.WatchMarkPrice, 2500),
+            (m.WatchIndexPrice, 2500),
+            (m.WatchFundingRate, 2500),
+        ),
         twap=strategy.twap,
         strategy=BinanceStrategy.support,
         order_precheck='test_order',
@@ -184,6 +194,9 @@ class Binance(Contract):
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
+                m.WatchMarkPrice,
+                m.WatchIndexPrice,
+                m.WatchFundingRate,
                 m.GetMarkPrice,
                 m.GetIndexPrice,
                 m.GetPermissions,
@@ -270,6 +283,13 @@ class Binance(Contract):
     _book = staticmethod(market.book)
     _candles = staticmethod(market.candles)
     settlement = 'USDT'
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(
+            request, (m.WatchMarkPrice, m.WatchIndexPrice, m.WatchFundingRate)
+        ):
+            return ws.references(self.pool.feed(ws.MARKET), request)
+        return super()._stream(request)
 
     @classmethod
     def normalize_symbol(cls, symbol: str) -> str:

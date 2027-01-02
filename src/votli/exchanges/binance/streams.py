@@ -53,6 +53,9 @@ class Public:
                 str(key),
                 accepted='code' not in data and 'result' in data and data['result'] is None,
             )
+        return self.push(data)
+
+    def push(self, data: Row) -> Message:
         channel = {'trade': 'trade', '24hrTicker': 'ticker', 'depthUpdate': 'depth@100ms'}.get(
             text(data.get('e'))
         )
