@@ -1,11 +1,12 @@
 """Hyperliquid native mainnet markets."""
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.capabilities import Features as BaseFeatures
 from votli.core.capabilities import require_feature
-from votli.core.exchange import Module, Operation, Registry
+from votli.core.exchange import Module, Operation, Registry, Subscription
 from votli.exchanges.hyperliquid import (
     amend,
     bars,
@@ -14,6 +15,7 @@ from votli.exchanges.hyperliquid import (
     ledger,
     market,
     read,
+    streams,
     trade,
     trigger,
 )
@@ -23,7 +25,7 @@ from votli.products.native import Native, Send
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncGenerator, Callable
 
     from votli.core.values import Row
 
@@ -81,6 +83,7 @@ class Market(Module['Hyperliquid']):
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
     get_ticker = Operation(m.GetTicker)
+    watch_trades = Subscription(m.WatchTrades)
     get_candles = Operation(m.GetCandles)
     get_mark_price = Operation(m.GetMarkPrice)
     get_funding_rate = Operation(market.GetFundingRate)
@@ -118,6 +121,7 @@ SHARED = frozenset(
         market.GetInstruments,
         m.GetOrderBook,
         m.GetTicker,
+        m.WatchTrades,
         m.GetCandles,
         m.GetMarkPrice,
         read.GetBalance,
@@ -152,7 +156,7 @@ PERP = SHARED | {
 
 class Hyperliquid(Native):
     name = 'hyperliquid'
-    network_scope = NETWORK
+    network_scope = replace(NETWORK, streams=(streams.PUBLIC,))
     product = 'usdc_perpetual'
     operations = OPERATIONS
     capabilities = Features(
@@ -190,6 +194,11 @@ class Hyperliquid(Native):
             )
             require_feature(request.limit <= self.capabilities.candle_limit, 'candle_limit')
         return request
+
+    def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if self.pool is not None and isinstance(request, m.WatchTrades):
+            return streams.trades(self.pool.feed(streams.PUBLIC), request, cash=self.cash)
+        return super()._stream(request)
 
     async def _prepare(self, req: m.Write) -> Row:
         if isinstance(req, amend.Request):

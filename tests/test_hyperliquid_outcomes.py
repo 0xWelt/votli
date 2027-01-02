@@ -2,12 +2,13 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
 
 from votli import create_exchange
-from votli.exchanges.hyperliquid import outcomes
+from votli.exchanges.hyperliquid import outcomes, streams
 
 from tests.fixtures.hyperliquid import BOOK
 from tests.fixtures.hyperliquid_outcomes import (
@@ -64,7 +65,9 @@ def test_identity(api: Wire, capsys: pytest.CaptureFixture[str]) -> None:
             assert info.outcomes[1].coin == COIN
             assert info.outcomes[1].token == '+951'
             assert exchange.product == 'prediction'
-            assert exchange.network() == create_exchange('hyperliquid', product='spot').network()
+            spot = create_exchange('hyperliquid', product='spot').network()
+            assert spot.streams == (streams.PUBLIC,)
+            assert exchange.network() == replace(spot, streams=())
 
     asyncio.run(check())
     assert all(api.body(i) == {'type': 'outcomeMeta'} for i in range(4))
