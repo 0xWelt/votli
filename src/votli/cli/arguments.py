@@ -500,7 +500,7 @@ def command(venue: str | None, product: str = 'usdt_perpetual') -> Any:
         add_completion=False,
         pretty_exceptions_enable=False,
         rich_markup_mode=None,
-        help=f'vt [--venue {"|".join(ALL_VENUES)}] [--product {"|".join(PRODUCT_NAMES)}] 命令。默认 OKX 永续，交易默认预览。--skill-path 定位技能，--version 查看版本。',
+        help=f'vt [--venue {"|".join(ALL_VENUES)}] [--product {"|".join(PRODUCT_NAMES)}] [--transport auto|rest|ws] 命令。默认 OKX 永续，交易默认预览。--skill-path 定位技能，--version 查看版本。',
         context_settings={'help_option_names': ['-h', '--help']},
     )
     if venue is not None:

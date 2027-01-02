@@ -36,6 +36,9 @@ async def reject_redirect(
 
 class Pool:
     def __init__(self, network: Network):
+        from votli.core.routing import Views
+
+        self.views = Views()
         self.network = network
         self.feeds: dict[str, Feed] = {}
         trace = aiohttp.TraceConfig()

@@ -20,13 +20,16 @@ if TYPE_CHECKING:
 
 def global_options(argv: list[str]) -> tuple[dict[str, str], list[str]]:
     options: dict[str, str] = {}
-    while argv and argv[0].partition('=')[0] in ('--venue', '--product'):
+    selectors = ('--venue', '--product', '--transport')
+    while argv and argv[0].partition('=')[0] in selectors:
         flag, sep, value = argv[0].partition('=')
         if flag in options or (not sep and len(argv) < 2):
             fail('Specify the venue and product once before the command')
         options[flag] = value if sep else argv[1]
         argv = argv[1:] if sep else argv[2:]
-    if any(v.partition('=')[0] in ('--venue', '--product') for v in argv):
+    if options.get('--transport', 'auto') not in ('auto', 'rest', 'ws'):
+        fail('Choose --transport auto, rest or ws')
+    if any(v.partition('=')[0] in selectors for v in argv):
         fail('Place venue and product before the command')
     if '--product' in options and argv and argv[0] in ('login', 'logout', 'status', 'skill'):
         fail('Credentials and skills are not product-specific')
@@ -69,6 +72,7 @@ def identify_operation(
 
 def select(argv: list[str], response: Response) -> tuple[str, str, list[str]]:
     options, argv = global_options(argv)
+    response.transport = options.get('--transport')
     name = options.get('--venue', DEFAULT_VENUE)
     product = options.get('--product', 'usdt_perpetual')
     explicit = '--venue' in options
@@ -158,17 +162,22 @@ def dispatch(response: Response) -> int:
     if isinstance(args, SimpleNamespace) and args.action == 'session':
         from votli.cli.session import session
 
-        return asyncio.run(session(adapter_for(name, product)(), jsonl=args.jsonl))
+        venue = adapter_for(name, product)()
+        with venue.using_transport(response.transport or 'auto'):
+            return asyncio.run(session(venue, jsonl=args.jsonl))
     if isinstance(args, m.Request):
         venue = adapter_for(name, product)(sink=response.record)
-        if isinstance(args, m.Watch):
-            from votli.cli.session import stream
+        with venue.using_transport(response.transport or 'auto'):
+            if isinstance(args, m.Watch):
+                from votli.cli.session import stream
 
-            return asyncio.run(stream(venue, args))
-        response.action = args.operation
-        response.write = isinstance(args, m.Write)
-        response.submitting = isinstance(args, m.Write) and args.submit
-        code = asyncio.run(invoke(venue, args))
+                return asyncio.run(stream(venue, args))
+            response.action = args.operation
+            response.write = isinstance(args, m.Write)
+            response.submitting = isinstance(args, m.Write) and args.submit
+            code = asyncio.run(invoke(venue, args))
+            if response.transport and isinstance(args, (m.GetTicker, m.GetOrderBook)):
+                response.result.setdefault('transport', 'rest')
     else:
         response.action = f'skill.{args.operation}' if args.action == 'skill' else args.action
         with capture.set(response.record):

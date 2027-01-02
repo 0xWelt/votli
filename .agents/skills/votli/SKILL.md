@@ -19,7 +19,7 @@ For supported writes, check `execution`. `native` sends a venue operation, `nati
 
 | Task | Guide |
 | --- | --- |
-| Run several commands on one connection pool | [Sessions](references/session.md) |
+| Reuse connections, select a transport or watch while querying | [Sessions](references/session.md) |
 | Find events, select an outcome and check resolution | [Prediction markets](references/prediction.md) |
 | Check a token pair, get a route or prepare an on-chain swap | [On-chain swaps](references/swaps.md) |
 | Choose a product, quantity unit, position mode or direction | [Products and sizing](references/products.md) |

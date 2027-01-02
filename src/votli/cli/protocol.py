@@ -40,6 +40,7 @@ class Response:
     venue: str | None = None
     action: str | None = None
     product: str = 'usdt_perpetual'
+    transport: str | None = None
     write: bool = False
     submitting: bool = False
     capability: str | None = None
