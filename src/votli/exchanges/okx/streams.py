@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING
 
 from votli.core import models as m
 from votli.core.errors import RejectedError
-from votli.core.rest import invalid, row, rows, text, unique
+from votli.core.rest import invalid, one, row, rows, text, unique
 from votli.core.streams import Ack, Gap, Message
 from votli.core.values import epoch_ms, positive
 from votli.exchanges.okx.queries import summary
+from votli.products.market.book import merge_levels, snapshot
 from votli.products.market.prints import trade
 
 
@@ -56,6 +57,46 @@ class Public:
 
 
 PUBLIC = Public()
+
+
+def depth(previous: Row | None, frame: Row) -> Row | None:
+    item = one(rows(frame.get('data')))
+    seq, prior = item.get('seqId'), item.get('prevSeqId')
+    if type(seq) is not int or seq < 0 or type(prior) is not int:
+        raise ValueError('Invalid OKX sequence')
+    if frame.get('action') == 'snapshot' and prior == -1:
+        previous = {}
+    elif frame.get('action') == 'update' and previous and previous['sequence'] == prior:
+        if seq == prior:
+            if item.get('bids') == [] and item.get('asks') == []:
+                return None
+            raise ValueError('Unexpected update without sequence change')
+    else:
+        raise ValueError('Missing depth snapshot or update')
+    bids = merge_levels(previous.get('bids', []), item.get('bids'), 400, bid=True)
+    asks = merge_levels(previous.get('asks', []), item.get('asks'), 400, bid=False)
+    if not bids or not asks or positive(bids[0][0]) >= positive(asks[0][0]):
+        raise ValueError('Incomplete or crossed order book')
+    return {'bids': bids, 'asks': asks, 'sequence': seq, 'timestamp': epoch_ms(item.get('ts'))}
+
+
+async def book(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
+    view = m.GetOrderBook(symbol=req.symbol, limit=req.limit)
+    async with feed.listen('books:' + req.symbol, fold=depth) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield {'type': 'gap', 'reason': msg.reason, 'instId': req.symbol}
+                continue
+            data = msg.data
+            bids, asks = data['bids'], data['asks']
+            assert isinstance(bids, list)
+            assert isinstance(asks, list)
+            yield snapshot(
+                view, bids[: req.limit], asks[: req.limit], data['timestamp'], data['sequence']
+            ) | {'type': 'book'}
 
 
 def quote(item: Row, symbol: str) -> Row:

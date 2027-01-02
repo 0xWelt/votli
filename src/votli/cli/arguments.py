@@ -40,6 +40,7 @@ COMMANDS = {
     'get_recent_trades': '市场公开成交，保留主动方和原生数量，默认 20 笔',
     'watch_trades': '订阅公开成交，输出逐行 JSON，默认最多 1 条或 30 秒',
     'watch_ticker': '订阅最新成交价和买卖报价，默认最多 1 条或 30 秒',
+    'watch_order_book': '订阅连续盘口，--limit 指定每侧档数，默认 5 档',
     'get_order_book': '原生订单簿快照，--limit 指定每侧档数，默认 5',
     'close_position': '按指定持仓方向原生市价全平，不指定数量',
     'cancel_all_orders': '按指定产品代码及订单类别原生全撤，可能包括保护单',

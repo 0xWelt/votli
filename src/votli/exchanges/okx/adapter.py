@@ -417,6 +417,7 @@ class OKX(Contract):
                 m.GetRecentTrades,
                 m.WatchTrades,
                 m.WatchTicker,
+                m.WatchOrderBook,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -515,6 +516,8 @@ class OKX(Contract):
             return streams.trades(self.pool.feed(streams.PUBLIC), request)
         if isinstance(request, m.WatchTicker) and self.pool is not None:
             return streams.ticker(self.pool.feed(streams.PUBLIC), request)
+        if isinstance(request, m.WatchOrderBook) and self.pool is not None:
+            return streams.book(self.pool.feed(streams.PUBLIC), request)
         return super()._stream(request)
 
     @classmethod
