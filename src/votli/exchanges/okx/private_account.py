@@ -59,9 +59,9 @@ class Positions:
 class Balance:
     kind = 'balance'
     channel = 'account'
-    symbol = 'USDT'
 
-    def __init__(self):
+    def __init__(self, symbol: str = 'USDT'):
+        self.symbol = symbol
         self.latest: Row | None = None
 
     async def page(self, auth: api.Auth, _recovery: bool) -> tuple[list[Row], bool]:
@@ -81,8 +81,9 @@ class Balance:
     def baseline(self, raw: Row) -> Row | None:
         updated = epoch_ms(raw.get('uTime'))
         data = queries.summary(raw, 'balance') | {'uTime': str(updated)}
-        if data.get('ccy') != self.symbol or 'eq' not in data:
+        if raw.get('ccy') != self.symbol or 'eq' not in data:
             raise ValueError('Invalid currency balance')
+        data['ccy'] = self.symbol
         if self.latest and (updated < epoch_ms(self.latest['uTime']) or self.latest == data):
             return None
         self.latest = data.copy()

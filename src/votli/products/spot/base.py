@@ -67,6 +67,7 @@ class Account(Module['Spot']):
     _registry = OPERATIONS
     get_fee_rates = Operation(m.GetFeeRates)
     get_balance = Operation(s.GetBalance)
+    watch_balance = Subscription(s.WatchBalance)
     get_permissions = Operation(m.GetPermissions)
     get_bills = Operation(s.GetBills)
 
@@ -359,7 +360,7 @@ class Spot(Exchange, BookReads):
                 7,
                 self.order_retention_days if req.kind == 'orders' else self.fill_retention_days,
             )
-        if isinstance(req, s.GetBalance) and req.asset is not None:
+        if isinstance(req, (s.GetBalance, s.WatchBalance)) and req.asset is not None:
             self.base_asset(req.asset)
         if isinstance(req, m.Symbol):
             self.normalize(req.symbol)

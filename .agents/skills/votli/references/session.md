@@ -67,4 +67,4 @@ Use `trade watch-algo-orders` for supported native strategies. Check the product
 
 Use `account watch-positions` for a single contract. Check position ID, margin mode and side. A signed net quantity can be negative. Missing rows in partial updates do not imply zero. Recheck positions after gaps. Position changes alone cannot establish which order filled.
 
-Use `account watch-balance` to monitor the settlement currency. Check `ccy`, available balance and equity separately. An omitted currency gives no new balance. Recheck with `account get-balance` before using available funds.
+Use `account watch-balance` to monitor the settlement currency. For spot, specify one asset with `--asset BTC`. Check available balance and equity separately. An omitted currency gives no new balance. Recheck with `account get-balance` before using available funds.

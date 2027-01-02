@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from votli import create_exchange
+from votli.core.errors import RejectedError
 from votli.core.events import Exit
 from votli.core.rest import one, rows
 from votli.exchanges.okx import client as api
@@ -257,5 +258,66 @@ def test_reject_unrelated_cash_algo(monkeypatch: pytest.MonkeyPatch, key: str, v
             assert (await anext(events))['type'] == 'snapshot'
             with pytest.raises(ValueError, match=r'cash strategy|child order'):
                 await anext(events)
+
+    asyncio.run(check())
+
+
+BALANCE = {'channel': 'account', 'ccy': 'ETH'}
+CASH = {'ccy': 'ETH', 'eq': '2', 'cashBal': '2', 'availBal': '1', 'uTime': '1780000000000'}
+ZERO = CASH | {'cashBal': '0', 'availBal': '0', 'eq': '0', 'uTime': '1780000000001'}
+
+
+def test_spot_asset_filter(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rest = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    rest.reply(fx.okx({'details': [CASH]}))
+    ws = install(monkeypatch)
+    ws.push(
+        LOGIN,
+        ACK | {'arg': BALANCE},
+        {'arg': BALANCE, 'data': [{'details': [CASH | {'ccy': 'BTC'}]}]},
+        {'arg': {'channel': 'account'}, 'data': [{'details': []}]},
+        {'arg': {'channel': 'account'}, 'data': [{'details': [ZERO], 'totalEq': '500'}]},
+    )
+    assert run(fx.prefix('okx') + 'account watch-balance --asset ETH', '--duration 2') == 0
+    first, event, final = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert first['data'] == [CASH]
+    assert event['data'] == [ZERO]
+    assert event['ccy'] == 'ETH'
+    assert final['received'] == 1
+    assert rest.params() == {'ccy': ['ETH']}
+    assert ws.sent.get_nowait()['op'] == 'login'
+    assert ws.sent.get_nowait()['args'] == [BALANCE]
+
+
+@pytest.mark.parametrize('option', ['', '--asset ETH,USDT'])
+def test_spot_balance_requires_asset(monkeypatch: pytest.MonkeyPatch, option: str) -> None:
+    ws = install(monkeypatch)
+    cmd = fx.prefix('okx') + 'account watch-balance'
+    with pytest.raises(SystemExit) as invalid:
+        run(cmd, option)
+    assert invalid.value.code == Exit.INVALID_ARGUMENTS
+    assert not ws.opened
+
+
+def test_spot_balance_ambiguous_push(monkeypatch: pytest.MonkeyPatch) -> None:
+    rest = Wire(monkeypatch, 'okx', fx.ORIGINS['okx'])
+    rest.reply(fx.okx({'details': []}))
+    ws = install(monkeypatch)
+    ws.push(LOGIN, ACK | {'arg': BALANCE})
+
+    async def check() -> None:
+        async with create_exchange('okx', product='spot') as ex:
+            stream = ex.account.watch_balance(asset='ETH')
+            assert (await anext(stream))['data'] == []
+            ws.push(
+                {
+                    'arg': {'channel': 'account'},
+                    'data': [{'details': [CASH, CASH | {'ccy': 'BTC'}]}],
+                }
+            )
+            with pytest.raises(RejectedError, match='Subscription failed'):
+                await anext(stream)
 
     asyncio.run(check())

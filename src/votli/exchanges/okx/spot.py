@@ -66,6 +66,7 @@ class OKXSpot(Spot):
             m.WatchOrders,
             m.WatchFills,
             m.WatchAlgoOrders,
+            s.WatchBalance,
         ),
         stream_intervals=tuple(streams.INTERVALS),
         stream_views=((m.WatchTicker, 1500), (m.WatchOrderBook, 1500)),
@@ -117,6 +118,8 @@ class OKXSpot(Spot):
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
         if self.pool is None:
             raise UnsupportedError(request.operation)
+        if isinstance(request, s.WatchBalance):
+            return private.observe(self.pool, private.Balance(request.asset), adapter=private.CASH)
         if isinstance(request, m.WatchOrders):
             return private.observe(self.pool, CashOrders(request.symbol), adapter=private.CASH)
         if isinstance(request, m.WatchFills):
