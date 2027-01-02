@@ -477,9 +477,16 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
                 )
             )
             continue
+        required = field.is_required() or (
+            isinstance(caps, (DerivativeCapabilities, s.Capabilities))
+            and caps.required(model, name)
+        )
+        default = ... if required else field.default
+        if model is m.WatchOrderBook and name == 'limit':
+            default = caps.watch_depth
         if not isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
             binding = typer.Option(
-                ... if field.is_required() else field.default,
+                default,
                 '--' + name.replace('_', '-'),
                 help=field.description or (HELP.get(name) if name in ('check', 'submit') else None),
                 hidden=not caps.visible(model, name),
@@ -495,10 +502,6 @@ def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Fea
                 )
             )
             continue
-        required = field.is_required() or caps.required(model, name)
-        default = ... if required else field.default
-        if model is m.WatchOrderBook and name == 'limit':
-            default = caps.watch_depth
         annotation: Any = (
             str | None if model is m.WatchLiquidations and name == 'symbol' else field.annotation
         )

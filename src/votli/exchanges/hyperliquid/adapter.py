@@ -40,7 +40,7 @@ class Features(BaseFeatures):
     fill_window: int = 2000
     fill_history_window: int = history.FILL_RETENTION
     native_unit: str = 'base'
-    book_limit: int = 20
+    book_limit: int = market.BOOK_DEPTH
     candle_window: bool = True
     candle_intervals: tuple[str, ...] = tuple(bars.INTERVALS)
     candle_limit: int = bars.CANDLE_LIMIT
@@ -82,6 +82,7 @@ class Market(Module['Hyperliquid']):
 
     get_instruments = Operation(market.GetInstruments)
     get_order_book = Operation(m.GetOrderBook)
+    watch_order_book = Subscription(m.WatchOrderBook)
     get_ticker = Operation(m.GetTicker)
     watch_trades = Subscription(m.WatchTrades)
     watch_ticker = Subscription(m.WatchTicker)
@@ -124,6 +125,7 @@ SHARED = frozenset(
         m.GetInstrument,
         market.GetInstruments,
         m.GetOrderBook,
+        m.WatchOrderBook,
         m.GetTicker,
         m.WatchTrades,
         m.WatchTicker,
@@ -176,6 +178,8 @@ class Hyperliquid(Native):
         trigger_reduce_only=True,
         trigger_market_price_required=True,
         public_reads=PERP,
+        stream_depths=streams.DEPTHS,
+        stream_views=streams.VIEWS,
         reduce_only=True,
         funding_history_limit=bars.FUNDING_PAGE,
         funding_history_window=True,
@@ -192,6 +196,8 @@ class Hyperliquid(Native):
         return self.product == 'spot'
 
     def _validate_request(self, request: m.Request) -> m.Request:
+        if isinstance(request, m.WatchOrderBook):
+            require_feature(request.limit in self.capabilities.stream_depths, 'stream_depths')
         if isinstance(request, m.GetFundingRateHistory):
             require_feature(
                 request.limit <= self.capabilities.funding_history_limit, 'funding_history_limit'
@@ -208,6 +214,8 @@ class Hyperliquid(Native):
             return streams.trades(self.pool.feed(streams.PUBLIC), request, cash=self.cash)
         if self.pool is not None and isinstance(request, streams.Context):
             return streams.contexts(self.pool.feed(streams.PUBLIC), request, cash=self.cash)
+        if self.pool is not None and isinstance(request, m.WatchOrderBook):
+            return streams.books(self.pool.feed(streams.PUBLIC), request, cash=self.cash)
         return super()._stream(request)
 
     async def _prepare(self, req: m.Write) -> Row:
@@ -299,4 +307,9 @@ class Hyperliquid(Native):
 
 class HyperliquidSpot(Hyperliquid):
     product = 'spot'
-    capabilities = Features(operations=SHARED | WRITES, public_reads=SHARED)
+    capabilities = Features(
+        operations=SHARED | WRITES,
+        public_reads=SHARED,
+        stream_depths=streams.DEPTHS,
+        stream_views=streams.VIEWS,
+    )

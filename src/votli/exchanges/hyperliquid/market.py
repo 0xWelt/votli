@@ -12,6 +12,9 @@ from votli.exchanges.hyperliquid.client import info
 from votli.products.market.book import snapshot
 
 
+BOOK_DEPTH = 20
+
+
 class GetInstruments(m.Request):
     """List markets by base or native coin. Keep the exact symbol for requests."""
 
@@ -155,7 +158,7 @@ def asset_fields(data: Row, *, cash: bool) -> Row:
 
 
 async def book(req: m.GetOrderBook, *, cash: bool) -> Row:
-    if req.limit > 20:
+    if req.limit > BOOK_DEPTH:
         raise ValueError('Book depth exceeds 20')
     spec = resolve(await instruments(cash=cash), req.symbol)
     if spec.delisted:
@@ -164,16 +167,19 @@ async def book(req: m.GetOrderBook, *, cash: bool) -> Row:
 
 
 async def depth(req: m.GetOrderBook, asset_id: int) -> Row:
-    if req.limit > 20:
+    if req.limit > BOOK_DEPTH:
         raise ValueError('Book depth exceeds 20')
-    data = row(await info('l2Book', coin=req.symbol))
+    return parse_book(req, asset_id, row(await info('l2Book', coin=req.symbol)))
+
+
+def parse_book(req: m.GetOrderBook, asset_id: int, data: Row) -> Row:
     levels = data.get('levels')
     if data.get('coin') != req.symbol or not isinstance(levels, list) or len(levels) != 2:
         raise ValueError('Wrong or incomplete native book')
     sides = []
     for values in levels:
         levels_side = rows(values)
-        if len(levels_side) > 20:
+        if len(levels_side) > BOOK_DEPTH:
             raise ValueError('Book exceeds native depth')
         sides.append([[x.get('px'), x.get('sz')] for x in levels_side[: req.limit]])
     return snapshot(req, sides[0], sides[1], data.get('time')) | {
