@@ -8,6 +8,7 @@ import sys
 from contextlib import aclosing
 from typing import TYPE_CHECKING
 
+from votli.auth.terminal import require_terminal
 from votli.cli import global_options, identify_operation
 from votli.cli.arguments import arguments
 from votli.cli.lines import lines
@@ -45,7 +46,9 @@ def parse(venue: Exchange, argv: list[str], response: Response) -> m.Request:
         ):
             fail('Only offline previews are allowed')
     elif not venue.capabilities.public(argv[0], type(request)):
-        fail('Only public reads are allowed')
+        if not isinstance(request, m.Watch):
+            fail('Use a separate command for private snapshots')
+        require_terminal()
     return request
 
 
@@ -104,7 +107,7 @@ async def consume(venue: Exchange, request: m.Watch, response: Response, key: st
         async for event in stream:
             if event.get('type') == 'gap':
                 gaps += 1
-            else:
+            elif event.get('type') != 'snapshot':
                 count += 1
             response.result.update(transport='ws', received=count, gaps=gaps)
             output_line({'id': key, 'event': event} if key is not None else event)

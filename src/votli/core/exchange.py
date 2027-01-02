@@ -134,7 +134,7 @@ class Exchange(ABC):
                 if timeout.expired():
                     return
                 raise
-            if row.get('type') != 'gap':
+            if row.get('type') not in ('gap', 'snapshot'):
                 count += 1
             yield self._event(
                 checked,

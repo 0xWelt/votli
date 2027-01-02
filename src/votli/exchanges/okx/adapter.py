@@ -9,7 +9,17 @@ from votli.core import models as m
 from votli.core.errors import RejectedError
 from votli.core.events import emit, receipt_exit
 from votli.core.values import Row, positive
-from votli.exchanges.okx import algos, history, market, plans, precheck, queries, split, streams
+from votli.exchanges.okx import (
+    algos,
+    history,
+    market,
+    plans,
+    precheck,
+    private,
+    queries,
+    split,
+    streams,
+)
 from votli.exchanges.okx import client as okx
 from votli.exchanges.okx.amend import NativeAmend
 from votli.exchanges.okx.capacity import max_size
@@ -379,7 +389,9 @@ async def trade(args: dm.WriteRequest) -> int:
 class OKX(Contract):
     name = 'okx'
     strategy = OKXStrategy
-    network_scope = replace(okx.NETWORK, streams=(streams.PUBLIC,))
+    network_scope = replace(
+        okx.NETWORK, streams=(streams.PUBLIC,), private_streams=(private.PRIVATE,)
+    )
     settings = NativeSettings
     closing = NativeClose
     trigger = NativeTrigger
@@ -418,6 +430,7 @@ class OKX(Contract):
                 m.WatchTrades,
                 m.WatchTicker,
                 m.WatchOrderBook,
+                m.WatchOrders,
                 m.GetOrderBook,
                 m.GetCandles,
                 m.GetOpenInterest,
@@ -512,6 +525,8 @@ class OKX(Contract):
     _write = staticmethod(trade)
 
     def _stream(self, request: m.Watch) -> AsyncGenerator[Row]:
+        if isinstance(request, m.WatchOrders) and self.pool is not None:
+            return private.orders(self.pool, request)
         if isinstance(request, m.WatchTrades) and self.pool is not None:
             return streams.trades(self.pool.feed(streams.PUBLIC), request)
         if isinstance(request, m.WatchTicker) and self.pool is not None:

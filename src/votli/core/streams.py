@@ -31,6 +31,14 @@ class Message:
     data: Row
 
 
+class Ready(Message):
+    """A confirmed subscription boundary for consumers that take a REST snapshot."""
+
+
+class Login(Protocol):
+    async def __call__(self, socket: aiohttp.ClientWebSocketResponse, /) -> None: ...
+
+
 @dataclass(frozen=True)
 class Gap:
     reason: str
@@ -55,6 +63,11 @@ class Queue(asyncio.Queue[Update]):
     """A snapshot fetch must not bridge a disconnect or a consumer overrun."""
 
     generation: int = 0
+    notify: bool = False
+
+    def ready(self, topic: str) -> None:
+        if self.notify:
+            self.put_nowait(Ready(topic, {}))
 
 
 def reset(queue: Queue, event: Gap | RejectedError) -> None:
@@ -67,9 +80,13 @@ def reset(queue: Queue, event: Gap | RejectedError) -> None:
 class Feed:
     """A fixed endpoint in an exchange session, with bounded queues per consumer."""
 
-    def __init__(self, session: aiohttp.ClientSession, adapter: ProtocolAdapter):
+    def __init__(
+        self, session: aiohttp.ClientSession, adapter: ProtocolAdapter, login: Login | None = None
+    ):
         self.session = session
         self.adapter = adapter
+        self.login = login
+        self.confirmed: set[str] = set()
         self.subscribers: dict[str, set[Queue]] = defaultdict(set)
         self.folds: dict[str, Fold] = {}
         self.latest: dict[str, Row] = {}
@@ -80,7 +97,9 @@ class Feed:
         self.revision = 0
 
     @asynccontextmanager
-    async def listen(self, topic: str, *, fold: Fold | None = None) -> AsyncGenerator[Queue]:
+    async def listen(
+        self, topic: str, *, fold: Fold | None = None, notify: bool = False
+    ) -> AsyncGenerator[Queue]:
         if self.closed or not topic:
             raise ValueError('Stream unavailable')
         if topic in self.subscribers and self.folds.get(topic) is not fold:
@@ -88,6 +107,9 @@ class Feed:
         if fold is not None:
             self.folds[topic] = fold
         queue = Queue(maxsize=128)
+        queue.notify = notify
+        if topic in self.confirmed:
+            queue.ready(topic)
         if topic in self.latest:
             queue.put_nowait(Message(topic, deepcopy(self.latest[topic])))
         self.subscribers[topic].add(queue)
@@ -110,6 +132,7 @@ class Feed:
                 await self._stop()
 
     async def _stop(self) -> None:
+        self.confirmed.clear()
         task, self.task = self.task, None
         if task is not None:
             task.cancel()
@@ -123,6 +146,7 @@ class Feed:
 
     def _invalidate(self, error: Gap | RejectedError) -> None:
         self.revision += 1
+        self.confirmed.clear()
         self.latest.clear()
         for group in self.subscribers.values():
             for queue in group:
@@ -146,6 +170,7 @@ class Feed:
             if queue.full():
                 self.revision += 1
                 reset(queue, Gap('overflow'))
+                queue.ready(event.topic)
             else:
                 queue.put_nowait(deepcopy(event))
         return True
@@ -163,6 +188,8 @@ class Feed:
                         self.adapter.endpoint,
                         max_msg_size=4 * 1024 * 1024,
                     ) as socket:
+                        if self.login is not None:
+                            await self.login(socket)
                         await Connection(self, socket).run()
                 except aiohttp.WSServerHandshakeError as exc:
                     if 400 <= exc.status < 500 and exc.status != 429:
@@ -209,6 +236,8 @@ class Connection:
                 sequence += 1
                 key = str(sequence)
                 self.pending[key] = (topic, subscribe, clock() + 10)
+                if not subscribe:
+                    self.feed.confirmed.discard(topic)
                 self.timer.set()
                 sent.append(clock())
                 await self.socket.send_json(adapter.control(key, topic, subscribe=subscribe))
@@ -228,6 +257,9 @@ class Connection:
             raise ValueError('Unsubscribe refused')
         if subscribe:
             self.active.add(topic)
+            self.feed.confirmed.add(topic)
+            for queue in self.feed.subscribers.get(topic, ()):
+                queue.ready(topic)
         else:
             self.active.discard(topic)
             self.resync.discard(topic)
@@ -251,6 +283,7 @@ class Connection:
             elif (
                 event is not None
                 and event.topic in self.active
+                and event.topic in self.feed.confirmed
                 and event.topic not in self.resync
                 and not self.feed.publish(event)
             ):
@@ -272,6 +305,7 @@ class Connection:
                 task.result()
         finally:
             self.feed.revision += 1
+            self.feed.confirmed.clear()
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
