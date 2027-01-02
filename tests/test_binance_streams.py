@@ -7,6 +7,7 @@ from votli import create_exchange
 from votli.core import models as m
 from votli.core.streams import Ack
 from votli.exchanges.binance import streams
+from votli.products.market.combined import parse_trade
 
 from tests.fixtures import spot as fx
 from tests.fixtures.streams import Script
@@ -69,7 +70,7 @@ def test_binance_spot_control() -> None:
     with pytest.raises(ValueError, match='Duplicate response'):
         channel.decode('{"id":1,"id":2,"result":null}')
     with pytest.raises(ValueError, match='Invalid spot trade'):
-        streams.parse_trade(m.GetRecentTrades(symbol='BTCUSDT'), PRINT | {'m': 1})
+        parse_trade(m.GetRecentTrades(symbol='BTCUSDT'), PRINT | {'m': 1})
 
 
 def test_binance_ticker(

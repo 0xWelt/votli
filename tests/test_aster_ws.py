@@ -106,3 +106,39 @@ def test_wrong_trade(monkeypatch: pytest.MonkeyPatch, change: Row) -> None:
     ws = setup(monkeypatch)
     ws.push(ACK, packet('aggTrade', TRADE | change))
     assert run(fx.PERP + 'market watch-trades' + fx.ASSET, '--duration 2') == Exit.FAILED
+
+
+PRINT: Row = {
+    'e': 'trade',
+    's': BTC,
+    'E': fx.TIME,
+    'T': fx.TIME - 1,
+    't': 71,
+    'p': '45.8',
+    'q': '2',
+    'm': False,
+}
+
+
+def test_spot_print(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    ws = setup(monkeypatch, cash=True)
+    ws.push(ACK, packet('trade', PRINT))
+    assert run(fx.CASH + 'market watch-trades' + fx.ASSET, '--duration 2 --max-events 1') == 0
+    data = json.loads(capsys.readouterr().out.splitlines()[0])['data']
+    assert data == [
+        {
+            'tradeId': '71',
+            'price': '45.8',
+            'quantity': '2',
+            'timestamp': fx.TIME - 1,
+            'takerSide': 'buy',
+        }
+    ]
+    assert ws.opened == ['wss://sstream.asterdex.com/stream']
+    assert ws.sent.get_nowait()['params'] == ['btcusdt@trade']
+
+
+def test_spot_reject_aggregate(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch, cash=True)
+    ws.push(ACK, packet('trade', TRADE))
+    assert run(fx.CASH + 'market watch-trades' + fx.ASSET, '--duration 2') == Exit.FAILED

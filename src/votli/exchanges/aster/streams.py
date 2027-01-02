@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING
 
+from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.streams import Gap
 from votli.core.values import epoch_ms
@@ -13,10 +14,10 @@ from votli.products.market.prints import RecentIds
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
-    from votli.core import models as m
     from votli.core.streams import Feed
     from votli.core.values import Row
 
+SPOT = combined.Combined('wss://sstream.asterdex.com/stream')
 FUTURES = combined.Combined('wss://fstream.asterdex.com/stream')
 
 
@@ -41,7 +42,8 @@ def validate(data: Row, symbol: str, event: str) -> int:
 
 
 async def trades(feed: Feed, req: m.WatchTrades, *, product: str) -> AsyncGenerator[Row]:
-    topics = await channels(req.symbols, product, 'aggTrade')
+    kind = 'trade' if product == 'spot' else 'aggTrade'
+    topics = await channels(req.symbols, product, kind)
     seen = {topic: RecentIds() for topic in topics}
     async with feed.listen(tuple(topics)) as queue:
         while True:
@@ -52,8 +54,12 @@ async def trades(feed: Feed, req: m.WatchTrades, *, product: str) -> AsyncGenera
                 yield msg.for_symbols(req.symbols)
                 continue
             spec = topics[msg.topic]
-            validate(msg.data, spec.symbol, 'aggTrade')
-            item = combined.aggregate(spec.symbol, msg.data)
+            validate(msg.data, spec.symbol, kind)
+            item = (
+                combined.parse_trade(m.GetRecentTrades(symbol=spec.symbol), msg.data)
+                if product == 'spot'
+                else combined.aggregate(spec.symbol, msg.data)
+            )
             if not seen[msg.topic].duplicate(item):
                 yield {
                     'type': 'trade',
