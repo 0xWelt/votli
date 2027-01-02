@@ -9,7 +9,7 @@ from votli.auth.terminal import require_terminal
 from votli.core import models as m
 from votli.core import transport
 from votli.core.errors import RejectedError
-from votli.core.events import emit, receipt_exit
+from votli.core.events import confirm_handoff, emit, receipt_exit
 from votli.core.values import Row, positive
 from votli.exchanges.okx import (
     algos,
@@ -331,6 +331,10 @@ async def submit(args: dm.WriteRequest, items: list[Row], terms: Row) -> int:
             await preflight(args, items, terms, auth)
             if instrument_type(args.symbol) == 'FUTURES':
                 active(terms.get('expTime'))
+            if confirm := confirm_handoff.get():
+                if monitor is None:
+                    raise ValueError('Only monitored orders can be handed off')
+                await confirm()
             if monitor is not None:
                 monitor.guard()
         except (
@@ -436,6 +440,7 @@ async def trade(args: dm.WriteRequest) -> int:
 
 class OKX(Contract):
     name = 'okx'
+    shared_wait = True
     strategy = OKXStrategy
     network_scope = replace(
         okx.NETWORK,

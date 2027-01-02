@@ -16,17 +16,38 @@ from votli.registry import adapter_for
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
+    from votli.cli.protocol import Response
     from votli.core.exchange import Exchange
     from votli.core.values import Row
 
 
 def eligible(adapter: type[Exchange], module: str, model: type[m.Request]) -> bool:
     caps = adapter.capabilities
-    if issubclass(model, m.Write) or not caps.supports(model):
+    if not caps.supports(model):
         return False
-    if caps.public(module, model):
-        return True
-    return caps.interactive(model)
+    if issubclass(model, m.Write):
+        # Only adapters implementing the pre-dispatch handoff can opt in.
+        return (
+            module == 'trade'
+            and adapter.shared_wait
+            and caps.interactive(model)
+            and issubclass(model, m.WaitForOrders)
+            and caps.visible(model, 'wait')
+        )
+    return caps.public(module, model) or caps.interactive(model)
+
+
+def forwardable(request: m.Request, mode: str) -> bool:
+    if isinstance(request, m.Write):
+        return (
+            isinstance(request, m.WaitForOrders)
+            and request.submit
+            and request.wait
+            and not request.check
+            and not (isinstance(request, m.Precheck) and request.precheck)
+            and mode == 'auto'
+        )
+    return getattr(request, 'export_dir', None) is None
 
 
 class Call(m.Model):
@@ -42,12 +63,12 @@ class Call(m.Model):
         adapter = adapter_for(self.venue, self.product)
         model = adapter.operations.get(self.module, {}).get(self.action)
         if not model or not eligible(adapter, self.module, model):
-            raise ValueError('Not a shared read')
+            raise ValueError('Unsupported shared operation')
         if adapter.capabilities.public(self.module, model) != (self.profile is None):
             raise ValueError('Wrong access scope')
         request = model.model_validate_json(self.params)
-        if getattr(request, 'export_dir', None) is not None:
-            raise ValueError('Exports must run in the caller')
+        if not forwardable(request, self.mode):
+            raise ValueError('Operation cannot be forwarded')
         return adapter, request
 
 
@@ -67,7 +88,7 @@ class Failure(m.Model):
 def encode(venue: Exchange, module: str, request: m.Request, mode: str) -> bytes | None:
     if not eligible(type(venue), module, type(request)):
         return None
-    if getattr(request, 'export_dir', None) is not None:
+    if not forwardable(request, mode):
         return None
     profile = None
     if not venue.capabilities.public(module, type(request)):
@@ -97,19 +118,34 @@ def check(packet: bytes) -> None:
         raise Failure.model_validate_json(packet[1:]).exception()
 
 
-def query(venue: Exchange, module: str, request: m.Request, mode: str) -> m.Result | None:
+def query(
+    venue: Exchange, module: str, request: m.Request, mode: str, *, response: Response | None = None
+) -> m.Result | None:
+    if isinstance(request, m.Write) and (response is None or not response.submitting):
+        return None
     data = encode(venue, module, request, mode)
     if data is None or isinstance(request, m.Watch):
         return None
     sock = ipc.open_service()
     if sock is None:
+        if isinstance(request, m.Write):
+            identity = profiles.saved_identity(venue.name)
+            if identity is None or identity.hex() != Call.model_validate_json(data).profile:
+                raise ValueError('Account changed before direct execution')
         return None
     with sock, sock.makefile('rb') as reader:
+        if isinstance(request, m.WaitForOrders) and request.wait:
+            sock.settimeout(90 + (request.timeout or 30))
         sock.sendall(data)
         packet = reader.readline(ipc.MAX_REPLY + 1)
         if packet == presence.CHALLENGE and not venue.capabilities.public(module, type(request)):
             presence.prove(sock)
             packet = reader.readline(ipc.MAX_REPLY + 1)
+        if isinstance(request, m.Write):
+            from votli.cli import handoff
+
+            assert response is not None
+            packet = handoff.receive(packet, reader, sock, response)
     check(packet)
     result = m.Result.model_validate_json(packet)
     if (result.venue, result.action) != (venue.name, request.operation):

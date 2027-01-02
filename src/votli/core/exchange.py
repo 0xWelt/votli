@@ -31,6 +31,7 @@ class Exchange(ABC):
 
     name: ClassVar[str]
     capabilities = Features()
+    shared_wait: ClassVar[bool] = False
     product: ClassVar[str]
     operations: ClassVar[Registry]
     network_scope: ClassVar[transport.Network] = transport.Network(frozenset())
