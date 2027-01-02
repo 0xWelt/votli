@@ -11,6 +11,8 @@ Set `--product prediction`. Check capabilities and help before each operation. V
 
 ## Verify a quote and order
 
+Check capabilities before using `market watch-order-book`. Where an outcome ID is required, include `--outcome` alongside `--symbol`. A gap invalidates the previous view. Wait for a fresh snapshot before comparing levels.
+
 - For `market get-recent-trades`, match the selected market and each outcome. Separate taker direction and token quantity from collateral cost. A transaction hash may cover multiple executions. Public activity cannot establish a private fill.
 - For `market get-price-history`, check the time unit. Where offered, select `--interval`, `--start-at` with optional `--end-at`, or `--as-of`. Keep the original outcome and filters on every page. Inspect `resolutionSeconds` per observation. An empty series gives no price. Check `lookbackSeconds` separately from observation spacing. Some histories include fallback values or a final payout.
 - `market get-trading-schedule` gives exchange hours and maintenance. Check the session time zone, individual market cutoff and any pause separately.

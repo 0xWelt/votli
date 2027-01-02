@@ -163,7 +163,7 @@ async def page(req: Page) -> Row:
     }
 
 
-def side(raw: object, limit: int, *, bid: bool) -> list[list[str]]:
+def side(raw: object, limit: int | None, *, bid: bool) -> list[list[str]]:
     pairs = [[text(r.get('price')), text(r.get('size'))] for r in reversed(rows(raw))]
     if any(number(pair[0]) >= 1 for pair in pairs):
         raise ValueError('Out-of-range outcome price')

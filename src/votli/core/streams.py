@@ -39,6 +39,10 @@ class Message:
     buffer_until_ready: bool = False
 
 
+class Initial(Message):
+    """A native public snapshot that confirms its own subscription."""
+
+
 class Ready(Message):
     """A confirmed subscription boundary for consumers that take a REST snapshot."""
 
@@ -412,6 +416,18 @@ class Connection:
                 else:
                     frame = adapter.control(key, topic, subscribe=subscribe)
                 await self.socket.send_json(frame)
+                if (
+                    not subscribe
+                    and self.feed.login is None
+                    and getattr(adapter, 'silent_unsubscribe', False)
+                ):
+                    # This protocol never acknowledges unsubscribe. A later subscription
+                    # still has to receive its own initial snapshot.
+                    del self.pending[key]
+                    for name in topics:
+                        self.retire(name)
+                    self.timer.set()
+                    self.feed.changed.set()
 
     def confirm(self, event: Ack) -> None:
         key = event.key
@@ -463,14 +479,23 @@ class Connection:
             for queue in self.feed.subscribers.get(topic, ()):
                 queue.ready(topic)
         else:
-            self.groups.pop(topic, None)
-            self.active.discard(topic)
-            self.resync.discard(topic)
+            self.retire(topic)
+
+    def retire(self, topic: str) -> None:
+        self.groups.pop(topic, None)
+        self.active.discard(topic)
+        self.resync.discard(topic)
 
     def publish(self, event: Message) -> None:
         topic = event.topic
         if topic in self.resync:
             return
+        if (
+            isinstance(event, Initial)
+            and self.feed.login is None
+            and any(p.subscribe and topic in p.topics for p in self.pending.values())
+        ):
+            self.confirm(Ack(None, topic, subscribed=True))
         if topic in self.active and topic in self.feed.confirmed:
             if not self.feed.publish(event):
                 self.resync.add(topic)
