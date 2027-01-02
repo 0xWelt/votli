@@ -29,11 +29,17 @@ class Public:
     control_window = 3600.0
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
-        channel, symbol = topic.split(':')
+        return self.control_many(key, (topic,), subscribe=subscribe)
+
+    def control_many(self, key: str, topics: tuple[str, ...], *, subscribe: bool) -> Row:
+        args = []
+        for topic in topics:
+            channel, symbol = topic.split(':')
+            args.append({'channel': channel, 'instId': symbol})
         return {
             'id': key,
             'op': 'subscribe' if subscribe else 'unsubscribe',
-            'args': [{'channel': channel, 'instId': symbol}],
+            'args': args,
         }
 
     def decode(self, raw: str) -> Ack | Message | None:
@@ -46,7 +52,12 @@ class Public:
         arg = row(frame.get('arg'))
         topic = text(arg.get('channel')) + ':' + text(arg.get('instId'))
         if event in ('subscribe', 'unsubscribe'):
-            return Ack(text(frame.get('id')), topic)
+            return Ack(
+                text(frame.get('id')),
+                topic,
+                frame.get('code', '0') == '0',
+                subscribed=event == 'subscribe',
+            )
         if event is not None:
             raise ValueError('Unexpected OKX frame')
         return Message(topic, frame)
@@ -79,16 +90,20 @@ def depth(previous: Row | None, frame: Row) -> Row | None:
     return {'bids': bids, 'asks': asks, 'sequence': seq, 'timestamp': epoch_ms(item.get('ts'))}
 
 
+def topics(channel: str, req: m.PublicWatch) -> tuple[str, ...]:
+    return tuple(channel + ':' + symbol for symbol in req.symbols)
+
+
 async def book(feed: Feed, req: m.WatchOrderBook) -> AsyncGenerator[Row]:
-    view = m.GetOrderBook(symbol=req.symbol, limit=req.limit)
-    async with feed.listen('books:' + req.symbol, fold=depth) as queue:
+    async with feed.listen(topics('books', req), fold=depth) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):
                 raise msg
             if isinstance(msg, Gap):
-                yield {'type': 'gap', 'reason': msg.reason, 'instId': req.symbol}
+                yield msg.for_symbols(req.symbols)
                 continue
+            view = m.GetOrderBook(symbol=msg.topic.split(':')[1], limit=req.limit)
             data = msg.data
             bids, asks = data['bids'], data['asks']
             assert isinstance(bids, list)
@@ -108,37 +123,40 @@ def quote(item: Row, symbol: str) -> Row:
 
 
 async def ticker(feed: Feed, req: m.WatchTicker) -> AsyncGenerator[Row]:
-    previous: Row | None = None
-    async with feed.listen('tickers:' + req.symbol) as queue:
+    latest: dict[str, Row] = {}
+    async with feed.listen(topics('tickers', req)) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):
                 raise msg
             if isinstance(msg, Gap):
-                previous = None
-                yield {'type': 'gap', 'reason': msg.reason, 'instId': req.symbol}
+                latest.clear()
+                yield msg.for_symbols(req.symbols)
                 continue
+            symbol = msg.topic.split(':')[1]
             for item in rows(msg.data.get('data')):
-                tick = quote(item, req.symbol)
+                tick = quote(item, symbol)
+                previous = latest.get(symbol)
                 if previous is not None and (
                     tick == previous or epoch_ms(tick['ts']) < epoch_ms(previous['ts'])
                 ):
                     continue
-                previous = tick.copy()
-                yield {'type': 'ticker', 'instId': req.symbol, 'data': [tick]}
+                latest[symbol] = tick.copy()
+                yield {'type': 'ticker', 'instId': symbol, 'data': [tick]}
 
 
 async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
-    recent = m.GetRecentTrades(symbol=req.symbol)
-    seen = RecentIds()
-    async with feed.listen('trades:' + req.symbol) as queue:
+    seen = {symbol: RecentIds() for symbol in req.symbols}
+    async with feed.listen(topics('trades', req)) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):
                 raise msg
             if isinstance(msg, Gap):
-                yield {'type': 'gap', 'reason': msg.reason, 'instId': req.symbol}
+                yield msg.for_symbols(req.symbols)
                 continue
+            symbol = msg.topic.split(':')[1]
+            recent = m.GetRecentTrades(symbol=symbol)
             for item in rows(msg.data.get('data')):
                 tick = trade(
                     recent,
@@ -152,10 +170,10 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
                 count = text(item.get('count'))
                 if not re.fullmatch('[1-9][0-9]{0,15}', count):
                     raise ValueError('Invalid aggregate count')
-                if seen.duplicate(tick):
+                if seen[symbol].duplicate(tick):
                     continue
                 yield {
                     'type': 'trade',
-                    'instId': req.symbol,
+                    'instId': symbol,
                     'data': [tick | {'count': int(count)}],
                 }

@@ -21,6 +21,8 @@ class Features(m.Model):
     public_reads: frozenset[type[m.Request]] | None = Field(default=None, exclude=True)
     private_session: frozenset[type[m.Request]] = Field(default_factory=frozenset, exclude=True)
 
+    stream_symbol_limit: int = Field(default=1, ge=1, exclude=True)
+
     def interactive(self, model: type[m.Request]) -> bool:
         return self.supports(model) and (
             issubclass(model, m.Watch) or model in self.private_session

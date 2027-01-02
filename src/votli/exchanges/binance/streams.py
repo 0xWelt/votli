@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from votli.core.streams import Feed
     from votli.core.values import Row
     from votli.products.spot.base import Spot
+    from votli.products.spot.models import Instrument
 
 
 class Public:
@@ -31,10 +32,13 @@ class Public:
     control_window = 1.0
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row:
+        return self.control_many(key, (topic,), subscribe=subscribe)
+
+    def control_many(self, key: str, topics: tuple[str, ...], *, subscribe: bool) -> Row:
         return {
             'id': int(key),
             'method': 'SUBSCRIBE' if subscribe else 'UNSUBSCRIBE',
-            'params': [topic],
+            'params': list(topics),
         }
 
     def decode(self, raw: str) -> Ack | Message | None:
@@ -108,42 +112,59 @@ class Depth:
         return view
 
 
+async def instruments(exchange: Spot, request: m.PublicWatch) -> dict[str, Instrument]:
+    if isinstance(request.symbol, str):
+        return {request.symbol: await exchange.instrument(request.symbol)}
+    info = await api.get(api.SPOT_INFO, symbols=json.dumps(request.symbols, separators=(',', ':')))
+    data = [exchange.parse(r) for r in api.rows(api.row(info).get('symbols'))]
+    specs = {spec.symbol: spec for spec in data}
+    if len(data) != len(specs) or specs.keys() != set(request.symbols):
+        raise ValueError('Binance returned different subscription symbols')
+    return specs
+
+
+def topics(request: m.PublicWatch, channel: str) -> tuple[str, ...]:
+    return tuple(symbol.lower() + '@' + channel for symbol in request.symbols)
+
+
 async def book(feed: Feed, exchange: Spot, request: m.WatchOrderBook) -> AsyncGenerator[Row]:
-    symbol = request.symbol
-    spec = await exchange.instrument(symbol)
-    req = m.GetOrderBook(symbol=symbol, limit=request.limit)
-    depth = None
-    failures = 0
-    async with feed.listen(symbol.lower() + '@depth@100ms') as queue:
+    specs = await instruments(exchange, request)
+    depths: dict[str, Depth] = {}
+    failures = dict.fromkeys(request.symbols, 0)
+    async with feed.listen(topics(request, 'depth@100ms')) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):
                 raise msg
             if isinstance(msg, Gap):
-                depth = None
-                yield {'type': 'gap', 'reason': msg.reason, 'instId': symbol}
+                depths.clear()
+                yield msg.for_symbols(request.symbols)
                 continue
+            symbol = msg.topic.partition('@')[0].upper()
+            spec = specs[symbol]
+            req = m.GetOrderBook(symbol=symbol, limit=request.limit)
+            depth = depths.get(symbol)
             if msg.data.get('s') != symbol:
                 raise ValueError('Unrelated depth')
             if depth is None:
                 generation = queue.generation
-                if failures:
-                    await asyncio.sleep(failures)
+                if failures[symbol]:
+                    await asyncio.sleep(failures[symbol])
                 initial = await Depth.start(symbol, update_id(msg.data.get('U')))
                 if queue.generation != generation:
                     continue
-                depth = initial
+                depths[symbol] = depth = initial
             try:
                 view = depth.apply(req, msg.data)
             except ValueError:
-                depth = None
-                failures += 1
+                depths.pop(symbol, None)
+                failures[symbol] += 1
                 yield {'type': 'gap', 'reason': 'resync', 'instId': symbol}
-                if failures >= 3:
+                if failures[symbol] >= 3:
                     raise ValueError('Could not synchronize the order book') from None
                 continue
             if view is not None:
-                failures = 0
+                failures[symbol] = 0
                 yield view | {
                     'type': 'book',
                     'quantityUnit': 'base',
@@ -169,20 +190,20 @@ def parse_trade(req: m.GetRecentTrades, item: Row) -> Row:
 
 
 async def trades(feed: Feed, exchange: Spot, request: m.WatchTrades) -> AsyncGenerator[Row]:
-    symbol = request.symbol
-    spec = await exchange.instrument(symbol)
-    recent = m.GetRecentTrades(symbol=symbol)
-    seen = RecentIds()
-    async with feed.listen(symbol.lower() + '@trade') as queue:
+    specs = await instruments(exchange, request)
+    seen = {symbol: RecentIds() for symbol in request.symbols}
+    async with feed.listen(topics(request, 'trade')) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):
                 raise msg
             if isinstance(msg, Gap):
-                yield {'type': 'gap', 'reason': msg.reason, 'instId': symbol}
+                yield msg.for_symbols(request.symbols)
                 continue
-            item = parse_trade(recent, msg.data)
-            if seen.duplicate(item):
+            symbol = msg.topic.partition('@')[0].upper()
+            spec = specs[symbol]
+            item = parse_trade(m.GetRecentTrades(symbol=symbol), msg.data)
+            if seen[symbol].duplicate(item):
                 continue
             yield {
                 'type': 'trade',
@@ -208,24 +229,26 @@ def quote(item: Row, symbol: str) -> Row:
 
 
 async def ticker(feed: Feed, exchange: Spot, request: m.WatchTicker) -> AsyncGenerator[Row]:
-    symbol = request.symbol
-    spec = await exchange.instrument(symbol)
-    previous: Row | None = None
-    async with feed.listen(symbol.lower() + '@ticker') as queue:
+    specs = await instruments(exchange, request)
+    latest: dict[str, Row] = {}
+    async with feed.listen(topics(request, 'ticker')) as queue:
         while True:
             msg = await queue.get()
             if isinstance(msg, RejectedError):
                 raise msg
             if isinstance(msg, Gap):
-                previous = None
-                yield {'type': 'gap', 'reason': msg.reason, 'instId': symbol}
+                latest.clear()
+                yield msg.for_symbols(request.symbols)
                 continue
+            symbol = msg.topic.partition('@')[0].upper()
+            spec = specs[symbol]
+            previous = latest.get(symbol)
             tick = quote(msg.data, symbol)
             if previous is not None and (
                 tick == previous or epoch_ms(tick['closeTime']) < epoch_ms(previous['closeTime'])
             ):
                 continue
-            previous = tick.copy()
+            latest[symbol] = tick.copy()
             yield {
                 'type': 'ticker',
                 'instId': symbol,

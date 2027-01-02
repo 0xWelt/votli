@@ -448,6 +448,7 @@ class OKX(Contract):
     trigger = NativeTrigger
     _precheck = staticmethod(precheck.estimate)
     capabilities = DerivativeCapabilities(
+        stream_symbol_limit=32,
         wait_for_orders=True,
         private_session=frozenset(
             {

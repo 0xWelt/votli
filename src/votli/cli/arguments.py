@@ -158,7 +158,7 @@ HELP = {
 MULTI = {'--bracket', '--tp-pct', '--tp-quantities', '--order', '--order-ids', '--client-ids'}
 
 
-def normalize(args: list[str]) -> list[str]:
+def normalize(args: list[str], *, repeat_symbol: bool = False) -> list[str]:
     """Group multi-value options without interpreting token contents as options."""
     out = []
     seen = set()
@@ -168,7 +168,11 @@ def normalize(args: list[str]) -> list[str]:
         i += 1
         flag, sep, attached = value.partition('=')
         if flag.startswith('--'):
-            if flag in seen and flag not in ('--order', '--statuses'):
+            if (
+                flag in seen
+                and flag not in ('--order', '--statuses')
+                and not (repeat_symbol and flag == '--symbol')
+            ):
                 fail('选项重复，请只指定一次')
             seen.add(flag)
             if flag in {
@@ -420,27 +424,53 @@ def field_help(model: type[m.Request], name: str, caps: OrderOptions) -> str | N
     return hint
 
 
+def parse_options(model: type[m.Request], caps: Features, values: dict[str, object]) -> m.Request:
+    if issubclass(model, m.PublicWatch):
+        symbols = values['symbol']
+        if not isinstance(symbols, list) or not symbols:
+            fail()
+        values['symbol'] = symbols[0] if len(symbols) == 1 else tuple(symbols)
+    for key in ('order_ids', 'client_ids'):
+        ids = values.get(key)
+        if isinstance(ids, str):
+            values[key] = tuple(ids.split(' '))
+    if isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
+        for key in ('tp_pct', 'tp_quantities', 'bracket'):
+            raw = values.get(key)
+            if isinstance(raw, str):
+                values[key] = tuple(raw.split(' '))
+    if 'order' in model.model_fields:
+        orders = values.get('order')
+        if not isinstance(orders, list) or not orders:
+            fail()
+        values['order'] = tuple(tuple(v.split(' ')) for v in orders)
+    return model.model_validate(values)
+
+
 def register(app: typer.Typer, action: str, model: type[m.Request], *, caps: Features) -> None:
 
+    multiple = issubclass(model, m.PublicWatch)
+
     def parse(**values: object) -> m.Request:
-        for key in ('order_ids', 'client_ids'):
-            ids = values.get(key)
-            if isinstance(ids, str):
-                values[key] = tuple(ids.split(' '))
-        if isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
-            for key in ('tp_pct', 'tp_quantities', 'bracket'):
-                raw = values.get(key)
-                if isinstance(raw, str):
-                    values[key] = tuple(raw.split(' '))
-        if 'order' in model.model_fields:
-            orders = values.get('order')
-            if not isinstance(orders, list) or not orders:
-                fail()
-            values['order'] = tuple(tuple(v.split(' ')) for v in orders)
-        return model.model_validate(values)
+        return parse_options(model, caps, values)
 
     params = []
     for name, field in model.model_fields.items():
+        if multiple and name == 'symbol':
+            hint = '原生订阅标的'
+            if caps.stream_symbol_limit > 1:
+                hint += f'，可重复 --symbol，最多 {caps.stream_symbol_limit} 个'
+            params.append(
+                Parameter(
+                    name,
+                    Parameter.KEYWORD_ONLY,
+                    default=typer.Option(
+                        ..., '--symbol', help=hint, hidden=not caps.visible(model, name)
+                    ),
+                    annotation=list[str],
+                )
+            )
+            continue
         if not isinstance(caps, (DerivativeCapabilities, s.Capabilities)):
             binding = typer.Option(
                 ... if field.is_required() else field.default,
@@ -568,7 +598,18 @@ def arguments(venue: str, product: str, args: list[str]) -> SimpleNamespace | m.
         if product != 'usdt_perpetual':
             prefix += f' --product {product}'
         parser = command(None if args[0] in LOCAL_ACTIONS else venue, product)
-        parsed = parser.main(args=normalize(args), prog_name=prefix, standalone_mode=False)
+        model = (
+            adapter_for(venue, product).operations.get(args[0], {}).get(args[1].replace('-', '_'))
+            if len(args) > 1 and args[0] == 'market'
+            else None
+        )
+        parsed = parser.main(
+            args=normalize(
+                args, repeat_symbol=model is not None and issubclass(model, m.PublicWatch)
+            ),
+            prog_name=prefix,
+            standalone_mode=False,
+        )
         if not isinstance(parsed, (m.Request, SimpleNamespace)):
             raise SystemExit(0)
     except typer.TyperException, ValueError:

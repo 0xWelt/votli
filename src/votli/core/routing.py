@@ -184,13 +184,17 @@ class Views:
         return latest.value if latest else None
 
     @contextmanager
-    def track(self, request: m.Watch) -> Generator[View]:
-        view = View(request)
-        self.active.add(view)
+    def track(self, request: m.Watch) -> Generator[list[View]]:
+        views = [View(request)]
+        if isinstance(request, m.PublicWatch) and isinstance(request.symbol, tuple):
+            views = [
+                View(request.model_copy(update={'symbol': symbol})) for symbol in request.symbols
+            ]
+        self.active.update(views)
         try:
-            yield view
+            yield views
         finally:
-            self.active.discard(view)
+            self.active.difference_update(views)
 
     async def lookup(self, venue: Exchange, pool: Pool, req: m.Request, mode: str) -> Row | None:
         if mode == 'rest':
