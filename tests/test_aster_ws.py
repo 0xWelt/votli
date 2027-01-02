@@ -206,3 +206,60 @@ def test_funding_view(monkeypatch: pytest.MonkeyPatch) -> None:
             await stream.aclose()
 
     asyncio.run(check())
+
+
+TICK: Row = {
+    's': BTC,
+    'e': '24hrTicker',
+    'E': fx.TIME + 10,
+    'c': '10.1',
+    'h': '11',
+    'l': '9',
+    'o': '10',
+    'q': '100',
+    'v': '10',
+    'O': fx.TIME - 86400000,
+    'C': fx.TIME,
+}
+
+
+def test_rolling_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = setup(monkeypatch)
+
+    async def check() -> None:
+        async with create_exchange('aster') as ex:
+            stamp = time.time_ns() // 1_000_000
+            ws.push(
+                ACK,
+                *(
+                    packet('ticker', TICK | {'C': stamp + d, 'E': stamp + 1, 'O': stamp - 86400000})
+                    for d in (-6000, -6000, -7000, 0)
+                ),
+            )
+            stream = ex.market.watch_ticker(symbol=BTC, follow=True)
+            old = await anext(stream)
+            assert old['ts'] == stamp - 6000
+            assert old['pushedAt'] == stamp + 1
+            assert ex.pool is not None
+            assert not ex.pool.views.status(ex.pool)[0]['reusable']
+            assert (await anext(stream))['ts'] == stamp
+            result = (await ex.market.get_ticker(symbol=BTC)).final
+            assert result['transport'] == 'ws'
+            assert result['last'] == '10.1'
+            assert result['quoteVolume'] == '100'
+            await stream.aclose()
+
+    asyncio.run(check())
+
+
+def test_spot_ticker_watch_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = setup(monkeypatch, cash=True)
+    ws.push(ACK, packet('ticker', TICK))
+    assert run(fx.CASH + 'market watch-ticker' + fx.ASSET, '--duration 2 --max-events 1') == 0
+    event = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert event['last'] == '10.1'
+    assert 'bidPrice' not in event
+    assert ws.sent.get_nowait()['params'] == ['btcusdt@ticker']
+    assert run(fx.CASH + '--transport ws market get-ticker' + fx.ASSET, '') == Exit.UNSUPPORTED

@@ -103,18 +103,7 @@ async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
 
 def rolling_ticker(symbol: str, data: Row) -> Row:
     stamp = validate(data, symbol, '24hrTicker')
-    last = positive(data.get('c'))
-    high = positive(data.get('h'))
-    low = positive(data.get('l'))
-    opening = positive(data.get('o'))
-    if not (low <= opening <= high and low <= last <= high):
-        raise ValueError('Invalid rolling price range')
-    number(data.get('q'))
-    number(data.get('v'))
-    start = epoch_ms(data.get('O'))
-    end = epoch_ms(data.get('C'))
-    if start >= end:
-        raise ValueError('Invalid ticker window')
+    start, end = combined.rolling_window(data)
     return {
         'last': data['c'],
         'ts': str(stamp),
