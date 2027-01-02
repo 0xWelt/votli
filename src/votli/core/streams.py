@@ -29,6 +29,7 @@ class Ack:
     topic: str | None = None
     accepted: bool = True
     subscribed: bool | None = None
+    topics: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,7 @@ class ProtocolAdapter(Protocol):
     control_window: float
 
     def control(self, key: str, topic: str, *, subscribe: bool) -> Row: ...
-    def decode(self, raw: str) -> Ack | Message | None: ...
+    def decode(self, raw: str) -> Ack | Message | tuple[Message, ...] | None: ...
     async def ping(self, socket: aiohttp.ClientWebSocketResponse) -> None: ...
 
 
@@ -301,6 +302,7 @@ class Feed:
                 try:
                     async with self.session.ws_connect(
                         self.adapter.endpoint,
+                        headers=getattr(self.adapter, 'headers', None),
                         max_msg_size=4 * 1024 * 1024,
                     ) as socket:
                         if self.login is not None:
@@ -426,6 +428,10 @@ class Connection:
         if key not in self.pending:
             raise ValueError('Unknown subscription acknowledgement')
         pending = self.pending[key]
+        if event.topics is not None and (
+            len(event.topics) != len(pending.topics) or set(event.topics) != pending.topics
+        ):
+            raise RejectedError('Unexpected subscription group')
         if event.topic is not None and event.topic not in pending.topics:
             raise ValueError('Unexpected acknowledgement channel')
         if event.subscribed is not None and event.subscribed != pending.subscribe:
@@ -506,6 +512,9 @@ class Connection:
             event = self.feed.adapter.decode(raw)
             if isinstance(event, Ack):
                 self.confirm(event)
+            elif isinstance(event, tuple):
+                for message in event:
+                    self.publish(message)
             elif event is not None:
                 self.publish(event)
 

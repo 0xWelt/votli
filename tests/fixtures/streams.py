@@ -23,6 +23,7 @@ class Script:
         self.inbox: asyncio.Queue[str | Exception] = asyncio.Queue()
         self.sent: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.opened: list[str] = []
+        self.headers: list[object] = []
         self.closed = 0
 
     def install(
@@ -34,6 +35,7 @@ class Script:
         ) -> AsyncGenerator[Script]:
             socket = endpoints[url] if endpoints is not None else self
             socket.opened.append(url)
+            socket.headers.append(_kw.get('headers'))
             try:
                 yield socket
             finally:
