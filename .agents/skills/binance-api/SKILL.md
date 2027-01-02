@@ -9,6 +9,8 @@ For the [USDⓈ-M symbol kline](https://developers.binance.com/en/docs/catalog/c
 
 [Partial depth](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/public) publishes complete top levels at the requested depth. Use the public endpoint and keep the depth in the subscription key.
 
+[Liquidation streams](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) expose only the largest liquidation order per symbol within each one-second window. Match the order quantity, last fill and cumulative fill separately.
+
 The USDⓈ-M [24-hour ticker](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) provides the last price and rolling statistics. Bid and ask are absent. A full ticker query cannot reuse this stream.
 
 [Aggregate trades](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market) retain the aggregate ID, first and last trade IDs and total quantity. The separate `nq` quantity excludes trades involving RPI orders.

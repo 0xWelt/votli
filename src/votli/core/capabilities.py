@@ -66,7 +66,7 @@ class Features(m.Model):
 
     def visible(self, model: type[m.Request], name: str, /) -> bool:
         if model is m.WatchLiquidations and name == 'symbol':
-            return self.supports(model) and self.liquidation_scope == 'symbol'
+            return self.supports(model) and self.liquidation_scope in ('symbol', 'all_or_symbol')
         if name in ('start_time', 'end_time'):
             if model is m.GetCandles:
                 return self.candle_window and self.supports(model)
@@ -182,7 +182,8 @@ class OrderFeatures(Features):
         if isinstance(request, m.WatchLiquidations):
             require_feature(self.liquidation_scope is not None, 'liquidation_scope')
             require_feature(
-                (request.symbol is not None) == (self.liquidation_scope == 'symbol'),
+                self.liquidation_scope == 'all_or_symbol'
+                or (request.symbol is not None) == (self.liquidation_scope == 'symbol'),
                 'liquidation_symbol',
             )
         if isinstance(request, m.Precheck) and request.precheck:

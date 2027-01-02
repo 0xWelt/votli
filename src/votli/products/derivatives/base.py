@@ -426,6 +426,8 @@ class Derivative[AccountT: accounts.Account = accounts.Account](Exchange, BookRe
         elif isinstance(request, m.Symbol):
             request = request.model_copy(update={'symbol': self.normalize_symbol(request.symbol)})
         self.capabilities.check(request)
+        if isinstance(request, m.WatchLiquidations) and request.symbol is not None:
+            request = request.model_copy(update={'symbol': self.normalize_symbol(request.symbol)})
         if (
             isinstance(request, dm.PositionedWrite)
             and request.position_mode not in self.capabilities.position_modes

@@ -1,5 +1,6 @@
 """Binance USD-M native combined envelopes. Verify the stream and payload independently."""
 
+import re
 from typing import TYPE_CHECKING
 
 from votli.core import models as m
@@ -279,4 +280,82 @@ async def candles(feed: Feed, req: m.WatchCandles) -> AsyncGenerator[Row]:
                 'baseUnit': symbol[:-4],
                 'quoteUnit': 'USDT',
                 'data': [data],
+            }
+
+
+def market_stream(feed: Feed, req: m.PublicWatch | m.WatchLiquidations) -> AsyncGenerator[Row]:
+    if isinstance(req, m.WatchLiquidations):
+        return liquidations(feed, req)
+    if isinstance(req, m.WatchCandles):
+        return candles(feed, req)
+    if isinstance(req, m.WatchTicker):
+        return ticker(feed, req)
+    if isinstance(req, m.WatchTrades):
+        return trades(feed, req)
+    if isinstance(req, (m.WatchMarkPrice, m.WatchIndexPrice, m.WatchFundingRate)):
+        return references(feed, req)
+    raise UnsupportedError(req.operation)
+
+
+def forced_order(order: Row) -> Row:
+    side = order.get('S')
+    size = positive(order.get('q'))
+    cumulative = number(order.get('z'))
+    if side not in ('BUY', 'SELL') or not number(order.get('l')) <= cumulative <= size:
+        raise ValueError('Invalid liquidation side or quantity')
+    positive(order.get('p'))
+    if cumulative:
+        positive(order.get('ap'))
+    return {
+        'side': text(side).lower(),
+        'price': order['p'],
+        'priceSource': 'p',
+        'quantity': order['q'],
+        'lastFillQuantity': order['l'],
+        'filledQuantity': order['z'],
+        **({'averagePrice': order['ap']} if cumulative else {}),
+        'state': text(order.get('X')),
+        'timestamp': epoch_ms(order.get('T')),
+    }
+
+
+async def liquidations(feed: Feed, req: m.WatchLiquidations) -> AsyncGenerator[Row]:
+    if req.symbol is not None:
+        await contracts((req.symbol,))
+    topic = req.symbol.lower() + '@forceOrder' if req.symbol else '!forceOrder@arr'
+    scope = 'symbol' if req.symbol else 'all'
+    async with feed.listen(topic) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield {
+                    'type': 'gap',
+                    'nativeScope': scope,
+                    'reason': msg.reason,
+                    'instId': req.symbol,
+                }
+                continue
+            if msg.data.get('e') != 'forceOrder':
+                raise ValueError('Unexpected forced order stream')
+            order = row(msg.data.get('o'))
+            symbol = text(order.get('s'))
+            if req.symbol is not None and symbol != req.symbol:
+                raise ValueError('Wrong liquidation symbol')
+            if not re.fullmatch(r'[A-Z0-9\u3400-\u9fff]{1,24}USDT', symbol):
+                continue
+            if (
+                order.get('ps', symbol) != symbol
+                or type(order.get('st')) is not int
+                or order['st'] != 1
+            ):
+                raise ValueError('Unexpected perpetual family')
+            yield {
+                'type': 'liquidation',
+                'instId': symbol,
+                'nativeScope': scope,
+                'sampled': True,
+                'timestamp': epoch_ms(msg.data.get('E')),
+                'data': [forced_order(order)],
             }
