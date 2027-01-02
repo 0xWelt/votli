@@ -6,10 +6,11 @@ from votli.core import models as m
 from votli.core.errors import RejectedError, UnsupportedError
 from votli.core.rest import row, text
 from votli.core.streams import Gap, Message
-from votli.core.values import epoch_ms
+from votli.core.values import epoch_ms, number
 from votli.exchanges.binance import market, streams
 from votli.products.market.funding import entry, report
 from votli.products.market.prices import reference_price
+from votli.products.market.prints import RecentIds, trade
 
 
 if TYPE_CHECKING:
@@ -82,3 +83,52 @@ async def references(feed: Feed, req: Reference) -> AsyncGenerator[Row]:
                 continue
             latest[symbol] = stamp
             yield reference(req, symbol, msg.data, stamp)
+
+
+def aggregate(symbol: str, data: Row) -> Row:
+    validate(data, symbol, 'aggTrade')
+    maker = data.get('m')
+    key = streams.update_id(data.get('a'))
+    first = streams.update_id(data.get('f'))
+    last = streams.update_id(data.get('l'))
+    if type(maker) is not bool or first > last:
+        raise ValueError('Invalid native aggregate')
+    result = trade(
+        m.GetRecentTrades(symbol=symbol),
+        symbol,
+        key,
+        data.get('p'),
+        data.get('q'),
+        'sell' if maker else 'buy',
+        data.get('T'),
+    )
+    result.update(aggregation='aggTrade', firstTradeId=str(first), lastTradeId=str(last))
+    if 'nq' in data:
+        if number(data['nq']) > number(data['q']):
+            raise ValueError('Invalid quantity without RPI orders')
+        result['quantityExcludingRpi'] = data['nq']
+    return result
+
+
+async def trades(feed: Feed, req: m.WatchTrades) -> AsyncGenerator[Row]:
+    await contracts(req.symbols)
+    channels = {symbol.lower() + '@aggTrade': symbol for symbol in req.symbols}
+    seen = {symbol: RecentIds() for symbol in req.symbols}
+    async with feed.listen(tuple(channels)) as queue:
+        while True:
+            msg = await queue.get()
+            if isinstance(msg, RejectedError):
+                raise msg
+            if isinstance(msg, Gap):
+                yield msg.for_symbols(req.symbols)
+                continue
+            symbol = channels[msg.topic]
+            item = aggregate(symbol, msg.data)
+            if not seen[symbol].duplicate(item):
+                yield {
+                    'type': 'trade',
+                    'instId': symbol,
+                    'baseUnit': symbol[:-4],
+                    'quoteUnit': 'USDT',
+                    'data': [item],
+                }

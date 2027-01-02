@@ -54,7 +54,10 @@ def test_native_cash_stream(
     assert ws.opened == ['wss://stream.binance.com:443/ws']
     assert len(api.calls) == 1
     assert 'exchangeInfo' in api.calls[0][1]
-    assert not create_exchange('binance').capabilities.supports(m.WatchTrades)
+    assert create_exchange('binance').capabilities.supports(m.WatchTrades)
+    assert not create_exchange('binance', product='usdt_futures').capabilities.supports(
+        m.WatchTrades
+    )
     wire.credentials.assert_not_called()
 
 

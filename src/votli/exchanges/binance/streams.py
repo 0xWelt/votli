@@ -73,7 +73,7 @@ SPOT = Public()
 
 def update_id(value: object) -> int:
     if type(value) is not int or value < 0:
-        raise ValueError('Invalid spot depth ID')
+        raise ValueError('Invalid Binance sequence or trade ID')
     return value
 
 
